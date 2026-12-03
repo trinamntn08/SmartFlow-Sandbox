@@ -8,6 +8,7 @@ import sys
 
 def main():
     filename, function = sys.argv[1:]
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     sys.path.insert(0, str(Path(filename).resolve().parent))
     spec = importlib.util.spec_from_file_location("smartflow_host_step", filename)
     module = importlib.util.module_from_spec(spec)

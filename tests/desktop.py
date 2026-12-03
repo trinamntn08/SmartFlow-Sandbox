@@ -1,0 +1,106 @@
+"""Exercise the installed Windows app with UI Automation. Requires pywinauto and Pillow."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+
+from PIL import ImageGrab
+from pywinauto import Application, Desktop
+import win32api
+import win32con
+import win32gui
+
+
+def wait(check, timeout=12):
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        result = check()
+        if result:
+            return result
+        time.sleep(0.08)
+    raise AssertionError(f"Timed out waiting for {check}")
+
+
+def capture(window, path):
+    image = ImageGrab.grab(window=window.handle)
+    left, top, _, _ = win32gui.GetWindowRect(window.handle)
+    x, y = win32gui.ClientToScreen(window.handle, (0, 0))
+    _, _, w, h = win32gui.GetClientRect(window.handle)
+    if image.size != (w, h):
+        image = image.crop((x-left, y-top, x-left+w, y-top+h))
+    image.resize((1440, 940)).save(path)
+
+
+def exercise(exe, images):
+    images.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as profile:
+        def launch():
+            proc = subprocess.Popen([exe, "--profile", profile])
+            app = Application(backend="uia").connect(process=proc.pid, timeout=10)
+            window = app.window(title="SmartFlow Sandbox")
+            window.wait("visible", timeout=12)
+            window = app.window(handle=window.handle)
+            window.set_focus()
+            return proc, window
+
+        def saved():
+            path = Path(profile, "workspace.json")
+            return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+        proc, window = launch()
+        try:
+            run = window.child_window(title="Run pipeline", control_type="Button")
+            run.wait("visible")
+            capture(window, images / "native-default.png")
+            run.invoke()
+            wait(lambda: window.child_window(title="21", control_type="Text").exists(timeout=0))
+            canvas = window.child_window(title="Graph canvas")
+            bounds = canvas.rectangle()
+            coords = win32api.MAKELONG(bounds.left+100, bounds.top+135)
+            for _ in range(3):
+                win32gui.SendMessage(window.handle, win32con.WM_MOUSEWHEEL, win32api.MAKELONG(0, -120 & 0xffff), coords)
+                time.sleep(.1)
+            wait(lambda: round(saved().get("viewport", {}).get("scale", 0)*100) == 53)
+            canvas.set_focus()
+            canvas.type_keys("{LEFT}")
+            split = window.child_window(title="Resize columns")
+            split.set_focus()
+            split.type_keys("{RIGHT}")
+            wait(lambda: saved().get("column") == 59)
+            split = window.child_window(title="Resize rows")
+            split.set_focus()
+            split.type_keys("{UP}")
+            wait(lambda: saved().get("row") == 60)
+            selector = window.child_window(title="Viewer display", control_type="ComboBox")
+            selector.click_input()
+            time.sleep(.2)
+            popup = Desktop(backend="uia").window(process=proc.pid, class_name="QComboBoxPrivateContainer")
+            popup.child_window(title="Step inspector", control_type="ListItem").click_input()
+            wait(lambda: saved().get("panels", [None]*4)[1] == "inspector")
+            expected = saved()
+            capture(window, images / "native-edited.png")
+            window.close()
+            assert proc.wait(timeout=8) == 0
+            proc, window = launch()
+            wait(lambda: window.child_window(title="53%", control_type="Text").exists(timeout=0))
+            assert saved() == expected
+            window.child_window(title="Run pipeline", control_type="Button").invoke()
+            wait(lambda: window.child_window(title="21", control_type="Text").exists(timeout=0))
+            window.close()
+            assert proc.wait(timeout=8) == 0
+            print("Installed Windows desktop: result 21, 53% zoom, 59/60 split, inspector swap, close/reopen and rerun passed.")
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=8)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("executable", type=Path)
+    parser.add_argument("images", type=Path)
+    options = parser.parse_args()
+    exercise(options.executable.resolve(), options.images)
+

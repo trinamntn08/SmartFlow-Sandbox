@@ -1,0 +1,286 @@
+{
+  "workspaceVersion": 1,
+  "graph": {
+    "schemaVersion": 1,
+    "id": "near-side-comparison",
+    "nodes": [
+      {
+        "id": "recording",
+        "contract": {
+          "id": "recording.input",
+          "version": 1
+        },
+        "algorithm": {
+          "id": "local-avc",
+          "version": 1
+        },
+        "params": {}
+      },
+      {
+        "id": "samples",
+        "contract": {
+          "id": "frames.plan",
+          "version": 1
+        },
+        "algorithm": {
+          "id": "court-and-player-samples",
+          "version": 1
+        },
+        "params": {
+          "periodUs": 166667
+        }
+      },
+      {
+        "id": "court",
+        "contract": {
+          "id": "court.fit",
+          "version": 1
+        },
+        "algorithm": {
+          "id": "active-court-lines",
+          "version": 1
+        },
+        "params": {}
+      },
+      {
+        "id": "alignment",
+        "contract": {
+          "id": "frames.prepare",
+          "version": 1
+        },
+        "algorithm": {
+          "id": "court-offset-and-cuts",
+          "version": 1
+        },
+        "params": {
+          "cutPeriodUs": 66000
+        }
+      },
+      {
+        "id": "people",
+        "contract": {
+          "id": "player.detect",
+          "version": 1
+        },
+        "algorithm": {
+          "id": "efficientdet-near-crop",
+          "version": 1
+        },
+        "params": {
+          "scoreThreshold": 0.28,
+          "maxResults": 5
+        }
+      },
+      {
+        "id": "tracks",
+        "contract": {
+          "id": "player.track",
+          "version": 1
+        },
+        "algorithm": {
+          "id": "near-side-identity",
+          "version": 1
+        },
+        "params": {}
+      },
+      {
+        "id": "replay",
+        "contract": {
+          "id": "replay.output",
+          "version": 1
+        },
+        "algorithm": {
+          "id": "near-side-overlays",
+          "version": 1
+        },
+        "params": {}
+      }
+    ],
+    "edges": [
+      {
+        "from": {
+          "node": "recording",
+          "port": "source"
+        },
+        "to": {
+          "node": "samples",
+          "port": "source"
+        }
+      },
+      {
+        "from": {
+          "node": "samples",
+          "port": "plan"
+        },
+        "to": {
+          "node": "court",
+          "port": "frames"
+        }
+      },
+      {
+        "from": {
+          "node": "samples",
+          "port": "plan"
+        },
+        "to": {
+          "node": "alignment",
+          "port": "frames"
+        }
+      },
+      {
+        "from": {
+          "node": "court",
+          "port": "fit"
+        },
+        "to": {
+          "node": "alignment",
+          "port": "court"
+        }
+      },
+      {
+        "from": {
+          "node": "samples",
+          "port": "plan"
+        },
+        "to": {
+          "node": "people",
+          "port": "frames"
+        }
+      },
+      {
+        "from": {
+          "node": "court",
+          "port": "fit"
+        },
+        "to": {
+          "node": "people",
+          "port": "court"
+        }
+      },
+      {
+        "from": {
+          "node": "alignment",
+          "port": "evidence"
+        },
+        "to": {
+          "node": "people",
+          "port": "evidence"
+        }
+      },
+      {
+        "from": {
+          "node": "people",
+          "port": "detections"
+        },
+        "to": {
+          "node": "tracks",
+          "port": "detections"
+        }
+      },
+      {
+        "from": {
+          "node": "court",
+          "port": "fit"
+        },
+        "to": {
+          "node": "tracks",
+          "port": "court"
+        }
+      },
+      {
+        "from": {
+          "node": "recording",
+          "port": "source"
+        },
+        "to": {
+          "node": "replay",
+          "port": "source"
+        }
+      },
+      {
+        "from": {
+          "node": "court",
+          "port": "fit"
+        },
+        "to": {
+          "node": "replay",
+          "port": "court"
+        }
+      },
+      {
+        "from": {
+          "node": "alignment",
+          "port": "evidence"
+        },
+        "to": {
+          "node": "replay",
+          "port": "alignment"
+        }
+      },
+      {
+        "from": {
+          "node": "people",
+          "port": "detections"
+        },
+        "to": {
+          "node": "replay",
+          "port": "detections"
+        }
+      },
+      {
+        "from": {
+          "node": "tracks",
+          "port": "tracks"
+        },
+        "to": {
+          "node": "replay",
+          "port": "tracks"
+        }
+      }
+    ]
+  },
+  "positions": {
+    "recording": {
+      "x": 16,
+      "y": 20
+    },
+    "samples": {
+      "x": 243,
+      "y": 20
+    },
+    "court": {
+      "x": 469,
+      "y": 20
+    },
+    "alignment": {
+      "x": 243,
+      "y": 139
+    },
+    "people": {
+      "x": 469,
+      "y": 139
+    },
+    "tracks": {
+      "x": 695,
+      "y": 139
+    },
+    "replay": {
+      "x": 695,
+      "y": 304
+    }
+  },
+  "viewport": {
+    "x": 8,
+    "y": 12,
+    "scale": 0.75
+  },
+  "panels": [
+    "graph",
+    "viewer",
+    "gantt",
+    "inspector"
+  ],
+  "column": 56,
+  "row": 63,
+  "selection": "replay"
+}
