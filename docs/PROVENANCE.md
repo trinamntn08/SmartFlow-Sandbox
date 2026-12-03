@@ -1,0 +1,10 @@
+# Source references
+
+The behavioral reference is SmartSmash commit `6e4c32fe8407d1876c65324486746b0e28c46ddc`. UI and persistence follow `src/rd-pipeline`, graph contracts follow `src/flow`. The two reference workspace fixtures and screenshots were generated through the reference UI. Its MIT notice is in `notices/SmartSmash.txt`.
+
+The native reference is SmartFlow commit `45dd6fdb523f199e0767ac7dbcdee88d2695b8a1`. Its QtNodes canvas depends on a separate retained project model and its scene/data extension SDK uses the copied tp_pipeline family. The reference reports an undecided project distribution license. The sandbox uses an independent implementation against Qt and the Python standard library. No native sources or vendored dependencies from that checkout are included.
+
+## Checkpoints
+
+1. Portable version-1 document reader, registry, typed validation, single-worker executor with timing, cache and transient preview events, and isolated Python operation bridge. Release build and core CTest passed on Windows with Qt 6.11.1.
+
