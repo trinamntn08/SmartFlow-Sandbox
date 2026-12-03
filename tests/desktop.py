@@ -58,6 +58,9 @@ def exercise(exe, images):
             wait(lambda: window.child_window(title="21", control_type="Text").exists(timeout=0))
             canvas = window.child_window(title="Graph canvas")
             bounds = canvas.rectangle()
+            window.set_focus()
+            canvas.set_focus()
+            win32api.SetCursorPos((bounds.left+100, bounds.top+135))
             coords = win32api.MAKELONG(bounds.left+100, bounds.top+135)
             for _ in range(3):
                 win32gui.SendMessage(window.handle, win32con.WM_MOUSEWHEEL, win32api.MAKELONG(0, -120 & 0xffff), coords)
