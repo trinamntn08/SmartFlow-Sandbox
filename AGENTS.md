@@ -13,7 +13,7 @@ Codex/GPT, Gemini and Claude Code share these rules. Setup: [Codex](docs/codex-s
 | Paths | Responsibility | Role |
 | --- | --- | --- |
 | `src/editor/`, `include/smartflow/editor.h`, `src/app/desktop/` | Native editor, panels, interactions, workspace UI | `ui-builder` |
-| `src/flow/`, `include/smartflow/flow.h`, `include/smartflow/component.h`, `include/smartflow/document.h`, `include/smartflow/project.h`, `include/smartflow/python.h` | Portable contracts, components, validation, execution, Python process bridge | `domain-builder` |
+| `src/flow/`, `include/smartflow/` (except `editor.h`) | Portable contracts, components, validation, execution, Python process bridge | `domain-builder` |
 | `python/smartflow/`, `src/app/runner/main.cpp`, `src/app/demo/*`, `examples/` | Python SDK, runner, registry and host examples | `domain-builder` |
 | `tests/core.cpp`, `tests/editor.cpp`, `tests/test_python_host.py`, `tests/desktop.py` | Core, offscreen Qt, Python boundary, installed desktop checks | Owner of changed behavior |
 | `CMakeLists.txt`, `cmake/`, `docs/`, agent configuration | Build, packaging, public documentation and shared setup | Primary agent |

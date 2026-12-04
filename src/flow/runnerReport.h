@@ -1,5 +1,5 @@
 #pragma once
-#include <smartflow/flow.h>
+#include <smartflow/registry.h>
 
 namespace smartflow::detail
 {

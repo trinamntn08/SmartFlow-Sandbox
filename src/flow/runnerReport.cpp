@@ -1,4 +1,6 @@
 #include "runnerReport.h"
+#include <smartflow/component.h>
+#include <smartflow/graph.h>
 #include <QHash>
 
 namespace smartflow::detail

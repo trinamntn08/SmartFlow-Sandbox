@@ -1,4 +1,5 @@
 #include "project.h"
+#include <smartflow/graph.h>
 #include <QSet>
 #include <utility>
 

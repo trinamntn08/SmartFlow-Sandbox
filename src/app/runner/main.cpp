@@ -1,4 +1,5 @@
 #include "demo.h"
+#include <smartflow/execution.h>
 #include <smartflow/project.h>
 #include <QCoreApplication>
 #include <QJsonDocument>

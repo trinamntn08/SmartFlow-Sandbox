@@ -1,3 +1,4 @@
 #pragma once
-// Registry-aware graph validation. Shared declarations are kept in internal.h.
+// Registry-aware graph validation. Public declarations are in smartflow/graph.h.
 #include "internal.h"
+#include <smartflow/graph.h>

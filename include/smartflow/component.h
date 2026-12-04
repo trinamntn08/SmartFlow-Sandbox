@@ -1,8 +1,12 @@
 #pragma once
-#include "flow.h"
+#include "types.h"
+#include <QtCore/QString>
+#include <QtCore/QStringList>
 
 namespace smartflow
 {
+class Registry;
+
 // Holds a component definition, including unavailable or unrecognized data. Construction and replace
 // retain the input; issue() reports structural problems without discarding it. Accessors return copies.
 class Component
@@ -21,4 +25,30 @@ class Component
   private:
     Object definitionData;
 };
+
+// A component packages a small graph behind chosen ports and parameters:
+// {componentVersion:1, id, version, title, graph:<version-1 graph without instances>,
+//  inputs:[{id,node,port}], outputs:[{id,node,port}], controls:[{id,node,param}]}.
+// An instance is a graph node with the contract smartflow.component@1, the component's id and version
+// as its algorithm, params {controlId:value} and the definition itself under "component", so a graph
+// runs without the library it came from. Its ports are the exposed input and output IDs. A project keeps
+// its library in components [].
+QString componentIssue(const Object& component);
+bool isInstance(const Object& node);
+Object instanceNode(const Object& component, QString nodeId, Object params = {});
+
+// What the chosen nodes could expose: {inputs,outputs:[{id,node,port,schema,required,exposed}],
+// controls:[{id,node,param,exposed}]}. A required row is connected to a node outside the choice.
+Object componentCandidates(const Object& graph, const Registry&, QStringList nodes);
+// Builds a definition from the chosen nodes and the candidate rows to expose (a row with exposed:false
+// is left out). Throws when the interface is invalid or leaves a needed input unconnected.
+Object makeComponent(const Object& graph, const Registry&, QStringList nodes, QString id, QString title,
+                     const Object& choice);
+// Replaces the chosen nodes by one instance, or an instance by its steps. Both throw when the graph and
+// the component do not fit. ids receives {body node: new node ID}.
+Object collapsed(const Object& graph, QStringList nodes, const Object& component, QString instanceId);
+Object expanded(const Object& graph, QString instanceId, Object* ids = nullptr);
+// The graph as it runs: {graph, scopes {stepId:{instance,node}}, issues []}. A step of an instance has
+// the ID instance.node, or c.<hash> when that would be longer than 80 characters.
+Object flattened(const Object& graph);
 } // namespace smartflow

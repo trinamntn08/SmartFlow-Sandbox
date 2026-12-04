@@ -1,4 +1,7 @@
 #include "editorComponents.h"
+#include <smartflow/component.h>
+#include <smartflow/graph.h>
+#include <smartflow/project.h>
 #include <stdexcept>
 
 namespace smartflow

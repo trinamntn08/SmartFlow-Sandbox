@@ -1,4 +1,6 @@
 #include "component.h"
+#include <smartflow/graph.h>
+#include <smartflow/registry.h>
 #include <QCryptographicHash>
 #include <QHash>
 #include <QSet>

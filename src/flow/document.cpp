@@ -1,4 +1,6 @@
 #include "document.h"
+#include <smartflow/graph.h>
+#include <smartflow/registry.h>
 #include <QFile>
 #include <QJsonDocument>
 #include <QRegularExpression>

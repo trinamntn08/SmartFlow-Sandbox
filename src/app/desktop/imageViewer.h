@@ -1,6 +1,6 @@
 #pragma once
 #include "imagePreview.h"
-#include <smartflow/flow.h>
+#include <smartflow/registry.h>
 #include <QPointer>
 #include <QWidget>
 

@@ -1,4 +1,6 @@
 #include "canvas.h"
+#include <smartflow/component.h>
+#include <smartflow/graph.h>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>

@@ -27,7 +27,7 @@ src/
 
 The public headers remain in `include/smartflow/`; application icons and the Windows resource file live in `resources/`. The folder boundaries follow the existing libraries; editor files still share `Editor::State`, and the Flow library still implements all of its listed responsibilities.
 
-Production C++ filenames use lower camel case, such as `editorFiles.cpp`. Each production `.cpp` has a same-name internal header included first, except the desktop and runner `main.cpp` entry points. Some internal headers refer to a shared declaration: the public Flow API remains in `include/smartflow/flow.h`, and editor implementation files share `editorState.h` because they implement one `Editor::State` class. These internal headers do not add to the installed API. Run `python tools/check_cpp_headers.py` to check the convention; CTest runs the same check.
+Production C++ filenames use lower camel case, such as `editorFiles.cpp`. Each production `.cpp` has a same-name internal header included first, except the desktop and runner `main.cpp` entry points. Some internal headers refer to a shared declaration: Flow sources use focused public headers from `include/smartflow/`, and editor implementation files share `editorState.h` because they implement one `Editor::State` class. These internal headers do not add to the installed API. Run `python tools/check_cpp_headers.py` to check the convention; CTest runs the same check.
 
 The system is local: editing and running the demo require no network service. Python operations execute in child processes, but the process boundary is an execution and transport boundary, not a claim that arbitrary Python code is sandboxed. The host's registry supplies executable paths and functions. [README](../README.md), [Python bridge](../src/flow/pythonOperation.cpp)
 
@@ -81,7 +81,7 @@ The model is retained as Qt JSON objects rather than a database. The editor coor
 | Workspace | A graph plus view state such as positions, selection, viewport and panel layout. |
 | Project | Version-1 wrapper with one or more graphs, a component library, an active graph, per-graph view state and shared panel layout. |
 
-Definitions and accessors are in [flow.h](../include/smartflow/flow.h). Graph and workspace parsing and structural checks are in [document.cpp](../src/flow/document.cpp). Project parsing, active-graph selection, composition and library operations are in [project.cpp](../src/flow/project.cpp). `readProject` also wraps a graph or workspace as a project. Loading and saving retain unknown keys and unavailable registrations. Registry-aware checks in [validation.cpp](../src/flow/validation.cpp) report unavailable registrations before execution. Structural errors leave the current editor project intact. [Integration guide](integration.md)
+Definitions and accessors are in [graph.h](../include/smartflow/graph.h), [document.h](../include/smartflow/document.h), and [project.h](../include/smartflow/project.h). Graph and workspace parsing and structural checks are in [document.cpp](../src/flow/document.cpp). Project parsing, active-graph selection, composition and library operations are in [project.cpp](../src/flow/project.cpp). `readProject` also wraps a graph or workspace as a project. Loading and saving retain unknown keys and unavailable registrations. Registry-aware checks in [validation.cpp](../src/flow/validation.cpp) report unavailable registrations before execution. Structural errors leave the current editor project intact. [Integration guide](integration.md)
 
 For object-oriented host code, [Document](../include/smartflow/document.h) owns a normalized workspace, [Component](../include/smartflow/component.h) owns a component definition, and [Project](../include/smartflow/project.h) owns a project and applies graph and component changes. Their methods use the same version-1 operations as the existing functions. A component can retain an unavailable or invalid definition for inspection; adding it to a project uses the existing validation. Failed document or project changes leave the object unchanged.
 
@@ -104,7 +104,7 @@ For example, the following is a compact, valid transcription of [number.graph.js
 
 The edge routes the source's `number` output to the scale step's `number` input; metadata and implementations for those references come from the registry, not executable paths in the graph. [src/app/demo/demo.cpp](../src/app/demo/demo.cpp)
 
-A component definition contains its own graph and lists exposed inputs, outputs, and controls. A `smartflow.component` node embeds the entire definition, uses the component ID/version as its algorithm reference, and stores control overrides in its parameters. Thus an instance can execute without its original project library. Components cannot contain component instances. During execution `flattened()` creates ordinary inner steps, normally named `instance.node`, and a scope mapping. When the combined ID exceeds 80 characters, it uses a deterministic `c.<hash>` ID. Exposed connections and overrides are mapped onto the inner graph. [component.cpp](../src/flow/component.cpp), [flow.h](../include/smartflow/flow.h), [example definition](../examples/scale-twice.component.json)
+A component definition contains its own graph and lists exposed inputs, outputs, and controls. A `smartflow.component` node embeds the entire definition, uses the component ID/version as its algorithm reference, and stores control overrides in its parameters. Thus an instance can execute without its original project library. Components cannot contain component instances. During execution `flattened()` creates ordinary inner steps, normally named `instance.node`, and a scope mapping. When the combined ID exceeds 80 characters, it uses a deterministic `c.<hash>` ID. Exposed connections and overrides are mapped onto the inner graph. [component.cpp](../src/flow/component.cpp), [component.h](../include/smartflow/component.h), [example definition](../examples/scale-twice.component.json)
 
 Reference version-1 graphs and workspaces come from the SmartSmash behavioral reference. Project and component formats are this repository's own; the sandbox does not read the native reference's component files. [PROVENANCE](provenance.md)
 
@@ -130,15 +130,15 @@ The standalone profile supplies an autosave filename. `Editor::State::restoreFil
 
 ### Registry and execution
 
-`Registry::add` binds a contract descriptor to algorithm descriptors and C++ callables. `execute()` validates, flattens components, builds a dependency plan, schedules ready steps, and returns a report. A node's effective parameters combine algorithm defaults with saved values. Sequential mode invokes operations on the `execute` calling thread; parallel mode gives each running step a scheduler thread, subject to the 1–64 thread budget, declared thread demand, reentrancy, and exclusive resources. The coordinating thread owns report and cache updates and observer calls. [flow.h](../include/smartflow/flow.h), [runner.cpp](../src/flow/runner.cpp)
+`Registry::add` binds a contract descriptor to algorithm descriptors and C++ callables. `execute()` validates, flattens components, builds a dependency plan, schedules ready steps, and returns a report. A node's effective parameters combine algorithm defaults with saved values. Sequential mode invokes operations on the `execute` calling thread; parallel mode gives each running step a scheduler thread, subject to the 1–64 thread budget, declared thread demand, reentrancy, and exclusive resources. The coordinating thread owns report and cache updates and observer calls. [execution.h](../include/smartflow/execution.h), [runner.cpp](../src/flow/runner.cpp)
 
 The cache key is a SHA-256 hash of compact JSON containing the node, its settled inputs, and context. Only settled results enter the cache. A hit is checked against the output declaration. The editor run coordinator carries a bounded cache across runs, including completed work from superseded runs. External state that influences output therefore needs a suitable identity in context. [runner.cpp](../src/flow/runner.cpp), [editorExecution.cpp](../src/editor/editorExecution.cpp)
 
-The report contains run phase, per-step status and timing, progress, diagnostics, primary `outputs`, and port-level `values`. The component report code summarizes inner step statuses and maps settled values and provisional outputs onto each instance's exposed ports. The scheduler skips consumers of failed steps while unrelated branches finish. A preview failure retracts the provisional view. [flow.h](../include/smartflow/flow.h), [runner.cpp](../src/flow/runner.cpp), [runnerReport.cpp](../src/flow/runnerReport.cpp)
+The report contains run phase, per-step status and timing, progress, diagnostics, primary `outputs`, and port-level `values`. The component report code summarizes inner step statuses and maps settled values and provisional outputs onto each instance's exposed ports. The scheduler skips consumers of failed steps while unrelated branches finish. A preview failure retracts the provisional view. [execution.h](../include/smartflow/execution.h), [runner.cpp](../src/flow/runner.cpp), [runnerReport.cpp](../src/flow/runnerReport.cpp)
 
 ### Native and Python operations
 
-An `Invocation` supplies inputs, effective parameters, context, cancellation, progress, publication and a thread allowance. Native operations must poll cancellation during long work. The invocation and callbacks must not outlive the operation. [flow.h](../include/smartflow/flow.h), [Integration guide](integration.md)
+An `Invocation` supplies inputs, effective parameters, context, cancellation, progress, publication and a thread allowance. Native operations must poll cancellation during long work. The invocation and callbacks must not outlive the operation. [registry.h](../include/smartflow/registry.h), [Integration guide](integration.md)
 
 `pythonOperation` starts a `QProcess` with the configured interpreter, isolated mode (`-I`), UTF-8 mode and the worker script. It sends one JSON request on stdin and reads line-delimited JSON progress, preview and final-value messages. The worker imports the trusted module and calls its named function with three dictionaries. A generator can yield previews or `smartflow.Progress` and return a final value. Exceptions cause a process failure and are reported by the runner. On cancellation the bridge kills the child; native operations are cooperative instead. [pythonOperation.cpp](../src/flow/pythonOperation.cpp), [worker.py](../python/smartflow/worker.py)
 
@@ -243,7 +243,10 @@ Connections crossing the chosen boundary must be exposed. Each inner step can be
 
 | Interface | Contract and boundary |
 | --- | --- |
-| [flow.h](../include/smartflow/flow.h) | Registry, document and component functions, validation, `execute`, invocation and report types. `execute` observers run on its calling thread. |
+| [registry.h](../include/smartflow/registry.h) | Step registrations and invocation contracts. |
+| [graph.h](../include/smartflow/graph.h), [document.h](../include/smartflow/document.h), [project.h](../include/smartflow/project.h), [component.h](../include/smartflow/component.h) | Graph validation, version-1 models, and operations on their JSON values. |
+| [execution.h](../include/smartflow/execution.h) | `execute`, execution settings, cache, and observer type. Observers run on the calling thread. |
+| [flow.h](../include/smartflow/flow.h) | Compatibility entry point for the headless Flow headers. |
 | [editor.h](../include/smartflow/editor.h) | Qt widget, project and graph operations, execution controls, state snapshots and UI-thread signals. The editor owns supplied Viewer and Results widgets through Qt parenting. |
 | [python.h](../include/smartflow/python.h) | Binds a trusted interpreter, worker, module file and function to a native operation. |
 | [Python SDK](../python/smartflow/__init__.py) | `Registry.register`, synchronous `Registry.run`, `Progress`, and `instance`. Registered functions must be importable, named module-level functions. |
@@ -284,7 +287,7 @@ The verification report records Windows Release builds, CTest runs, installed Py
 | Subsystem | Starting points |
 | --- | --- |
 | Build, targets and installation | [CMakeLists.txt](../CMakeLists.txt), [README](../README.md) |
-| Public model and execution API | [flow.h](../include/smartflow/flow.h) |
+| Public model and execution API | [Installed header map](integration.md#embed-the-editor-in-a-qt-application) |
 | Graph, workspace and project documents | [document.cpp](../src/flow/document.cpp), [project.cpp](../src/flow/project.cpp) |
 | Components | [component.cpp](../src/flow/component.cpp), [component example](../examples/component.project.json) |
 | Validation, scheduling and component reports | [validation.cpp](../src/flow/validation.cpp), [runner.cpp](../src/flow/runner.cpp), [runnerReport.cpp](../src/flow/runnerReport.cpp) |
@@ -298,7 +301,7 @@ The verification report records Windows Release builds, CTest runs, installed Py
 | Demo and integration | [src/app/desktop/main.cpp](../src/app/desktop/main.cpp), [src/app/demo/demo.cpp](../src/app/demo/demo.cpp), [host integration](integration.md) |
 | Tests and history | [tests](../tests), [VERIFICATION](verification.md), [PROVENANCE](provenance.md) |
 
-Start with the README and the numeric graph example, then read the Flow header and integration guide for the public contracts. Follow `validate` and `execute` to trace a run. [README](../README.md), [number.graph.json](../examples/number.graph.json), [flow.h](../include/smartflow/flow.h), [INTEGRATION](integration.md), [validation.cpp](../src/flow/validation.cpp), [runner.cpp](../src/flow/runner.cpp)
+Start with the README and the numeric graph example, then use the integration guide to find the public contracts. Follow `validate` and `execute` to trace a run. [README](../README.md), [number.graph.json](../examples/number.graph.json), [flow.h](../include/smartflow/flow.h), [INTEGRATION](integration.md), [validation.cpp](../src/flow/validation.cpp), [runner.cpp](../src/flow/runner.cpp)
 
 ### Open questions
 

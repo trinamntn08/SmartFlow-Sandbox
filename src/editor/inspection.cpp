@@ -1,5 +1,7 @@
 #include "inspection.h"
 #include "canvas.h"
+#include <smartflow/component.h>
+#include <smartflow/graph.h>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QJsonDocument>

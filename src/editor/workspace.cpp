@@ -1,6 +1,9 @@
 #include "workspace.h"
 #include "canvas.h"
 #include "workspaceWidgets.h"
+#include <smartflow/document.h>
+#include <smartflow/graph.h>
+#include <smartflow/project.h>
 #include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>

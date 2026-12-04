@@ -1,5 +1,6 @@
-#include <smartflow/editor.h>
 #include <smartflow/document.h>
+#include <smartflow/editor.h>
+#include <smartflow/registry.h>
 #include <QApplication>
 #include <QLabel>
 #include <QMainWindow>

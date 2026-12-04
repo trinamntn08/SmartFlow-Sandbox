@@ -1,4 +1,6 @@
 #include "validation.h"
+#include <smartflow/component.h>
+#include <smartflow/registry.h>
 #include <QSet>
 
 namespace smartflow

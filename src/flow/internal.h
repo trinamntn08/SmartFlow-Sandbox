@@ -1,5 +1,5 @@
 #pragma once
-#include <smartflow/flow.h>
+#include <smartflow/types.h>
 
 // Shared by the Flow sources; not installed.
 namespace smartflow::detail

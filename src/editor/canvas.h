@@ -1,5 +1,5 @@
 #pragma once
-#include <smartflow/flow.h>
+#include <smartflow/registry.h>
 #include <QWidget>
 
 namespace smartflow

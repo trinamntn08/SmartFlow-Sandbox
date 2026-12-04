@@ -1,5 +1,8 @@
 #include "runner.h"
 #include "runnerReport.h"
+#include <smartflow/component.h>
+#include <smartflow/graph.h>
+#include <smartflow/registry.h>
 #include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QHash>
@@ -10,6 +13,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <thread>

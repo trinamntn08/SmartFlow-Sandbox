@@ -1,4 +1,8 @@
+#include <smartflow/component.h>
+#include <smartflow/document.h>
 #include <smartflow/editor.h>
+#include <smartflow/graph.h>
+#include <smartflow/project.h>
 #include <smartflow/python.h>
 #include <QtTest>
 #include <QtWidgets>

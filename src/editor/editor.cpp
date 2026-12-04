@@ -1,4 +1,5 @@
 #include "editor.h"
+#include <smartflow/project.h>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>

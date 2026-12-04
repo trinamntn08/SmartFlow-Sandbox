@@ -1,8 +1,12 @@
 #pragma once
-#include "flow.h"
+#include "types.h"
+#include <QtCore/QString>
+#include <QtCore/QStringList>
 
 namespace smartflow
 {
+class Registry;
+
 // Owns a normalized version-1 workspace. Input may be a graph or workspace; rejected replacements
 // leave the current value intact. Accessors return copies.
 class Document
@@ -18,4 +22,11 @@ class Document
   private:
     Object workspaceData;
 };
+
+Object workspaceFor(Object graph);
+Object readWorkspace(Object input, bool imported = true); // throws std::runtime_error on invalid structure
+
+// JSON file I/O uses the same document representation as the in-memory helpers.
+Object readFile(const QString& path);
+void writeFile(const QString& path, const Object& data);
 } // namespace smartflow

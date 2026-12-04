@@ -1,5 +1,6 @@
 #pragma once
-#include "flow.h"
+#include "registry.h"
+#include <QtCore/QString>
 
 namespace smartflow
 {

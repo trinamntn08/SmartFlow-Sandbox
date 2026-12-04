@@ -1,4 +1,6 @@
 #include "editorExecution.h"
+#include <smartflow/execution.h>
+#include <smartflow/graph.h>
 #include <QFutureWatcher>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>

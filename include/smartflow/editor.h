@@ -1,6 +1,10 @@
 #pragma once
-#include "flow.h"
-#include <QWidget>
+#include "execution.h"
+#include "registry.h"
+#include <QtCore/QMap>
+#include <QtCore/QString>
+#include <QtWidgets/QWidget>
+#include <memory>
 
 namespace smartflow
 {

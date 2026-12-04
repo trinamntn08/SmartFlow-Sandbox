@@ -1,4 +1,7 @@
 #include "workspaceComponents.h"
+#include <smartflow/component.h>
+#include <smartflow/document.h>
+#include <smartflow/graph.h>
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QHeaderView>

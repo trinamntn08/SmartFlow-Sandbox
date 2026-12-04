@@ -1,5 +1,8 @@
 #include "workspaceUse.h"
 #include "workspaceWidgets.h"
+#include <smartflow/component.h>
+#include <smartflow/graph.h>
+#include <smartflow/project.h>
 #include <QComboBox>
 #include <QFrame>
 #include <QLabel>

@@ -1,4 +1,7 @@
 #include "editorFiles.h"
+#include <smartflow/document.h>
+#include <smartflow/graph.h>
+#include <smartflow/project.h>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>

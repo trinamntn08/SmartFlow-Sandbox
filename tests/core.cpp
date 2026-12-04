@@ -1,7 +1,9 @@
-#include <smartflow/flow.h>
 #include <smartflow/component.h>
 #include <smartflow/document.h>
+#include <smartflow/execution.h>
+#include <smartflow/graph.h>
 #include <smartflow/project.h>
+#include <smartflow/registry.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
