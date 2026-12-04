@@ -16,4 +16,4 @@ README build commands use PowerShell. Translate quoting, paths and environment a
 
 Run `python tools/check_agents.py` (Python 3.11+) and `git diff --check`. In a fresh Claude session, use `/memory`, `/agents` and the skill menu to verify imported guidance, all roles and both skills.
 
-Claude Code was not available on PATH during integration on December 4, 2026. Runtime discovery remains unverified. [Adaptation source](PROVENANCE.md)
+Claude Code was not available on PATH during integration on December 4, 2026. Runtime discovery remains unverified. [Adaptation source](provenance.md)

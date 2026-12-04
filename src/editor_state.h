@@ -1,5 +1,5 @@
 #pragma once
-#include <smartflow/Editor.h>
+#include <smartflow/editor.h>
 #include <QPointF>
 #include <QPointer>
 

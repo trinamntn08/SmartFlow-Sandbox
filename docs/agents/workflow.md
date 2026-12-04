@@ -4,9 +4,9 @@ This workflow adapts SmartSmash's delivery and review roles to SmartFlow Sandbox
 
 ## Implement a change
 
-Start from the user's requested outcome and the current Git baseline. Identify the entry point: native editor, embedded Qt host, native runner or Python registry. Read [host integration](../INTEGRATION.md) for public interfaces and [verification](../VERIFICATION.md) for existing behavior and evidence.
+Start from the user's requested outcome and the current Git baseline. Identify the entry point: native editor, embedded Qt host, native runner or Python registry. Read [host integration](../integration.md) for public interfaces and [verification](../verification.md) for existing behavior and evidence.
 
-For work spanning dependent changes, keep the acceptance criteria, ownership and progress in a task record based on [HANDOFF_TEMPLATE.md](HANDOFF_TEMPLATE.md). Small fixes need no separate plan. Give delegated workers exclusive paths and coordinate shared headers, schemas and editor state before editing. The primary agent integrates their results and runs final checks.
+For work spanning dependent changes, keep the acceptance criteria, ownership and progress in a task record based on [handoff_template.md](handoff_template.md). Small fixes need no separate plan. Give delegated workers exclusive paths and coordinate shared headers, schemas and editor state before editing. The primary agent integrates their results and runs final checks.
 
 Use the existing CMake/CTest and Python commands in [README.md](../../README.md). UI work needs observation in the native application with an isolated profile. Packaging or SDK work also needs the installed runtime and external host checks. Record actual commands, results and unavailable checks; historical evidence is not evidence for a new change.
 

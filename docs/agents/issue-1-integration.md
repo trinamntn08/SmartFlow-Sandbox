@@ -21,7 +21,7 @@ Downloaded source checksums (SHA-256):
 | Step | Owner/role | Exclusive paths | Dependencies | State |
 | --- | --- | --- | --- | --- |
 | Import, domain corrections, documentation, build and final verification | Primary | Domain, Python, build, examples and documentation | Downloaded patches | Verified |
-| Review and complete editor and Use mode | ui-builder | Editor, canvas, workspace, inspection, Editor.h, main and editor/desktop tests | Imported patches | Verified |
+| Review and complete editor and Use mode | ui-builder | Editor, canvas, workspace, inspection, editor.h, main and editor/desktop tests | Imported patches | Verified |
 | Independent domain and SDK review | change-reviewer | Read-only domain/build/SDK diff | Imported patches | Verified after corrections |
 
 ## Verification

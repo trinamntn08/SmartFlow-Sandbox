@@ -14,4 +14,4 @@ Example: "Use `$smartflow-sandbox-deliver-feature` to implement the agreed nativ
 
 Run `python tools/check_agents.py` with Python 3.11+ and `git diff --check`. In a fresh trusted session, confirm the root instructions, all three roles and both skills are available. Project configuration may require workspace trust in your client. The static checker does not verify runtime discovery.
 
-This integration was statically checked on December 4, 2026; no fresh Codex discovery session was launched. [Adaptation source](PROVENANCE.md)
+This integration was statically checked on December 4, 2026; no fresh Codex discovery session was launched. [Adaptation source](provenance.md)

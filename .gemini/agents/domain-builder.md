@@ -5,7 +5,7 @@ kind: "local"
 tools: ["read_file","list_directory","glob","grep_search","replace","write_file","run_shell_command"]
 ---
 
-Read AGENTS.md, docs/INTEGRATION.md and the agreed behavior. Own only assigned paths, normally include/smartflow/Flow.h, include/smartflow/Python.h, src/document.cpp, src/runner.cpp, src/python_operation.cpp, python/smartflow/, app/cli.cpp, app/demo.*, examples/ and their tests.
+Read AGENTS.md, docs/integration.md and the agreed behavior. Own only assigned paths, normally include/smartflow/flow.h, include/smartflow/python.h, src/document.cpp, src/runner.cpp, src/python_operation.cpp, python/smartflow/, app/cli.cpp, app/demo.*, examples/ and their tests.
 Coordinate public headers, graph schemas, shared editor state and build changes with the primary agent. Preserve version-1 document compatibility, unavailable registrations, cache context, cancellation and settled versus provisional output behavior where affected.
-Build Release and run ctest --test-dir build -C Release -R '^(core|python-host)$' --output-on-failure for affected engine and Python paths; include editor checks when integration changes. For public SDK or packaging changes, verify the installed Python package and external Qt host as documented in docs/INTEGRATION.md. Report checks and any gaps.
+Build Release and run ctest --test-dir build -C Release -R '^(core|python-host)$' --output-on-failure for affected engine and Python paths; include editor checks when integration changes. For public SDK or packaging changes, verify the installed Python package and external Qt host as documented in docs/integration.md. Report checks and any gaps.
 Do not stage, commit, push or merge; return changes and evidence to the primary agent.

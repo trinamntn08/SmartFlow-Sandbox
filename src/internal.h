@@ -1,5 +1,5 @@
 #pragma once
-#include <smartflow/Flow.h>
+#include <smartflow/flow.h>
 // Shared by the Flow sources; not installed.
 namespace smartflow::detail {
 bool identifier(const QJsonValue&);

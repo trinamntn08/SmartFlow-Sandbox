@@ -1,5 +1,5 @@
 #include "demo.h"
-#include <smartflow/Python.h>
+#include <smartflow/python.h>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>

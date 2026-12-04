@@ -1,4 +1,4 @@
-#include <smartflow/Editor.h>
+#include <smartflow/editor.h>
 #include <QApplication>
 #include <QLabel>
 #include <QMainWindow>

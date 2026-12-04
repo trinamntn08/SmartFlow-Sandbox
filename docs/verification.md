@@ -58,7 +58,7 @@ $env:PYTHONPATH = (Resolve-Path out/python).Path
 python out/examples/python_host.py
 ```
 
-Build and run the external host with the commands in [host integration](INTEGRATION.md). To repeat the installed desktop check in an interactive Windows session, use a project-local Python environment:
+Build and run the external host with the commands in [host integration](integration.md). To repeat the installed desktop check in an interactive Windows session, use a project-local Python environment:
 
 ```powershell
 python -m venv build/desktop-tools

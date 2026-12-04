@@ -1,5 +1,5 @@
 #pragma once
-#include <smartflow/Flow.h>
+#include <smartflow/flow.h>
 #include <QImage>
 
 namespace demo {

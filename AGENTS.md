@@ -4,16 +4,16 @@ Codex/GPT, Gemini and Claude Code share these rules. Setup: [Codex](docs/codex-s
 
 ## Start here
 
-- Check `git status --short --branch` and the intended baseline. Preserve existing edits. Read [README.md](README.md), [host integration](docs/INTEGRATION.md), and the [verification report](docs/VERIFICATION.md) for the area being changed.
+- Check `git status --short --branch` and the intended baseline. Preserve existing edits. Read [README.md](README.md), [host integration](docs/integration.md), and the [verification report](docs/verification.md) for the area being changed.
 - Work in this checkout. Here, "launch SmartFlow" means the native `smartflow-sandbox.exe`, using a separate `--profile` for experiments. SmartSmash's browser launcher and npm commands do not apply.
-- Use the [shared workflow](docs/agents/WORKFLOW.md) for implementation and review. For work spanning dependent steps or a session handoff, keep one task record using the [handoff template](docs/agents/HANDOFF_TEMPLATE.md).
+- Use the [shared workflow](docs/agents/workflow.md) for implementation and review. For work spanning dependent steps or a session handoff, keep one task record using the [handoff template](docs/agents/handoff_template.md).
 
 ## Repository map
 
 | Paths | Responsibility | Role |
 | --- | --- | --- |
-| `src/canvas.*`, `src/editor*`, `src/workspace.cpp`, `src/inspection.cpp`, `include/smartflow/Editor.h`, `app/main.cpp` | Native editor, panels, interactions, workspace UI | `ui-builder` |
-| `include/smartflow/Flow.h`, `include/smartflow/Python.h`, `src/component.cpp`, `src/document.cpp`, `src/runner.cpp`, `src/python_operation.cpp` | Portable contracts, components, validation, execution, Python process bridge | `domain-builder` |
+| `src/canvas.*`, `src/editor*`, `src/workspace.cpp`, `src/inspection.cpp`, `include/smartflow/editor.h`, `app/main.cpp` | Native editor, panels, interactions, workspace UI | `ui-builder` |
+| `include/smartflow/flow.h`, `include/smartflow/python.h`, `src/component.cpp`, `src/document.cpp`, `src/runner.cpp`, `src/python_operation.cpp` | Portable contracts, components, validation, execution, Python process bridge | `domain-builder` |
 | `python/smartflow/`, `app/cli.cpp`, `app/demo.*`, `examples/` | Python SDK, runner, registry and host examples | `domain-builder` |
 | `tests/core.cpp`, `tests/editor.cpp`, `tests/test_python_host.py`, `tests/desktop.py` | Core, offscreen Qt, Python boundary, installed desktop checks | Owner of changed behavior |
 | `CMakeLists.txt`, `cmake/`, `docs/`, agent configuration | Build, packaging, public documentation and shared setup | Primary agent |
@@ -22,11 +22,11 @@ The primary agent coordinates public headers, graph schemas, shared editor state
 
 ## Contracts to preserve
 
-- Keep version-1 graphs/workspaces compatible with the committed reference fixtures. Version-1 project files wrap those graphs; keep them loadable and retain their unknown keys. Retain unknown contracts and algorithms when loading/saving; execution must report unavailable registrations. A component instance is a version-1 node that embeds its definition; keep it runnable without the project library, keep its step IDs (`instance.node`) stable, and do not nest components. See [provenance](docs/PROVENANCE.md).
+- Keep version-1 graphs/workspaces compatible with the committed reference fixtures. Version-1 project files wrap those graphs; keep them loadable and retain their unknown keys. Retain unknown contracts and algorithms when loading/saving; execution must report unavailable registrations. A component instance is a version-1 node that embeds its definition; keep it runnable without the project library, keep its step IDs (`instance.node`) stable, and do not nest components. See [provenance](docs/provenance.md).
 - Preserve node IDs, wiring, positions and undo/redo behavior. Rejected edits must leave the retained document intact. Preserve atomic recovery writes and stale-writer protection.
 - Keep execution work off the UI thread, signal delivery on the UI thread, cancellation cooperative for native operations, and preview values distinct from settled outputs. Context affecting results belongs in cache identity.
 - Python operations use trusted registry module paths and named module-level functions in a child process. Keep transport JSON-compatible and UTF-8. Imported documents must not choose arbitrary executable code.
-- Keep the SDK and install tree independent of sibling checkouts. Preserve Qt widget ownership and callable lifetime contracts documented in [INTEGRATION.md](docs/INTEGRATION.md).
+- Keep the SDK and install tree independent of sibling checkouts. Preserve Qt widget ownership and callable lifetime contracts documented in [integration.md](docs/integration.md).
 
 ## Checks
 
@@ -37,11 +37,11 @@ Use the Windows x64 MSVC/Qt kit and configure/build/install commands in [README.
 | Contracts, graph validation or runner | Release build; `ctest --test-dir build -C Release -R '^core$' --output-on-failure` |
 | Editor, workspace or interactions | Release build; `ctest --test-dir build -C Release -R '^editor$' --output-on-failure`; observe the affected journey in the native app |
 | Python SDK or process bridge | Release build; `ctest --test-dir build -C Release -R '^python-host$' --output-on-failure`; include `core`/`editor` when their paths change |
-| Public API, packaging or host integration | Full CTest suite, install, installed Python checks and external Qt host verification from [INTEGRATION.md](docs/INTEGRATION.md) |
+| Public API, packaging or host integration | Full CTest suite, install, installed Python checks and external Qt host verification from [integration.md](docs/integration.md) |
 | Agent instructions, roles or skills | `python tools/check_agents.py`; `git diff --check` |
 | Other documentation | Check referenced paths, examples and commands; `git diff --check` |
 
-Run the full `ctest --test-dir build -C Release --output-on-failure` before completing an app change. Offscreen tests and browser screenshots do not prove native desktop usability. Follow [VERIFICATION.md](docs/VERIFICATION.md#reproduce-the-checks) for installed desktop checks when relevant; record unavailable checks instead of claiming they passed. Documentation-only agent setup changes do not require rebuilding the application.
+Run the full `ctest --test-dir build -C Release --output-on-failure` before completing an app change. Offscreen tests and browser screenshots do not prove native desktop usability. Follow [verification.md](docs/verification.md#reproduce-the-checks) for installed desktop checks when relevant; record unavailable checks instead of claiming they passed. Documentation-only agent setup changes do not require rebuilding the application.
 
 ## Project roles and skills
 

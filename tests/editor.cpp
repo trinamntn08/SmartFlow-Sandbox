@@ -1,5 +1,5 @@
-#include <smartflow/Editor.h>
-#include <smartflow/Python.h>
+#include <smartflow/editor.h>
+#include <smartflow/python.h>
 #include <QtTest>
 #include <QtWidgets>
 #include <chrono>

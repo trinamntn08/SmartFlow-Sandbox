@@ -1,5 +1,5 @@
 #pragma once
-#include "Flow.h"
+#include "flow.h"
 #include <QWidget>
 namespace smartflow {
 struct EditorOptions {

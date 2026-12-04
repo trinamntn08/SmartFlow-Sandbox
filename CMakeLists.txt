@@ -34,7 +34,7 @@ if(BUILD_TESTING)
 endif()
 
 add_library(Editor STATIC
-  include/smartflow/Editor.h
+  include/smartflow/editor.h
   src/editor.cpp
   src/editor_document.cpp
   src/editor_components.cpp

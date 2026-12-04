@@ -1,4 +1,4 @@
-#include <smartflow/Flow.h>
+#include <smartflow/flow.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>

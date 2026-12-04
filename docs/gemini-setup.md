@@ -18,4 +18,4 @@ Inspect discovered customizations in a fresh session. Where the CLI is installed
 
 Run `python tools/check_agents.py` (Python 3.11+) and `git diff --check`. Assign a role its baseline, owned paths, acceptance criteria and [native checks](../AGENTS.md#checks). The reviewer has shell access for checks and is read-only by instruction; tool lists alone do not sandbox shell commands.
 
-Gemini CLI and Antigravity were not available on PATH during integration on December 4, 2026. Runtime role, skill and context discovery remain unverified. [Adaptation source](PROVENANCE.md)
+Gemini CLI and Antigravity were not available on PATH during integration on December 4, 2026. Runtime role, skill and context discovery remain unverified. [Adaptation source](provenance.md)

@@ -1,4 +1,4 @@
-#include <smartflow/Python.h>
+#include <smartflow/python.h>
 #include <QJsonDocument>
 #include <QProcess>
 #include <stdexcept>
