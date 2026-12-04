@@ -46,7 +46,7 @@ Choose **Use** in the Build/Use selector to work with a component's exposed cont
 
 C++ hosts use the installed CMake package and a `smartflow::Editor` widget. Python hosts register module-level functions and execute version-1 graphs through the same C++ runner. The [integration guide](docs/INTEGRATION.md) documents the public API, widget ownership, callback contracts, interpreter behavior and both working examples.
 
-See [reference comparison and verification](docs/VERIFICATION.md) for paired screenshots, compatibility coverage, exact test commands, and differences. [Source provenance](docs/PROVENANCE.md) records both reference revisions.
+See the [system architecture](docs/ARCHITECTURE.md) for the application design and implementation flows, and [reference comparison and verification](docs/VERIFICATION.md) for paired screenshots, compatibility coverage, exact test commands, and differences. [Source provenance](docs/PROVENANCE.md) records both reference revisions.
 
 ## Coding agents
 
