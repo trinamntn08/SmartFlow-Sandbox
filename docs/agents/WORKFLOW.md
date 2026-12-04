@@ -10,7 +10,7 @@ For work spanning dependent changes, keep the acceptance criteria, ownership and
 
 Use the existing CMake/CTest and Python commands in [README.md](../../README.md). UI work needs observation in the native application with an isolated profile. Packaging or SDK work also needs the installed runtime and external host checks. Record actual commands, results and unavailable checks; historical evidence is not evidence for a new change.
 
-Update documentation when behavior, public contracts, setup or commands change. Review the final diff, including new files, and report the resulting behavior and material gaps. Follow the session's authorization for commits and remote actions.
+Update documentation when behavior, public contracts, setup or commands change. Review the final diff, including new files, and report the resulting behavior and material gaps. After verification, the primary agent commits the completed task, verifies the destination and commits to be published, pushes promptly, and merges to `main`. When already on `main`, push the commit to `main`; no separate merge is needed. Preserve unrelated edits and remote work, and report a blocker if publication or merge cannot be completed safely. Newer user instructions and repository protections take precedence.
 
 ## Review a change
 

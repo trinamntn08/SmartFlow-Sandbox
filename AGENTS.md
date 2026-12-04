@@ -58,6 +58,7 @@ Run the full `ctest --test-dir build -C Release --output-on-failure` before comp
 
 ## Git and scope
 
-- Keep changes focused. Verify the destination remote before any requested push. SmartSmash's standing push/merge permissions are specific to SmartSmash and are not transferred here by this integration.
-- Review the diff and whitespace checks before any requested commit. If staging, also review `git diff --cached` and `git diff --cached --check`.
+- After completing and verifying each task that changes the repository, commit the task's changes, push them promptly to this repository's remote, and merge them into `main`. If already working on `main`, push the completed commit to `main`; no separate merge is needed. This is the user's standing authorization for SmartFlow Sandbox, subject to any newer instructions or repository protections.
+- Keep changes focused and preserve unrelated edits. Verify the destination remote and the commits that will be published before pushing. Do not force-push or overwrite remote work. If the merge or push cannot be completed safely, report the blocker.
+- Review the diff and whitespace checks before committing. After staging, also review `git diff --cached` and `git diff --cached --check`.
 - Keep build/install trees, local profiles, credentials and personal client overrides out of Git. Do not copy unrelated integrations, footage, generated output, or app-specific SmartSmash rules.
