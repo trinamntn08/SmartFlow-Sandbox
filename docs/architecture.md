@@ -291,7 +291,7 @@ The verification report records Windows Release builds, CTest runs, installed Py
 | Canvas, shell, component menus and Use panel | [canvas.cpp](../src/editor/canvas.cpp), [workspace.cpp](../src/editor/workspace.cpp), [workspaceComponents.cpp](../src/editor/workspaceComponents.cpp), [workspaceUse.cpp](../src/editor/workspaceUse.cpp) |
 | Inspector | [inspection.cpp](../src/editor/inspection.cpp) |
 | Gantt timeline | [gantt.cpp](../src/editor/gantt/gantt.cpp); timing data in [runner.cpp](../src/flow/runner.cpp) |
-| Image demo registry and standalone Viewer | [imageDemo.cpp](../src/app/demo/imageDemo.cpp), [imageViewer.cpp](../src/app/desktop/imageViewer.cpp), [image-contours.graph.json](../examples/image-contours.graph.json) |
+| Image demo registry and standalone Viewer | [imageDemo.cpp](../src/app/demo/imageDemo.cpp), [imageViewer.cpp](../src/app/desktop/imageViewer.cpp), [imagePreview.cpp](../src/app/desktop/imagePreview.cpp), [image-contours.graph.json](../examples/image-contours.graph.json) |
 | Python bridge and SDK | [pythonOperation.cpp](../src/flow/pythonOperation.cpp), [worker.py](../python/smartflow/worker.py), [SDK](../python/smartflow/__init__.py), [CLI](../src/app/runner/main.cpp) |
 | Demo and integration | [src/app/desktop/main.cpp](../src/app/desktop/main.cpp), [src/app/demo/demo.cpp](../src/app/demo/demo.cpp), [host integration](integration.md) |
 | Tests and history | [tests](../tests), [VERIFICATION](verification.md), [PROVENANCE](provenance.md) |

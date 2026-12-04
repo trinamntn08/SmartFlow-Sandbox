@@ -9,7 +9,6 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QMessageBox>
-#include <QPainter>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
@@ -21,43 +20,6 @@
 namespace demo
 {
 using namespace smartflow;
-
-class ImagePreview final : public QLabel
-{
-  public:
-    using QLabel::QLabel;
-
-    void setImage(QImage next)
-    {
-        image = std::move(next);
-        update();
-    }
-
-    QSize imageSize() const
-    {
-        return image.size();
-    }
-
-  protected:
-    void paintEvent(QPaintEvent* event) override
-    {
-        if (image.isNull())
-        {
-            QLabel::paintEvent(event);
-            return;
-        }
-        const auto bounds = contentsRect();
-        const auto size = image.size().scaled(bounds.size(), Qt::KeepAspectRatio);
-        QRect target(QPoint(), size);
-        target.moveCenter(bounds.center());
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::SmoothPixmapTransform);
-        painter.drawImage(target, image);
-    }
-
-  private:
-    QImage image;
-};
 
 namespace
 {

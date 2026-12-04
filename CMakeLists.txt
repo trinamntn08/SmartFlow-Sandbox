@@ -52,7 +52,8 @@ install(TARGETS Editor EXPORT SmartFlowTargets ARCHIVE DESTINATION lib)
 add_library(Demo STATIC src/app/demo/demo.cpp src/app/demo/imageDemo.cpp)
 target_include_directories(Demo PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/app/demo")
 target_link_libraries(Demo PUBLIC Flow PRIVATE Qt6::Gui)
-qt_add_executable(smartflow-sandbox src/app/desktop/main.cpp src/app/desktop/imageViewer.cpp)
+qt_add_executable(smartflow-sandbox src/app/desktop/main.cpp src/app/desktop/imageViewer.cpp
+  src/app/desktop/imagePreview.cpp)
 set_target_properties(smartflow-sandbox PROPERTIES WIN32_EXECUTABLE TRUE)
 qt_add_resources(smartflow-sandbox app_icons
   PREFIX "/icons" BASE "resources/icons" FILES resources/icons/smartflow.png)

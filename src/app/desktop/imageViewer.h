@@ -1,4 +1,5 @@
 #pragma once
+#include "imagePreview.h"
 #include <smartflow/flow.h>
 #include <QPointer>
 #include <QWidget>
@@ -14,8 +15,6 @@ class Editor;
 
 namespace demo
 {
-class ImagePreview;
-
 class ImageViewer final : public QWidget
 {
   public:
