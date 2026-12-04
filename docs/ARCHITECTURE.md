@@ -1,6 +1,6 @@
 # SmartFlow Sandbox: system design and architecture
 
-This document describes the checkout at commit `c0de281` on `main` as inspected on 2026-12-04. The working tree was clean before this document was added; the branch was two commits ahead of `origin/main`. Source links are relative to this document. Behavior below is based on the code and existing project documentation; historical test results are identified separately in [Verification and limitations](#8-verification-and-limitations).
+This document describes the standalone application, its embeddable editor and the shared Flow library. The [architecture refactor record](agents/architecture-refactor.md) records the source changes and the checks run for them. The [verification report](VERIFICATION.md) records earlier Windows checks and the comparison with the reference application.
 
 ## 1. Executive overview
 
@@ -64,7 +64,7 @@ The model is retained as Qt JSON objects rather than a database. The editor coor
 | Workspace | A graph plus view state such as positions, selection, viewport and panel layout. |
 | Project | Version-1 wrapper with one or more graphs, a component library, an active graph, per-graph view state and shared panel layout. |
 
-Definitions and accessors are in [Flow.h](../include/smartflow/Flow.h); parsing and structural checks are in [document.cpp](../src/document.cpp), and wiring and execution validation are in [runner.cpp](../src/runner.cpp). `readProject` also wraps a graph or workspace as a project. Unknown keys are retained, and unavailable registrations are retained on load/save but reported when execution is validated. Structural errors leave the current editor project intact. [Integration guide](INTEGRATION.md)
+Definitions and accessors are in [Flow.h](../include/smartflow/Flow.h). Graph and workspace parsing and structural checks are in [document.cpp](../src/document.cpp). Project parsing, active-graph selection, composition and library operations are in [project.cpp](../src/project.cpp). `readProject` also wraps a graph or workspace as a project. Loading and saving retain unknown keys and unavailable registrations. Registry-aware checks in [validation.cpp](../src/validation.cpp) report unavailable registrations before execution. Structural errors leave the current editor project intact. [Integration guide](INTEGRATION.md)
 
 For example, the following is a compact, valid transcription of [number.graph.json](../examples/number.graph.json):
 
@@ -93,29 +93,29 @@ Reference version-1 graphs and workspaces come from the SmartSmash behavioral re
 
 ### Editor and interactions
 
-`smartflow::Editor` is a `QWidget` whose private `State` holds the project, active workspace, registry options, histories, execution state, cache and widgets. [Editor.h](../include/smartflow/Editor.h), [editor_state.h](../src/editor_state.h)
+`smartflow::Editor` is a `QWidget`. Its public methods delegate to a private `State` that holds the project, active workspace, registry options, histories, execution state, cache and widgets. Qt owns the child widgets through parentage. The editor shuts down its jobs before Qt destroys those children. [Editor.h](../include/smartflow/Editor.h), [editor.cpp](../src/editor.cpp), [editor_state.h](../src/editor_state.h)
 
-The canvas draws and handles graph interaction; the inspector derives controls from registered descriptors; the workspace builds the panel layout, menus, graph controls and Use panel; the inspection code implements inspector and timeline views. [canvas.cpp](../src/canvas.cpp), [inspection.cpp](../src/inspection.cpp), [workspace.cpp](../src/workspace.cpp)
+The workspace builds the header and run settings, graph toolbar and dock layout. The canvas draws the graph and handles pointer and keyboard edits. The inspection code builds parameter editors and renders the inspector and timeline. Component menus and dialogs and the Use panel each have their own implementation. All interface construction uses Qt Widgets in C++ code. [workspace.cpp](../src/workspace.cpp), [canvas.cpp](../src/canvas.cpp), [inspection.cpp](../src/inspection.cpp), [workspace_components.cpp](../src/workspace_components.cpp), [workspace_use.cpp](../src/workspace_use.cpp)
 
 Build mode exposes graph editing. Use mode presents an instance's exposed controls and output while running the whole active graph, including its upstream steps. The per-graph `use` view key stores mode, tool and output; edits to controls use the same graph history. Host-provided viewer and results widgets become Qt children of the editor. [Integration guide](INTEGRATION.md)
 
 ### Editing and validation
 
-`Editor::State::load` parses and checks replacement data before applying it. A graph or workspace replaces the active graph as an undoable edit; a project replaces all graphs and clears history. `activate` parks and restores separate undo/redo histories per graph and invalidates the displayed run. Component collapse and expansion are each graph edits; library and project graph changes have separate semantics and are not graph undo steps. [editor.cpp](../src/editor.cpp), [Integration guide](INTEGRATION.md)
+`Editor::State::load` parses and checks replacement data before applying it. Loading a graph or workspace replaces the active graph as one undoable edit. Loading a project replaces all graphs and clears history. `activate` parks and restores separate undo/redo histories per graph and invalidates the displayed run. Component commands use the same edit path as node and wire edits. Collapse and expansion each form one graph undo step. Library and project graph-list changes have separate lifetimes from graph history. [editor_document.cpp](../src/editor_document.cpp), [editor_components.cpp](../src/editor_components.cpp), [Integration guide](INTEGRATION.md)
 
-`wireIssue()` checks a proposed connection before it is applied; `validate()` checks the whole graph and component interfaces against the registry before execution. A rejected edit leaves the retained state intact. Loading an unknown registration and executing it are deliberately separate: the former preserves data, while the latter is blocked with diagnostics. [runner.cpp](../src/runner.cpp), [editor.cpp](../src/editor.cpp)
+`wireIssue()` checks a proposed connection before it is applied. `validate()` checks the whole graph and component interfaces against the registry before execution. A rejected edit leaves the retained state intact. [validation.cpp](../src/validation.cpp), [editor_document.cpp](../src/editor_document.cpp)
 
 ### Persistence and recovery
 
-The standalone profile supplies an autosave filename. `Editor::State::store` acquires a `QLockFile`, compares the file's `autosaveRevision` with the revision last seen by this editor, and refuses a stale write. `writeFile` uses `QSaveFile` for atomic replacement. Recovery reads a project at startup and also accepts an earlier version-1 workspace; unreadable recovery is copied to an `.unreadable` file when possible. An embedded editor can omit the autosave filename and remain memory-only. Named workflows use a separate profile file. Explicit save/export is distinct from recovery. [editor.cpp](../src/editor.cpp), [workspace.cpp](../src/workspace.cpp), [document.cpp](../src/document.cpp), [Integration guide](INTEGRATION.md)
+The standalone profile supplies an autosave filename. `Editor::State::restoreFiles` reads recovery and named workflows during startup. Recovery accepts project data and earlier version-1 workspaces. When possible, it copies unreadable recovery to an `.unreadable` file. `Editor::State::store` acquires a `QLockFile`, compares the file's `autosaveRevision` with the revision last seen by this editor, and refuses a stale write. `writeFile` uses `QSaveFile` for atomic replacement. Named workflows use a separate profile file. The editor file commands also handle explicit open, save and export. An embedded editor can omit the autosave filename and remain memory-only. [editor_files.cpp](../src/editor_files.cpp), [document.cpp](../src/document.cpp), [Integration guide](INTEGRATION.md)
 
 ### Registry and execution
 
 `Registry::add` binds a contract descriptor to algorithm descriptors and C++ callables. `execute()` validates, flattens components, builds a dependency plan, schedules ready steps, and returns a report. A node's effective parameters combine algorithm defaults with saved values. Sequential mode invokes operations on the `execute` calling thread; parallel mode gives each running step a scheduler thread, subject to the 1–64 thread budget, declared thread demand, reentrancy, and exclusive resources. The coordinating thread owns report and cache updates and observer calls. [Flow.h](../include/smartflow/Flow.h), [runner.cpp](../src/runner.cpp)
 
-The cache key is a SHA-256 hash of compact JSON containing the node, its settled inputs, and context. Only terminal results enter the cache; a hit is checked against the output declaration. The editor carries a bounded cache across runs, including completed work from superseded runs. External state that influences output therefore needs a suitable identity in context. [runner.cpp](../src/runner.cpp), [editor.cpp](../src/editor.cpp)
+The cache key is a SHA-256 hash of compact JSON containing the node, its settled inputs, and context. Only settled results enter the cache. A hit is checked against the output declaration. The editor run coordinator carries a bounded cache across runs, including completed work from superseded runs. External state that influences output therefore needs a suitable identity in context. [runner.cpp](../src/runner.cpp), [editor_execution.cpp](../src/editor_execution.cpp)
 
-The report contains run phase, per-step status and timing, progress, diagnostics, primary `outputs`, and port-level `values`. Component inner steps have separate entries and the instance has a summary. Failed steps cause dependent steps to be skipped while unrelated branches finish. Provisional output and optional downstream previews are separate from settled values; preview failures retract the provisional view rather than settling a result. [Flow.h](../include/smartflow/Flow.h), [runner.cpp](../src/runner.cpp)
+The report contains run phase, per-step status and timing, progress, diagnostics, primary `outputs`, and port-level `values`. The component report code summarizes inner step statuses and maps settled values and provisional outputs onto each instance's exposed ports. The scheduler skips consumers of failed steps while unrelated branches finish. A preview failure retracts the provisional view. [Flow.h](../include/smartflow/Flow.h), [runner.cpp](../src/runner.cpp), [runner_report.cpp](../src/runner_report.cpp)
 
 ### Native and Python operations
 
@@ -150,7 +150,7 @@ sequenceDiagram
     Note over Editor,Disk: Later startup reads recovery and retains invalid data when possible
 ```
 
-The editor validates the new document before replacing retained state. Committed changes update the project and, if configured, recovery. A stale revision prevents a recovery overwrite. Explicit save provides a way to keep a stale window's work elsewhere. [editor.cpp](../src/editor.cpp), [workspace.cpp](../src/workspace.cpp)
+The editor validates the new document before replacing retained state. Committed changes update the project and, if configured, recovery. A stale revision prevents a recovery overwrite. Explicit save provides a way to keep a stale window's work elsewhere. [editor_document.cpp](../src/editor_document.cpp), [editor_files.cpp](../src/editor_files.cpp)
 
 ### Validate and run
 
@@ -171,9 +171,9 @@ sequenceDiagram
     Coord-->>UI: Finished report
 ```
 
-In sequential mode the coordinator itself invokes each step; the separate operation threads shown are used in parallel mode. Ready steps only start when their dependencies have settled and the budget and policy permit them. UI signals are delivered on the UI thread through queued callbacks. Changes invalidate the displayed run and request cancellation; a subsequent job waits for the old job to finish. Live updates debounce changes by 80 ms. [editor.cpp](../src/editor.cpp), [runner.cpp](../src/runner.cpp)
+In sequential mode the coordinator itself invokes each step. Parallel mode uses the separate operation threads shown above. Ready steps start when their dependencies have settled and policy and budget permit them. The editor delivers signals on the UI thread through queued callbacks. Changes invalidate the displayed run and request cancellation. A subsequent job waits for the old job to finish. Live updates debounce changes by 80 ms. [editor_execution.cpp](../src/editor_execution.cpp), [runner.cpp](../src/runner.cpp)
 
-Progress advances in increments of at least one percent. Intermediate publications and lightweight preview functions can update inspection while producers run, but downstream final invocations use settled inputs. Cancellation of native code depends on its cooperation; the editor's destructor waits for jobs to finish. [runner.cpp](../src/runner.cpp), [editor.cpp](../src/editor.cpp)
+Progress advances in increments of at least one percent. Intermediate publications and lightweight preview functions can update inspection while producers run. Downstream final invocations use settled inputs. Native code must cooperate with cancellation. The editor destructor waits for jobs to finish. [runner.cpp](../src/runner.cpp), [editor.cpp](../src/editor.cpp), [editor_execution.cpp](../src/editor_execution.cpp)
 
 ### Python step
 
@@ -258,22 +258,26 @@ These are source-supported design properties and limitations, not independent pe
 | Installed native desktop journey | [tests/desktop.py](../tests/desktop.py) and the historical Windows observations in [VERIFICATION](VERIFICATION.md). |
 | External host and packaging | [examples/qt-host](../examples/qt-host/main.cpp), [examples/python_host.py](../examples/python_host.py), and the install checks in [INTEGRATION](INTEGRATION.md). |
 
-The verification report records previous Release builds, CTest runs, installed Python and external Qt host checks, and native observations on specific Windows environments. It also notes checks that were not repeated and that clean-machine and other-platform compatibility were not established. Offscreen tests do not alone prove native desktop usability. No application tests were run for this documentation-only analysis; historical results are not a new test run. The reference's optional overlapping streaming-consumer scheduler is outside this implementation. [VERIFICATION](VERIFICATION.md)
+The verification report records Windows Release builds, CTest runs, installed Python and external Qt host checks, and native observations. The refactor record lists its own checks and results. The reference's optional overlapping streaming-consumer scheduler is outside this implementation. [VERIFICATION](VERIFICATION.md), [architecture refactor record](agents/architecture-refactor.md)
 
 ## 9. Architecture navigation guide
 
 | Subsystem | Starting points |
 | --- | --- |
 | Build, targets and installation | [CMakeLists.txt](../CMakeLists.txt), [README](../README.md) |
-| Public model and execution API | [Flow.h](../include/smartflow/Flow.h), [document.cpp](../src/document.cpp), [runner.cpp](../src/runner.cpp) |
+| Public model and execution API | [Flow.h](../include/smartflow/Flow.h) |
+| Graph, workspace and project documents | [document.cpp](../src/document.cpp), [project.cpp](../src/project.cpp) |
 | Components | [component.cpp](../src/component.cpp), [component example](../examples/component.project.json) |
-| Editor state and lifecycle | [Editor.h](../include/smartflow/Editor.h), [editor_state.h](../src/editor_state.h), [editor.cpp](../src/editor.cpp) |
-| Canvas, panels, inspector and recovery | [canvas.cpp](../src/canvas.cpp), [workspace.cpp](../src/workspace.cpp), [inspection.cpp](../src/inspection.cpp) |
+| Validation, scheduling and component reports | [validation.cpp](../src/validation.cpp), [runner.cpp](../src/runner.cpp), [runner_report.cpp](../src/runner_report.cpp) |
+| Editor façade, retained edits and run lifecycle | [editor.cpp](../src/editor.cpp), [editor_document.cpp](../src/editor_document.cpp), [editor_execution.cpp](../src/editor_execution.cpp) |
+| Editor component commands and file handling | [editor_components.cpp](../src/editor_components.cpp), [editor_files.cpp](../src/editor_files.cpp) |
+| Canvas, shell, component menus and Use panel | [canvas.cpp](../src/canvas.cpp), [workspace.cpp](../src/workspace.cpp), [workspace_components.cpp](../src/workspace_components.cpp), [workspace_use.cpp](../src/workspace_use.cpp) |
+| Inspector and timeline | [inspection.cpp](../src/inspection.cpp) |
 | Python bridge and SDK | [python_operation.cpp](../src/python_operation.cpp), [worker.py](../python/smartflow/worker.py), [SDK](../python/smartflow/__init__.py), [CLI](../app/cli.cpp) |
 | Demo and integration | [app/main.cpp](../app/main.cpp), [app/demo.cpp](../app/demo.cpp), [host integration](INTEGRATION.md) |
 | Tests and history | [tests](../tests), [VERIFICATION](VERIFICATION.md), [PROVENANCE](PROVENANCE.md) |
 
-Suggested reading order: start with [README](../README.md) and the numeric graph example; read [Flow.h](../include/smartflow/Flow.h) and [INTEGRATION](INTEGRATION.md) for the public contracts; follow `validate` and `execute` in [runner.cpp](../src/runner.cpp); then trace editor state and the Python bridge as needed. Use the tests for concrete edge cases.
+Start with the README and the numeric graph example, then read the Flow header and integration guide for the public contracts. Follow `validate` and `execute` to trace a run. [README](../README.md), [number.graph.json](../examples/number.graph.json), [Flow.h](../include/smartflow/Flow.h), [INTEGRATION](INTEGRATION.md), [validation.cpp](../src/validation.cpp), [runner.cpp](../src/runner.cpp)
 
 ### Open questions
 

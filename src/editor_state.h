@@ -1,9 +1,29 @@
 #pragma once
 #include <smartflow/Editor.h>
-#include "canvas.h"
-#include <QtWidgets>
-#include <QFutureWatcher>
+#include <QPointF>
+#include <QPointer>
+
+QT_BEGIN_NAMESPACE
+class QAction;
+class QActionGroup;
+class QCheckBox;
+class QComboBox;
+class QDialog;
+template <typename T> class QFutureWatcher;
+class QHBoxLayout;
+class QLabel;
+class QMenu;
+class QPushButton;
+class QScrollArea;
+class QSpinBox;
+class QTimer;
+class QTreeWidget;
+class QVBoxLayout;
+QT_END_NAMESPACE
+
 namespace smartflow {
+class Canvas;
+
 // A free place for count cards in a row: the wanted point, moved down until nothing is in the way.
 QPointF freeSpot(const Object& positions, QPointF wanted, int count = 1);
 // An ID made from a title: lowercase, with a dash for every character an ID cannot hold.
@@ -92,6 +112,9 @@ struct Editor::State {
     State(Editor*, EditorOptions);
     ~State();
     void build();
+    void buildHeader(QVBoxLayout* root);
+    void buildRunSettings(QHBoxLayout* header);
+    void buildDock(QVBoxLayout* root);
     void buildGraph();
     void buildGantt();
     void buildComponents();
@@ -130,11 +153,16 @@ struct Editor::State {
     bool refuse(QString); // reports why a change was not made; returns false
     void invalidate();
     void begin(bool automatic = false); // an automatic run stays silent when the graph is invalid
+    void cancelRun();
+    void stopRuns();
+    static ExecutionOptions boundedExecution(ExecutionOptions);
     void setExecution(ExecutionOptions);
     void setLive(bool);
     void syncScheduling();
+    void setupLiveTimer();
     void scheduleLive();
     void runLive();
+    QString restoreFiles();
     void store();
     void open(bool any);
     void save(bool workspace);

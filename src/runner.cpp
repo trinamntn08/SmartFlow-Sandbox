@@ -1,6 +1,7 @@
-#include "internal.h"
+#include "runner_report.h"
 #include <QCryptographicHash>
 #include <QElapsedTimer>
+#include <QHash>
 #include <QJsonDocument>
 #include <QSet>
 #include <QThread>
@@ -9,163 +10,18 @@
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 namespace smartflow {
+using detail::partialPorts;
+
 static QString nodeId(Object e) { return e["node"].toString(); }
 static QString port(Object e) { return e["port"].toString(); }
-static QString label(Object r) { return r["id"].toString() + "@" + QString::number(r["version"].toInt()); }
-Object outputsOf(const Object& contract) {
-    auto ports = contract["outputs"].toObject(), single = contract["output"].toObject();
-    if (single["port"].isString())
-        ports[single["port"].toString()] = single["schema"];
-    return ports;
-}
 // The port whose value a run lists under outputs: the single declaration, or the first port by name.
 static QString primaryOutput(const Object& contract) {
     auto single = contract["output"].toObject()["port"];
     return single.isString() ? single.toString() : outputsOf(contract).keys().value(0);
-}
-QString wireIssue(const Object& graph, const Registry& reg, Object from, Object to) {
-    const auto src = contractOf(reg, findNode(graph, nodeId(from)));
-    const auto dst = contractOf(reg, findNode(graph, nodeId(to)));
-    auto output = outputsOf(src).value(port(from));
-    auto input = dst["inputs"].toObject().value(port(to));
-    if (!input.isString() || output != input)
-        return QString("%1.%2 is incompatible with %3.%4. Choose matching port types.")
-            .arg(nodeId(from), port(from), nodeId(to), port(to));
-    QStringList pending{nodeId(to)};
-    QSet<QString> seen;
-    while (!pending.isEmpty()) {
-        auto id = pending.takeLast();
-        if (id == nodeId(from))
-            return "This connection would form a cycle through " + id + ".";
-        if (seen.contains(id))
-            continue;
-        seen.insert(id);
-        for (auto v : graph["edges"].toArray()) {
-            auto e = v.toObject();
-            if (nodeId(e["from"].toObject()) == id)
-                pending.append(nodeId(e["to"].toObject()));
-        }
-    }
-    return {};
-}
-// The issues of one level: the graph itself, or the body of a component, whose exposed inputs are open.
-static QStringList levelIssues(const Object& g, const Registry& reg, const QSet<QString>& open,
-                               const QString& scope) {
-    QStringList errors;
-    QSet<QString> ids, connected;
-    for (auto v : g["edges"].toArray()) {
-        auto e = v.toObject(), to = e["to"].toObject();
-        QString dest = nodeId(to) + "/" + port(to);
-        if (connected.contains(dest))
-            errors << "Multiple connections into " + scope + dest;
-        connected.insert(dest);
-        auto error = wireIssue(g, reg, e["from"].toObject(), to);
-        if (!error.isEmpty())
-            errors << scope + error;
-    }
-    for (auto v : g["nodes"].toArray()) {
-        const auto n = v.toObject(), contract = n["contract"].toObject(), alg = n["algorithm"].toObject();
-        auto id = n["id"].toString();
-        if (ids.contains(id))
-            errors << "Duplicate node ID " + scope + id;
-        ids.insert(id);
-        if (isInstance(n)) {
-            const auto component = n["component"].toObject();
-            auto issue = componentIssue(component);
-            if (!issue.isEmpty()) {
-                errors.prepend(scope + id + ": " + issue);
-                continue;
-            }
-            if (contract["version"] != 1) {
-                errors.prepend(scope + id + ": missing contract " + label(contract));
-                continue;
-            }
-            if (alg["id"] != component["id"] || alg["version"] != component["version"]) {
-                errors.prepend(scope + id + ": component algorithm does not match its embedded definition.");
-                continue;
-            }
-            for (QString section : {"inputs", "outputs", "controls"})
-                for (auto v : component[section].toArray()) {
-                    const auto e = v.toObject();
-                    const auto inner = findNode(component["graph"].toObject(), e["node"].toString());
-                    const auto descriptor = section == "controls" ? algorithmOf(reg, inner) : contractOf(reg, inner);
-                    if (descriptor.isEmpty())
-                        continue; // the body check reports the missing registration
-                    const auto fields = section == "controls" ? descriptor["parameters"].toObject()
-                                        : section == "inputs" ? descriptor["inputs"].toObject()
-                                                              : outputsOf(descriptor);
-                    const auto member = section == "controls" ? "param" : "port";
-                    if (!fields.contains(e[member].toString()))
-                        errors << scope + id + ": component " + section + " " + e["id"].toString() +
-                                      " refers to missing " + e["node"].toString() + "." + e[member].toString() + ".";
-                }
-        } else {
-            auto* s = reg.step(contract);
-            auto* a = reg.algorithm(s, alg);
-            if (!s) {
-                errors.prepend(scope + id + ": missing contract " + label(contract));
-                continue;
-            }
-            if (!a || !a->invoke) {
-                errors.prepend(scope + id + ": missing algorithm " + label(alg));
-                continue;
-            }
-        }
-        const auto descriptor = contractOf(reg, n);
-        for (auto name : descriptor["inputs"].toObject().keys())
-            if (!connected.contains(id + "/" + name) && !open.contains(id + "/" + name) &&
-                !descriptor["optional"].toArray().contains(name))
-                errors << scope + id + ": connect input " + name + ".";
-        const auto fields = algorithmOf(reg, n)["parameters"].toObject(), params = n["params"].toObject();
-        for (auto name : fields.keys()) {
-            auto f = fields[name].toObject();
-            auto d = f["default"];
-            QJsonValue value = params.contains(name) ? params.value(name) : QJsonValue(d);
-            if (value.type() != d.type() ||
-                (value.isDouble() && ((f.contains("min") && value.toDouble() < f["min"].toDouble()) ||
-                                      (f.contains("max") && value.toDouble() > f["max"].toDouble()))))
-                errors << scope + id + ": invalid " + name + ".";
-        }
-    }
-    return errors;
-}
-// An instance counts as one node of its graph, so a connection may not loop through it. Its body is
-// checked like a graph of its own, and the steps of all instances share the run with the graph's own.
-QStringList validate(const Object& g, const Registry& reg) {
-    auto issue = structureIssue(g);
-    if (!issue.isEmpty())
-        return {issue};
-    auto errors = levelIssues(g, reg, {}, {});
-    int steps = 0;
-    for (auto v : g["nodes"].toArray()) {
-        const auto n = v.toObject(), c = n["component"].toObject();
-        if (!isInstance(n) || !componentIssue(c).isEmpty()) {
-            ++steps;
-            continue;
-        }
-        QSet<QString> open;
-        for (auto input : c["inputs"].toArray())
-            open.insert(nodeId(input.toObject()) + "/" + port(input.toObject()));
-        auto body = c["graph"].toObject();
-        auto bodyNodes = body["nodes"].toArray();
-        for (int i = 0; i < bodyNodes.size(); ++i) {
-            auto inner = bodyNodes[i].toObject();
-            inner["params"] = detail::controlled(c, inner, n["params"].toObject());
-            bodyNodes[i] = inner;
-        }
-        body["nodes"] = bodyNodes;
-        steps += bodyNodes.size();
-        errors += levelIssues(body, reg, open, n["id"].toString() + " / ");
-    }
-    for (auto v : flattened(g)["issues"].toArray())
-        errors << v.toString();
-    if (steps > 1024)
-        errors << QString("The graph runs %1 steps; at most 1024 are supported.").arg(steps);
-    errors.removeDuplicates();
-    return errors;
 }
 namespace {
 struct Slot {
@@ -208,17 +64,14 @@ static Object split(const Object& contract, const QJsonValue& value) {
     }
     return ports;
 }
-// A provisional value as {port:value}, holding the declared ports it provides.
-static Object partialPorts(const Object& contract, const QJsonValue& value) {
-    auto declared = outputsOf(contract);
-    if (!contract["outputs"].isObject())
-        return declared.isEmpty() ? Object{} : Object{{declared.begin().key(), value}};
-    Object ports;
-    for (auto name : declared.keys())
-        if (value.toObject().contains(name))
-            ports[name] = value.toObject().value(name);
-    return ports;
+static Object effectiveParams(const Object& algorithm, const Object& node) {
+    auto params = defaults(algorithm);
+    const auto saved = node["params"].toObject();
+    for (auto key : saved.keys())
+        params[key] = saved.value(key);
+    return params;
 }
+
 // The calling thread coordinates the run: it alone changes reports, values and the cache and calls the
 // observer. Sequential mode invokes each operation inline. Parallel mode starts one thread per running
 // step; those threads only post events back.
@@ -236,114 +89,19 @@ Object execute(const Object& g, const Registry& reg, const Object& ctx, const st
     const auto steps = flat["graph"].toObject(), scopes = flat["scopes"].toObject();
     auto nodes = steps["nodes"].toArray();
     int completed = 0;
-    struct Group {
-        QString id;
-        QStringList steps, nodes;
-        QList<QStringList> outputs; // {output ID, step, port}
-    };
-    QList<Group> groups;
-    for (auto v : g["nodes"].toArray()) {
-        const auto n = v.toObject(), c = n["component"].toObject();
-        if (scopes.isEmpty() || !isInstance(n))
-            continue;
-        Group group{n["id"].toString(), {}, {}, {}};
-        QHash<QString, QString> stepOf;
-        for (auto i = scopes.begin(); i != scopes.end(); ++i)
-            if (i.value().toObject()["instance"] == group.id)
-                stepOf[i.value().toObject()["node"].toString()] = i.key();
-        for (auto inner : c["graph"].toObject()["nodes"].toArray()) {
-            group.nodes << inner.toObject()["id"].toString();
-            group.steps << stepOf.value(group.nodes.last());
-        }
-        for (auto out : c["outputs"].toArray())
-            group.outputs << QStringList{out.toObject()["id"].toString(), stepOf.value(nodeId(out.toObject())),
-                                         port(out.toObject())};
-        groups << group;
-    }
+    const detail::ComponentReports componentReports(g, steps, scopes, reg);
     auto named = [&](const QString& step) {
         const auto scope = scopes[step].toObject();
         return scope.isEmpty() ? step : scope["instance"].toString() + " / " + scope["node"].toString();
     };
-    // An instance's entry sums up its steps. Its values are the exposed outputs settled so far.
-    auto summarize = [&](Object& allReports, Object& allOutputs, Object& allValues) {
-        for (auto& group : groups) {
-            int settled = 0, reused = 0, open = 0;
-            bool failed = false, running = false, cancelled = false, skipped = false, ready = false;
-            double fraction = 0, readyMs = -1, startedMs = -1, finishedMs = -1;
-            QStringList reasons;
-            for (int i = 0; i < group.steps.size(); ++i) {
-                const auto r = reports[group.steps[i]].toObject();
-                auto status = r["status"].toString();
-                failed |= status == "failed";
-                running |= status == "running";
-                cancelled |= status == "cancelled";
-                skipped |= status == "skipped";
-                ready |= status == "ready";
-                settled += status == "complete" || status == "reused";
-                reused += status == "reused";
-                open += status == "waiting" || status == "ready" || status == "running";
-                fraction += r["fraction"].toDouble();
-                if (status == "failed")
-                    reasons << group.nodes[i] + ": " + r["reason"].toString();
-                if (r["readyMs"].isDouble())
-                    readyMs = readyMs < 0 ? r["readyMs"].toDouble() : qMin(readyMs, r["readyMs"].toDouble());
-                if (r["startedMs"].isDouble())
-                    startedMs = startedMs < 0 ? r["startedMs"].toDouble() : qMin(startedMs, r["startedMs"].toDouble());
-                finishedMs = qMax(finishedMs, r["finishedMs"].toDouble(-1));
-            }
-            const bool all = settled == group.steps.size();
-            Object r{{"status", failed      ? "failed"
-                                : running   ? "running"
-                                : cancelled ? "cancelled"
-                                : skipped   ? "skipped"
-                                : all       ? (reused == settled ? "reused" : "complete")
-                                : settled   ? "running"
-                                : ready     ? "ready"
-                                            : "waiting"},
-                     {"fraction", fraction / group.steps.size()}};
-            if (readyMs >= 0)
-                r["readyMs"] = readyMs;
-            if (startedMs >= 0)
-                r["startedMs"] = startedMs;
-            if (finishedMs >= 0 && !open)
-                r["finishedMs"] = finishedMs;
-            if (!reasons.isEmpty())
-                r["reason"] = reasons.join(" ");
-            else if (skipped && !running && !cancelled)
-                r["reason"] = "Upstream step failed.";
-            Object ports, previews;
-            for (auto& out : group.outputs) {
-                const auto produced = values[out[1]].toObject();
-                if (produced.contains(out[2]))
-                    ports[out[0]] = produced[out[2]];
-                const auto inner = reports[out[1]].toObject();
-                if (inner.contains("preview")) {
-                    const auto partial = partialPorts(contractOf(reg, findNode(steps, out[1])), inner["preview"]);
-                    if (partial.contains(out[2]))
-                        previews[out[0]] = partial[out[2]];
-                }
-            }
-            if (!previews.isEmpty())
-                r["preview"] = previews;
-            if (!group.outputs.isEmpty()) {
-                if (ports.contains(group.outputs[0][0]))
-                    allOutputs[group.id] = ports[group.outputs[0][0]];
-            } else if (all)
-                allOutputs[group.id] = QJsonValue();
-            if (all || !ports.isEmpty())
-                allValues[group.id] = ports;
-            allReports[group.id] = r;
-        }
-    };
     auto snapshot = [&] {
-        Object allReports = reports, allOutputs = outputs, allValues = values;
-        summarize(allReports, allOutputs, allValues);
+        const auto entries = componentReports.snapshot(reports, outputs, values);
         return Object{{"id", runId},
                       {"graph", g},
                       {"phase", phase},
-                      {"nodes", allReports},
-                      {"outputs", allOutputs},
-                      {"values", allValues},
+                      {"nodes", entries.nodes},
+                      {"outputs", entries.outputs},
+                      {"values", entries.values},
                       {"completed", completed},
                       {"total", nodes.size()},
                       {"elapsedMs", now()},
@@ -457,10 +215,7 @@ Object execute(const Object& g, const Registry& reg, const Object& ctx, const st
                 auto r = report(s);
                 QJsonValue view(QJsonValue::Undefined);
                 if (ready) {
-                    Object params = defaults(s.impl->descriptor);
-                    auto saved = s.node.value("params").toObject();
-                    for (auto k : saved.keys())
-                        params[k] = saved.value(k);
+                    auto params = effectiveParams(s.impl->descriptor, s.node);
                     try {
                         view = s.impl->preview(
                             {inputs, params, ctx, [&] { return stop.load(); }, [](QJsonValue) {}});
@@ -632,10 +387,7 @@ Object execute(const Object& g, const Registry& reg, const Object& ctx, const st
                 i = -1; // a settled step may have readied an earlier one
                 continue;
             }
-            Object params = defaults(s.impl->descriptor);
-            auto saved = s.node["params"].toObject();
-            for (auto k : saved.keys())
-                params[k] = saved[k];
+            auto params = effectiveParams(s.impl->descriptor, s.node);
             s.state = Slot::Running;
             ++running;
             reserved += s.demand;

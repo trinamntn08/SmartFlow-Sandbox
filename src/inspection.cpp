@@ -1,4 +1,19 @@
 #include "editor_state.h"
+#include "canvas.h"
+#include <QCheckBox>
+#include <QComboBox>
+#include <QHeaderView>
+#include <QHBoxLayout>
+#include <QJsonDocument>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPainter>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QSignalBlocker>
+#include <QStyledItemDelegate>
+#include <QTreeWidget>
+#include <QVBoxLayout>
 namespace smartflow {
 static QString display(QJsonValue v) {
     if (v.isUndefined())

@@ -18,6 +18,8 @@ Omit `--verify` to interact with the host. A deployed host must provide a matchi
 
 In your project, call `find_package(SmartFlow CONFIG REQUIRED)` and link to `SmartFlow::Editor`. For headless use, link to `SmartFlow::Flow` and call `validate` and `execute`.
 
+Hosts use the installed `smartflow/Editor.h`, `smartflow/Flow.h` and `smartflow/Python.h` headers. The Editor target contains the Qt Widgets shell, document edits, recovery and background run coordination. The Flow target contains project and graph operations, registry-aware validation, scheduling and Python transport. See the architecture guide for the source layout. [Source navigation](ARCHITECTURE.md#9-architecture-navigation-guide)
+
 The compact editor header groups graph switching, workflows and components under **Graph**. Scheduling, thread count and live updates are in **Run settings**; their public API and cancellation behavior are unchanged. The standalone app embeds its own window/executable icon. Embedded hosts may call `QApplication::setWindowIcon` before constructing the editor to use their icon in the header; otherwise the editor keeps its drawn mark.
 
 | Public API | Responsibility |
