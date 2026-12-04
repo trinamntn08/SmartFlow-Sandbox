@@ -8,7 +8,7 @@ namespace smartflow
 using detail::controlled;
 using detail::fail;
 using detail::identifier;
-static const QString instanceContract = "smartflow.component";
+static const QString instanceContract{"smartflow.component"};
 
 static QString target(const Object& entryObject, const char* member)
 {
@@ -38,8 +38,8 @@ QString componentIssue(const Object& definition)
     if (definition["componentVersion"] != 1 || !identifier(definition["id"]) || definition["version"].toInteger() < 1 ||
         definition["title"].toString().trimmed().isEmpty())
         return "Expected a version-1 component with a valid ID, version and title.";
-    auto body = definition["graph"].toObject();
-    auto issue = structureIssue(body);
+    auto body{definition["graph"].toObject()};
+    auto issue{structureIssue(body)};
     if (!issue.isEmpty())
         return issue;
     QSet<QString> nodes;
@@ -57,14 +57,14 @@ QString componentIssue(const Object& definition)
         if ((definition.contains(section) && !definition[section].isArray()) ||
             definition[section].toArray().size() > 256)
             return "Invalid component interface.";
-        auto member = section == "controls" ? "param" : "port";
+        auto member{section == "controls" ? "param" : "port"};
         QSet<QString> ids;
         QSet<QString> targets;
         for (auto itemValue : definition[section].toArray())
         {
-            auto entryObject = itemValue.toObject();
-            auto id = text(entryObject["id"]);
-            auto where = target(entryObject, member);
+            auto entryObject{itemValue.toObject()};
+            auto id{text(entryObject["id"])};
+            auto where{target(entryObject, member)};
             bool named{section == "controls" ? !text(entryObject[member]).isEmpty() : identifier(entryObject[member])};
             if (!identifier(entryObject["id"]))
                 return QString("The %1 name \"%2\" is not valid. Use letters, digits, '.', '_' or '-', "
@@ -98,34 +98,34 @@ Object contractOf(const Registry& registry, const Object& node)
 {
     if (!isInstance(node))
     {
-        auto* step = registry.step(node["contract"].toObject());
+        auto* step{registry.step(node["contract"].toObject())};
         return step ? step->descriptor : Object{};
     }
-    auto definition = node["component"].toObject();
+    auto definition{node["component"].toObject()};
     if (!componentIssue(definition).isEmpty())
         return {};
-    auto body = definition["graph"].toObject();
+    auto body{definition["graph"].toObject()};
     Object inputs;
     Object outputs;
     Array optional;
     // A port of an unavailable step keeps its place with a null schema, which matches nothing.
     for (auto itemValue : definition["inputs"].toArray())
     {
-        auto entryObject = itemValue.toObject();
-        auto inner = contractOf(registry, findNode(body, text(entryObject["node"])));
-        auto schema = inner["inputs"].toObject().value(text(entryObject["port"]));
+        auto entryObject{itemValue.toObject()};
+        auto inner{contractOf(registry, findNode(body, text(entryObject["node"])))};
+        auto schema{inner["inputs"].toObject().value(text(entryObject["port"]))};
         inputs[text(entryObject["id"])] = schema.isString() ? schema : QJsonValue();
         if (inner["optional"].toArray().contains(entryObject["port"]))
             optional.append(entryObject["id"]);
     }
     for (auto itemValue : definition["outputs"].toArray())
     {
-        auto entryObject = itemValue.toObject();
-        auto schema =
-            outputsOf(contractOf(registry, findNode(body, text(entryObject["node"])))).value(text(entryObject["port"]));
+        auto entryObject{itemValue.toObject()};
+        auto schema{outputsOf(contractOf(registry, findNode(body, text(entryObject["node"]))))
+                        .value(text(entryObject["port"]))};
         outputs[text(entryObject["id"])] = schema.isString() ? schema : QJsonValue();
     }
-    auto descriptor = ref(instanceContract);
+    auto descriptor{ref(instanceContract)};
     descriptor["title"] = definition["title"];
     descriptor["inputs"] = inputs;
     descriptor["outputs"] = outputs;
@@ -137,23 +137,23 @@ Object algorithmOf(const Registry& registry, const Object& node)
 {
     if (!isInstance(node))
     {
-        auto* implementation =
-            registry.algorithm(registry.step(node["contract"].toObject()), node["algorithm"].toObject());
+        auto* implementation{
+            registry.algorithm(registry.step(node["contract"].toObject()), node["algorithm"].toObject())};
         return implementation ? implementation->descriptor : Object{};
     }
-    auto definition = node["component"].toObject();
+    auto definition{node["component"].toObject()};
     if (!componentIssue(definition).isEmpty())
         return {};
     Object fields;
     for (auto itemValue : definition["controls"].toArray())
     {
-        auto entryObject = itemValue.toObject();
-        auto inner = findNode(definition["graph"].toObject(), text(entryObject["node"]));
-        auto all = algorithmOf(registry, inner)["parameters"].toObject();
+        auto entryObject{itemValue.toObject()};
+        auto inner{findNode(definition["graph"].toObject(), text(entryObject["node"]))};
+        auto all{algorithmOf(registry, inner)["parameters"].toObject()};
         if (!all.contains(text(entryObject["param"])))
             continue; // the step or its parameter is unavailable here
-        auto field = all[text(entryObject["param"])].toObject();
-        auto saved = inner["params"].toObject();
+        auto field{all[text(entryObject["param"])].toObject()};
+        auto saved{inner["params"].toObject()};
         if (saved.contains(text(entryObject["param"])) &&
             saved[text(entryObject["param"])].type() == field["default"].type())
             field["default"] = saved[text(entryObject["param"])];
@@ -161,7 +161,7 @@ Object algorithmOf(const Registry& registry, const Object& node)
             field["label"] = entryObject["id"];
         fields[text(entryObject["id"])] = field;
     }
-    auto descriptor = ref(text(definition["id"]), definition["version"].toInt());
+    auto descriptor{ref(text(definition["id"]), definition["version"].toInt())};
     descriptor["title"] = "Component";
     descriptor["parameters"] = fields;
     return descriptor;
@@ -169,10 +169,10 @@ Object algorithmOf(const Registry& registry, const Object& node)
 
 Object detail::controlled(const Object& component, const Object& inner, const Object& values)
 {
-    auto params = inner["params"].toObject();
+    auto params{inner["params"].toObject()};
     for (auto itemValue : component["controls"].toArray())
     {
-        auto entryObject = itemValue.toObject();
+        auto entryObject{itemValue.toObject()};
         if (entryObject["node"] == inner["id"] && values.contains(text(entryObject["id"])))
             params[text(entryObject["param"])] = values[text(entryObject["id"])];
     }
@@ -193,27 +193,27 @@ Object flattened(const Object& graph)
         used.insert(text(itemValue.toObject()["id"]));
     for (auto itemValue : graph["nodes"].toArray())
     {
-        const auto node = itemValue.toObject();
-        auto id = text(node["id"]);
+        const auto node{itemValue.toObject()};
+        auto id{text(node["id"])};
         if (!isInstance(node))
         {
             nodes.append(node);
             continue;
         }
-        auto definition = node["component"].toObject();
-        auto issue = componentIssue(definition);
+        auto definition{node["component"].toObject()};
+        auto issue{componentIssue(definition)};
         if (!issue.isEmpty() || definitions.contains(id))
         {
             issues << id + ": " + (issue.isEmpty() ? "Duplicate node ID." : issue);
             continue;
         }
         definitions[id] = definition;
-        auto body = definition["graph"].toObject();
+        auto body{definition["graph"].toObject()};
         for (auto bodyValue : body["nodes"].toArray())
         {
-            auto inner = bodyValue.toObject();
-            auto local = text(inner["id"]);
-            auto step = id + "." + local;
+            auto inner{bodyValue.toObject()};
+            auto local{text(inner["id"])};
+            auto step{id + "." + local};
             if (step.size() > 80)
                 step = "c." + QString::fromLatin1(
                                   QCryptographicHash::hash((id + "\n" + local).toUtf8(), QCryptographicHash::Sha256)
@@ -230,11 +230,11 @@ Object flattened(const Object& graph)
         }
         for (auto bodyValue : body["edges"].toArray())
         {
-            auto entryObject = bodyValue.toObject();
+            auto entryObject{bodyValue.toObject()};
             for (auto end : {"from", "to"})
             {
-                auto endpointObject = entryObject[end].toObject();
-                auto name = text(endpointObject["node"]);
+                auto endpointObject{entryObject[end].toObject()};
+                auto name{text(endpointObject["node"])};
                 endpointObject["node"] = scoped[id].value(name, id + "." + name);
                 entryObject[end] = endpointObject;
             }
@@ -242,31 +242,31 @@ Object flattened(const Object& graph)
         }
     }
     // Replace external component ports with the corresponding inner endpoints.
-    auto resolve = [&](Object end, const char* section, QString kind)
-    {
-        auto id = text(end["node"]);
-        if (!definitions.contains(id))
-            return end;
-        auto entryObject = entry(definitions.value(id).value(QLatin1String(section)), text(end["port"]));
-        if (entryObject.isEmpty())
-        {
-            issues << QString("%1 has no %2 %3.").arg(id, kind, text(end["port"]));
-            return Object{};
-        }
-        return endpoint(scoped[id].value(text(entryObject["node"])), text(entryObject["port"]));
-    };
+    auto resolve{[&](Object end, const char* section, QString kind)
+                 {
+                     auto id{text(end["node"])};
+                     if (!definitions.contains(id))
+                         return end;
+                     auto entryObject{entry(definitions.value(id).value(QLatin1String(section)), text(end["port"]))};
+                     if (entryObject.isEmpty())
+                     {
+                         issues << QString("%1 has no %2 %3.").arg(id, kind, text(end["port"]));
+                         return Object{};
+                     }
+                     return endpoint(scoped[id].value(text(entryObject["node"])), text(entryObject["port"]));
+                 }};
     for (auto itemValue : graph["edges"].toArray())
     {
-        auto entryObject = itemValue.toObject();
-        auto from = resolve(entryObject["from"].toObject(), "outputs", "output");
-        auto to = resolve(entryObject["to"].toObject(), "inputs", "input");
+        auto entryObject{itemValue.toObject()};
+        auto from{resolve(entryObject["from"].toObject(), "outputs", "output")};
+        auto to{resolve(entryObject["to"].toObject(), "inputs", "input")};
         if (from.isEmpty() || to.isEmpty())
             continue;
         entryObject["from"] = from;
         entryObject["to"] = to;
         edges.append(entryObject);
     }
-    Object flat = graph;
+    Object flat{graph};
     flat["nodes"] = nodes;
     flat["edges"] = edges;
     issues.removeDuplicates();
@@ -275,15 +275,15 @@ Object flattened(const Object& graph)
 
 Object componentCandidates(const Object& graph, const Registry& registry, QStringList chosen)
 {
-    QSet<QString> inside(chosen.begin(), chosen.end());
+    QSet<QString> inside{chosen.begin(), chosen.end()};
     QSet<QString> fedInside;
     QSet<QString> fedOutside;
     QSet<QString> usedOutside;
     QSet<QString> used;
     for (auto itemValue : graph["edges"].toArray())
     {
-        auto from = itemValue.toObject()["from"].toObject();
-        auto to = itemValue.toObject()["to"].toObject();
+        auto from{itemValue.toObject()["from"].toObject()};
+        auto to{itemValue.toObject()["to"].toObject()};
         bool source{inside.contains(text(from["node"]))};
         bool sink{inside.contains(text(to["node"]))};
         if (sink)
@@ -295,16 +295,16 @@ Object componentCandidates(const Object& graph, const Registry& registry, QStrin
                 usedOutside.insert(target(from, "port"));
         }
     }
-    QList<Array> rows(3); // inputs, outputs, controls
+    QList<Array> rows{QList<Array>(3)}; // inputs, outputs, controls
     for (auto itemValue : graph["nodes"].toArray())
     {
-        auto node = itemValue.toObject();
-        auto id = text(node["id"]);
+        auto node{itemValue.toObject()};
+        auto id{text(node["id"])};
         if (!inside.contains(id) || isInstance(node))
             continue;
-        auto descriptor = contractOf(registry, node);
-        auto inputs = descriptor["inputs"].toObject();
-        auto outputs = outputsOf(descriptor);
+        auto descriptor{contractOf(registry, node)};
+        auto inputs{descriptor["inputs"].toObject()};
+        auto outputs{outputsOf(descriptor)};
         for (auto port : inputs.keys())
             if (!fedInside.contains(id + "/" + port))
                 rows[0].append(Object{{"node", id},
@@ -321,22 +321,22 @@ Object componentCandidates(const Object& graph, const Registry& registry, QStrin
                                   {"required", required},
                                   {"exposed", required || !used.contains(id + "/" + port)}});
         }
-        auto names = algorithmOf(registry, node)["parameters"].toObject().keys();
+        auto names{algorithmOf(registry, node)["parameters"].toObject().keys()};
         names.sort();
         for (auto name : names)
             rows[2].append(Object{{"node", id}, {"param", name}, {"exposed", false}});
     }
     // A row is named after its port or parameter, with the node in front when that is not unique.
-    for (int section = 0; section < 3; ++section)
+    for (int section{0}; section < 3; ++section)
     {
-        auto member = section == 2 ? "param" : "port";
+        auto member{section == 2 ? "param" : "port"};
         QHash<QString, int> count;
         for (auto itemValue : rows[section])
             ++count[text(itemValue.toObject()[member])];
-        for (int i = 0; i < rows[section].size(); ++i)
+        for (int i{0}; i < rows[section].size(); ++i)
         {
-            auto row = rows[section][i].toObject();
-            auto name = text(row[member]);
+            auto row{rows[section][i].toObject()};
+            auto name{text(row[member])};
             row["id"] = (count[name] > 1 || !identifier(name) ? text(row["node"]) + "." + name : name).left(80);
             rows[section][i] = row;
         }
@@ -347,7 +347,7 @@ Object componentCandidates(const Object& graph, const Registry& registry, QStrin
 Object makeComponent(const Object& graph, const Registry& registry, QStringList chosen, QString id, QString title,
                      const Object& choice)
 {
-    QSet<QString> inside(chosen.begin(), chosen.end());
+    QSet<QString> inside{chosen.begin(), chosen.end()};
     Array nodes;
     Array edges;
     for (auto itemValue : graph["nodes"].toArray())
@@ -365,11 +365,11 @@ Object makeComponent(const Object& graph, const Registry& registry, QStringList 
     QSet<QString> open;
     for (QString section : {"inputs", "outputs", "controls"})
     {
-        auto member = section == "controls" ? "param" : "port";
+        auto member{section == "controls" ? "param" : "port"};
         Array list;
         for (auto itemValue : choice[section].toArray())
         {
-            auto row = itemValue.toObject();
+            auto row{itemValue.toObject()};
             if (row.contains("exposed") && !row["exposed"].toBool())
                 continue;
             list.append(Object{{"id", row["id"]}, {"node", row["node"]}, {member, row[member]}});
@@ -378,7 +378,7 @@ Object makeComponent(const Object& graph, const Registry& registry, QStringList 
         }
         definition[section] = list;
     }
-    auto issue = componentIssue(definition);
+    auto issue{componentIssue(definition)};
     if (!issue.isEmpty())
         fail(issue);
     // Every input a step needs is either wired inside the component or exposed.
@@ -386,7 +386,7 @@ Object makeComponent(const Object& graph, const Registry& registry, QStringList 
         open.insert(target(itemValue.toObject()["to"].toObject(), "port"));
     for (auto itemValue : nodes)
     {
-        auto descriptor = contractOf(registry, itemValue.toObject());
+        auto descriptor{contractOf(registry, itemValue.toObject())};
         for (auto port : descriptor["inputs"].toObject().keys())
             if (!open.contains(text(itemValue.toObject()["id"]) + "/" + port) &&
                 !descriptor["optional"].toArray().contains(port))
@@ -398,21 +398,21 @@ Object makeComponent(const Object& graph, const Registry& registry, QStringList 
 
 Object collapsed(const Object& graph, QStringList chosen, const Object& component, QString instanceId)
 {
-    QSet<QString> inside(chosen.begin(), chosen.end());
-    auto issue = componentIssue(component);
+    QSet<QString> inside{chosen.begin(), chosen.end()};
+    auto issue{componentIssue(component)};
     if (!issue.isEmpty())
         fail(issue);
     if (!identifier(instanceId) || (!findNode(graph, instanceId).isEmpty() && !inside.contains(instanceId)))
         fail("Choose an unused node ID for the component.");
-    auto exposed = [&](const Object& end, const char* section)
-    {
-        for (auto itemValue : component[section].toArray())
-            if (target(itemValue.toObject(), "port") == target(end, "port"))
-                return endpoint(instanceId, text(itemValue.toObject()["id"]));
-        fail(QString("%1.%2 is connected outside the component and has to be exposed.")
-                 .arg(text(end["node"]), text(end["port"])));
-        return Object{};
-    };
+    auto exposed{[&](const Object& end, const char* section)
+                 {
+                     for (auto itemValue : component[section].toArray())
+                         if (target(itemValue.toObject(), "port") == target(end, "port"))
+                             return endpoint(instanceId, text(itemValue.toObject()["id"]));
+                     fail(QString("%1.%2 is connected outside the component and has to be exposed.")
+                              .arg(text(end["node"]), text(end["port"])));
+                     return Object{};
+                 }};
     Array nodes;
     Array edges;
     bool placed{false};
@@ -428,9 +428,9 @@ Object collapsed(const Object& graph, QStringList chosen, const Object& componen
         fail("Choose the steps the component replaces.");
     for (auto itemValue : graph["edges"].toArray())
     {
-        auto entryObject = itemValue.toObject();
-        auto from = entryObject["from"].toObject();
-        auto to = entryObject["to"].toObject();
+        auto entryObject{itemValue.toObject()};
+        auto from{entryObject["from"].toObject()};
+        auto to{entryObject["to"].toObject()};
         bool source{inside.contains(text(from["node"]))};
         bool sink{inside.contains(text(to["node"]))};
         if (source && sink)
@@ -441,7 +441,7 @@ Object collapsed(const Object& graph, QStringList chosen, const Object& componen
             entryObject["to"] = exposed(to, "inputs");
         edges.append(entryObject);
     }
-    Object out = graph;
+    Object out{graph};
     out["nodes"] = nodes;
     out["edges"] = edges;
     return out;
@@ -449,8 +449,8 @@ Object collapsed(const Object& graph, QStringList chosen, const Object& componen
 
 Object expanded(const Object& graph, QString instanceId, Object* ids)
 {
-    auto instance = findNode(graph, instanceId);
-    auto definition = instance["component"].toObject();
+    auto instance{findNode(graph, instanceId)};
+    auto definition{instance["component"].toObject()};
     if (!isInstance(instance) || !componentIssue(definition).isEmpty())
         fail(instanceId + " is not a usable component.");
     QSet<QString> used;
@@ -461,10 +461,10 @@ Object expanded(const Object& graph, QString instanceId, Object* ids)
     Array body;
     for (auto itemValue : definition["graph"].toObject()["nodes"].toArray())
     {
-        auto inner = itemValue.toObject();
-        auto local = text(inner["id"]);
-        auto id = local;
-        for (int suffix = 2; used.contains(id); ++suffix)
+        auto inner{itemValue.toObject()};
+        auto local{text(inner["id"])};
+        auto id{local};
+        for (int suffix{2}; used.contains(id); ++suffix)
             id = local.left(76) + "-" + QString::number(suffix);
         used.insert(id);
         fresh[local] = id;
@@ -482,25 +482,25 @@ Object expanded(const Object& graph, QString instanceId, Object* ids)
             for (auto inner : body)
                 nodes.append(inner);
     }
-    auto moved = [&](const Object& end)
-    { return endpoint(fresh.value(text(end["node"])).toString(), text(end["port"])); };
+    auto moved{[&](const Object& end)
+               { return endpoint(fresh.value(text(end["node"])).toString(), text(end["port"])); }};
     for (auto itemValue : definition["graph"].toObject()["edges"].toArray())
     {
-        auto entryObject = itemValue.toObject();
+        auto entryObject{itemValue.toObject()};
         entryObject["from"] = moved(entryObject["from"].toObject());
         entryObject["to"] = moved(entryObject["to"].toObject());
         edges.append(entryObject);
     }
     for (auto itemValue : graph["edges"].toArray())
     {
-        auto entryObject = itemValue.toObject();
+        auto entryObject{itemValue.toObject()};
         bool kept{true};
         for (auto end : {"from", "to"})
         {
-            auto endpointObject = entryObject[end].toObject();
+            auto endpointObject{entryObject[end].toObject()};
             if (endpointObject["node"] != instanceId)
                 continue;
-            auto inner = entry(definition[end == QString("from") ? "outputs" : "inputs"], text(endpointObject["port"]));
+            auto inner{entry(definition[end == QString("from") ? "outputs" : "inputs"], text(endpointObject["port"]))};
             kept &= !inner.isEmpty();
             entryObject[end] = moved(inner);
         }
@@ -509,7 +509,7 @@ Object expanded(const Object& graph, QString instanceId, Object* ids)
     }
     if (ids)
         *ids = fresh;
-    Object out = graph;
+    Object out{graph};
     out["nodes"] = nodes;
     out["edges"] = edges;
     return out;

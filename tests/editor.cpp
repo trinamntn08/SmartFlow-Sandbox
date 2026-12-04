@@ -21,27 +21,27 @@ class EditorTests : public QObject
         EditorOptions o;
         o.autosaveFile = path;
         o.initialDocument = readFile(QString(FIXTURES) + "/../../examples/number.workspace.json");
-        auto def = [](QString id, QString title, Object inputs)
-        {
-            auto s = ref(id);
-            s["title"] = title;
-            s["inputs"] = inputs;
-            s["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
-            return s;
-        };
-        auto src = ref("constant");
+        auto def{[](QString id, QString title, Object inputs)
+                 {
+                     auto s{ref(id)};
+                     s["title"] = title;
+                     s["inputs"] = inputs;
+                     s["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
+                     return s;
+                 }};
+        auto src{ref("constant")};
         src["title"] = "Constant value";
         src["parameters"] = Object{{"value", Object{{"default", 7}}}};
         o.registry.add({def("number.source", "Number source", {}),
                         {{src, [](const Invocation& c) { return c.params.value("value"); }}}});
-        auto py = ref("multiply-python");
+        auto py{ref("multiply-python")};
         py["title"] = "Python";
         py["parameters"] = Object{{"factor", Object{{"default", 3}, {"label", "Factor"}}}};
         py["execution"] = Object{{"reentrant", true}};
-        auto cpp = py;
+        auto cpp{py};
         cpp["id"] = "multiply-native";
         cpp["title"] = "Native";
-        QString root = QString(FIXTURES) + "/../..";
+        QString root{QString(FIXTURES) + "/../.."};
         o.registry.add({def("number.scale", "Scale number", {{"number", "number@1"}}),
                         {{py, pythonOperation(PYTHON, root + "/python/smartflow/worker.py",
                                               root + "/tests/slow_step.py", "scale")},
@@ -105,7 +105,10 @@ class EditorTests : public QObject
         QTest::mouseRelease(c, Qt::LeftButton, {}, b);
     }
 
-    std::atomic_int active{0}, peak{0}, calls{0}, tallies{0};
+    std::atomic_int active{0};
+    std::atomic_int peak{0};
+    std::atomic_int calls{0};
+    std::atomic_int tallies{0};
     std::atomic_bool held{false};
 
     // opts() plus a step that fails, a step with two outputs, a source that counts its calls, a consumer
@@ -113,42 +116,43 @@ class EditorTests : public QObject
     // checking for cancellation, counting its calls and how many of them overlap.
     EditorOptions lab()
     {
-        auto o = opts();
-        auto step = [](QString id, QString title, Object inputs)
-        {
-            auto s = ref(id);
-            s["title"] = title;
-            s["inputs"] = inputs;
-            s["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
-            return s;
-        };
-        auto only = [](QString title, Object fields = {})
-        {
-            auto a = ref("only");
-            a["title"] = title;
-            a["parameters"] = fields;
-            a["execution"] = Object{{"reentrant", true}};
-            return a;
-        };
+        auto o{opts()};
+        auto step{[](QString id, QString title, Object inputs)
+                  {
+                      auto s{ref(id)};
+                      s["title"] = title;
+                      s["inputs"] = inputs;
+                      s["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
+                      return s;
+                  }};
+        auto only{[](QString title, Object fields = {})
+                  {
+                      auto a{ref("only")};
+                      a["title"] = title;
+                      a["parameters"] = fields;
+                      a["execution"] = Object{{"reentrant", true}};
+                      return a;
+                  }};
         o.registry.add({step("lab.flaky", "Failing number", {}), {{only("Throw"), [](const Invocation&) -> QJsonValue {
                                                                        throw std::runtime_error(
                                                                            "deliberate native failure");
                                                                    }}}});
-        auto split = step("lab.split", "Split number", {{"number", "number@1"}});
+        auto split{step("lab.split", "Split number", {{"number", "number@1"}})};
         split.remove("output");
         split["outputs"] = Object{{"low", "number@1"}, {"high", "number@1"}};
         o.registry.add({split,
                         {{only("Around"),
                           [](const Invocation& c) -> QJsonValue
                           {
-                              double x = c.inputs.value("number").toDouble();
+                              double x{c.inputs.value("number").toDouble()};
                               return Object{{"low", x - 1}, {"high", x + 1}};
                           }}}});
         o.registry.add({step("lab.hold", "Held number", {}),
                         {{only("Hold", {{"value", Object{{"default", 1}}}}),
                           [this](const Invocation& c) -> QJsonValue
                           {
-                              int now = ++active, seen = peak.load();
+                              int now{++active};
+                              int seen{peak.load()};
                               while (now > seen && !peak.compare_exchange_weak(seen, now))
                               {
                               }
@@ -222,7 +226,7 @@ class EditorTests : public QObject
     // Commits a parameter of the selected step through its inspector field.
     static void setParam(Editor& e, QString name, QString text)
     {
-        auto field = e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-" + name);
+        auto field{e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-" + name)};
         QVERIFY(field);
         field->setFocus();
         field->selectAll();
@@ -233,7 +237,7 @@ class EditorTests : public QObject
     static QStringList items(QComboBox* box)
     {
         QStringList texts;
-        for (int i = 0; i < box->count(); ++i)
+        for (int i{0}; i < box->count(); ++i)
             texts << box->itemText(i);
         return texts;
     }
@@ -257,11 +261,11 @@ class EditorTests : public QObject
     // Whether a pixel within two pixels of the point passes the test.
     static bool painted(QWidget* c, QPoint at, std::function<bool(QColor)> test)
     {
-        auto image = c->grab().toImage();
-        auto ratio = image.devicePixelRatio();
-        auto center = QPoint(qRound(at.x() * ratio), qRound(at.y() * ratio));
-        for (int y = -2; y <= 2; ++y)
-            for (int x = -2; x <= 2; ++x)
+        auto image{c->grab().toImage()};
+        auto ratio{image.devicePixelRatio()};
+        auto center{QPoint(qRound(at.x() * ratio), qRound(at.y() * ratio))};
+        for (int y{-2}; y <= 2; ++y)
+            for (int x{-2}; x <= 2; ++x)
                 if (test(image.pixelColor(center + QPoint(x, y))))
                     return true;
         return false;
@@ -269,8 +273,8 @@ class EditorTests : public QObject
 
     static void wheel(QWidget* c, QPoint pt)
     {
-        QWheelEvent event(pt, c->mapToGlobal(pt), QPoint(), QPoint(0, -120), Qt::NoButton, {}, Qt::NoScrollPhase,
-                          false);
+        QWheelEvent event{pt, c->mapToGlobal(pt), QPoint(), QPoint(0, -120), Qt::NoButton,
+                          {}, Qt::NoScrollPhase,  false};
         QApplication::sendEvent(c, &event);
     }
 
@@ -309,8 +313,8 @@ class EditorTests : public QObject
 
     static QLineEdit* useField(Editor& e, QString name)
     {
-        auto controls = e.findChild<QWidget*>("useControls");
-        auto fields = controls->findChild<QWidget*>("useFields", Qt::FindDirectChildrenOnly);
+        auto controls{e.findChild<QWidget*>("useControls")};
+        auto fields{controls->findChild<QWidget*>("useFields", Qt::FindDirectChildrenOnly)};
         return fields ? fields->findChild<QLineEdit*>("use-" + name) : nullptr;
     }
 
@@ -346,14 +350,14 @@ class EditorTests : public QObject
 
     static void chooseGraph(Editor& e, QString id)
     {
-        auto action = entry(e.findChild<QMenu*>("graphChoices"), id);
+        auto action{entry(e.findChild<QMenu*>("graphChoices"), id)};
         QVERIFY(action && action->isCheckable());
         action->trigger();
     }
 
     static void openSettings(Editor& e)
     {
-        auto button = e.findChild<QPushButton*>("runSettingsButton");
+        auto button{e.findChild<QPushButton*>("runSettingsButton")};
         QVERIFY(button && button->isVisible());
         if (!e.findChild<QWidget*>("runSettingsPanel")->isVisible())
             QTest::mouseClick(button, Qt::LeftButton);
@@ -379,7 +383,7 @@ class EditorTests : public QObject
     static QStringList checkedSteps(QListWidget* list)
     {
         QStringList ids;
-        for (int i = 0; i < list->count(); ++i)
+        for (int i{0}; i < list->count(); ++i)
             if (list->item(i)->checkState() == Qt::Checked)
                 ids << list->item(i)->data(Qt::UserRole).toString();
         return ids;
@@ -391,13 +395,13 @@ class EditorTests : public QObject
         QTimer::singleShot(80,
                            [path]
                            {
-                               auto dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                               auto dialog{qobject_cast<QFileDialog*>(QApplication::activeModalWidget())};
                                if (!dialog)
                                {
                                    QFAIL("Expected file chooser");
                                    return;
                                }
-                               auto field = dialog->findChild<QLineEdit*>("fileNameEdit");
+                               auto field{dialog->findChild<QLineEdit*>("fileNameEdit")};
                                QVERIFY(field);
                                dialog->setDirectory(QFileInfo(path).absolutePath());
                                field->setText(QFileInfo(path).fileName());
@@ -410,7 +414,7 @@ class EditorTests : public QObject
         QTimer::singleShot(80,
                            [choice]
                            {
-                               auto box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                               auto box{qobject_cast<QMessageBox*>(QApplication::activeModalWidget())};
                                if (!box)
                                {
                                    QFAIL("Expected a confirmation");
@@ -425,7 +429,7 @@ class EditorTests : public QObject
         QTimer::singleShot(80,
                            [text, accept]
                            {
-                               auto dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                               auto dialog{qobject_cast<QInputDialog*>(QApplication::activeModalWidget())};
                                if (!dialog)
                                {
                                    QFAIL("Expected a text prompt");
@@ -448,48 +452,49 @@ class EditorTests : public QObject
 
     void fileAndWorkflowMenus()
     {
-        auto o = opts(tmp.filePath("fresh/profile.json"));
-        Editor e(o);
+        auto o{opts(tmp.filePath("fresh/profile.json"))};
+        Editor e{o};
         show(e);
-        auto action = [&](QString label) -> QAction*
-        {
-            for (auto m : e.findChildren<QMenu*>())
-                for (auto a : m->actions())
-                    if (a->text() == label)
-                        return a;
-            return nullptr;
-        };
-        auto choose = [](const QString& path, const QString& suggested = {})
-        {
-            QTimer::singleShot(80,
-                               [path, suggested]
-                               {
-                                   auto dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
-                                   if (!dialog)
-                                   {
-                                       QFAIL("Expected file chooser");
-                                       return;
-                                   }
-                                   auto field = dialog->findChild<QLineEdit*>("fileNameEdit");
-                                   QVERIFY(field);
-                                   if (!suggested.isEmpty())
-                                       QCOMPARE(field->text(), suggested);
-                                   dialog->setDirectory(QFileInfo(path).absolutePath());
-                                   field->setText(QFileInfo(path).fileName());
-                                   QTimer::singleShot(0, dialog, [dialog] { static_cast<QDialog*>(dialog)->accept(); });
-                               });
-        };
-        auto original = e.graph();
-        auto imported = original;
-        auto nodes = imported["nodes"].toArray();
-        auto source = nodes[0].toObject();
+        auto action{[&](QString label) -> QAction*
+                    {
+                        for (auto m : e.findChildren<QMenu*>())
+                            for (auto a : m->actions())
+                                if (a->text() == label)
+                                    return a;
+                        return nullptr;
+                    }};
+        auto choose{[](const QString& path, const QString& suggested = {})
+                    {
+                        QTimer::singleShot(
+                            80,
+                            [path, suggested]
+                            {
+                                auto dialog{qobject_cast<QFileDialog*>(QApplication::activeModalWidget())};
+                                if (!dialog)
+                                {
+                                    QFAIL("Expected file chooser");
+                                    return;
+                                }
+                                auto field{dialog->findChild<QLineEdit*>("fileNameEdit")};
+                                QVERIFY(field);
+                                if (!suggested.isEmpty())
+                                    QCOMPARE(field->text(), suggested);
+                                dialog->setDirectory(QFileInfo(path).absolutePath());
+                                field->setText(QFileInfo(path).fileName());
+                                QTimer::singleShot(0, dialog, [dialog] { static_cast<QDialog*>(dialog)->accept(); });
+                            });
+                    }};
+        auto original{e.graph()};
+        auto imported{original};
+        auto nodes{imported["nodes"].toArray()};
+        auto source{nodes[0].toObject()};
         source["params"] = Object{{"value", 11}};
         nodes[0] = source;
         imported["nodes"] = nodes;
-        QString input = tmp.filePath("Eleven.json");
+        QString input{tmp.filePath("Eleven.json")};
         writeFile(input, imported);
         choose(input);
-        auto import = action("Import graph JSON…");
+        auto import{action("Import graph JSON…")};
         QVERIFY(import);
         import->trigger();
         QCOMPARE(e.graph(), imported);
@@ -498,14 +503,15 @@ class EditorTests : public QObject
         QCOMPARE(e.graph(), original);
         e.redo();
         QCOMPARE(e.graph(), imported);
-        auto graphPath = tmp.filePath("exported.json");
+        auto graphPath{tmp.filePath("exported.json")};
         choose(graphPath);
         action("Export graph JSON…")->trigger();
         QCOMPARE(readFile(graphPath), imported);
-        auto ws = tmp.filePath("saved.workspace.json");
+        auto ws{tmp.filePath("saved.workspace.json")};
         QVERIFY(!action("Save workspace…") && !action("Open workspace…"));
-        auto exportWorkspace = action("Export workspace JSON (v1)…"), open = action("Open…"),
-             saveProject = action("Save project…");
+        auto exportWorkspace{action("Export workspace JSON (v1)…")};
+        auto open{action("Open…")};
+        auto saveProject{action("Save project…")};
         QVERIFY(exportWorkspace && open && saveProject && action("Export diagnostics…"));
         choose(ws, "number-scale.workspace.json");
         exportWorkspace->trigger();
@@ -517,10 +523,10 @@ class EditorTests : public QObject
         e.undo();
         QCOMPARE(e.graph(), original);
         // A saved project reopens as it was and starts a new history.
-        auto projectPath = tmp.filePath("saved.project.json");
+        auto projectPath{tmp.filePath("saved.project.json")};
         choose(projectPath, "number-scale.project.json");
         saveProject->trigger();
-        auto saved = e.project();
+        auto saved{e.project()};
         QCOMPARE(readFile(projectPath), saved);
         QCOMPARE(saved["projectVersion"].toInt(), 1);
         e.redo();
@@ -539,7 +545,7 @@ class EditorTests : public QObject
         e.undo();
         QCOMPARE(e.graph(), original);
         // An unreadable choice leaves the project as it was.
-        auto broken = tmp.filePath("broken.json");
+        auto broken{tmp.filePath("broken.json")};
         writeFile(broken, Object{{"projectVersion", 1}, {"id", "broken"}, {"graphs", Array{}}});
         choose(broken);
         open->trigger();
@@ -547,8 +553,8 @@ class EditorTests : public QObject
         QVERIFY(banner(e).contains("1–64 graphs"));
         // Importing a graph whose ID another graph of the project uses changes nothing, the library included.
         QVERIFY(e.loadDocument(twoGraphs(original)));
-        auto pair = e.project();
-        auto taken = tmp.filePath("Taken.json");
+        auto pair{e.project()};
+        auto taken{tmp.filePath("Taken.json")};
         writeFile(taken, sourceGraph("second", 9));
         choose(taken);
         action("Import graph JSON…")->trigger();
@@ -556,9 +562,9 @@ class EditorTests : public QObject
         QVERIFY(banner(e).contains("already has a graph"));
         QVERIFY(!action("Taken"));
         QVERIFY(e.loadDocument(saved));
-        Editor reopened(o);
+        Editor reopened{o};
         show(reopened);
-        bool named = false;
+        bool named{false};
         for (auto m : reopened.findChildren<QMenu*>())
             for (auto a : m->actions())
                 named |= a->text() == "Eleven";
@@ -567,19 +573,19 @@ class EditorTests : public QObject
 
     void contextInsertDragDeleteUndo()
     {
-        Editor e(opts());
+        Editor e{opts()};
         show(e);
-        auto c = canvas(e);
-        QPoint click(280, 185);
+        auto c{canvas(e)};
+        QPoint click{280, 185};
         QTest::keyClick(c, Qt::Key_Left);
         wheel(c, click);
-        auto view = e.workspace()["viewport"].toObject();
-        auto z = view["scale"].toDouble();
-        QContextMenuEvent menuEvent(QContextMenuEvent::Mouse, click, c->mapToGlobal(click));
+        auto view{e.workspace()["viewport"].toObject()};
+        auto z{view["scale"].toDouble()};
+        QContextMenuEvent menuEvent{QContextMenuEvent::Mouse, click, c->mapToGlobal(click)};
         QTimer::singleShot(20,
                            []
                            {
-                               auto m = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                               auto m{qobject_cast<QMenu*>(QApplication::activePopupWidget())};
                                if (m)
                                {
                                    QTest::keyClick(m, Qt::Key_Down);
@@ -588,16 +594,16 @@ class EditorTests : public QObject
                            });
         QApplication::sendEvent(c, &menuEvent);
         QCOMPARE(e.graph()["nodes"].toArray().size(), 3);
-        auto id = e.workspace()["selection"].toString();
-        auto pos = e.workspace()["positions"].toObject()[id].toObject();
+        auto id{e.workspace()["selection"].toString()};
+        auto pos{e.workspace()["positions"].toObject()[id].toObject()};
         QVERIFY(qAbs(pos["x"].toDouble() - (click.x() - view["x"].toDouble()) / z) < .001);
         QVERIFY(qAbs(pos["y"].toDouble() - (click.y() - view["y"].toDouble()) / z) < .001);
-        auto point = [&](double x, double y)
-        { return QPoint(qRound(x * z + view["x"].toDouble()), qRound(y * z + view["y"].toDouble())); };
+        auto point{[&](double x, double y)
+                   { return QPoint(qRound(x * z + view["x"].toDouble()), qRound(y * z + view["y"].toDouble())); }};
         // Drag the original connected source and check both its stable edge and position.
-        auto edges = e.graph()["edges"].toArray();
+        auto edges{e.graph()["edges"].toArray()};
         drag(c, point(45, 34), point(105, 74));
-        auto before = e.workspace();
+        auto before{e.workspace()};
         QCOMPARE(before["selection"].toString(), "source");
         QCOMPARE(e.graph()["edges"].toArray(), edges);
         QVERIFY(before["positions"].toObject()["source"].toObject()["x"].toDouble() > 70);
@@ -615,25 +621,25 @@ class EditorTests : public QObject
 
     void wireTracksNodeDuringDrag()
     {
-        Editor e(opts());
+        Editor e{opts()};
         show(e);
-        auto c = canvas(e);
+        auto c{canvas(e)};
         // The cubic is symmetric at t=0.5. Moving one endpoint down 60 screen pixels
         // moves its midpoint down 30 pixels, including during the uncommitted drag.
-        auto hasWire = [&](QPoint midpoint)
-        {
-            auto image = c->grab().toImage();
-            auto ratio = image.devicePixelRatio();
-            auto center = QPoint(qRound(midpoint.x() * ratio), qRound(midpoint.y() * ratio));
-            for (int y = -2; y <= 2; ++y)
-                for (int x = -2; x <= 2; ++x)
-                {
-                    auto color = image.pixelColor(center + QPoint(x, y));
-                    if (color.red() > 75 && color.green() - color.red() > 24)
-                        return true;
-                }
-            return false;
-        };
+        auto hasWire{[&](QPoint midpoint)
+                     {
+                         auto image{c->grab().toImage()};
+                         auto ratio{image.devicePixelRatio()};
+                         auto center{QPoint(qRound(midpoint.x() * ratio), qRound(midpoint.y() * ratio))};
+                         for (int y{-2}; y <= 2; ++y)
+                             for (int x{-2}; x <= 2; ++x)
+                             {
+                                 auto color{image.pixelColor(center + QPoint(x, y))};
+                                 if (color.red() > 75 && color.green() - color.red() > 24)
+                                     return true;
+                             }
+                         return false;
+                     }};
         QVERIFY(hasWire({176, 71}));
         QTest::mousePress(c, Qt::LeftButton, {}, QPoint(40, 38));
         QTest::mouseMove(c, {40, 98});
@@ -647,41 +653,41 @@ class EditorTests : public QObject
 
     void wireAndInspector()
     {
-        Editor e(opts());
+        Editor e{opts()};
         show(e);
-        auto c = canvas(e);
-        auto initial = e.graph();
-        auto wires = initial["edges"];
+        auto c{canvas(e)};
+        auto initial{e.graph()};
+        auto wires{initial["edges"]};
         // Existing connected input -> its own input from the scale output would form a cycle.
         QTest::mouseClick(c, Qt::LeftButton, {}, QPoint(331, 71));
         QTest::mouseClick(c, Qt::LeftButton, {}, QPoint(191, 71));
         QCOMPARE(e.graph()["edges"], wires);
         QVERIFY(e.findChild<QLabel*>("banner")->text().contains("cycle"));
-        auto combo = [&](QString label)
-        {
-            for (auto box : e.findChildren<QComboBox*>())
-                if (box->isVisible() && box->accessibleName() == label)
-                    return box;
-            return static_cast<QComboBox*>(nullptr);
-        };
-        auto algorithm = combo("Algorithm");
+        auto combo{[&](QString label)
+                   {
+                       for (auto box : e.findChildren<QComboBox*>())
+                           if (box->isVisible() && box->accessibleName() == label)
+                               return box;
+                       return static_cast<QComboBox*>(nullptr);
+                   }};
+        auto algorithm{combo("Algorithm")};
         QVERIFY(algorithm);
         algorithm->setCurrentIndex(1);
         emit algorithm->activated(1);
         QCOMPARE(findNode(e.graph(), "scale")["algorithm"].toObject()["id"].toString(), "multiply-native");
         QCOMPARE(e.graph()["edges"], wires);
-        auto field = e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-factor");
+        auto field{e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-factor")};
         QVERIFY(field);
         field->setFocus();
         field->selectAll();
         QTest::keyClicks(field, "nope");
         QTest::keyClick(field, Qt::Key_Return);
         QCOMPARE(findNode(e.graph(), "scale")["params"].toObject()["factor"].toInt(), 3);
-        bool hasError = false;
+        bool hasError{false};
         for (auto l : e.findChildren<QLabel*>())
             hasError |= l->isVisible() && l->text() == "Enter a number.";
         QVERIFY(hasError);
-        auto input = combo("number input");
+        auto input{combo("number input")};
         QVERIFY(input);
         input->setCurrentIndex(0);
         emit input->activated(0);
@@ -692,17 +698,17 @@ class EditorTests : public QObject
 
     void dragConnectedInputToDisconnect()
     {
-        auto o = opts();
-        auto firstEdge = wire("source", "number", "a");
-        auto savedInput = firstEdge["to"].toObject();
+        auto o{opts()};
+        auto firstEdge{wire("source", "number", "a")};
+        auto savedInput{firstEdge["to"].toObject()};
         savedInput["future"] = "retained endpoint data";
         firstEdge["to"] = savedInput;
-        const auto otherEdge = wire("source", "number", "b");
-        const auto graph =
+        const auto otherEdge{wire("source", "number", "b")};
+        const auto graph{
             graphOf("fan-out",
                     {node("source", "number.source", "constant"), node("a", "number.scale", "multiply-native"),
                      node("b", "number.scale", "multiply-native"), node("spare", "number.scale", "multiply-native")},
-                    {firstEdge, otherEdge});
+                    {firstEdge, otherEdge})};
         o.initialDocument = {{"workspaceVersion", 1},
                              {"graph", graph},
                              {"positions", Object{{"source", Object{{"x", 20}, {"y", 20}}},
@@ -710,12 +716,15 @@ class EditorTests : public QObject
                                                   {"b", Object{{"x", 260}, {"y", 145}}},
                                                   {"spare", Object{{"x", 260}, {"y", 270}}}}},
                              {"viewport", Object{{"x", 0}, {"y", 0}, {"scale", 1}}}};
-        Editor e(o);
+        Editor e{o};
         show(e);
-        auto c = canvas(e);
-        QSignalSpy changes(&e, &Editor::documentChanged);
-        const QPoint source(208, 79), input(260, 79), spare(260, 329), empty(130, 170);
-        const auto initialPositions = e.workspace()["positions"].toObject();
+        auto c{canvas(e)};
+        QSignalSpy changes{&e, &Editor::documentChanged};
+        const QPoint source{208, 79};
+        const QPoint input{260, 79};
+        const QPoint spare{260, 329};
+        const QPoint empty{130, 170};
+        const auto initialPositions{e.workspace()["positions"].toObject()};
 
         QTest::mouseClick(c, Qt::LeftButton, {}, input);
         drag(c, input, input + QPoint(18, 0)); // Still on the original input.
@@ -727,7 +736,7 @@ class EditorTests : public QObject
         QCOMPARE(e.graph(), graph); // Including the original edge order.
         QCOMPARE(changes.size(), 0);
 
-        auto disconnected = graph;
+        auto disconnected{graph};
         disconnected["edges"] = Array{otherEdge};
         drag(c, input, empty);
         QCOMPARE(e.graph(), disconnected);
@@ -740,7 +749,7 @@ class EditorTests : public QObject
         e.undo();
         QCOMPARE(e.graph(), graph);
 
-        auto rewired = graph;
+        auto rewired{graph};
         rewired["edges"] = Array{otherEdge, wire("source", "number", "spare")};
         drag(c, input, spare);
         QCOMPARE(e.graph(), rewired);
@@ -748,13 +757,13 @@ class EditorTests : public QObject
 
     void restoreAndAutosave()
     {
-        auto file = profile();
+        auto file{profile()};
         Object saved;
         {
-            Editor e(opts(file));
+            Editor e{opts(file)};
             show(e);
-            auto c = canvas(e);
-            QSignalSpy changes(&e, &Editor::documentChanged);
+            auto c{canvas(e)};
+            QSignalSpy changes{&e, &Editor::documentChanged};
             QTest::mousePress(c, Qt::LeftButton, {}, QPoint(60, 175));
             QTest::mouseMove(c, {140, 215});
             wheel(c, {140, 215});
@@ -764,7 +773,7 @@ class EditorTests : public QObject
             QCOMPARE(changes.size(), 0);
             drag(c, {60, 175}, {140, 215});
             QCOMPARE(changes.size(), 1);
-            for (int i = 0; i < 3; i++)
+            for (int i{0}; i < 3; i++)
                 wheel(c, {250, 140});
             QCOMPARE(qRound(e.workspace()["viewport"].toObject()["scale"].toDouble() * 100), 53);
             for (auto w : e.findChildren<QWidget*>())
@@ -777,7 +786,7 @@ class EditorTests : public QObject
             for (auto box : e.findChildren<QComboBox*>())
                 if (box->accessibleName() == "Viewer display")
                 {
-                    auto i = box->findData("inspector");
+                    auto i{box->findData("inspector")};
                     box->setCurrentIndex(i);
                     emit box->activated(i);
                     break;
@@ -787,21 +796,21 @@ class EditorTests : public QObject
             QCOMPARE(saved["row"].toInt(), 60);
             QCOMPARE(saved["panels"].toArray()[1].toString(), "inspector");
         }
-        Editor first(opts(file));
+        Editor first{opts(file)};
         show(first);
         QCOMPARE(first.workspace(), saved);
-        Editor newer(opts(file));
+        Editor newer{opts(file)};
         show(newer);
         QTest::keyClick(canvas(newer), Qt::Key_Left);
-        auto latest = newer.workspace();
+        auto latest{newer.workspace()};
         QTest::keyClick(canvas(first), Qt::Key_Right);
         QCOMPARE(workspaceOf(readProject(readFile(file), false)), latest);
         QVERIFY(banner(first).contains("Save project"));
-        QFile corrupt(file);
+        QFile corrupt{file};
         QVERIFY(corrupt.open(QIODevice::WriteOnly));
         corrupt.write("{");
         corrupt.close();
-        Editor recovered(opts(file));
+        Editor recovered{opts(file)};
         show(recovered);
         QVERIFY(recovered.findChild<QLabel*>("banner")->text().contains("restore"));
         QTest::keyClick(canvas(recovered), Qt::Key_Left);
@@ -809,7 +818,7 @@ class EditorTests : public QObject
         // A readable file this build rejects is kept beside the recovery file before an edit replaces it.
         Object future{{"projectVersion", 2}, {"autosaveRevision", "later"}};
         writeFile(file, future);
-        Editor rejected(opts(file));
+        Editor rejected{opts(file)};
         show(rejected);
         QVERIFY(banner(rejected).contains("restore") && banner(rejected).contains(".unreadable"));
         QTest::keyClick(canvas(rejected), Qt::Key_Left);
@@ -819,9 +828,9 @@ class EditorTests : public QObject
 
     void projectGraphsAndMenu()
     {
-        Editor e(opts());
+        Editor e{opts()};
         show(e);
-        auto graphMenu = e.findChild<QPushButton*>("graphButton");
+        auto graphMenu{e.findChild<QPushButton*>("graphButton")};
         QVERIFY(graphMenu);
         QCOMPARE(graphMenu->accessibleName(), "Graph");
         QVERIFY(graphMenu->focusPolicy() & Qt::TabFocus);
@@ -829,10 +838,10 @@ class EditorTests : public QObject
         QCOMPARE(listedGraphs(e).size(), 1);
         QCOMPARE(graphIds(e.project()), QStringList{"number-scale"});
         QCOMPARE(workspaceOf(e.project()), e.workspace());
-        QSignalSpy projects(&e, &Editor::projectChanged);
-        QSignalSpy documents(&e, &Editor::documentChanged);
-        QSignalSpy selections(&e, &Editor::selectionChanged);
-        auto first = e.graph();
+        QSignalSpy projects{&e, &Editor::projectChanged};
+        QSignalSpy documents{&e, &Editor::documentChanged};
+        QSignalSpy selections{&e, &Editor::selectionChanged};
+        auto first{e.graph()};
         QVERIFY(e.loadDocument(twoGraphs(first)));
         QCOMPARE(projects.size(), 1);
         QCOMPARE(projects.last()[0].toJsonObject(), e.project());
@@ -843,7 +852,7 @@ class EditorTests : public QObject
         QCOMPARE(listedGraphs(e).size(), 2);
         QCOMPARE(checkedGraph(e), "number-scale");
         // Run the Python graph and leave it: its result must not arrive in the other graph.
-        QSignalSpy done(&e, &Editor::finished);
+        QSignalSpy done{&e, &Editor::finished};
         e.setInputContext({{"delay", .3}});
         e.start();
         documents.clear();
@@ -869,7 +878,7 @@ class EditorTests : public QObject
         QCOMPARE(checkedGraph(e), "number-scale");
         QCOMPARE(e.graph(), first);
         // The current graph and an unknown graph change nothing.
-        auto before = e.project();
+        auto before{e.project()};
         projects.clear();
         documents.clear();
         QVERIFY(e.setActiveGraph("number-scale"));
@@ -891,28 +900,29 @@ class EditorTests : public QObject
 
     void undoStaysWithItsGraph()
     {
-        Editor e(opts());
+        Editor e{opts()};
         show(e);
-        auto first = e.graph();
-        auto undo = button(e, "Undo"), redo = button(e, "Redo");
+        auto first{e.graph()};
+        auto undo{button(e, "Undo")};
+        auto redo{button(e, "Redo")};
         QVERIFY(undo && redo);
         QVERIFY(e.loadDocument(sourceGraph("number-scale", 1)));
         QVERIFY(undo->isEnabled());
         QVERIFY(e.loadDocument(twoGraphs(first)));
         QVERIFY(!undo->isEnabled()); // A loaded project starts a new history.
         QCOMPARE(e.workspace()["selection"].toString(), "scale");
-        auto before = e.workspace();
+        auto before{e.workspace()};
         QTest::keyClick(canvas(e), Qt::Key_Delete);
-        auto edited = e.graph();
+        auto edited{e.graph()};
         QCOMPARE(edited["nodes"].toArray().size(), 1);
         QVERIFY(undo->isEnabled());
         QVERIFY(e.setActiveGraph("second"));
-        auto second = e.graph();
+        auto second{e.graph()};
         QVERIFY(!undo->isEnabled() && !redo->isEnabled());
         e.undo();
         QCOMPARE(e.graph(), second);
         QCOMPARE(workspaceOf(e.project(), "number-scale")["graph"].toObject(), edited);
-        auto changed = sourceGraph("second", 9);
+        auto changed{sourceGraph("second", 9)};
         QVERIFY(e.loadDocument(changed));
         QVERIFY(e.setActiveGraph("number-scale"));
         QVERIFY(undo->isEnabled() && !redo->isEnabled());
@@ -924,7 +934,7 @@ class EditorTests : public QObject
         e.redo();
         QCOMPARE(e.graph(), edited);
         // A replacement with another ID keeps the slot, its place in the project and its history.
-        auto renamed = first;
+        auto renamed{first};
         renamed["id"] = "renamed";
         QVERIFY(e.loadDocument(renamed));
         QCOMPARE(graphIds(e.project()), QStringList({"renamed", "second"}));
@@ -943,15 +953,16 @@ class EditorTests : public QObject
 
     void projectRecovery()
     {
-        auto file = profile();
+        auto file{profile()};
         Object saved;
         {
-            Editor e(opts(file));
+            Editor e{opts(file)};
             show(e);
-            auto p = twoGraphs(e.graph());
+            auto p{twoGraphs(e.graph())};
             p["components"] = Array{Object{{"id", "later"}, {"kind", "subgraph"}}};
             p["extension"] = Object{{"keep", true}};
-            auto state = p["workspace"].toObject(), views = state["graphs"].toObject();
+            auto state{p["workspace"].toObject()};
+            auto views{state["graphs"].toObject()};
             views["second"] = Object{{"selection", "source"}, {"note", "kept"}};
             state["graphs"] = views;
             state["later"] = 3;
@@ -968,20 +979,20 @@ class EditorTests : public QObject
             state = saved["workspace"].toObject();
             QCOMPARE(state["later"].toInt(), 3);
             QCOMPARE(state["graphs"].toObject()["second"].toObject()["note"].toString(), "kept");
-            auto disk = readFile(file);
+            auto disk{readFile(file)};
             QVERIFY(!disk["autosaveRevision"].toString().isEmpty());
             QVERIFY(disk["autosaveRevision"].toString() != "foreign");
             disk.remove("autosaveRevision");
             QCOMPARE(disk, saved);
         }
-        Editor reopened(opts(file));
+        Editor reopened{opts(file)};
         show(reopened);
         QVERIFY(banner(reopened).isEmpty());
         QCOMPARE(reopened.project(), saved);
         QCOMPARE(graphIds(reopened.project()), QStringList({"number-scale", "second"}));
         QCOMPARE(reopened.graph(), sourceGraph("second", 9));
         QCOMPARE(reopened.workspace(), workspaceOf(saved, "second"));
-        auto graphMenu = reopened.findChild<QPushButton*>("graphButton");
+        auto graphMenu{reopened.findChild<QPushButton*>("graphButton")};
         QVERIFY(graphMenu->isVisible());
         QCOMPARE(checkedGraph(reopened), "second");
         QVERIFY(reopened.setActiveGraph("number-scale"));
@@ -991,12 +1002,12 @@ class EditorTests : public QObject
 
     void legacyAutosaveMigrates()
     {
-        auto file = profile();
-        auto legacy = readFile(QString(FIXTURES) + "/reference-edited.json");
-        auto expected = readWorkspace(legacy, false);
+        auto file{profile()};
+        auto legacy{readFile(QString(FIXTURES) + "/reference-edited.json")};
+        auto expected{readWorkspace(legacy, false)};
         legacy["autosaveRevision"] = "legacy";
         writeFile(file, legacy);
-        Editor e(opts(file));
+        Editor e{opts(file)};
         show(e);
         QVERIFY(!banner(e).contains("restore"));
         QCOMPARE(e.workspace(), expected);
@@ -1004,13 +1015,13 @@ class EditorTests : public QObject
         QVERIFY(!e.project().contains("autosaveRevision"));
         QTest::keyClick(canvas(e), Qt::Key_Left);
         QVERIFY(!banner(e).contains("Another window"));
-        auto disk = readFile(file);
+        auto disk{readFile(file)};
         QCOMPARE(disk["projectVersion"].toInt(), 1);
         QVERIFY(!disk.contains("workspaceVersion"));
         QVERIFY(disk["autosaveRevision"].toString() != "legacy");
         QCOMPARE(workspaceOf(readProject(disk, false)), e.workspace());
-        auto moved = expected;
-        auto view = moved["viewport"].toObject();
+        auto moved{expected};
+        auto view{moved["viewport"].toObject()};
         view["x"] = view["x"].toDouble() + 45;
         moved["viewport"] = view;
         QCOMPARE(e.workspace(), moved);
@@ -1018,26 +1029,26 @@ class EditorTests : public QObject
 
     void graphIdCollisionIsRejected()
     {
-        auto o = opts(profile());
-        auto taken = sourceGraph("second", 9);
+        auto o{opts(profile())};
+        auto taken{sourceGraph("second", 9)};
         o.presets.insert("Taken", taken);
-        Editor e(o);
+        Editor e{o};
         show(e);
-        auto first = e.graph();
+        auto first{e.graph()};
         QVERIFY(e.loadDocument(twoGraphs(first)));
-        auto preset = [&]() -> QAction*
-        {
-            for (auto m : e.findChildren<QMenu*>())
-                for (auto a : m->actions())
-                    if (a->text() == "Taken")
-                        return a;
-            return nullptr;
-        };
-        auto before = e.project();
-        auto disk = readFile(o.autosaveFile);
-        QSignalSpy projects(&e, &Editor::projectChanged);
-        QSignalSpy documents(&e, &Editor::documentChanged);
-        QSignalSpy diagnostics(&e, &Editor::diagnostic);
+        auto preset{[&]() -> QAction*
+                    {
+                        for (auto m : e.findChildren<QMenu*>())
+                            for (auto a : m->actions())
+                                if (a->text() == "Taken")
+                                    return a;
+                        return nullptr;
+                    }};
+        auto before{e.project()};
+        auto disk{readFile(o.autosaveFile)};
+        QSignalSpy projects{&e, &Editor::projectChanged};
+        QSignalSpy documents{&e, &Editor::documentChanged};
+        QSignalSpy diagnostics{&e, &Editor::diagnostic};
         QVERIFY(!e.loadDocument(taken));
         QVERIFY(banner(e).contains("already has a graph with the ID second"));
         QVERIFY(e.findChild<QLabel*>("banner")->isVisible());
@@ -1060,7 +1071,7 @@ class EditorTests : public QObject
         QCOMPARE(e.graph(), taken);
         QCOMPARE(graphIds(e.project()), QStringList({"number-scale", "second"}));
         // Undo cannot bring back an ID that another graph took in the meantime.
-        auto renamed = taken;
+        auto renamed{taken};
         renamed["id"] = "renamed";
         QVERIFY(e.loadDocument(renamed));
         QVERIFY(e.setActiveGraph("number-scale"));
@@ -1075,23 +1086,23 @@ class EditorTests : public QObject
 
     void referenceRoundTrip()
     {
-        Editor e(opts());
+        Editor e{opts()};
         show(e);
-        auto original = e.workspace();
-        auto w = readFile(QString(FIXTURES) + "/reference-edited.json");
+        auto original{e.workspace()};
+        auto w{readFile(QString(FIXTURES) + "/reference-edited.json")};
         QVERIFY(e.loadDocument(w));
         QCOMPARE(e.workspace(), w);
-        QSignalSpy diagnostics(&e, &Editor::diagnostic);
+        QSignalSpy diagnostics{&e, &Editor::diagnostic};
         e.start();
         QVERIFY(diagnostics.size() > 0);
         QVERIFY(diagnostics.last()[0].toString().contains("missing contract"));
         QTest::keyClick(canvas(e), Qt::Key_Left);
-        auto expected = w;
-        auto v = w["viewport"].toObject();
+        auto expected{w};
+        auto v{w["viewport"].toObject()};
         v["x"] = v["x"].toDouble() + 45;
         expected["viewport"] = v;
         QCOMPARE(e.workspace(), expected);
-        auto output = qEnvironmentVariable("SMARTFLOW_ROUNDTRIP_FILE", tmp.filePath("roundtrip.json"));
+        auto output{qEnvironmentVariable("SMARTFLOW_ROUNDTRIP_FILE", tmp.filePath("roundtrip.json"))};
         writeFile(output, e.workspace());
         QCOMPARE(readWorkspace(readFile(output)), expected);
         e.undo();
@@ -1102,15 +1113,15 @@ class EditorTests : public QObject
 
     void mixedRunCancelError()
     {
-        Editor e(opts());
+        Editor e{opts()};
         show(e);
-        QSignalSpy done(&e, &Editor::finished);
-        int heartbeats = 0;
+        QSignalSpy done{&e, &Editor::finished};
+        int heartbeats{0};
         QTimer timer;
         timer.setInterval(5);
         connect(&timer, &QTimer::timeout, &e, [&] { ++heartbeats; });
         timer.start();
-        bool partial = false;
+        bool partial{false};
         connect(&e, &Editor::progress, &e,
                 [&](Object snap)
                 { partial |= snap.value("nodes").toObject().value("scale").toObject().value("preview") == 7; });
@@ -1128,11 +1139,12 @@ class EditorTests : public QObject
         QVERIFY(partial);
         QTest::qWait(380);
         QCOMPARE(done.size(), 2);
-        auto tree = e.findChild<QTreeWidget*>("ganttRows");
+        auto tree{e.findChild<QTreeWidget*>("ganttRows")};
         QVERIFY(tree->topLevelItemCount() == 2);
-        auto tools = e.findChild<QWidget*>("timelineTools");
+        auto tools{e.findChild<QWidget*>("timelineTools")};
         QVERIFY(tools);
-        QPushButton *zoomIn = nullptr, *fit = nullptr;
+        QPushButton* zoomIn{nullptr};
+        QPushButton* fit{nullptr};
         for (auto button : tools->findChildren<QPushButton*>())
         {
             if (button->text() == "+")
@@ -1141,7 +1153,7 @@ class EditorTests : public QObject
                 fit = button;
         }
         QVERIFY(zoomIn && fit);
-        const auto initialWidth = tree->columnWidth(2);
+        const auto initialWidth{tree->columnWidth(2)};
         zoomIn->click();
         QCOMPARE(tree->columnWidth(2), initialWidth * 2);
         QCOMPARE(tree->topLevelItemCount(), 2);
@@ -1152,10 +1164,10 @@ class EditorTests : public QObject
         e.setInputContext({{"fail", true}});
         e.start();
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 3, 5000);
-        auto reason = e.lastRun()["nodes"].toObject()["scale"].toObject()["reason"].toString();
+        auto reason{e.lastRun()["nodes"].toObject()["scale"].toObject()["reason"].toString()};
         QVERIFY(reason.contains("deliberate test error"));
         QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(tree->topLevelItem(1)).center());
-        bool visible = false;
+        bool visible{false};
         for (auto l : e.findChildren<QLabel*>())
             visible |= l->isVisible() && l->text().contains("deliberate test error");
         QVERIFY(visible);
@@ -1163,20 +1175,20 @@ class EditorTests : public QObject
 
     void compactHeaderMenusAndSettings()
     {
-        auto o = lab();
-        const QString longId = "graph-" + QString(74, 'x');
+        auto o{lab()};
+        const QString longId{"graph-" + QString(74, 'x')};
         o.initialDocument = twoGraphs(sourceGraph(longId, 7));
         o.presets.insert("Nine", sourceGraph("preset", 9));
-        Editor e(o);
+        Editor e{o};
         show(e);
-        auto header = e.findChild<QWidget*>("editorHeader");
-        auto graph = e.findChild<QPushButton*>("graphButton");
-        auto settings = e.findChild<QPushButton*>("runSettingsButton");
-        auto popup = e.findChild<QWidget*>("runSettingsPanel");
-        auto run = e.findChild<QPushButton*>("run");
-        auto mode = e.findChild<QComboBox*>("executionMode");
-        auto threads = e.findChild<QSpinBox*>("threadCount");
-        auto live = e.findChild<QCheckBox*>("liveUpdates");
+        auto header{e.findChild<QWidget*>("editorHeader")};
+        auto graph{e.findChild<QPushButton*>("graphButton")};
+        auto settings{e.findChild<QPushButton*>("runSettingsButton")};
+        auto popup{e.findChild<QWidget*>("runSettingsPanel")};
+        auto run{e.findChild<QPushButton*>("run")};
+        auto mode{e.findChild<QComboBox*>("executionMode")};
+        auto threads{e.findChild<QSpinBox*>("threadCount")};
+        auto live{e.findChild<QCheckBox*>("liveUpdates")};
         QVERIFY(header && graph && settings && popup && run && mode && threads && live);
         QVERIFY(!e.findChild<QComboBox*>("graphSelector"));
         QVERIFY(!e.findChild<QPushButton*>("componentsButton"));
@@ -1187,21 +1199,21 @@ class EditorTests : public QObject
         QCOMPARE(graph->accessibleName(), "Graph");
         QVERIFY(graph->toolTip().contains(longId));
         QCOMPARE(checkedGraph(e), longId);
-        auto fits = [&]
-        {
-            QCOMPARE(header->height(), 40);
-            for (auto control : header->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
-            {
-                if (!control->isVisible() || control->width() == 0)
-                    continue;
-                QVERIFY(header->rect().contains(control->geometry()));
-                if (qobject_cast<QPushButton*>(control) || qobject_cast<QComboBox*>(control))
-                    QCOMPARE(control->height(), 32);
-            }
-            QVERIFY(graph->width() <= 280);
-            QVERIFY(graph->geometry().right() < run->geometry().left());
-            QVERIFY(run->geometry().right() < settings->geometry().left());
-        };
+        auto fits{[&]
+                  {
+                      QCOMPARE(header->height(), 40);
+                      for (auto control : header->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
+                      {
+                          if (!control->isVisible() || control->width() == 0)
+                              continue;
+                          QVERIFY(header->rect().contains(control->geometry()));
+                          if (qobject_cast<QPushButton*>(control) || qobject_cast<QComboBox*>(control))
+                              QCOMPARE(control->height(), 32);
+                      }
+                      QVERIFY(graph->width() <= 280);
+                      QVERIFY(graph->geometry().right() < run->geometry().left());
+                      QVERIFY(run->geometry().right() < settings->geometry().left());
+                  }};
         for (int width : {1000, 1440})
         {
             e.resize(width, 940);
@@ -1213,8 +1225,8 @@ class EditorTests : public QObject
         QTimer::singleShot(0, &e,
                            [&]
                            {
-                               auto choices = e.findChild<QMenu*>("graphChoices");
-                               auto menu = graph->menu();
+                               auto choices{e.findChild<QMenu*>("graphChoices")};
+                               auto menu{graph->menu()};
                                QVERIFY(menu->isVisible());
                                menu->setActiveAction(choices->menuAction());
                                QTest::keyClick(menu, Qt::Key_Right);
@@ -1232,8 +1244,8 @@ class EditorTests : public QObject
         QTimer::singleShot(0, &e,
                            [&]
                            {
-                               auto workflows = e.findChild<QMenu*>("workflowMenu");
-                               auto menu = graph->menu();
+                               auto workflows{e.findChild<QMenu*>("workflowMenu")};
+                               auto menu{graph->menu()};
                                QVERIFY(menu->isVisible());
                                menu->setActiveAction(workflows->menuAction());
                                QTest::keyClick(menu, Qt::Key_Right);
@@ -1288,10 +1300,10 @@ class EditorTests : public QObject
         QApplication::setActiveWindow(&e);
         QCOMPARE(QApplication::focusWidget(), settings);
         // The narrow header also retains the action and accessible name through cancellation.
-        const auto slow = graphOf(longId,
-                                  {node("source", "number.source", "constant", {{"value", 7}}),
-                                   node("slow", "lab.slow", "only", {{"factor", 3}})},
-                                  {wire("source", "number", "slow")});
+        const auto slow{graphOf(longId,
+                                {node("source", "number.source", "constant", {{"value", 7}}),
+                                 node("slow", "lab.slow", "only", {{"factor", 3}})},
+                                {wire("source", "number", "slow")})};
         QVERIFY(e.loadDocument(slow));
         e.resize(1000, 940);
         held = true;
@@ -1299,7 +1311,7 @@ class EditorTests : public QObject
         QVERIFY(reaches(e, "slow", "running"));
         fits();
         QCOMPARE(run->accessibleName(), "Cancel pipeline");
-        QSignalSpy done(&e, &Editor::finished);
+        QSignalSpy done{&e, &Editor::finished};
         QTest::mouseClick(run, Qt::LeftButton);
         QCOMPARE(run->accessibleName(), "Cancelling…");
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
@@ -1310,16 +1322,16 @@ class EditorTests : public QObject
 
     void schedulingControls()
     {
-        auto file = profile();
-        auto o = opts(file);
+        auto file{profile()};
+        auto o{opts(file)};
         o.execution = {ExecutionOptions::Parallel, 200};
-        Editor e(o);
+        Editor e{o};
         show(e);
         openSettings(e);
-        auto mode = e.findChild<QComboBox*>("executionMode");
-        auto threads = e.findChild<QSpinBox*>("threadCount");
-        auto live = e.findChild<QCheckBox*>("liveUpdates");
-        auto run = e.findChild<QPushButton*>("run");
+        auto mode{e.findChild<QComboBox*>("executionMode")};
+        auto threads{e.findChild<QSpinBox*>("threadCount")};
+        auto live{e.findChild<QCheckBox*>("liveUpdates")};
+        auto run{e.findChild<QPushButton*>("run")};
         QVERIFY(mode && threads && live && run);
         QCOMPARE(mode->accessibleName(), "Execution mode");
         QCOMPARE(threads->accessibleName(), "Threads");
@@ -1340,9 +1352,9 @@ class EditorTests : public QObject
         QVERIFY(e.executionOptions().mode == ExecutionOptions::Parallel);
         QCOMPARE(e.executionOptions().maxThreads, 64);
         QVERIFY(!live->isChecked() && !e.liveUpdates());
-        QSignalSpy done(&e, &Editor::finished);
-        QSignalSpy documents(&e, &Editor::documentChanged);
-        QSignalSpy projects(&e, &Editor::projectChanged);
+        QSignalSpy done{&e, &Editor::finished};
+        QSignalSpy documents{&e, &Editor::documentChanged};
+        QSignalSpy projects{&e, &Editor::projectChanged};
         e.setExecutionOptions({ExecutionOptions::Sequential, 0});
         QCOMPARE(mode->currentText(), "Sequential");
         QCOMPARE(threads->value(), 1);
@@ -1391,7 +1403,7 @@ class EditorTests : public QObject
         QCOMPARE(done.size(), 0);
         QVERIFY(e.lastRun().isEmpty());
         // A slow run is cancelled by the thread control, and the window keeps answering.
-        int heartbeats = 0;
+        int heartbeats{0};
         QTimer timer;
         timer.setInterval(5);
         connect(&timer, &QTimer::timeout, &e, [&] { ++heartbeats; });
@@ -1429,7 +1441,7 @@ class EditorTests : public QObject
 
     void parallelPythonSteps()
     {
-        auto o = opts();
+        auto o{opts()};
         o.initialDocument = graphOf("pair",
                                     {node("source", "number.source", "constant", {{"value", 7}}),
                                      node("a", "number.scale", "multiply-python", {{"factor", 3}}),
@@ -1437,13 +1449,13 @@ class EditorTests : public QObject
                                     {wire("source", "number", "a"), wire("source", "number", "b")});
         o.execution = {ExecutionOptions::Parallel, 4};
         o.context = {{"delay", .4}};
-        Editor e(o);
+        Editor e{o};
         show(e);
-        QSignalSpy done(&e, &Editor::finished);
-        auto label = e.findChild<QLabel*>("status");
+        QSignalSpy done{&e, &Editor::finished};
+        auto label{e.findChild<QLabel*>("status")};
         QVERIFY(label);
         QCOMPARE(label->text(), "Ready");
-        bool together = false;
+        bool together{false};
         QStringList statuses;
         connect(&e, &Editor::progress, &e,
                 [&](Object snap)
@@ -1455,7 +1467,7 @@ class EditorTests : public QObject
         e.start();
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 10000);
         QVERIFY(together);
-        const auto run = e.lastRun();
+        const auto run{e.lastRun()};
         QCOMPARE(run["phase"].toString(), "complete");
         QCOMPARE(run["completed"].toInt(), 3);
         QCOMPARE(run["total"].toInt(), 3);
@@ -1469,17 +1481,19 @@ class EditorTests : public QObject
 
     void pythonProgress()
     {
-        Editor e(opts());
+        Editor e{opts()};
         show(e);
-        QSignalSpy done(&e, &Editor::finished);
-        auto tree = e.findChild<QTreeWidget*>("ganttRows");
-        auto label = e.findChild<QLabel*>("status");
-        bool half = false, preview = false;
-        QStringList states, statuses;
+        QSignalSpy done{&e, &Editor::finished};
+        auto tree{e.findChild<QTreeWidget*>("ganttRows")};
+        auto label{e.findChild<QLabel*>("status")};
+        bool half{false};
+        bool preview{false};
+        QStringList states;
+        QStringList statuses;
         connect(&e, &Editor::progress, &e,
                 [&](Object snap)
                 {
-                    auto scale = report(snap, "scale");
+                    auto scale{report(snap, "scale")};
                     half |= scale.value("status") == "running" && scale.value("fraction").toDouble() == .5;
                     preview |= scale.value("preview") == 7;
                     if (tree->topLevelItemCount() == 2)
@@ -1504,28 +1518,29 @@ class EditorTests : public QObject
 
     void liveUpdates()
     {
-        auto o = opts();
+        auto o{opts()};
         o.initialDocument = graphOf("live",
                                     {node("source", "number.source", "constant", {{"value", 7}}),
                                      node("scale", "number.scale", "multiply-native", {{"factor", 3}})},
                                     {wire("source", "number", "scale")});
-        Editor e(o);
+        Editor e{o};
         show(e);
-        auto c = canvas(e);
-        auto live = e.findChild<QCheckBox*>("liveUpdates");
-        auto run = e.findChild<QPushButton*>("run");
-        QSignalSpy done(&e, &Editor::finished);
-        QSignalSpy progress(&e, &Editor::progress);
-        QSignalSpy diagnostics(&e, &Editor::diagnostic);
-        const int pause = 200; // well past the 80 ms a live run waits
+        auto c{canvas(e)};
+        auto live{e.findChild<QCheckBox*>("liveUpdates")};
+        auto run{e.findChild<QPushButton*>("run")};
+        QSignalSpy done{&e, &Editor::finished};
+        QSignalSpy progress{&e, &Editor::progress};
+        QSignalSpy diagnostics{&e, &Editor::diagnostic};
+        const int pause{200}; // well past the 80 ms a live run waits
         // A point of the graph on the canvas, at its current pan and zoom.
-        auto at = [&](QPoint world)
-        {
-            auto view = e.workspace()["viewport"].toObject();
-            return QPoint(qRound(world.x() * view["scale"].toDouble() + view["x"].toDouble()),
-                          qRound(world.y() * view["scale"].toDouble() + view["y"].toDouble()));
-        };
-        const QPoint sourceCard(60, 30), scaleCard(290, 30);
+        auto at{[&](QPoint world)
+                {
+                    auto view{e.workspace()["viewport"].toObject()};
+                    return QPoint(qRound(world.x() * view["scale"].toDouble() + view["x"].toDouble()),
+                                  qRound(world.y() * view["scale"].toDouble() + view["y"].toDouble()));
+                }};
+        const QPoint sourceCard{60, 30};
+        const QPoint scaleCard{290, 30};
         QTest::mouseClick(c, Qt::LeftButton, {}, at(scaleCard));
         QCOMPARE(e.workspace()["selection"].toString(), "scale");
         // Off: edits never start a run.
@@ -1572,12 +1587,12 @@ class EditorTests : public QObject
         QTest::qWait(pause);
         QCOMPARE(done.size(), 3);
         // Panning, zooming, selecting and moving a step keep the displayed run.
-        auto shown = e.lastRun();
+        auto shown{e.lastRun()};
         QTest::keyClick(c, Qt::Key_Left);
         wheel(c, {250, 140});
         QTest::mouseClick(c, Qt::LeftButton, {}, at(sourceCard));
         QCOMPARE(e.workspace()["selection"].toString(), "source");
-        auto placed = e.workspace()["positions"].toObject();
+        auto placed{e.workspace()["positions"].toObject()};
         drag(c, at(scaleCard), at(scaleCard + QPoint(0, 80)));
         QVERIFY(e.workspace()["positions"].toObject() != placed);
         QCOMPARE(e.workspace()["selection"].toString(), "scale");
@@ -1602,14 +1617,14 @@ class EditorTests : public QObject
         QTest::qWait(pause);
         QCOMPARE(done.size(), 6);
         // A graph that does not validate waits, without a run and without a message of its own.
-        auto input = combo(e, "number input");
+        auto input{combo(e, "number input")};
         QVERIFY(input);
         input->setCurrentIndex(0);
         emit input->activated(0);
         QVERIFY(e.graph()["edges"].toArray().isEmpty());
         QVERIFY(banner(e).contains("connect input"));
-        int messages = diagnostics.size();
-        int snapshots = progress.size();
+        int messages{static_cast<int>(diagnostics.size())};
+        int snapshots{static_cast<int>(progress.size())};
         QTest::qWait(pause);
         QCOMPARE(done.size(), 6);
         QCOMPARE(progress.size(), snapshots);
@@ -1641,18 +1656,18 @@ class EditorTests : public QObject
 
     void liveRunFollowsLatestChange()
     {
-        auto o = lab();
+        auto o{lab()};
         o.initialDocument = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
         o.liveUpdates = true;
         active = peak = calls = 0;
         held = true;
-        Editor e(o);
+        Editor e{o};
         show(e);
-        auto live = e.findChild<QCheckBox*>("liveUpdates");
-        auto mode = e.findChild<QComboBox*>("executionMode");
+        auto live{e.findChild<QCheckBox*>("liveUpdates")};
+        auto mode{e.findChild<QComboBox*>("executionMode")};
         QVERIFY(live->isChecked() && e.liveUpdates());
-        QSignalSpy done(&e, &Editor::finished);
-        const int pause = 200; // well past the 80 ms a live run waits
+        QSignalSpy done{&e, &Editor::finished};
+        const int pause{200}; // well past the 80 ms a live run waits
         // The editor opened with live updates on, so its graph runs by itself.
         QVERIFY(reaches(e, "hold", "running"));
         // An edit during that run replaces it. The next run is due after the pause, but it waits until
@@ -1710,13 +1725,13 @@ class EditorTests : public QObject
 
     void manualRunWaitsForEndingJob()
     {
-        auto o = lab();
+        auto o{lab()};
         o.initialDocument = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
         active = peak = calls = 0;
         held = true;
-        Editor e(o);
+        Editor e{o};
         show(e);
-        QSignalSpy done(&e, &Editor::finished);
+        QSignalSpy done{&e, &Editor::finished};
         QVERIFY(!e.liveUpdates());
         // Run, edit while the step holds its thread, and Run again at once: the second run waits.
         e.start();
@@ -1768,15 +1783,15 @@ class EditorTests : public QObject
 
     void cancelStaysCancelledWithLiveUpdates()
     {
-        auto o = lab();
+        auto o{lab()};
         o.initialDocument = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
         o.liveUpdates = true;
         active = peak = calls = 0;
         held = true;
-        Editor e(o);
+        Editor e{o};
         show(e);
-        QSignalSpy done(&e, &Editor::finished);
-        auto run = e.findChild<QPushButton*>("run");
+        QSignalSpy done{&e, &Editor::finished};
+        auto run{e.findChild<QPushButton*>("run")};
         QVERIFY(reaches(e, "hold", "running"));
         QCOMPARE(run->text(), "Cancel pipeline");
         run->click();
@@ -1800,7 +1815,7 @@ class EditorTests : public QObject
 
     void supersededRunKeepsItsCache()
     {
-        auto o = lab();
+        auto o{lab()};
         // The slow consumer comes first so that it is the selected step.
         o.initialDocument = graphOf(
             "kept",
@@ -1809,9 +1824,9 @@ class EditorTests : public QObject
         o.liveUpdates = true;
         tallies = 0;
         held = true;
-        Editor e(o);
+        Editor e{o};
         show(e);
-        QSignalSpy done(&e, &Editor::finished);
+        QSignalSpy done{&e, &Editor::finished};
         QVERIFY(reaches(e, "slow", "running"));
         QCOMPARE(tallies.load(), 1);
         // The edit replaces the run. What its first step produced is used again.
@@ -1828,12 +1843,12 @@ class EditorTests : public QObject
     {
         // A thread count that was typed but not entered is committed when the window hides.
         {
-            auto o = opts();
+            auto o{opts()};
             o.execution = {ExecutionOptions::Parallel, 4};
-            auto e = new Editor(o);
+            auto e{new Editor(o)};
             show(*e);
             openSettings(*e);
-            auto threads = e->findChild<QSpinBox*>("threadCount");
+            auto threads{e->findChild<QSpinBox*>("threadCount")};
             threads->setFocus();
             threads->selectAll();
             QTest::keyClicks(threads, "12");
@@ -1843,12 +1858,12 @@ class EditorTests : public QObject
         }
         // A live run that was still waiting for its pause never starts.
         {
-            auto o = lab();
+            auto o{lab()};
             o.initialDocument = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
             o.liveUpdates = true;
             active = peak = calls = 0;
             held = false;
-            auto e = new Editor(o);
+            auto e{new Editor(o)};
             show(*e);
             delete e;
             QTest::qWait(150);
@@ -1856,22 +1871,21 @@ class EditorTests : public QObject
         }
         // A run in flight, a replaced run and a pending live run all end with the editor.
         {
-            auto o = lab();
+            auto o{lab()};
             o.initialDocument = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
             o.liveUpdates = true;
             active = peak = calls = 0;
             held = true;
-            auto e = new Editor(o);
+            auto e{new Editor(o)};
             show(*e);
             QVERIFY(reaches(*e, "hold", "running"));
             setParam(*e, "value", "5");
             // The destructor waits for the step, which another thread lets go.
-            std::thread release(
-                [this]
-                {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-                    held = false;
-                });
+            std::thread release{[this]
+                                {
+                                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                                    held = false;
+                                }};
             delete e;
             release.join();
             QTest::qWait(150);
@@ -1884,16 +1898,16 @@ class EditorTests : public QObject
     {
         // Typed text that was not entered is dropped with the editor: hiding the window ends the edit,
         // and by then the editor's state is gone.
-        auto file = profile();
-        int changes = 0;
+        auto file{profile()};
+        int changes{0};
         QObject receiver;
         {
-            auto e = new Editor(opts(file));
+            auto e{new Editor(opts(file))};
             show(*e);
             connect(e, &Editor::documentChanged, &receiver, [&] { ++changes; });
             connect(e, &Editor::projectChanged, &receiver, [&] { ++changes; });
             connect(e, &Editor::diagnostic, &receiver, [&] { ++changes; });
-            auto field = e->findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-factor");
+            auto field{e->findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-factor")};
             QVERIFY(field);
             field->setFocus();
             field->selectAll();
@@ -1907,15 +1921,15 @@ class EditorTests : public QObject
         // The same field in an inspector that is rebuilt under it: the text belongs to the step that
         // was shown, so it is dropped and the new document stays as it was loaded.
         {
-            Editor e(opts());
+            Editor e{opts()};
             show(e);
-            auto field = e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-factor");
+            auto field{e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-factor")};
             QVERIFY(field);
             QPointer<QLineEdit> watched(field);
             field->setFocus();
             field->selectAll();
             QTest::keyClicks(field, "9");
-            auto next = sourceGraph("number-scale", 4);
+            auto next{sourceGraph("number-scale", 4)};
             QVERIFY(e.loadDocument(next));
             QCOMPARE(e.graph(), next);
             QTest::qWait(1);
@@ -1927,24 +1941,24 @@ class EditorTests : public QObject
 
     void failureSkipsConsumer()
     {
-        auto o = lab();
+        auto o{lab()};
         o.initialDocument = graphOf("branches",
                                     {node("source", "number.source", "constant", {{"value", 7}}),
                                      node("other", "number.scale", "multiply-native", {{"factor", 3}}),
                                      node("bad", "lab.flaky", "only"),
                                      node("after", "number.scale", "multiply-native", {{"factor", 3}})},
                                     {wire("source", "number", "other"), wire("bad", "number", "after")});
-        Editor e(o);
+        Editor e{o};
         show(e);
-        QSignalSpy done(&e, &Editor::finished);
-        auto tree = e.findChild<QTreeWidget*>("ganttRows");
+        QSignalSpy done{&e, &Editor::finished};
+        auto tree{e.findChild<QTreeWidget*>("ganttRows")};
         for (auto options : {ExecutionOptions{}, ExecutionOptions{ExecutionOptions::Parallel, 4}})
         {
             e.setExecutionOptions(options);
             e.setInputContext({{"mode", int(options.mode)}}); // a new context, so nothing is reused
             e.start();
             QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1 + int(options.mode), 5000);
-            const auto run = e.lastRun();
+            const auto run{e.lastRun()};
             QCOMPARE(run["phase"].toString(), "failed");
             QCOMPARE(report(run, "bad").value("status").toString(), "failed");
             QCOMPARE(report(run, "after").value("status").toString(), "skipped");
@@ -1964,14 +1978,14 @@ class EditorTests : public QObject
         }
         // The cards are 226 apart at 75% zoom. The line under each is red for the failure, grey for the
         // skipped step and green for the branch that completed.
-        auto line = [](int index) { return QPoint(qRound(8 + .75 * (16 + 226 * index + 94)), 85); };
-        auto failed = [](QColor c) { return c.red() > 200 && c.green() < 175 && c.blue() < 155; };
-        auto muted = [](QColor c) {
+        auto line{[](int index) { return QPoint(qRound(8 + .75 * (16 + 226 * index + 94)), 85); }};
+        auto failed{[](QColor c) { return c.red() > 200 && c.green() < 175 && c.blue() < 155; }};
+        auto muted{[](QColor c) {
             return c.red() > 95 && c.red() < 135 && c.green() > c.red() && c.blue() > c.green() &&
                    c.blue() - c.red() < 45;
-        };
-        auto settled = [](QColor c) { return c.green() > 180 && c.green() - c.red() > 50 && c.blue() < 200; };
-        auto c = canvas(e);
+        }};
+        auto settled{[](QColor c) { return c.green() > 180 && c.green() - c.red() > 50 && c.blue() < 200; }};
+        auto c{canvas(e)};
         QVERIFY(painted(c, line(1), settled) && !painted(c, line(1), failed) && !painted(c, line(1), muted));
         QVERIFY(painted(c, line(2), failed) && !painted(c, line(2), muted));
         QVERIFY(painted(c, line(3), muted) && !painted(c, line(3), failed) && !painted(c, line(3), settled));
@@ -1983,41 +1997,45 @@ class EditorTests : public QObject
 
     void severalOutputs()
     {
-        auto o = lab();
+        auto o{lab()};
         Object positions{{"source", Object{{"x", 20}, {"y", 20}}},
                          {"split", Object{{"x", 240}, {"y", 20}}},
                          {"lo", Object{{"x", 480}, {"y", 20}}},
                          {"hi", Object{{"x", 480}, {"y", 160}}}};
-        auto graph =
+        auto graph{
             graphOf("fan",
                     {node("source", "number.source", "constant", {{"value", 7}}), node("split", "lab.split", "only"),
                      node("lo", "number.scale", "multiply-native", {{"factor", 3}}),
                      node("hi", "number.scale", "multiply-native", {{"factor", 3}})},
-                    {wire("source", "number", "split")});
+                    {wire("source", "number", "split")})};
         o.initialDocument = Object{{"workspaceVersion", 1},
                                    {"graph", graph},
                                    {"positions", positions},
                                    {"selection", "source"},
                                    {"viewport", Object{{"x", 0}, {"y", 0}, {"scale", 1}}}};
-        Editor e(o);
+        Editor e{o};
         show(e);
-        auto c = canvas(e);
-        QSignalSpy done(&e, &Editor::finished);
-        auto run = e.findChild<QPushButton*>("run");
+        auto c{canvas(e)};
+        QSignalSpy done{&e, &Editor::finished};
+        auto run{e.findChild<QPushButton*>("run")};
         QVERIFY(!run->isEnabled()); // two inputs are still open
         // At 100% zoom a card is 188 wide. Its first port row is 58.5 below its top, the next 21 lower.
         // The split card lists its outputs by name: high, then low.
-        const QPoint high(425, 78), low(425, 99), loInput(483, 78), hiInput(483, 218), lowWire(441, 99);
-        auto wired = [&](QString port, QString to)
-        { return e.graph()["edges"].toArray().contains(wire("split", port, to)); };
-        auto wireColor = [](QColor color) { return color.red() > 75 && color.green() - color.red() > 24; };
+        const QPoint high{425, 78};
+        const QPoint low{425, 99};
+        const QPoint loInput{483, 78};
+        const QPoint hiInput{483, 218};
+        const QPoint lowWire{441, 99};
+        auto wired{[&](QString port, QString to)
+                   { return e.graph()["edges"].toArray().contains(wire("split", port, to)); }};
+        auto wireColor{[](QColor color) { return color.red() > 75 && color.green() - color.red() > 24; }};
         QVERIFY(!painted(c, lowWire, wireColor));
         // The pointer drags the upper port to one consumer.
         drag(c, high, hiInput);
         QVERIFY(wired("high", "hi"));
         QCOMPARE(e.graph()["edges"].toArray().size(), 2);
         // The keyboard takes the lower port to the other: six parts in is split.low, two more is lo.number.
-        for (int i = 0; i < 6; ++i)
+        for (int i{0}; i < 6; ++i)
             QTest::keyClick(c, Qt::Key_Tab);
         QTest::keyClick(c, Qt::Key_Space);
         QVERIFY(banner(e).contains("Choose a compatible input."));
@@ -2030,7 +2048,7 @@ class EditorTests : public QObject
         QVERIFY(painted(c, lowWire, wireColor)); // the wire leaves the lower port
         QVERIFY(run->isEnabled());
         // Each wire is one undoable edit. Clicking the lower port and then the input connects them again.
-        auto complete = e.graph();
+        auto complete{e.graph()};
         e.undo();
         QVERIFY(!wired("low", "lo") && wired("high", "hi"));
         QVERIFY(!painted(c, lowWire, wireColor));
@@ -2054,12 +2072,12 @@ class EditorTests : public QObject
         QCOMPARE(e.workspace()["selection"].toString(), "lo");
         QVERIFY(shows(e, "complete · 18"));
         // Its source chooser offers both ports of the split step by name.
-        auto input = combo(e, "number input");
+        auto input{combo(e, "number input")};
         QVERIFY(input);
         QCOMPARE(items(input),
                  QStringList({"Disconnected", "source.number", "split · high", "split · low", "hi.number"}));
         QCOMPARE(input->currentText(), "split · low");
-        int other = input->findText("split · high");
+        int other{input->findText("split · high")};
         input->setCurrentIndex(other);
         emit input->activated(other);
         QVERIFY(wired("high", "lo") && wired("high", "hi") && !wired("low", "lo"));
@@ -2073,32 +2091,32 @@ class EditorTests : public QObject
 
     void componentFromDialog()
     {
-        auto file = profile();
-        auto o = opts(file);
+        auto file{profile()};
+        auto o{opts(file)};
         o.initialDocument = Object{{"workspaceVersion", 1}, {"graph", chain()}, {"selection", "a"}};
-        Editor e(o);
+        Editor e{o};
         show(e);
-        const auto original = e.workspace();
-        auto launcher = e.findChild<QMenu*>("componentsMenu");
+        const auto original{e.workspace()};
+        auto launcher{e.findChild<QMenu*>("componentsMenu")};
         QVERIFY(launcher && launcher->menuAction()->isVisible());
         QCOMPARE(launcher->accessibleName(), "Components");
-        QSignalSpy projects(&e, &Editor::projectChanged);
-        QSignalSpy documents(&e, &Editor::documentChanged);
-        QSignalSpy diagnostics(&e, &Editor::diagnostic);
-        auto create = componentAction(e, "Create component…");
+        QSignalSpy projects{&e, &Editor::projectChanged};
+        QSignalSpy documents{&e, &Editor::documentChanged};
+        QSignalSpy diagnostics{&e, &Editor::diagnostic};
+        auto create{componentAction(e, "Create component…")};
         QVERIFY(create);
         create->trigger();
-        auto dialog = componentDialog(e);
+        auto dialog{componentDialog(e)};
         QVERIFY(dialog && dialog->isVisible());
-        auto title = dialog->findChild<QLineEdit*>("componentTitle");
-        auto steps = dialog->findChild<QListWidget*>("componentNodes");
-        auto inputs = dialog->findChild<QTableWidget*>("componentInputs");
-        auto outputs = dialog->findChild<QTableWidget*>("componentOutputs");
-        auto controls = dialog->findChild<QTableWidget*>("componentControls");
-        auto issue = dialog->findChild<QLabel*>("componentIssue");
-        auto note = dialog->findChild<QLabel*>("componentNote");
-        auto tabs = dialog->findChild<QTabWidget*>("componentTabs");
-        auto ok = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+        auto title{dialog->findChild<QLineEdit*>("componentTitle")};
+        auto steps{dialog->findChild<QListWidget*>("componentNodes")};
+        auto inputs{dialog->findChild<QTableWidget*>("componentInputs")};
+        auto outputs{dialog->findChild<QTableWidget*>("componentOutputs")};
+        auto controls{dialog->findChild<QTableWidget*>("componentControls")};
+        auto issue{dialog->findChild<QLabel*>("componentIssue")};
+        auto note{dialog->findChild<QLabel*>("componentNote")};
+        auto tabs{dialog->findChild<QTabWidget*>("componentTabs")};
+        auto ok{dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)};
         QVERIFY(title && steps && inputs && outputs && controls && issue && note && tabs && ok);
         QCOMPARE(dialog->focusWidget(), title);
         QCOMPARE(title->accessibleName(), "Title");
@@ -2178,17 +2196,17 @@ class EditorTests : public QObject
         QTest::qWait(1);
         QVERIFY(!componentDialog(e));
         // One instance stands where the first step stood, wired as the steps were, and is selected.
-        const auto packed = e.workspace();
-        const auto g = e.graph();
+        const auto packed{e.workspace()};
+        const auto g{e.graph()};
         QCOMPARE(nodeIds(g), QStringList({"source", "scale-twice", "sink"}));
-        const auto instance = findNode(g, "scale-twice");
-        const auto component = instance["component"].toObject();
+        const auto instance{findNode(g, "scale-twice")};
+        const auto component{instance["component"].toObject()};
         QVERIFY(isInstance(instance));
         QCOMPARE(component["id"].toString(), "scale-twice");
         QCOMPARE(component["title"].toString(), "Scale twice");
         QCOMPARE(instance["algorithm"].toObject(), ref("scale-twice"));
         QCOMPARE(packed["selection"].toString(), "scale-twice");
-        auto positions = packed["positions"].toObject();
+        auto positions{packed["positions"].toObject()};
         QCOMPARE(positions["scale-twice"], original["positions"].toObject()["a"]);
         QCOMPARE(positions.keys(), QStringList({"scale-twice", "sink", "source"}));
         QCOMPARE(g["edges"].toArray(),
@@ -2203,10 +2221,10 @@ class EditorTests : public QObject
         QCOMPARE(documents.size(), 1);
         QCOMPARE(projects.size(), 1);
         QCOMPARE(projects.last()[0].toJsonObject(), e.project());
-        auto disk = readFile(file);
+        auto disk{readFile(file)};
         QCOMPARE(disk["components"].toArray(), Array{component});
         QCOMPARE(workspaceOf(readProject(disk, false)), packed);
-        QSignalSpy done(&e, &Editor::finished);
+        QSignalSpy done{&e, &Editor::finished};
         e.start();
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
         QCOMPARE(output(e, "sink").toInt(), 42);
@@ -2243,7 +2261,7 @@ class EditorTests : public QObject
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 5000);
         QCOMPARE(output(e, "scale-twice-2").toInt(), 42);
         // Cancel after a refusal changes nothing and takes the refusal off the banner.
-        auto kept = e.project();
+        auto kept{e.project()};
         create->trigger();
         dialog = componentDialog(e);
         QVERIFY(dialog);
@@ -2255,28 +2273,28 @@ class EditorTests : public QObject
         QCOMPARE(e.project(), kept);
         QVERIFY(banner(e).isEmpty());
         // The API refuses in the same way and leaves the document alone.
-        int messages = diagnostics.size();
+        int messages{static_cast<int>(diagnostics.size())};
         QCOMPARE(e.createComponent({"scale-twice"}, "Nested", {}), QString());
         QVERIFY(banner(e).contains("cannot contain another component"));
         QCOMPARE(e.createComponent({}, "Empty", {}), QString());
         QCOMPARE(diagnostics.size(), messages + 2);
         QCOMPARE(e.project(), kept);
         // A reopened editor has the library and both instances.
-        Editor reopened(opts(file));
+        Editor reopened{opts(file)};
         show(reopened);
         QCOMPARE(reopened.project(), kept);
         QCOMPARE(library(reopened), QStringList({"scale-twice@1", "scale-twice-2@1"}));
         // An editor that goes while its dialog shows a refusal takes the dialog with it, quietly.
-        auto last = new Editor(opts());
+        auto last{new Editor(opts())};
         show(*last);
-        QSignalSpy late(last, &Editor::diagnostic);
+        QSignalSpy late{last, &Editor::diagnostic};
         componentAction(*last, "Create component…")->trigger();
-        QPointer<QDialog> open(componentDialog(*last));
+        QPointer<QDialog> open{componentDialog(*last)};
         QVERIFY(open && open->isVisible());
         open->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
         QCOMPARE(late.size(), 1);
         QObject receiver;
-        int after = 0;
+        int after{0};
         connect(last, &Editor::diagnostic, &receiver, [&] { ++after; });
         delete last;
         QCoreApplication::processEvents();
@@ -2286,32 +2304,32 @@ class EditorTests : public QObject
 
     void instanceOnCanvasAndInspector()
     {
-        auto o = opts();
+        auto o{opts()};
         o.initialDocument = readFile(example("component.project.json"));
-        Editor e(o);
+        Editor e{o};
         show(e);
-        auto c = canvas(e);
-        const auto initial = e.workspace();
-        const auto graph = e.graph();
-        const auto definition = findNode(graph, "tool")["component"].toObject();
+        auto c{canvas(e)};
+        const auto initial{e.workspace()};
+        const auto graph{e.graph()};
+        const auto definition{findNode(graph, "tool")["component"].toObject()};
         QVERIFY(isInstance(findNode(graph, "tool")));
         QCOMPARE(initial["selection"].toString(), "tool");
         QVERIFY(banner(e).isEmpty());
         // The inspector names the component, has no algorithm to choose, and lists the exposed
         // controls with the values the instance uses.
-        auto heading = e.findChild<QLabel*>("inspectorTitle");
+        auto heading{e.findChild<QLabel*>("inspectorTitle")};
         QVERIFY(heading && heading->isVisible());
         QCOMPARE(heading->text(), QString::fromUtf8("Scale twice – Component"));
         QVERIFY(!combo(e, "Algorithm"));
-        auto body = e.findChild<QScrollArea*>()->widget();
-        auto first = body->findChild<QLineEdit*>("param-first-factor");
-        auto second = body->findChild<QLineEdit*>("param-second-factor");
+        auto body{e.findChild<QScrollArea*>()->widget()};
+        auto first{body->findChild<QLineEdit*>("param-first-factor")};
+        auto second{body->findChild<QLineEdit*>("param-second-factor")};
         QVERIFY(first && second);
         QCOMPARE(first->text(), "3");
         QCOMPARE(second->text(), "2");
         QCOMPARE(first->accessibleName(), "Factor (first-factor)");
         QCOMPARE(second->accessibleName(), "Factor (second-factor)");
-        auto input = combo(e, "number input");
+        auto input{combo(e, "number input")};
         QVERIFY(input);
         QCOMPARE(items(input), QStringList({"Disconnected", "source.number"}));
         QCOMPARE(input->currentText(), "source.number");
@@ -2328,23 +2346,24 @@ class EditorTests : public QObject
         e.redo();
         QCOMPARE(e.graph(), graph);
         // It moves like any card, and the move is undone.
-        auto at = [&](QPoint world)
-        {
-            auto view = e.workspace()["viewport"].toObject();
-            return QPoint(qRound(world.x() * view["scale"].toDouble() + view["x"].toDouble()),
-                          qRound(world.y() * view["scale"].toDouble() + view["y"].toDouble()));
-        };
-        const QPoint sourceCard(60, 30), toolCard(290, 30);
+        auto at{[&](QPoint world)
+                {
+                    auto view{e.workspace()["viewport"].toObject()};
+                    return QPoint(qRound(world.x() * view["scale"].toDouble() + view["x"].toDouble()),
+                                  qRound(world.y() * view["scale"].toDouble() + view["y"].toDouble()));
+                }};
+        const QPoint sourceCard{60, 30};
+        const QPoint toolCard{290, 30};
         drag(c, at(toolCard), at(toolCard + QPoint(0, 80)));
         QCOMPARE(e.graph(), graph);
         QVERIFY(e.workspace()["positions"] != initial["positions"]);
         e.undo();
         QCOMPARE(e.workspace()["positions"], initial["positions"]);
         // A run reports the instance's value by port and colours its card like a step's.
-        const QPoint line(qRound(8 + .75 * (243 + 94)), 85);
-        auto settled = [](QColor k) { return k.green() > 180 && k.green() - k.red() > 50 && k.blue() < 200; };
+        const QPoint line{qRound(8 + .75 * (243 + 94)), 85};
+        auto settled{[](QColor k) { return k.green() > 180 && k.green() - k.red() > 50 && k.blue() < 200; }};
         QVERIFY(!painted(c, line, settled));
-        QSignalSpy done(&e, &Editor::finished);
+        QSignalSpy done{&e, &Editor::finished};
         e.start();
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 10000);
         QCOMPARE(e.lastRun()["phase"].toString(), "complete");
@@ -2355,7 +2374,7 @@ class EditorTests : public QObject
         QVERIFY(shows(e, QString::fromUtf8("complete · 42")));
         QCOMPARE(e.findChild<QLabel*>("status")->text(), "Pipeline complete.");
         // The Gantt has a row for each step of the instance and none for the instance itself.
-        auto tree = e.findChild<QTreeWidget*>("ganttRows");
+        auto tree{e.findChild<QTreeWidget*>("ganttRows")};
         QCOMPARE(tree->topLevelItemCount(), 3);
         QCOMPARE(tree->topLevelItem(0)->text(0), "source");
         QCOMPARE(tree->topLevelItem(1)->text(0), "tool / first");
@@ -2376,7 +2395,7 @@ class EditorTests : public QObject
         QVERIFY(shows(e, "Enter a number."));
         QCOMPARE(e.graph(), graph);
         setParam(e, "first-factor", "5");
-        auto tuned = findNode(e.graph(), "tool");
+        auto tuned{findNode(e.graph(), "tool")};
         QCOMPARE(tuned["params"].toObject(), Object({{"first-factor", 5}, {"second-factor", 2}}));
         QCOMPARE(tuned["component"].toObject(), definition);
         QVERIFY(e.lastRun().isEmpty());
@@ -2392,7 +2411,7 @@ class EditorTests : public QObject
         QVERIFY(input);
         QCOMPARE(items(input), QStringList({"Disconnected", "source.number", "tool.number"}));
         QCOMPARE(input->currentText(), "Disconnected");
-        int from = input->findText("tool.number");
+        int from{input->findText("tool.number")};
         input->setCurrentIndex(from);
         emit input->activated(from);
         QVERIFY(e.graph()["edges"].toArray().contains(
@@ -2413,7 +2432,7 @@ class EditorTests : public QObject
         QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(tree->topLevelItem(4)).center());
         QCOMPARE(e.workspace()["selection"].toString(), "scale-twice");
         // Delete removes an instance with its wires, and undo brings both back.
-        auto both = e.graph();
+        auto both{e.graph()};
         c->setFocus();
         QTest::keyClick(c, Qt::Key_Delete);
         QCOMPARE(nodeIds(e.graph()), QStringList({"source", "tool"}));
@@ -2424,43 +2443,44 @@ class EditorTests : public QObject
 
     void insertExpandUpdateComponents()
     {
-        auto o = opts();
+        auto o{opts()};
         o.initialDocument = readFile(example("component.project.json"));
-        Editor e(o);
+        Editor e{o};
         show(e);
-        const auto initial = e.workspace();
-        const auto graph = e.graph();
-        const auto v1 = readFile(example("scale-twice.component.json"));
+        const auto initial{e.workspace()};
+        const auto graph{e.graph()};
+        const auto v1{readFile(example("scale-twice.component.json"))};
         QCOMPARE(e.project()["components"].toArray(), Array{v1});
-        QSignalSpy diagnostics(&e, &Editor::diagnostic);
-        auto expand = componentAction(e, "Expand selected component");
-        auto update = componentAction(e, "Update selected from library");
-        auto copy = componentAction(e, "Edit a copy of selected…");
+        QSignalSpy diagnostics{&e, &Editor::diagnostic};
+        auto expand{componentAction(e, "Expand selected component")};
+        auto update{componentAction(e, "Update selected from library")};
+        auto copy{componentAction(e, "Edit a copy of selected…")};
         QVERIFY(expand && update && copy);
         QVERIFY(expand->isEnabled() && copy->isEnabled());
         QVERIFY(!update->isEnabled()); // the instance holds what the library holds
         // Undoing an insertion selects the first step, so the instance is picked again on the canvas.
-        auto pickTool = [&]
-        {
-            QTest::mouseClick(canvas(e), Qt::LeftButton, {}, QPoint(228, 35));
-            QCOMPARE(e.workspace()["selection"].toString(), "tool");
-        };
+        auto pickTool{[&]
+                      {
+                          QTest::mouseClick(canvas(e), Qt::LeftButton, {}, QPoint(228, 35));
+                          QCOMPARE(e.workspace()["selection"].toString(), "tool");
+                      }};
         // Insert lists the library, with one node as the default of two ways.
-        const QString name = "Scale twice (scale-twice v1)";
-        auto listed = libraryAction(e, "componentInsert", name);
+        const QString name{"Scale twice (scale-twice v1)"};
+        auto listed{libraryAction(e, "componentInsert", name)};
         QVERIFY(listed && listed->menu());
-        auto whole = entry(listed->menu(), "As one node"), steps = entry(listed->menu(), "As separate steps");
+        auto whole{entry(listed->menu(), "As one node")};
+        auto steps{entry(listed->menu(), "As separate steps")};
         QVERIFY(whole && steps);
         QCOMPARE(listed->menu()->defaultAction(), whole);
         whole->trigger();
         QCOMPARE(nodeIds(e.graph()), QStringList({"source", "tool", "scale-twice"}));
-        auto added = findNode(e.graph(), "scale-twice");
+        auto added{findNode(e.graph(), "scale-twice")};
         QCOMPARE(added["component"].toObject(), v1);
         QCOMPARE(e.graph()["edges"], graph["edges"]);
         QCOMPARE(e.workspace()["selection"].toString(), "scale-twice");
         QVERIFY(banner(e).contains("scale-twice: connect input number."));
         // The new card is below the selected one, clear of the others.
-        auto positions = e.workspace()["positions"].toObject();
+        auto positions{e.workspace()["positions"].toObject()};
         QCOMPARE(positions["scale-twice"].toObject(), Object({{"x", 243}, {"y", 176}}));
         e.undo();
         QCOMPARE(e.workspace()["positions"], initial["positions"]);
@@ -2490,7 +2510,7 @@ class EditorTests : public QObject
         e.undo();
         e.undo();
         pickTool();
-        int messages = diagnostics.size();
+        int messages{static_cast<int>(diagnostics.size())};
         QCOMPARE(e.insertComponent(Object{{"id", "later"}}), QStringList());
         QCOMPARE(diagnostics.size(), messages + 1);
         QVERIFY(banner(e).contains("version-1 component"));
@@ -2521,16 +2541,16 @@ class EditorTests : public QObject
         // A newer definition in the library can replace the one the instance holds. A control that is
         // gone loses its value; the wires stay.
         pickTool();
-        auto v2 = v1;
+        auto v2{v1};
         v2["version"] = 2;
         v2["title"] = "Scale twice more";
         v2["controls"] = Array{v1["controls"].toArray().first()};
         QVERIFY(e.addComponent(v2));
         QVERIFY(update->isEnabled());
         setParam(e, "first-factor", "5");
-        auto tuned = e.graph();
+        auto tuned{e.graph()};
         update->trigger();
-        auto updated = findNode(e.graph(), "tool");
+        auto updated{findNode(e.graph(), "tool")};
         QCOMPARE(updated["component"].toObject(), v2);
         QCOMPARE(updated["algorithm"].toObject(), ref("scale-twice", 2));
         QCOMPARE(updated["params"].toObject(), Object({{"first-factor", 5}}));
@@ -2546,20 +2566,20 @@ class EditorTests : public QObject
         e.redo();
         QCOMPARE(findNode(e.graph(), "tool")["component"].toObject(), v2);
         // A definition without the input that is wired here is refused, until the wire is gone.
-        auto v3 = v2;
+        auto v3{v2};
         v3["version"] = 3;
-        auto renamed = v2["inputs"].toArray().first().toObject();
+        auto renamed{v2["inputs"].toArray().first().toObject()};
         renamed["id"] = "value";
         v3["inputs"] = Array{renamed};
         QVERIFY(e.addComponent(v3));
         QVERIFY(update->isEnabled());
-        auto before = e.project();
+        auto before{e.project()};
         messages = diagnostics.size();
         update->trigger();
         QVERIFY(banner(e).contains("no matching input number"));
         QCOMPARE(diagnostics.size(), messages + 1);
         QCOMPARE(e.project(), before);
-        auto input = combo(e, "number input");
+        auto input{combo(e, "number input")};
         QVERIFY(input);
         input->setCurrentIndex(0);
         emit input->activated(0);
@@ -2585,7 +2605,7 @@ class EditorTests : public QObject
         QVERIFY(e.setActiveGraph("component-demo"));
         // Removing a component from the library is confirmed. Instances keep their own copy.
         QCOMPARE(library(e), QStringList({"scale-twice@1", "scale-twice@2", "scale-twice@3"}));
-        auto gone = libraryAction(e, "componentRemove", "Scale twice more (scale-twice v2)");
+        auto gone{libraryAction(e, "componentRemove", "Scale twice more (scale-twice v2)")};
         QVERIFY(gone);
         before = e.project();
         answer(QMessageBox::Cancel);
@@ -2606,7 +2626,7 @@ class EditorTests : public QObject
         QVERIFY(library(e).isEmpty());
         QVERIFY(libraryAction(e, "componentInsert", "No components in this project"));
         QVERIFY(!libraryAction(e, "componentInsert", "No components in this project")->isEnabled());
-        QSignalSpy done(&e, &Editor::finished);
+        QSignalSpy done{&e, &Editor::finished};
         e.start();
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 10000);
         QCOMPARE(output(e, "tool").toInt(), 70);
@@ -2614,15 +2634,15 @@ class EditorTests : public QObject
 
     void componentImportExport()
     {
-        auto file = profile();
-        Editor e(opts(file));
+        auto file{profile()};
+        Editor e{opts(file)};
         show(e);
-        const auto component = readFile(example("scale-twice.component.json"));
-        const auto workspace = e.workspace();
-        QSignalSpy projects(&e, &Editor::projectChanged);
-        QSignalSpy documents(&e, &Editor::documentChanged);
-        QSignalSpy diagnostics(&e, &Editor::diagnostic);
-        auto import = componentAction(e, "Import component…");
+        const auto component{readFile(example("scale-twice.component.json"))};
+        const auto workspace{e.workspace()};
+        QSignalSpy projects{&e, &Editor::projectChanged};
+        QSignalSpy documents{&e, &Editor::documentChanged};
+        QSignalSpy diagnostics{&e, &Editor::diagnostic};
+        auto import{componentAction(e, "Import component…")};
         QVERIFY(import);
         QVERIFY(e.findChild<QMenu*>("componentExport"));
         QVERIFY(!libraryAction(e, "componentExport", "Selected instance")->isEnabled());
@@ -2641,12 +2661,12 @@ class EditorTests : public QObject
         QCOMPARE(projects.size(), 1);
         QCOMPARE(diagnostics.size(), 0);
         // Another definition under the same ID and version is refused, and so is another kind of file.
-        auto other = component;
+        auto other{component};
         other["title"] = "Something else";
-        auto changed = tmp.filePath("changed.component.json");
+        auto changed{tmp.filePath("changed.component.json")};
         writeFile(changed, other);
-        auto before = e.project();
-        auto disk = readFile(file);
+        auto before{e.project()};
+        auto disk{readFile(file)};
         chooseFile(changed);
         import->trigger();
         QVERIFY(banner(e).contains("already has a different component scale-twice version 1"));
@@ -2660,22 +2680,22 @@ class EditorTests : public QObject
         QCOMPARE(readFile(file), disk);
         QCOMPARE(projects.size(), 1);
         // The library entry is exported as the bare definition, unknown keys included.
-        auto extended = component;
+        auto extended{component};
         extended["id"] = "kept";
         extended["note"] = Object{{"keep", true}};
         QVERIFY(e.addComponent(extended));
-        auto listed = libraryAction(e, "componentExport", "Scale twice (kept v1)");
+        auto listed{libraryAction(e, "componentExport", "Scale twice (kept v1)")};
         QVERIFY(listed);
-        auto out = tmp.filePath("kept.component.json");
+        auto out{tmp.filePath("kept.component.json")};
         chooseFile(out);
         listed->trigger();
         QCOMPARE(readFile(out), extended);
         // So is the definition the selected instance holds, which need not be in the library.
         QCOMPARE(e.insertComponent(extended), QStringList{"kept"});
         QVERIFY(e.removeComponent("kept", 1));
-        auto held = libraryAction(e, "componentExport", "Selected instance");
+        auto held{libraryAction(e, "componentExport", "Selected instance")};
         QVERIFY(held && held->isEnabled());
-        auto embedded = tmp.filePath("embedded.component.json");
+        auto embedded{tmp.filePath("embedded.component.json")};
         chooseFile(embedded);
         held->trigger();
         QCOMPARE(readFile(embedded), extended);
@@ -2683,13 +2703,13 @@ class EditorTests : public QObject
         chooseFile(embedded);
         import->trigger();
         QCOMPARE(library(e), QStringList({"scale-twice@1", "kept@1"}));
-        auto saved = e.project();
-        auto path = tmp.filePath("library.project.json");
+        auto saved{e.project()};
+        auto path{tmp.filePath("library.project.json")};
         writeFile(path, saved);
         disk = readFile(file);
         disk.remove("autosaveRevision");
         QCOMPARE(disk, saved);
-        Editor reopened(opts());
+        Editor reopened{opts()};
         show(reopened);
         QVERIFY(reopened.loadDocument(readFile(path)));
         QCOMPARE(reopened.project(), saved);
@@ -2699,25 +2719,27 @@ class EditorTests : public QObject
 
     void useModeControlsAndRecovery()
     {
-        const auto file = profile();
-        auto o = opts(file);
+        const auto file{profile()};
+        auto o{opts(file)};
         o.initialDocument = readFile(example("component.project.json"));
         o.initialDocument = withViewValue(o.initialDocument, "use", Object{{"future", "retained"}});
-        Editor e(o);
+        Editor e{o};
         show(e);
-        auto mode = e.findChild<QComboBox*>("modeSelector");
-        auto panel = e.findChild<QWidget*>("usePanel");
-        auto result = e.findChild<QLabel*>("useResult");
-        auto progress = e.findChild<QLabel*>("useProgress");
-        auto run = e.findChild<QPushButton*>("run");
-        auto undo = e.findChild<QPushButton*>("useUndo");
-        auto redo = e.findChild<QPushButton*>("useRedo");
+        auto mode{e.findChild<QComboBox*>("modeSelector")};
+        auto panel{e.findChild<QWidget*>("usePanel")};
+        auto result{e.findChild<QLabel*>("useResult")};
+        auto progress{e.findChild<QLabel*>("useProgress")};
+        auto run{e.findChild<QPushButton*>("run")};
+        auto undo{e.findChild<QPushButton*>("useUndo")};
+        auto redo{e.findChild<QPushButton*>("useRedo")};
         QVERIFY(mode && panel && result && progress && run && undo && redo);
         QVERIFY(!e.useMode() && !panel->isVisible());
-        const auto graph = e.graph();
-        const QJsonValue layout = e.workspace()["panels"];
-        QSignalSpy modes(&e, &Editor::useModeChanged), projects(&e, &Editor::projectChanged),
-            documents(&e, &Editor::documentChanged), done(&e, &Editor::finished);
+        const auto graph{e.graph()};
+        const QJsonValue layout{e.workspace()["panels"]};
+        QSignalSpy modes{&e, &Editor::useModeChanged};
+        QSignalSpy projects{&e, &Editor::projectChanged};
+        QSignalSpy documents{&e, &Editor::documentChanged};
+        QSignalSpy done{&e, &Editor::finished};
         mode->setFocus();
         QTest::keyClick(mode, Qt::Key_End);
         QVERIFY(e.useMode() && panel->isVisible());
@@ -2733,10 +2755,11 @@ class EditorTests : public QObject
         QVERIFY(e.findChild<QLabel*>("resultValue")->isVisible());
         QCOMPARE(result->text(), "Run the pipeline to view its output");
         QCOMPARE(progress->text(), "Not run yet");
-        auto tool = e.findChild<QComboBox*>("useTool"), output = e.findChild<QComboBox*>("useOutput");
+        auto tool{e.findChild<QComboBox*>("useTool")};
+        auto output{e.findChild<QComboBox*>("useOutput")};
         QCOMPARE(tool->currentData().toString(), "tool");
         QCOMPARE(output->currentData().toString(), "number");
-        auto field = useField(e, "first-factor");
+        auto field{useField(e, "first-factor")};
         QVERIFY(field);
         QTRY_VERIFY(field->isVisible());
         QVERIFY(field->accessibleName().contains("first-factor"));
@@ -2765,15 +2788,15 @@ class EditorTests : public QObject
         QVERIFY(redo->isEnabled());
         redo->click();
         QCOMPARE(useField(e, "first-factor")->text(), "4");
-        const auto edited = e.graph();
+        const auto edited{e.graph()};
         e.setUseMode(false);
         QVERIFY(canvas(e)->isVisible());
         QCOMPARE(e.workspace()["panels"], layout);
         e.setUseMode(true);
         QCOMPARE(e.graph(), edited);
         QCOMPARE(viewValue(e.project(), "use").toObject().value("future").toString(), "retained");
-        auto saved = e.project();
-        Editor reopened(opts(file));
+        auto saved{e.project()};
+        Editor reopened{opts(file)};
         show(reopened);
         QVERIFY(reopened.useMode());
         QCOMPARE(reopened.project(), saved);
@@ -2789,10 +2812,10 @@ class EditorTests : public QObject
 
     void useModeToolsAndOutputs()
     {
-        auto o = lab();
-        const auto body = graphOf(
+        auto o{lab()};
+        const auto body{graphOf(
             "body", {node("source", "number.source", "constant", {{"value", 7}}), node("split", "lab.split", "only")},
-            {wire("source", "number", "split")});
+            {wire("source", "number", "split")})};
         const Object definition{{"componentVersion", 1},
                                 {"id", "split-tool"},
                                 {"version", 1},
@@ -2804,19 +2827,21 @@ class EditorTests : public QObject
                                 {"controls", Array{Object{{"id", "value"}, {"node", "source"}, {"param", "value"}}}}};
         o.initialDocument =
             graphOf("tools", {instanceNode(definition, "a"), instanceNode(definition, "b", {{"value", 20}})}, {});
-        Editor e(o);
+        Editor e{o};
         show(e);
         e.setUseMode(true);
-        auto tools = e.findChild<QComboBox*>("useTool"), outputs = e.findChild<QComboBox*>("useOutput");
-        auto result = e.findChild<QLabel*>("useResult");
+        auto tools{e.findChild<QComboBox*>("useTool")};
+        auto outputs{e.findChild<QComboBox*>("useOutput")};
+        auto result{e.findChild<QLabel*>("useResult")};
         QCOMPARE(tools->count(), 2);
         QCOMPARE(outputs->count(), 2);
         QCOMPARE(outputs->currentData().toString(), "low");
-        QSignalSpy done(&e, &Editor::finished), documents(&e, &Editor::documentChanged);
+        QSignalSpy done{&e, &Editor::finished};
+        QSignalSpy documents{&e, &Editor::documentChanged};
         e.start();
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
         QCOMPARE(result->text(), "6");
-        const auto run = e.lastRun();
+        const auto run{e.lastRun()};
         outputs->setCurrentIndex(1);
         QCOMPARE(result->text(), "8");
         tools->setCurrentIndex(1);
@@ -2824,10 +2849,10 @@ class EditorTests : public QObject
         QCOMPARE(useField(e, "value")->text(), "20");
         QCOMPARE(e.lastRun(), run);
         QCOMPARE(documents.size(), 0);
-        auto saved = viewValue(e.project(), "use").toObject();
+        auto saved{viewValue(e.project(), "use").toObject()};
         QCOMPARE(saved.value("tool").toString(), "b");
         QCOMPARE(saved.value("output").toString(), "high");
-        Editor reopened(o);
+        Editor reopened{o};
         show(reopened);
         QVERIFY(reopened.loadDocument(e.project()));
         QVERIFY(reopened.useMode());
@@ -2837,12 +2862,12 @@ class EditorTests : public QObject
 
     void useModePreviews()
     {
-        auto o = opts();
-        auto contract = ref("lab.stream-split");
+        auto o{opts()};
+        auto contract{ref("lab.stream-split")};
         contract["title"] = "Streaming pair";
         contract["inputs"] = Object{};
         contract["outputs"] = Object{{"low", "number@1"}, {"high", "number@1"}};
-        auto algorithm = ref("only");
+        auto algorithm{ref("only")};
         algorithm["parameters"] = Object{};
         o.registry.add({contract,
                         {{algorithm,
@@ -2864,13 +2889,13 @@ class EditorTests : public QObject
                                                   Object{{"id", "high"}, {"node", "stream"}, {"port", "high"}}}},
                                 {"controls", Array{}}};
         o.initialDocument = graphOf("stream-tools", {instanceNode(definition, "tool")}, {});
-        Editor e(o);
+        Editor e{o};
         show(e);
         e.setUseMode(true);
-        auto outputs = e.findChild<QComboBox*>("useOutput");
-        auto result = e.findChild<QLabel*>("useResult");
+        auto outputs{e.findChild<QComboBox*>("useOutput")};
+        auto result{e.findChild<QLabel*>("useResult")};
         outputs->setCurrentIndex(1);
-        QSignalSpy done(&e, &Editor::finished);
+        QSignalSpy done{&e, &Editor::finished};
         held = true;
         e.start();
         QTRY_COMPARE_WITH_TIMEOUT(result->text(), "Preview 8", 5000);
@@ -2885,23 +2910,23 @@ class EditorTests : public QObject
 
     void useModeDraftLifetime()
     {
-        auto o = opts();
-        const auto first = readProject(readFile(example("component.project.json")));
-        auto second = workspaceOf(first).value("graph").toObject();
+        auto o{opts()};
+        const auto first{readProject(readFile(example("component.project.json")))};
+        auto second{workspaceOf(first).value("graph").toObject()};
         second["id"] = "second";
-        auto nodes = second["nodes"].toArray();
-        auto tool = nodes[1].toObject();
+        auto nodes{second["nodes"].toArray()};
+        auto tool{nodes[1].toObject()};
         tool["params"] = Object{{"first-factor", 5}, {"second-factor", 2}};
         nodes[1] = tool;
         second["nodes"] = nodes;
-        auto project = withGraph(first, second);
+        auto project{withGraph(first, second)};
         project = withViewValue(project, "use", Object{{"mode", "use"}}, "component-demo");
         project = withViewValue(project, "use", Object{{"mode", "use"}}, "second");
         o.initialDocument = withActiveGraph(project, "component-demo");
-        Editor e(o);
+        Editor e{o};
         show(e);
         QVERIFY(e.useMode());
-        auto draft = useField(e, "first-factor");
+        auto draft{useField(e, "first-factor")};
         draft->setFocus();
         draft->selectAll();
         QTest::keyClicks(draft, "99");
@@ -2928,7 +2953,7 @@ class EditorTests : public QObject
         QVERIFY(e.loadDocument(second));
         QCOMPARE(useField(e, "first-factor")->text(), "5");
         QCOMPARE(e.graph(), second);
-        auto last = std::make_unique<Editor>(o);
+        auto last{std::make_unique<Editor>(o)};
         show(*last);
         draft = useField(*last, "first-factor");
         draft->setFocus();
@@ -2940,11 +2965,11 @@ class EditorTests : public QObject
 
     void useModeFailuresAndCancellation()
     {
-        auto o = lab();
-        const auto body = graphOf("body",
-                                  {node("source", "number.source", "constant", {{"value", 7}}),
-                                   node("slow", "lab.slow", "only", {{"factor", 3}})},
-                                  {wire("source", "number", "slow")});
+        auto o{lab()};
+        const auto body{graphOf("body",
+                                {node("source", "number.source", "constant", {{"value", 7}}),
+                                 node("slow", "lab.slow", "only", {{"factor", 3}})},
+                                {wire("source", "number", "slow")})};
         Object definition{{"componentVersion", 1},
                           {"id", "slow-tool"},
                           {"version", 1},
@@ -2954,11 +2979,12 @@ class EditorTests : public QObject
                           {"outputs", Array{Object{{"id", "number"}, {"node", "slow"}, {"port", "number"}}}},
                           {"controls", Array{}}};
         o.initialDocument = graphOf("use-slow", {instanceNode(definition, "tool")}, {});
-        Editor e(o);
+        Editor e{o};
         show(e);
         e.setUseMode(true);
-        auto result = e.findChild<QLabel*>("useResult"), progress = e.findChild<QLabel*>("useProgress");
-        QSignalSpy done(&e, &Editor::finished);
+        auto result{e.findChild<QLabel*>("useResult")};
+        auto progress{e.findChild<QLabel*>("useProgress")};
+        QSignalSpy done{&e, &Editor::finished};
         held = true;
         e.start();
         QVERIFY(reaches(e, "tool.slow", "running"));
@@ -2985,23 +3011,24 @@ class EditorTests : public QObject
 
     void graphsAddedAndRemoved()
     {
-        auto file = profile();
-        Editor e(opts(file));
+        auto file{profile()};
+        Editor e{opts(file)};
         show(e);
-        auto graphMenu = e.findChild<QPushButton*>("graphButton");
-        auto menu = e.findChild<QPushButton*>("graphButton");
+        auto graphMenu{e.findChild<QPushButton*>("graphButton")};
+        auto menu{e.findChild<QPushButton*>("graphButton")};
         QVERIFY(graphMenu && graphMenu->isVisible());
         QVERIFY(menu && menu->isVisible() && menu->menu());
         QVERIFY(!menu->accessibleName().isEmpty() && (menu->focusPolicy() & Qt::TabFocus));
-        auto fresh = entry(menu->menu(), "New graph…"), drop = entry(menu->menu(), "Remove graph");
+        auto fresh{entry(menu->menu(), "New graph…")};
+        auto drop{entry(menu->menu(), "Remove graph")};
         QVERIFY(fresh && drop);
         QVERIFY(!drop->isEnabled()); // a project keeps at least one graph
-        auto undo = button(e, "Undo");
-        const auto first = e.graph();
-        QSignalSpy projects(&e, &Editor::projectChanged);
-        QSignalSpy documents(&e, &Editor::documentChanged);
-        QSignalSpy selections(&e, &Editor::selectionChanged);
-        QSignalSpy diagnostics(&e, &Editor::diagnostic);
+        auto undo{button(e, "Undo")};
+        const auto first{e.graph()};
+        QSignalSpy projects{&e, &Editor::projectChanged};
+        QSignalSpy documents{&e, &Editor::documentChanged};
+        QSignalSpy selections{&e, &Editor::selectionChanged};
+        QSignalSpy diagnostics{&e, &Editor::diagnostic};
         // A prompt that is cancelled adds nothing.
         enterText("second", false);
         fresh->trigger();
@@ -3033,7 +3060,7 @@ class EditorTests : public QObject
         QCOMPARE(e.graph(), first);
         QVERIFY(!undo->isEnabled());
         QTest::keyClick(canvas(e), Qt::Key_Delete);
-        auto edited = e.graph();
+        auto edited{e.graph()};
         QCOMPARE(edited["nodes"].toArray().size(), 1);
         QVERIFY(e.setActiveGraph("second"));
         e.undo();
@@ -3044,8 +3071,9 @@ class EditorTests : public QObject
         QCOMPARE(activeGraph(e.project()), "third");
         QCOMPARE(e.graph(), sourceGraph("third", 3));
         QVERIFY(!undo->isEnabled());
-        auto before = e.project();
-        int messages = diagnostics.size(), changes = projects.size();
+        auto before{e.project()};
+        int messages{static_cast<int>(diagnostics.size())};
+        int changes{static_cast<int>(projects.size())};
         QVERIFY(!e.addGraph(sourceGraph("second", 1)));
         QVERIFY(banner(e).contains("already has a graph with the ID second"));
         QVERIFY(!e.addGraph(Object{{"schemaVersion", 1}, {"id", "empty"}}));
@@ -3056,7 +3084,7 @@ class EditorTests : public QObject
         QCOMPARE(e.project(), before);
         QCOMPARE(projects.size(), changes);
         // Adding a graph leaves the run of the graph that was shown.
-        QSignalSpy done(&e, &Editor::finished);
+        QSignalSpy done{&e, &Editor::finished};
         e.start();
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
         QCOMPARE(output(e, "source").toInt(), 3);
@@ -3108,7 +3136,7 @@ class EditorTests : public QObject
         QCOMPARE(e.project(), before);
         QVERIFY(!drop->isEnabled());
         QCOMPARE(listedGraphs(e), QStringList{"number-scale"});
-        Editor reopened(opts(file));
+        Editor reopened{opts(file)};
         show(reopened);
         QCOMPARE(reopened.project(), before);
     }

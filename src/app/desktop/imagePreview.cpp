@@ -22,11 +22,11 @@ void ImagePreview::paintEvent(QPaintEvent* event)
         QLabel::paintEvent(event);
         return;
     }
-    const auto bounds = contentsRect();
-    const auto size = image.size().scaled(bounds.size(), Qt::KeepAspectRatio);
-    QRect target(QPoint(), size);
+    const auto bounds{contentsRect()};
+    const auto size{image.size().scaled(bounds.size(), Qt::KeepAspectRatio)};
+    QRect target{QPoint(), size};
     target.moveCenter(bounds.center());
-    QPainter painter(this);
+    QPainter painter{this};
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.drawImage(target, image);
 }

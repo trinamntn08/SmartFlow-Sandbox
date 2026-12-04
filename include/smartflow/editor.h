@@ -12,9 +12,9 @@ struct EditorOptions
     Object initialDocument;
     Object context;
     QString autosaveFile;
-    QString viewerTitle = "Viewer";
-    QWidget* viewer = nullptr;
-    QWidget* results = nullptr;
+    QString viewerTitle{"Viewer"};
+    QWidget* viewer{nullptr};
+    QWidget* results{nullptr};
     ExecutionOptions execution;
     bool liveUpdates{false}; // run again after each graph or context change
 };

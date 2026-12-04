@@ -99,8 +99,8 @@ void Editor::State::begin(bool automatic)
 {
     if (running)
         return;
-    auto graph = ui->graph();
-    auto issues = validate(graph, options.registry);
+    auto graph{ui->graph()};
+    auto issues{validate(graph, options.registry)};
     if (!issues.isEmpty())
     {
         if (!automatic)
@@ -118,31 +118,31 @@ void Editor::State::begin(bool automatic)
     // Give this run a generation token and a private cache before starting background work.
     liveTimer->stop(); // this run covers every change so far
     livePending = manualPending = false;
-    auto token = ++generation;
-    auto stop = std::make_shared<std::atomic_bool>(false);
-    auto watcher = new QFutureWatcher<Object>(ui);
+    auto token{++generation};
+    auto stop{std::make_shared<std::atomic_bool>(false)};
+    auto watcher{new QFutureWatcher<Object>(ui)};
     jobs.append({stop, watcher});
     running = true;
     run = {};
     refresh();
-    auto localCache = std::make_shared<Cache>(cache);
+    auto localCache{std::make_shared<Cache>(cache)};
     QObject::connect(watcher, &QFutureWatcher<Object>::finished, ui,
                      [this, watcher, token, localCache]
                      {
                          jobs.removeIf([watcher](const Job& job) { return job.watcher == watcher; });
-                         auto result = watcher->result();
+                         auto result{watcher->result()};
                          watcher->deleteLater();
                          // Keys are content hashes, so what a superseded or cancelled run completed stays valid.
-                         for (auto i = localCache->cbegin(); i != localCache->cend(); ++i)
+                         for (auto i{localCache->cbegin()}; i != localCache->cend(); ++i)
                              cache.insert(i.key(), i.value());
                          while (cache.size() > 256)
                              cache.erase(cache.begin());
                          // A run that waited for this job starts from the event loop, after finished is delivered.
-                         auto resume = [this]
-                         {
-                             if ((livePending || manualPending) && jobs.isEmpty() && !liveTimer->isActive())
-                                 liveTimer->start(0);
-                         };
+                         auto resume{[this]
+                                     {
+                                         if ((livePending || manualPending) && jobs.isEmpty() && !liveTimer->isActive())
+                                             liveTimer->start(0);
+                                     }};
                          if (token != generation)
                          {
                              resume();
@@ -157,10 +157,10 @@ void Editor::State::begin(bool automatic)
                          resume();
                          emit ui->finished(run);
                      });
-    auto registry = options.registry;
-    auto context = options.context;
-    auto execution = options.execution;
-    auto* receiver = ui;
+    auto registry{options.registry};
+    auto context{options.context};
+    auto execution{options.execution};
+    auto* receiver{ui};
     // Execute outside the UI thread and queue progress delivery back to the editor.
     watcher->setFuture(QtConcurrent::run(
         [this, receiver, graph, registry, context, stop, token, localCache, execution]

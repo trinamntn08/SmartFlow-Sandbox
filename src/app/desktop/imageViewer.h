@@ -43,7 +43,7 @@ class ImageViewer final : public QWidget
     QList<Output> outputs;
     QString fileName;
     QString finalNode;
-    QJsonValue shownImage = QJsonValue::Undefined;
+    QJsonValue shownImage{QJsonValue::Undefined};
     bool loading{false};
     bool usesDemoInput{false};
     QLabel* value;

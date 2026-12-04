@@ -18,7 +18,7 @@ class Canvas final : public QWidget
     Object reports;
     void zoom(double factor, QPointF center);
     void fit();
-    QWidget* viewTools = nullptr;
+    QWidget* viewTools{nullptr};
 
   protected:
     void resizeEvent(QResizeEvent*) override;
@@ -41,15 +41,15 @@ class Canvas final : public QWidget
         Pan,
         Move,
         Wire
-    } gesture = Idle;
+    } gesture{Idle};
 
     QPointF start;
     QPointF last;
     QPointF origin;
     QPointF offset;
-    double panScale = 1;
+    double panScale{1};
     QString moving;
-    int focusedPart = -1;
+    int focusedPart{-1};
     QList<Object> keyboardParts() const;
     Object source;
     Object previous;

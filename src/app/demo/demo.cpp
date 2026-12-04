@@ -29,7 +29,7 @@ static Object number(QString label, double value)
 
 static Object descriptor(QString id, QString title, Object inputs)
 {
-    auto contract = ref(id);
+    auto contract{ref(id)};
     contract["title"] = title;
     contract["inputs"] = inputs;
     contract["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
@@ -38,7 +38,7 @@ static Object descriptor(QString id, QString title, Object inputs)
 
 static Object algorithm(QString id, QString title, Object fields)
 {
-    auto implementation = ref(id);
+    auto implementation{ref(id)};
     implementation["title"] = title;
     implementation["parameters"] = fields;
     // The demo steps keep no shared state, so several may run at once.
@@ -57,7 +57,7 @@ Registry registry()
                return invocation.context.value("number").isDouble() ? invocation.context.value("number")
                                                                     : invocation.params.value("value");
            }}}});
-    auto fields = Object{{"factor", number("Factor", 3)}};
+    auto fields{Object{{"factor", number("Factor", 3)}}};
     registry.add({descriptor("number.scale", "Scale number", {{"number", "number@1"}}),
                   {{algorithm("multiply-python", "Multiply · Python", fields),
                     pythonOperation(python(), worker(), prefix() + "/examples/scale.py", "scale")},
@@ -74,7 +74,7 @@ void addPython(Registry& registry, const Object& descriptor, const Array& algori
     Step step{descriptor, {}};
     for (auto algorithmValue : algorithms)
     {
-        auto algorithm = algorithmValue.toObject();
+        auto algorithm{algorithmValue.toObject()};
         step.algorithms.append(
             {algorithm["descriptor"].toObject(),
              pythonOperation(interpreter, worker(), algorithm["module"].toString(), algorithm["function"].toString())});

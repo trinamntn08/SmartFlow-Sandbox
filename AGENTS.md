@@ -22,7 +22,7 @@ The primary agent coordinates public headers, graph schemas, shared editor state
 
 ## Contracts to preserve
 
-- In production C++, declare variables separately, one per statement, and use braces for boolean initialization when the conversion is unchanged. Keep loop-local scope and function parameter defaults intact.
+- In C++, declare variables separately, one per statement, and use brace initialization when it preserves the intended type, overload and conversion. Keep loop-local scope and function parameter defaults intact.
 - Keep version-1 graphs/workspaces compatible with the committed reference fixtures. Version-1 project files wrap those graphs; keep them loadable and retain their unknown keys. Retain unknown contracts and algorithms when loading/saving; execution must report unavailable registrations. A component instance is a version-1 node that embeds its definition; keep it runnable without the project library, keep its step IDs (`instance.node`) stable, and do not nest components. See [provenance](docs/provenance.md).
 - Preserve node IDs, wiring, positions and undo/redo behavior. Rejected edits must leave the retained document intact. Preserve atomic recovery writes and stale-writer protection.
 - Keep execution work off the UI thread, signal delivery on the UI thread, cancellation cooperative for native operations, and preview values distinct from settled outputs. Context affecting results belongs in cache identity.

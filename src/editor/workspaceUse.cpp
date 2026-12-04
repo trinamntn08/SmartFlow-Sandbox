@@ -13,16 +13,16 @@ using workspace_widgets::column;
 
 void Editor::State::buildUse(QHBoxLayout* middle)
 {
-    auto frame = new QFrame;
+    auto frame{new QFrame};
     usePanel = frame;
     usePanel->setObjectName("usePanel");
     usePanel->setAccessibleName("Use");
     usePanel->setMinimumWidth(300);
     usePanel->hide();
-    auto outer = column(usePanel, 1);
-    auto top = new QWidget;
+    auto outer{column(usePanel, 1)};
+    auto top{new QWidget};
     top->setObjectName("panelHeader");
-    auto heading = new QHBoxLayout(top);
+    auto heading{new QHBoxLayout(top)};
     heading->setContentsMargins(10, 7, 6, 7);
     heading->addWidget(new QLabel("Use"), 1);
     outer->addWidget(top);
@@ -33,14 +33,14 @@ void Editor::State::buildUse(QHBoxLayout* middle)
     useEmpty->setMargin(14);
     outer->addWidget(useEmpty, 1);
     // Everything of the tool is one page that scrolls when a component has many controls.
-    auto scroll = new QScrollArea;
+    auto scroll{new QScrollArea};
     scroll->setObjectName("useScroll");
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidgetResizable(true);
     useBody = scroll;
     outer->addWidget(scroll, 1);
-    auto page = new QWidget;
-    auto layout = new QVBoxLayout(page);
+    auto page{new QWidget};
+    auto layout{new QVBoxLayout(page)};
     layout->setContentsMargins(14, 12, 14, 12);
     layout->setSpacing(6);
     layout->setAlignment(Qt::AlignTop);
@@ -81,7 +81,7 @@ void Editor::State::buildUse(QHBoxLayout* middle)
     useIssue->hide();
     layout->addWidget(useIssue);
     layout->addSpacing(8);
-    auto history = new QHBoxLayout;
+    auto history{new QHBoxLayout};
     history->setSpacing(6);
     layout->addLayout(history);
     useUndo = button(history, "Undo", [this] { ui->undo(); });
@@ -108,10 +108,10 @@ void Editor::State::buildUse(QHBoxLayout* middle)
 // Fills a combo with labelled IDs when they changed and selects the wanted one, or the first.
 static void choose(QComboBox* box, const QStringList& labels, const QStringList& ids, const QString& wanted)
 {
-    QSignalBlocker quiet(box);
+    QSignalBlocker quiet{box};
     QStringList listed;
     QStringList held;
-    for (int i = 0; i < box->count(); ++i)
+    for (int i{0}; i < box->count(); ++i)
     {
         listed << box->itemText(i);
         held << box->itemData(i).toString();
@@ -119,7 +119,7 @@ static void choose(QComboBox* box, const QStringList& labels, const QStringList&
     if (listed != labels || held != ids)
     {
         box->clear();
-        for (int i = 0; i < ids.size(); ++i)
+        for (int i{0}; i < ids.size(); ++i)
             box->addItem(labels[i], ids[i]);
     }
     box->setCurrentIndex(ids.isEmpty() ? -1 : qMax(0, int(ids.indexOf(wanted))));
@@ -129,7 +129,7 @@ void Editor::State::refreshUse(const QStringList& issues)
 {
     const bool on{ui->useMode()};
     {
-        QSignalBlocker quiet(modeSelector);
+        QSignalBlocker quiet{modeSelector};
         modeSelector->setCurrentIndex(on ? 1 : 0);
     }
     usePanel->setVisible(on);
@@ -137,17 +137,17 @@ void Editor::State::refreshUse(const QStringList& issues)
     useRedo->setEnabled(!future.isEmpty());
     if (!on)
         return;
-    const Object graph = ui->graph();
-    const Object saved = viewValue(project, "use").toObject();
+    const Object graph{ui->graph()};
+    const Object saved{viewValue(project, "use").toObject()};
     QList<Object> tools;
     QStringList labels;
     QStringList ids;
     for (auto value : graph["nodes"].toArray())
     {
-        const auto node = value.toObject();
+        const auto node{value.toObject()};
         if (!isInstance(node))
             continue;
-        auto title = contractOf(options.registry, node).value("title").toString();
+        auto title{contractOf(options.registry, node).value("title").toString()};
         if (title.isEmpty())
             title = node["component"].toObject().value("title").toString("Component");
         tools << node;
@@ -157,10 +157,10 @@ void Editor::State::refreshUse(const QStringList& issues)
     choose(useTool, labels, ids, saved.value("tool").toString());
     useEmpty->setVisible(tools.isEmpty());
     useBody->setVisible(!tools.isEmpty());
-    const Object node = tools.value(useTool->currentIndex());
-    const QString tool = node["id"].toString();
-    const Object algorithm = algorithmOf(options.registry, node);
-    const Object params = node["params"].toObject();
+    const Object node{tools.value(useTool->currentIndex())};
+    const QString tool{node["id"].toString()};
+    const Object algorithm{algorithmOf(options.registry, node)};
+    const Object params{node["params"].toObject()};
     const Object built{{"tool", tool}, {"parameters", algorithm["parameters"]}};
     if (built != useShown)
     {
@@ -168,17 +168,17 @@ void Editor::State::refreshUse(const QStringList& issues)
         // The controls of another tool. What was typed into the old ones belonged to that tool.
         if (useLive)
             *useLive = false;
-        auto live = useLive = std::make_shared<bool>(true);
+        auto live{useLive = std::make_shared<bool>(true)};
         useFields.clear();
-        if (auto old = useControls->findChild<QWidget*>("useFields", Qt::FindDirectChildrenOnly))
+        if (auto old{useControls->findChild<QWidget*>("useFields", Qt::FindDirectChildrenOnly)})
         {
             old->setObjectName({});
             old->hide();
             old->deleteLater();
         }
-        auto body = new QWidget;
+        auto body{new QWidget};
         body->setObjectName("useFields");
-        auto fields = column(body);
+        auto fields{column(body)};
         fields->setSpacing(6);
         fields->setContentsMargins(0, 6, 0, 8);
         useControls->layout()->addWidget(body);
@@ -186,10 +186,10 @@ void Editor::State::refreshUse(const QStringList& issues)
             useFields = buildFields(fields, algorithm, params, "use-", live,
                                     [=](QString name, QJsonValue value)
                                     {
-                                        auto current = findNode(ui->graph(), tool);
+                                        auto current{findNode(ui->graph(), tool)};
                                         if (!isInstance(current))
                                             return;
-                                        auto settings = current.value("params").toObject();
+                                        auto settings{current.value("params").toObject()};
                                         settings[name] = value;
                                         current["params"] = settings;
                                         updateNode(current);
@@ -197,7 +197,7 @@ void Editor::State::refreshUse(const QStringList& issues)
         if (!tool.isEmpty() && useFields.isEmpty())
             fields->addWidget(new QLabel("This component has no controls."));
         // Tab moves down the panel, although the controls were made after what follows them.
-        QWidget* before = useTool;
+        QWidget* before{useTool};
         for (const auto& field : useFields)
         {
             QWidget::setTabOrder(before, field.editor);
@@ -214,10 +214,10 @@ void Editor::State::refreshUse(const QStringList& issues)
             field.show(params.value(field.name));
     QStringList ports;
     QStringList portLabels;
-    const Object schemas = outputsOf(contractOf(options.registry, node));
+    const Object schemas{outputsOf(contractOf(options.registry, node))};
     for (auto value : node["component"].toObject().value("outputs").toArray())
     {
-        auto id = value.toObject().value("id").toString();
+        auto id{value.toObject().value("id").toString()};
         if (!schemas.contains(id))
             continue;
         ports << id;

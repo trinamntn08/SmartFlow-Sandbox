@@ -58,57 +58,57 @@ struct Editor::State
     };
 
     QList<Job> jobs;
-    quint64 generation = 0;
+    quint64 generation{0};
     bool running{false};
     bool cancelling{false};
     // liveTimer debounces live updates. A run never starts beside a job that is still ending:
     // livePending (a live run) and manualPending (Run) hold it back until jobs is empty.
-    QTimer* liveTimer = nullptr;
+    QTimer* liveTimer{nullptr};
     bool livePending{false};
     bool manualPending{false};
-    QComboBox* modeBox = nullptr;
-    QSpinBox* threadBox = nullptr;
-    QLabel* threadLabel = nullptr;
-    QCheckBox* liveBox = nullptr;
-    Canvas* canvas = nullptr;
+    QComboBox* modeBox{nullptr};
+    QSpinBox* threadBox{nullptr};
+    QLabel* threadLabel{nullptr};
+    QCheckBox* liveBox{nullptr};
+    Canvas* canvas{nullptr};
     QLabel* banner;
     QLabel* status;
     QLabel* zoomLabel;
-    QLabel* defaultViewer = nullptr;
-    QLabel* defaultResults = nullptr;
-    QLabel* inspectReport = nullptr;
+    QLabel* defaultViewer{nullptr};
+    QLabel* defaultResults{nullptr};
+    QLabel* inspectReport{nullptr};
     QPushButton* runButton;
     QPushButton* undoButton;
     QPushButton* redoButton;
-    QPushButton* graphButton = nullptr;
-    QPushButton* runSettingsButton = nullptr;
-    QWidget* runSettings = nullptr;
+    QPushButton* graphButton{nullptr};
+    QPushButton* runSettingsButton{nullptr};
+    QWidget* runSettings{nullptr};
     QMenu* files;
     QMenu* flows;
     QMenu* graphs;
     QMenu* graphChoices;
     QMenu* componentMenu;
-    QActionGroup* graphGroup = nullptr;
-    QAction* workflowSeparator = nullptr;
+    QActionGroup* graphGroup{nullptr};
+    QAction* workflowSeparator{nullptr};
     QMap<QString, Object> workflowsShown;
     QList<QAction*> workflowActions;
     QComboBox* choices;
     // The Components menu. Its submenus list the library and are filled again when componentsShown,
     // the library and the selected step they were built for, no longer matches.
-    QMenu* insertMenu = nullptr;
-    QMenu* removeMenu = nullptr;
-    QMenu* exportMenu = nullptr;
-    QAction* expandAction = nullptr;
-    QAction* updateAction = nullptr;
-    QAction* copyAction = nullptr;
-    QAction* newGraphAction = nullptr;
-    QAction* removeGraphAction = nullptr;
+    QMenu* insertMenu{nullptr};
+    QMenu* removeMenu{nullptr};
+    QMenu* exportMenu{nullptr};
+    QAction* expandAction{nullptr};
+    QAction* updateAction{nullptr};
+    QAction* copyAction{nullptr};
+    QAction* newGraphAction{nullptr};
+    QAction* removeGraphAction{nullptr};
     Object componentsShown;
     QPointer<QDialog> componentDialog;
     QWidget* dock;
     QWidget* graphPanel;
     QWidget* ganttPanel;
-    QScrollArea* inspector = nullptr;
+    QScrollArea* inspector{nullptr};
     // True while the inspector body it was made for is shown and this state exists. A field of that
     // body checks it before it touches the state: ending an edit can follow both.
     std::shared_ptr<bool> inspectorLive;
@@ -121,24 +121,24 @@ struct Editor::State
     Array shown;
     QString inspectorId;
     Object inspectorGraph;
-    double timelineZoom = 1;
+    double timelineZoom{1};
     bool constructing{true};
     QString autosaveRevision;
     QString refusal; // why the last refused change was refused
     // Use mode: one instance of the active graph as a tool. What the graph's view saves under "use"
     // decides what is shown; the widgets follow it in refreshUse.
-    QComboBox* modeSelector = nullptr;
-    QComboBox* useTool = nullptr;
-    QComboBox* useOutput = nullptr;
-    QWidget* usePanel = nullptr;
-    QWidget* useBody = nullptr;
-    QWidget* useControls = nullptr;
-    QLabel* useEmpty = nullptr;
-    QLabel* useResult = nullptr;
-    QLabel* useProgress = nullptr;
-    QLabel* useIssue = nullptr;
-    QPushButton* useUndo = nullptr;
-    QPushButton* useRedo = nullptr;
+    QComboBox* modeSelector{nullptr};
+    QComboBox* useTool{nullptr};
+    QComboBox* useOutput{nullptr};
+    QWidget* usePanel{nullptr};
+    QWidget* useBody{nullptr};
+    QWidget* useControls{nullptr};
+    QLabel* useEmpty{nullptr};
+    QLabel* useResult{nullptr};
+    QLabel* useProgress{nullptr};
+    QLabel* useIssue{nullptr};
+    QPushButton* useUndo{nullptr};
+    QPushButton* useRedo{nullptr};
 
     // A value editor made by buildFields; show puts a value into it unless the person is changing it.
     struct Field

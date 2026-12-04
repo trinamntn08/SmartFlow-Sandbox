@@ -19,22 +19,22 @@ Operation pythonOperation(QString interpreter, QString worker, QString moduleFil
         child.write(QJsonDocument(Object{{"inputs", call.inputs}, {"params", call.params}, {"context", call.context}})
                         .toJson(QJsonDocument::Compact));
         child.closeWriteChannel();
-        QJsonValue terminal(QJsonValue::Undefined);
+        QJsonValue terminal{QJsonValue::Undefined};
         // Dispatch provisional events as they arrive and retain the final settled value.
-        auto receive = [&]
-        {
-            while (child.canReadLine())
-            {
-                auto line = child.readLine();
-                auto reply = QJsonDocument::fromJson(line).object();
-                if (reply.contains("preview"))
-                    call.publish(reply.value("preview"));
-                if (reply.contains("progress"))
-                    call.progress(reply.value("progress").toDouble());
-                if (reply.contains("value"))
-                    terminal = reply.value("value");
-            }
-        };
+        auto receive{[&]
+                     {
+                         while (child.canReadLine())
+                         {
+                             auto line{child.readLine()};
+                             auto reply{QJsonDocument::fromJson(line).object()};
+                             if (reply.contains("preview"))
+                                 call.publish(reply.value("preview"));
+                             if (reply.contains("progress"))
+                                 call.progress(reply.value("progress").toDouble());
+                             if (reply.contains("value"))
+                                 terminal = reply.value("value");
+                         }
+                     }};
         // Poll cancellation while waiting so the child does not outlive a cancelled operation.
         while (child.state() != QProcess::NotRunning && !child.waitForFinished(15))
         {

@@ -10,7 +10,7 @@ using namespace smartflow;
 
 int main(int argc, char** argv)
 {
-    QApplication app(argc, argv);
+    QApplication app{argc, argv};
     app.setApplicationName("SmartFlow Sandbox");
     app.setOrganizationName("SmartFlow");
     app.setWindowIcon(QIcon(":/icons/smartflow.png"));
@@ -27,16 +27,16 @@ int main(int argc, char** argv)
         EditorOptions editorOptions;
         editorOptions.registry = demo::registry();
         demo::addImageSteps(editorOptions.registry);
-        auto numberGraph = readFile(demo::prefix() + "/examples/number.graph.json");
+        auto numberGraph{readFile(demo::prefix() + "/examples/number.graph.json")};
         editorOptions.initialDocument = readFile(demo::prefix() + "/examples/number.workspace.json");
         editorOptions.presets.insert("Number scale", numberGraph);
         editorOptions.presets.insert("Image contours",
                                      readFile(demo::prefix() + "/examples/image-contours.graph.json"));
-        auto profileDirectory = commandLine.value("profile");
+        auto profileDirectory{commandLine.value("profile")};
         if (profileDirectory.isEmpty())
             profileDirectory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
         editorOptions.autosaveFile = profileDirectory + "/workspace.json";
-        auto viewer = new demo::ImageViewer(editorOptions.registry);
+        auto viewer{new demo::ImageViewer(editorOptions.registry)};
         editorOptions.viewer = viewer;
         Editor editor(std::move(editorOptions));
         if (!commandLine.positionalArguments().isEmpty())

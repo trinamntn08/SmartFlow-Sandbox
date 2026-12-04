@@ -11,7 +11,7 @@ static Object restoreEntry(Object workspace, Object entry)
 {
     workspace["graph"] = entry["graph"];
     workspace["positions"] = entry["positions"];
-    auto graph = entry["graph"].toObject();
+    auto graph{entry["graph"].toObject()};
     if (findNode(graph, workspace["selection"].toString()).isEmpty())
         workspace["selection"] = graph["nodes"].toArray().first().toObject()["id"];
     return workspace;
@@ -19,11 +19,11 @@ static Object restoreEntry(Object workspace, Object entry)
 
 void Editor::State::travel(bool back)
 {
-    auto& from = back ? past : future;
-    auto& to = back ? future : past;
+    auto& from{back ? past : future};
+    auto& to{back ? future : past};
     if (from.isEmpty())
         return;
-    auto entry = from.takeLast();
+    auto entry{from.takeLast()};
     to.append(historyEntry(doc));
     if (!apply(restoreEntry(doc, entry)))
     {
@@ -39,7 +39,7 @@ bool Editor::State::load(Object input)
         // A graph or workspace replaces only the active graph; a project replaces all graphs.
         if (!input.contains("projectVersion"))
         {
-            auto next = readWorkspace(input);
+            auto next{readWorkspace(input)};
             withWorkspace(project, next); // throws before anything changes when another graph has this ID
             if (useLive)
                 *useLive = false;
@@ -51,8 +51,8 @@ bool Editor::State::load(Object input)
             return true;
         }
         input.remove("autosaveRevision");
-        auto next = readProject(input);
-        auto view = workspaceOf(next);
+        auto next{readProject(input)};
+        auto view{workspaceOf(next)};
         invalidate();
         past.clear();
         future.clear();
@@ -81,13 +81,13 @@ bool Editor::State::activate(QString id)
         showIssue(QString::fromUtf8(e.what()));
         return false;
     }
-    auto current = activeGraph(project);
+    auto current{activeGraph(project)};
     if (id == current)
         return true;
     // Each graph keeps its own undo history when the active graph changes.
     invalidate();
     parked[current] = {past, future};
-    auto history = parked.take(id);
+    auto history{parked.take(id)};
     past = history.past;
     future = history.future;
     present(next, view);
@@ -102,7 +102,7 @@ void Editor::State::present(Object nextProject, Object view)
     if (useLive)
         *useLive = false;
     useShown = {};
-    auto old = doc;
+    auto old{doc};
     bool changed{project != nextProject};
     project = nextProject;
     doc = view;
@@ -144,7 +144,7 @@ bool Editor::State::apply(Object next, bool history, Object base)
     if (doc["graph"] != next["graph"])
         invalidate();
     // Publish the accepted document to views, recovery, and host listeners together.
-    auto old = doc;
+    auto old{doc};
     doc = next;
     project = composed;
     refresh();
@@ -159,21 +159,21 @@ bool Editor::State::apply(Object next, bool history, Object base)
 
 void Editor::State::select(QString id)
 {
-    auto next = doc;
+    auto next{doc};
     next["selection"] = id;
     apply(next);
 }
 
 void Editor::State::setView(Object view)
 {
-    auto next = doc;
+    auto next{doc};
     next["viewport"] = view;
     apply(next);
 }
 
 bool Editor::State::editGraph(Object graph, Object positions, QString selection)
 {
-    auto nextWorkspace = doc;
+    auto nextWorkspace{doc};
     nextWorkspace["graph"] = graph;
     nextWorkspace["positions"] = positions;
     nextWorkspace["selection"] = selection;
@@ -182,9 +182,9 @@ bool Editor::State::editGraph(Object graph, Object positions, QString selection)
 
 void Editor::State::updateNode(Object node)
 {
-    auto graph = ui->graph();
-    auto nodes = graph["nodes"].toArray();
-    for (auto i = 0; i < nodes.size(); ++i)
+    auto graph{ui->graph()};
+    auto nodes{graph["nodes"].toArray()};
+    for (auto i{0}; i < nodes.size(); ++i)
         if (nodes[i].toObject()["id"] == node["id"])
             nodes[i] = node;
     graph["nodes"] = nodes;
@@ -194,13 +194,13 @@ void Editor::State::updateNode(Object node)
 // A new node of a registered step with its first algorithm and an ID the graph does not use yet.
 Object Editor::State::stepNode(const Object& contract, const Object& graph) const
 {
-    auto* step = options.registry.step(contract);
+    auto* step{options.registry.step(contract)};
     if (!step || step->algorithms.isEmpty())
         return {};
-    const auto algorithm = step->algorithms.first().descriptor;
-    auto base = contract.value("id").toString().replace('.', '-');
-    auto id = base;
-    for (int i = 2; !findNode(graph, id).isEmpty(); ++i)
+    const auto algorithm{step->algorithms.first().descriptor};
+    auto base{contract.value("id").toString().replace('.', '-')};
+    auto id{base};
+    for (int i{2}; !findNode(graph, id).isEmpty(); ++i)
         id = base + "-" + QString::number(i);
     return {{"id", id},
             {"contract", ref(contract.value("id").toString(), contract.value("version").toInt())},
@@ -210,28 +210,28 @@ Object Editor::State::stepNode(const Object& contract, const Object& graph) cons
 
 void Editor::State::add(Object contract, QPointF position)
 {
-    auto graph = ui->graph();
-    auto nodes = graph["nodes"].toArray();
+    auto graph{ui->graph()};
+    auto nodes{graph["nodes"].toArray()};
     if (nodes.size() >= 64)
     {
         showIssue("The graph already has 64 steps.");
         return;
     }
-    const auto node = stepNode(contract, graph);
+    const auto node{stepNode(contract, graph)};
     if (node.isEmpty())
         return;
-    auto id = node.value("id").toString();
+    auto id{node.value("id").toString()};
     nodes.append(node);
     graph["nodes"] = nodes;
-    auto positions = doc["positions"].toObject();
+    auto positions{doc["positions"].toObject()};
     positions[id] = Object{{"x", position.x()}, {"y", position.y()}};
     editGraph(graph, positions, id);
 }
 
 void Editor::State::erase(QString id)
 {
-    auto graph = ui->graph();
-    auto existingNodes = graph["nodes"].toArray();
+    auto graph{ui->graph()};
+    auto existingNodes{graph["nodes"].toArray()};
     if (existingNodes.size() <= 1 || findNode(graph, id).isEmpty())
         return;
     Array nodes;
@@ -241,32 +241,32 @@ void Editor::State::erase(QString id)
             nodes.append(value);
     for (auto value : graph["edges"].toArray())
     {
-        auto edge = value.toObject();
+        auto edge{value.toObject()};
         if (edge["from"].toObject()["node"] != id && edge["to"].toObject()["node"] != id)
             edges.append(edge);
     }
     graph["nodes"] = nodes;
     graph["edges"] = edges;
-    auto positions = doc["positions"].toObject();
+    auto positions{doc["positions"].toObject()};
     positions.remove(id);
-    auto selected = doc["selection"].toString();
+    auto selected{doc["selection"].toString()};
     editGraph(graph, positions, selected == id ? nodes.first().toObject()["id"].toString() : selected);
 }
 
 void Editor::State::connectPorts(Object from, Object to, Object previous)
 {
-    auto graph = ui->graph();
+    auto graph{ui->graph()};
     Array edges;
     for (auto edgeValue : graph["edges"].toArray())
     {
-        auto destination = edgeValue.toObject()["to"].toObject();
+        auto destination{edgeValue.toObject()["to"].toObject()};
         if (destination != to && destination != previous)
             edges.append(edgeValue);
     }
     graph["edges"] = edges;
     if (!from.isEmpty())
     {
-        auto issue = wireIssue(graph, options.registry, from, to);
+        auto issue{wireIssue(graph, options.registry, from, to)};
         if (!issue.isEmpty())
         {
             showIssue(issue);
@@ -297,10 +297,10 @@ void Editor::State::setProject(Object next)
 void Editor::State::setUse(QString key, QJsonValue value)
 {
     // Read through a constant object: what else the view keeps under "use" stays as it is.
-    const auto saved = viewValue(project, "use").toObject();
+    const auto saved{viewValue(project, "use").toObject()};
     if (saved.value(key) == value)
         return;
-    auto next = saved;
+    auto next{saved};
     next[key] = value;
     try
     {
@@ -359,7 +359,7 @@ bool Editor::State::removeGraph(QString id)
     invalidate();
     if (id == activeGraph(project))
     {
-        auto history = parked.take(activeGraph(next));
+        auto history{parked.take(activeGraph(next))};
         past = history.past;
         future = history.future;
     }

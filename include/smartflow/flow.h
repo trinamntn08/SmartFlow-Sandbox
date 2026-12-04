@@ -21,8 +21,8 @@ struct Invocation
     // publish and progress may be called from any thread until the operation returns. In Sequential mode
     // a call from another thread than the invoking one is delivered when the operation returns.
     std::function<void(QJsonValue)> publish;
-    std::function<void(double)> progress = [](double) {}; // completed fraction, 0..1
-    int threads = 1;                                      // threads this invocation may use itself
+    std::function<void(double)> progress{[](double) {}}; // completed fraction, 0..1
+    int threads{1};                                      // threads this invocation may use itself
 };
 
 using Operation = std::function<QJsonValue(const Invocation&)>;
@@ -39,7 +39,7 @@ struct Implementation
 {
     Object descriptor;
     Operation invoke;
-    Operation preview = {};
+    Operation preview{};
 };
 
 struct Step
@@ -132,9 +132,9 @@ struct ExecutionOptions
     {
         Sequential,
         Parallel
-    } mode = Sequential;
+    } mode{Sequential};
 
-    int maxThreads = 1; // 1..64, shared by every step running at once in Parallel mode
+    int maxThreads{1}; // 1..64, shared by every step running at once in Parallel mode
 };
 
 // The run has id, graph, phase, nodes {id:{status,readyMs,startedMs,finishedMs,fraction,reason,preview}},

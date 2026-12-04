@@ -7,7 +7,7 @@ namespace smartflow::detail
 // A provisional value as {port:value}, holding the declared ports it provides.
 Object partialPorts(const Object& contract, const QJsonValue& value)
 {
-    auto declared = outputsOf(contract);
+    auto declared{outputsOf(contract)};
     if (!contract["outputs"].isObject())
         return declared.isEmpty() ? Object{} : Object{{declared.begin().key(), value}};
     Object ports;
@@ -24,18 +24,18 @@ ComponentReports::ComponentReports(const Object& graph, const Object& steps, con
     // Map each component's exposed outputs and inner names to the flattened run's step IDs.
     for (auto nodeValue : graph["nodes"].toArray())
     {
-        const auto node = nodeValue.toObject();
-        const auto component = node["component"].toObject();
+        const auto node{nodeValue.toObject()};
+        const auto component{node["component"].toObject()};
         if (scopes.isEmpty() || !isInstance(node))
             continue;
         Group group{node["id"].toString(), {}, {}};
         QHash<QString, QString> stepOf;
-        for (auto i = scopes.begin(); i != scopes.end(); ++i)
+        for (auto i{scopes.begin()}; i != scopes.end(); ++i)
             if (i.value().toObject()["instance"] == group.id)
                 stepOf[i.value().toObject()["node"].toString()] = i.key();
         for (auto inner : component["graph"].toObject()["nodes"].toArray())
         {
-            auto name = inner.toObject()["id"].toString();
+            auto name{inner.toObject()["id"].toString()};
             group.steps.append(StepEntry{stepOf.value(name), name});
         }
         for (auto out : component["outputs"].toArray())
@@ -52,23 +52,23 @@ ReportEntries ComponentReports::snapshot(Object& reports, const Object& outputs,
     ReportEntries entries{reports, outputs, values};
     for (const auto& group : groups)
     {
-        int settled = 0;
-        int reused = 0;
-        int open = 0;
+        int settled{0};
+        int reused{0};
+        int open{0};
         bool failed{false};
         bool running{false};
         bool cancelled{false};
         bool skipped{false};
         bool ready{false};
-        double fraction = 0;
-        double readyMs = -1;
-        double startedMs = -1;
-        double finishedMs = -1;
+        double fraction{0};
+        double readyMs{-1};
+        double startedMs{-1};
+        double finishedMs{-1};
         QStringList reasons;
         for (const auto& step : group.steps)
         {
-            const auto report = reports[step.id].toObject();
-            auto status = report["status"].toString();
+            const auto report{reports[step.id].toObject()};
+            auto status{report["status"].toString()};
             failed |= status == "failed";
             running |= status == "running";
             cancelled |= status == "cancelled";
@@ -112,13 +112,13 @@ ReportEntries ComponentReports::snapshot(Object& reports, const Object& outputs,
         for (const auto& out : group.outputs)
         {
             // Keep the existing run's null entries for exposed producers before they settle.
-            const auto produced = values[out.step].toObject();
+            const auto produced{values[out.step].toObject()};
             if (produced.contains(out.port))
                 ports[out.id] = produced[out.port];
-            const auto inner = reports[out.step].toObject();
+            const auto inner{reports[out.step].toObject()};
             if (inner.contains("preview"))
             {
-                const auto partial = partialPorts(contractOf(registry, findNode(steps, out.step)), inner["preview"]);
+                const auto partial{partialPorts(contractOf(registry, findNode(steps, out.step)), inner["preview"])};
                 if (partial.contains(out.port))
                     previews[out.id] = partial[out.port];
             }

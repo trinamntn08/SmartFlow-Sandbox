@@ -19,18 +19,18 @@ QString Editor::State::restoreFiles()
         try
         {
             // Recovery data is a project. A version-1 workspace written by an earlier build is migrated.
-            auto data = readFile(options.autosaveFile);
+            auto data{readFile(options.autosaveFile)};
             autosaveRevision = data["autosaveRevision"].toString();
             data.remove("autosaveRevision");
-            auto restored = readProject(data, false);
-            auto view = workspaceOf(restored);
+            auto restored{readProject(data, false)};
+            auto view{workspaceOf(restored)};
             project = restored;
             doc = view;
         }
         catch (const std::exception& e)
         {
             // The next edit replaces the recovery file, so keep what could not be read beside it.
-            auto kept = options.autosaveFile + ".unreadable";
+            auto kept{options.autosaveFile + ".unreadable"};
             QFile::remove(kept);
             initialIssue =
                 "Could not restore the last workspace. " + QString::fromUtf8(e.what()) +
@@ -41,7 +41,7 @@ QString Editor::State::restoreFiles()
     if (QFile::exists(libraryPath()))
         try
         {
-            auto saved = readFile(libraryPath());
+            auto saved{readFile(libraryPath())};
             for (auto key : saved.keys())
                 if (structureIssue(saved[key].toObject()).isEmpty())
                     library[key] = saved[key].toObject();
@@ -62,11 +62,11 @@ void Editor::State::store()
 {
     if (constructing || options.autosaveFile.isEmpty())
         return;
-    auto path = options.autosaveFile;
+    auto path{options.autosaveFile};
     try
     {
         QDir().mkpath(QFileInfo(path).absolutePath());
-        QLockFile lock(path + ".lock");
+        QLockFile lock{path + ".lock"};
         if (!lock.tryLock(100))
             throw std::runtime_error("Workspace is busy.");
         // Check the saved revision under the lock so an older window cannot overwrite a newer one.
@@ -89,8 +89,8 @@ void Editor::State::store()
                                  : "Another window saved a newer project. Use Save project to keep this copy.");
             return;
         }
-        auto out = project;
-        auto revision = QUuid::createUuid().toString();
+        auto out{project};
+        auto revision{QUuid::createUuid().toString()};
         out["autosaveRevision"] = revision;
         writeFile(path, out);
         autosaveRevision = revision;
@@ -110,7 +110,7 @@ void Editor::State::remember(QString name, Object graph)
         return;
     // Named workflows use a separate locked profile file from project recovery.
     QDir().mkpath(QFileInfo(libraryPath()).absolutePath());
-    QLockFile lock(libraryPath() + ".lock");
+    QLockFile lock{libraryPath() + ".lock"};
     if (!lock.tryLock(200))
         throw std::runtime_error("Workflow library is busy.");
     Object obj;
@@ -123,19 +123,19 @@ void Editor::State::remember(QString name, Object graph)
 // Open accepts a project, workspace or graph. Import accepts a graph and names it in the workflow library.
 void Editor::State::open(bool any)
 {
-    auto path = QFileDialog::getOpenFileName(ui, any ? "Open project, workspace or graph" : "Import graph", {},
-                                             "JSON (*.json)");
+    auto path{QFileDialog::getOpenFileName(ui, any ? "Open project, workspace or graph" : "Import graph", {},
+                                           "JSON (*.json)")};
     if (path.isEmpty())
         return;
     try
     {
-        auto data = readFile(path);
+        auto data{readFile(path)};
         if (any)
         {
             load(data);
             return;
         }
-        auto next = workspaceFor(data);
+        auto next{workspaceFor(data)};
         for (auto key : {"panels", "row", "column"})
             next[key] = doc[key];
         withWorkspace(project, next); // throws before anything changes when another graph has this ID
@@ -164,10 +164,10 @@ void Editor::State::open(bool any)
 
 void Editor::State::save(bool workspace)
 {
-    auto graph = ui->graph();
-    QString name = graph["id"].toString();
-    const auto presetName = options.presets.key(graph);
-    const auto savedName = library.key(graph);
+    auto graph{ui->graph()};
+    QString name{graph["id"].toString()};
+    const auto presetName{options.presets.key(graph)};
+    const auto savedName{library.key(graph)};
     if (!workspace && !savedName.isEmpty())
         name = savedName;
     if (!workspace && presetName.isEmpty() && savedName.isEmpty())
@@ -177,8 +177,8 @@ void Editor::State::save(bool workspace)
         if (!ok || name.isEmpty())
             return;
     }
-    auto path = QFileDialog::getSaveFileName(ui, workspace ? "Export workspace" : "Export graph",
-                                             name + (workspace ? ".workspace.json" : ".json"), "JSON (*.json)");
+    auto path{QFileDialog::getSaveFileName(ui, workspace ? "Export workspace" : "Export graph",
+                                           name + (workspace ? ".workspace.json" : ".json"), "JSON (*.json)")};
     if (path.isEmpty())
         return;
     try
@@ -196,8 +196,8 @@ void Editor::State::save(bool workspace)
 
 void Editor::State::saveProject()
 {
-    auto path =
-        QFileDialog::getSaveFileName(ui, "Save project", project["id"].toString() + ".project.json", "JSON (*.json)");
+    auto path{
+        QFileDialog::getSaveFileName(ui, "Save project", project["id"].toString() + ".project.json", "JSON (*.json)")};
     if (path.isEmpty())
         return;
     try

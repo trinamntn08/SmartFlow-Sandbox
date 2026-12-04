@@ -8,7 +8,7 @@ namespace smartflow::workspace_widgets
 {
 inline QVBoxLayout* column(QWidget* widget, int margins = 0)
 {
-    auto layout = new QVBoxLayout(widget);
+    auto layout{new QVBoxLayout(widget)};
     layout->setContentsMargins(margins, margins, margins, margins);
     layout->setSpacing(0);
     return layout;
@@ -16,7 +16,7 @@ inline QVBoxLayout* column(QWidget* widget, int margins = 0)
 
 inline QPushButton* button(QHBoxLayout* layout, QString title, std::function<void()> action)
 {
-    auto button = new QPushButton(title);
+    auto button{new QPushButton(title)};
     layout->addWidget(button);
     QObject::connect(button, &QPushButton::clicked, button, action);
     return button;
