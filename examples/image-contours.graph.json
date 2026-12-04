@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "image-contours",
+  "nodes": [
+    {
+      "id": "source",
+      "contract": {"id": "image.source", "version": 1},
+      "algorithm": {"id": "sample", "version": 1},
+      "params": {}
+    },
+    {
+      "id": "grayscale",
+      "contract": {"id": "image.grayscale", "version": 1},
+      "algorithm": {"id": "luminance", "version": 1},
+      "params": {}
+    },
+    {
+      "id": "blur",
+      "contract": {"id": "image.blur", "version": 1},
+      "algorithm": {"id": "box", "version": 1},
+      "params": {"radius": 3}
+    },
+    {
+      "id": "threshold",
+      "contract": {"id": "image.threshold", "version": 1},
+      "algorithm": {"id": "binary", "version": 1},
+      "params": {"level": 145, "invert": false}
+    },
+    {
+      "id": "contours",
+      "contract": {"id": "image.contours", "version": 1},
+      "algorithm": {"id": "connected", "version": 1},
+      "params": {"minimum-area": 120}
+    }
+  ],
+  "edges": [
+    {"from": {"node": "source", "port": "image"}, "to": {"node": "grayscale", "port": "image"}},
+    {"from": {"node": "grayscale", "port": "image"}, "to": {"node": "blur", "port": "image"}},
+    {"from": {"node": "blur", "port": "image"}, "to": {"node": "threshold", "port": "image"}},
+    {"from": {"node": "threshold", "port": "image"}, "to": {"node": "contours", "port": "mask"}},
+    {"from": {"node": "source", "port": "image"}, "to": {"node": "contours", "port": "background"}}
+  ]
+}

@@ -4,7 +4,7 @@ This document describes the standalone application, its embeddable editor and th
 
 ## 1. Executive overview
 
-SmartFlow Sandbox is a native Qt application for editing and running directed workflows. A workflow contains steps connected by typed ports. Users can change parameters and implementations, inspect results and execution timing, and package steps into reusable components. The bundled example sends 7 through a Python multiplication step with factor 3 and displays 21. A host can provide its own operations, context, viewer, and results widget. The sandbox demo is numeric; domain-specific media and sports processing belongs to a host. See [README](../README.md) and [host integration](INTEGRATION.md).
+SmartFlow Sandbox is a native Qt application for editing and running directed workflows. A workflow contains steps connected by typed ports. Users can change parameters and implementations, inspect results and execution timing, and package steps into reusable components. The default example sends 7 through a Python multiplication step with factor 3 and displays 21. The Image contours preset demonstrates grayscale, blur, thresholding and contour detection on a sample or a user-selected image. Hosts can supply their own operations, context, Viewer and Results widgets. [README](../README.md), [host integration](INTEGRATION.md)
 
 There are three principal entry points:
 
@@ -273,6 +273,7 @@ The verification report records Windows Release builds, CTest runs, installed Py
 | Editor component commands and file handling | [editor_components.cpp](../src/editor_components.cpp), [editor_files.cpp](../src/editor_files.cpp) |
 | Canvas, shell, component menus and Use panel | [canvas.cpp](../src/canvas.cpp), [workspace.cpp](../src/workspace.cpp), [workspace_components.cpp](../src/workspace_components.cpp), [workspace_use.cpp](../src/workspace_use.cpp) |
 | Inspector and timeline | [inspection.cpp](../src/inspection.cpp) |
+| Image demo registry and standalone Viewer | [image_demo.cpp](../app/image_demo.cpp), [image_viewer.cpp](../app/image_viewer.cpp), [image-contours.graph.json](../examples/image-contours.graph.json) |
 | Python bridge and SDK | [python_operation.cpp](../src/python_operation.cpp), [worker.py](../python/smartflow/worker.py), [SDK](../python/smartflow/__init__.py), [CLI](../app/cli.cpp) |
 | Demo and integration | [app/main.cpp](../app/main.cpp), [app/demo.cpp](../app/demo.cpp), [host integration](INTEGRATION.md) |
 | Tests and history | [tests](../tests), [VERIFICATION](VERIFICATION.md), [PROVENANCE](PROVENANCE.md) |

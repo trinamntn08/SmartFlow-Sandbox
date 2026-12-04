@@ -1,4 +1,5 @@
 #include "demo.h"
+#include "image_viewer.h"
 #include <smartflow/Editor.h>
 #include <QApplication>
 #include <QCommandLineParser>
@@ -20,18 +21,23 @@ int main(int argc, char** argv) {
     try {
         EditorOptions o;
         o.registry = demo::registry();
+        demo::addImageSteps(o.registry);
         auto graph = readFile(demo::prefix() + "/examples/number.graph.json");
         o.initialDocument = readFile(demo::prefix() + "/examples/number.workspace.json");
         o.presets.insert("Number scale", graph);
+        o.presets.insert("Image contours", readFile(demo::prefix() + "/examples/image-contours.graph.json"));
         auto dir = args.value("profile");
         if (dir.isEmpty())
             dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
         o.autosaveFile = dir + "/workspace.json";
+        auto viewer = new demo::ImageViewer(o.registry);
+        o.viewer = viewer;
         Editor editor(std::move(o));
         if (!args.positionalArguments().isEmpty())
             editor.loadDocument(readFile(args.positionalArguments().first()));
         if (args.isSet("use"))
             editor.setUseMode(true); // for the graph that the document or the recovery made active
+        viewer->attach(editor);
         editor.setWindowTitle("SmartFlow Sandbox");
         editor.resize(1440, 940);
         editor.show();

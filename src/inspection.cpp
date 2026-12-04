@@ -15,11 +15,19 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 namespace smartflow {
-static QString display(QJsonValue v) {
+static QString jsonText(QJsonValue v) {
     if (v.isUndefined())
         return {};
     auto json = QJsonDocument(Array{v}).toJson(QJsonDocument::Compact);
     return QString::fromUtf8(json.mid(1, json.size() - 2));
+}
+static QString display(QJsonValue v) {
+    const auto image = v.toObject();
+    const auto width = image.value("width").toInteger(), height = image.value("height").toInteger();
+    if (image.size() == 4 && image.value("format") == "png" && width > 0 && height > 0 &&
+        image.value("data").toString().startsWith("iVBORw0KGgo"))
+        return QString("PNG image · %1 × %2 pixels").arg(width).arg(height);
+    return jsonText(v);
 }
 // The inspector and the Use panel edit parameters by the same rules: a checkbox for a boolean, and a
 // line for a number within its range, a text or any other JSON value.
@@ -63,7 +71,7 @@ QList<Editor::State::Field> Editor::State::buildFields(QVBoxLayout* layout, cons
         auto text = [=](QJsonValue v) {
             if (v.isUndefined())
                 v = fallback;
-            return v.isString() ? v.toString() : display(v);
+            return v.isString() ? v.toString() : jsonText(v);
         };
         auto field = new QLineEdit(text(val));
         field->setAccessibleName(label);

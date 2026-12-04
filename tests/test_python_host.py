@@ -1,10 +1,13 @@
 """Exercise the installed Python package, native executable, and worker boundary."""
+import base64
 import json
 import os
 from pathlib import Path
+import struct
 import sys
 import time
 import unittest
+import zlib
 
 if __name__ == "__main__":
     prefix = Path(sys.argv.pop(1)).resolve()
@@ -28,6 +31,16 @@ def paced(inputs, params, context):
 def plus(inputs, params, context):
     assert context["label"] == "Échelle 数値"
     return inputs["x"] + params["delta"]
+
+
+def grayscale_image(width, height, pixel):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    rows = (b"\0" + bytes(pixel(x, y) for x in range(width)) for y in range(height))
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", width, height, 8, 0, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+    return {"format": "png", "width": width, "height": height, "data": base64.b64encode(png).decode("ascii")}
 
 
 class PythonHostTests(unittest.TestCase):
@@ -84,6 +97,53 @@ class PythonHostTests(unittest.TestCase):
         invalid = self.registry.run(graph)
         self.assertIn("tool: invalid second-factor.", invalid["diagnostics"])
         self.assertEqual((invalid["phase"], invalid["outputs"]), ("failed", {}))
+
+    def test_image_contour_demo(self):
+        graph = json.loads((prefix / "examples/image-contours.graph.json").read_text(encoding="utf-8"))
+        run = self.registry.run(graph, parallel=True, threads=2)
+        self.assertEqual((run["phase"], run["completed"], run["total"]), ("complete", 5, 5), run["diagnostics"])
+        images = run["outputs"]
+        self.assertEqual(set(images), {"source", "grayscale", "blur", "threshold", "contours"})
+        self.assertEqual(run["values"]["contours"], {"image": images["contours"], "objects": 3})
+        self.assertEqual(len({image["data"] for image in images.values()}), len(images))
+        for image in images.values():
+            self.assertEqual((image["format"], image["width"], image["height"]), ("png", 768, 480))
+            png = base64.b64decode(image["data"], validate=True)
+            self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(struct.unpack_from(">II", png, 16), (768, 480))
+
+    def test_image_input_and_minimum_area(self):
+        graph = json.loads((prefix / "examples/image-contours.graph.json").read_text(encoding="utf-8"))
+        nodes = {node["id"]: node for node in graph["nodes"]}
+        nodes["blur"]["params"]["radius"] = 0
+        contour_params = nodes["contours"]["params"]
+        image = grayscale_image(20, 12, lambda x, y: 255 if (
+            1 <= x <= 5 and 1 <= y <= 5 or 14 <= x <= 15 and 8 <= y <= 9) else 0)
+        context = {"image": image}
+        for minimum_area, expected in ((1, 2), (5, 1), (26, 0)):
+            with self.subTest(minimum_area=minimum_area):
+                contour_params["minimum-area"] = minimum_area
+                run = self.registry.run(graph, context)
+                self.assertEqual(run["phase"], "complete", run["diagnostics"])
+                self.assertEqual(run["outputs"]["source"], image)
+                self.assertEqual(run["values"]["contours"]["objects"], expected)
+                overlay = run["outputs"]["contours"]
+                self.assertEqual((overlay["width"], overlay["height"]), (20, 12))
+        run = self.registry.run(graph, {"image": dict(image, width=19)})
+        self.assertEqual(run["phase"], "failed")
+        self.assertEqual(run["nodes"]["source"]["status"], "failed")
+        self.assertEqual(run["nodes"]["contours"]["status"], "skipped")
+
+    def test_existing_image_contract_registration(self):
+        descriptor = {"id": "image.blur", "version": 1, "inputs": {"x": "number@1"},
+                      "output": {"port": "sum", "schema": "number@1"}}
+        algorithm = {"id": "custom", "version": 1, "parameters": {"delta": {"default": 4}}}
+        self.registry.register(descriptor, [(algorithm, plus)])
+        node = self.graph["nodes"][1]
+        node.update(contract={"id": "image.blur", "version": 1}, algorithm={"id": "custom", "version": 1}, params={})
+        self.graph["edges"][0]["to"]["port"] = "x"
+        result = self.registry.run(self.graph, context={"label": "Échelle 数値"})
+        self.assertEqual(result["outputs"], {"source": 7, "scale": 11}, result)
 
     def test_parallel_steps_overlap(self):
         descriptor = {"id": "test.paced", "version": 1, "inputs": {},

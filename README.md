@@ -25,6 +25,20 @@ To use an isolated workspace profile or open a graph, workspace or project ([num
 & .\out\bin\smartflow-sandbox.exe --profile "$PWD/build/trial-profile" .\examples\number.workspace.json
 ```
 
+## Try image contour detection
+
+Open **Graph → Workflows → Image contours** and choose **Run pipeline**. The sample has three shapes. The Viewer shows their outlines and the detected object count.
+
+- Use the Viewer's step selector to inspect the source, grayscale image, blurred image, threshold mask or contour overlay.
+- Select **Blur** on the canvas to change the radius. Select **Threshold** to choose how bright a pixel must be to enter the mask or enable **Dark foreground**. Select **Detect contours** to adjust the smallest object to outline. Run again to see the effect.
+- Choose **Open image…** in the Viewer to run on your own image, or **Use sample** to restore the shapes. The selected file is used for the current editor session. Large images are scaled to fit 1024 × 1024 pixels, with file and decode limits of 32 MB and 24 megapixels.
+
+The image steps also appear in **Add node**. You can open the demo graph directly. [Image contours graph](examples/image-contours.graph.json)
+
+```powershell
+& .\out\bin\smartflow-sandbox.exe --profile "$PWD/build/image-trial-profile" .\examples\image-contours.graph.json
+```
+
 ## Edit a workflow
 
 - Add a registered step from the chooser, or right-click the canvas to place it at the pointer. Drag nodes to move them. Drag the background or use arrow keys to pan. Wheel to zoom about the pointer, use the buttons to zoom about the center, or choose **Fit graph**.

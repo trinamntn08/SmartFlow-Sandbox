@@ -18,6 +18,7 @@ int main(int argc, char** argv) {
             demo::addPython(registry, s["contract"].toObject(), s["algorithms"].toArray(),
                             request["interpreter"].toString(demo::python()));
         }
+        demo::addImageSteps(registry);
         auto graph = request["graph"].toObject();
         if (request.contains("project")) {
             auto id = request["graphId"].toString();
