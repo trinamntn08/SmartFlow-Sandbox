@@ -3,7 +3,7 @@
 ## Baseline and acceptance
 
 - `main` and `origin/main` started at `d19020e4889032991d74fe1732725801840eef9a`. The working tree was clean.
-- Entry points traced from `app/main.cpp` and the installed Qt host into `Editor`, and from `smartflow.Registry` through `app/cli.cpp` into `execute`. `pythonOperation` and `worker.py` already isolate process transport and trusted registration from graph data.
+- Entry points traced from `src/app/desktop/main.cpp` and the installed Qt host into `Editor`, and from `smartflow.Registry` through `src/app/runner/main.cpp` into `execute`. `pythonOperation` and `worker.py` already isolate process transport and trusted registration from graph data.
 - Acceptance is a clearer native C++/Qt Widgets implementation, with the same public headers, CMake targets, document representations, host ownership and callback contracts, and user journeys. Version-1 graph, workspace, project and embedded component data retain unknown entries. Edits preserve IDs, positions, connections, undo and rejection behavior. Recovery preserves atomic writes, legacy migration and stale-writer protection. Execution preserves policies, cancellation, progress, cache identity, and preview and settled-value semantics.
 
 ## Assessment

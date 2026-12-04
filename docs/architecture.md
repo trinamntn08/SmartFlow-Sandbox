@@ -8,9 +8,11 @@ SmartFlow Sandbox is a native Qt application for editing and running directed wo
 
 There are three principal entry points:
 
-- **Standalone desktop:** [app/main.cpp](../app/main.cpp) creates the native `smartflow-sandbox` application with the demo registry and profile-backed recovery.
+- **Standalone desktop:** [src/app/desktop/main.cpp](../src/app/desktop/main.cpp) creates the native `smartflow-sandbox` application with the demo registry and profile-backed recovery.
 - **Embedded C++:** a Qt application constructs `smartflow::Editor` with a registry and options, or calls the headless Flow API. See [editor.h](../include/smartflow/editor.h) and [the external host example](../examples/qt-host/main.cpp).
-- **Python host:** [smartflow.Registry](../python/smartflow/__init__.py) registers Python functions and invokes the `smartflow-run` executable, which uses the C++ execution engine. See [the Python example](../examples/python_host.py) and [app/cli.cpp](../app/cli.cpp).
+- **Python host:** [smartflow.Registry](../python/smartflow/__init__.py) registers Python functions and invokes the `smartflow-run` executable, which uses the C++ execution engine. See [the Python example](../examples/python_host.py) and [src/app/runner/main.cpp](../src/app/runner/main.cpp).
+
+Application-specific source is grouped under `src/app/`: `desktop/` assembles the Qt application and its Viewer, `runner/` contains the command-line entry point, and `demo/` supplies the example operations shared by both. Application icons and the Windows resource file live in `resources/`. The reusable Flow and Editor implementations remain directly under `src/`.
 
 The system is local: editing and running the demo require no network service. Python operations execute in child processes, but the process boundary is an execution and transport boundary, not a claim that arbitrary Python code is sandboxed. The host's registry supplies executable paths and functions. [README](../README.md), [Python bridge](../src/python_operation.cpp)
 
@@ -83,7 +85,7 @@ For example, the following is a compact, valid transcription of [number.graph.js
 }
 ```
 
-The edge routes the source's `number` output to the scale step's `number` input; metadata and implementations for those references come from the registry, not executable paths in the graph. [app/demo.cpp](../app/demo.cpp)
+The edge routes the source's `number` output to the scale step's `number` input; metadata and implementations for those references come from the registry, not executable paths in the graph. [src/app/demo/demo.cpp](../src/app/demo/demo.cpp)
 
 A component definition contains its own graph and lists exposed inputs, outputs, and controls. A `smartflow.component` node embeds the entire definition, uses the component ID/version as its algorithm reference, and stores control overrides in its parameters. Thus an instance can execute without its original project library. Components cannot contain component instances. During execution `flattened()` creates ordinary inner steps, normally named `instance.node`, and a scope mapping. When the combined ID exceeds 80 characters, it uses a deterministic `c.<hash>` ID. Exposed connections and overrides are mapped onto the inner graph. [component.cpp](../src/component.cpp), [flow.h](../include/smartflow/flow.h), [example definition](../examples/scale-twice.component.json)
 
@@ -125,7 +127,7 @@ An `Invocation` supplies inputs, effective parameters, context, cancellation, pr
 
 ### Host interfaces
 
-C++ hosts supply a registry, initial document and optional context and widgets in `EditorOptions`, then use signals and methods to control the editor. Headless hosts call Flow functions directly. The Python SDK verifies that registered functions are named module-level functions, serializes their module paths and descriptors, and synchronously invokes `smartflow-run`; the CLI constructs a registry and invokes the same native runner. [editor.h](../include/smartflow/editor.h), [Python SDK](../python/smartflow/__init__.py), [app/cli.cpp](../app/cli.cpp)
+C++ hosts supply a registry, initial document and optional context and widgets in `EditorOptions`, then use signals and methods to control the editor. Headless hosts call Flow functions directly. The Python SDK verifies that registered functions are named module-level functions, serializes their module paths and descriptors, and synchronously invokes `smartflow-run`; the CLI constructs a registry and invokes the same native runner. [editor.h](../include/smartflow/editor.h), [Python SDK](../python/smartflow/__init__.py), [src/app/runner/main.cpp](../src/app/runner/main.cpp)
 
 ## 5. Runtime behavior and data flows
 
@@ -228,7 +230,7 @@ Connections crossing the chosen boundary must be exposed. Each inner step can be
 | [editor.h](../include/smartflow/editor.h) | Qt widget, project and graph operations, execution controls, state snapshots and UI-thread signals. The editor owns supplied Viewer and Results widgets through Qt parenting. |
 | [python.h](../include/smartflow/python.h) | Binds a trusted interpreter, worker, module file and function to a native operation. |
 | [Python SDK](../python/smartflow/__init__.py) | `Registry.register`, synchronous `Registry.run`, `Progress`, and `instance`. Registered functions must be importable, named module-level functions. |
-| [CLI](../app/cli.cpp) | Reads a request from stdin, builds a registry and executes a graph or selected project graph; emits the run report as JSON. |
+| [CLI](../src/app/runner/main.cpp) | Reads a request from stdin, builds a registry and executes a graph or selected project graph; emits the run report as JSON. |
 
 Contract and algorithm IDs and versions in documents select host-registered implementations. Documents do not choose arbitrary executable module paths. This does not make registered code untrusted-safe: registered native and Python code executes with the host's available OS permissions. Callbacks and invocation data must not be used after the operation returns; reentrant callbacks need to tolerate parallel execution. See [integration contracts](integration.md).
 
@@ -273,9 +275,9 @@ The verification report records Windows Release builds, CTest runs, installed Py
 | Editor component commands and file handling | [editor_components.cpp](../src/editor_components.cpp), [editor_files.cpp](../src/editor_files.cpp) |
 | Canvas, shell, component menus and Use panel | [canvas.cpp](../src/canvas.cpp), [workspace.cpp](../src/workspace.cpp), [workspace_components.cpp](../src/workspace_components.cpp), [workspace_use.cpp](../src/workspace_use.cpp) |
 | Inspector and timeline | [inspection.cpp](../src/inspection.cpp) |
-| Image demo registry and standalone Viewer | [image_demo.cpp](../app/image_demo.cpp), [image_viewer.cpp](../app/image_viewer.cpp), [image-contours.graph.json](../examples/image-contours.graph.json) |
-| Python bridge and SDK | [python_operation.cpp](../src/python_operation.cpp), [worker.py](../python/smartflow/worker.py), [SDK](../python/smartflow/__init__.py), [CLI](../app/cli.cpp) |
-| Demo and integration | [app/main.cpp](../app/main.cpp), [app/demo.cpp](../app/demo.cpp), [host integration](integration.md) |
+| Image demo registry and standalone Viewer | [image_demo.cpp](../src/app/demo/image_demo.cpp), [image_viewer.cpp](../src/app/desktop/image_viewer.cpp), [image-contours.graph.json](../examples/image-contours.graph.json) |
+| Python bridge and SDK | [python_operation.cpp](../src/python_operation.cpp), [worker.py](../python/smartflow/worker.py), [SDK](../python/smartflow/__init__.py), [CLI](../src/app/runner/main.cpp) |
+| Demo and integration | [src/app/desktop/main.cpp](../src/app/desktop/main.cpp), [src/app/demo/demo.cpp](../src/app/demo/demo.cpp), [host integration](integration.md) |
 | Tests and history | [tests](../tests), [VERIFICATION](verification.md), [PROVENANCE](provenance.md) |
 
 Start with the README and the numeric graph example, then read the Flow header and integration guide for the public contracts. Follow `validate` and `execute` to trace a run. [README](../README.md), [number.graph.json](../examples/number.graph.json), [flow.h](../include/smartflow/flow.h), [INTEGRATION](integration.md), [validation.cpp](../src/validation.cpp), [runner.cpp](../src/runner.cpp)

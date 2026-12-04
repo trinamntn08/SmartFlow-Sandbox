@@ -10,8 +10,8 @@
 
 | Step | Owner/role | Exclusive paths | Dependencies | State |
 | --- | --- | --- | --- | --- |
-| Integrate image preset and standalone Viewer | `ui-builder` | `app/main.cpp`, `app/image_viewer.*`, `src/inspection.cpp` | Image value and reader interfaces | Verified in installed app |
-| Register native operators and bundle example graph | Primary | `app/image_demo.*`, `app/demo.h`, `app/cli.cpp`, `examples/image-contours.graph.json`, `CMakeLists.txt` | Baseline contracts | Verified in installed app and runner |
+| Integrate image preset and standalone Viewer | `ui-builder` | `src/app/desktop/main.cpp`, `src/app/desktop/image_viewer.*`, `src/inspection.cpp` | Image value and reader interfaces | Verified in installed app |
+| Register native operators and bundle example graph | Primary | `src/app/demo/image_demo.*`, `src/app/demo/demo.h`, `src/app/runner/main.cpp`, `examples/image-contours.graph.json`, `CMakeLists.txt` | Baseline contracts | Verified in installed app and runner |
 | Exercise example and edge cases through CLI, then verify install and native journey | Primary | `tests/test_python_host.py`, README, architecture and this record | Implemented demo | Passed |
 
 ## Verification
