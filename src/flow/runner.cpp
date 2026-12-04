@@ -32,7 +32,7 @@ static QString port(Object endpoint)
 // The port whose value a run lists under outputs: the single declaration, or the first port by name.
 static QString primaryOutput(const Object& contract)
 {
-    auto single{contract["output"].toObject()["port"]};
+    QJsonValue single{contract.value("output").toObject().value("port")};
     return single.isString() ? single.toString() : outputsOf(contract).keys().value(0);
 }
 

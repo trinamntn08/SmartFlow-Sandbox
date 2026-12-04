@@ -19,6 +19,19 @@ cmake --install build --config Release --prefix "$PWD/out"
 
 Pass `-DPython3_EXECUTABLE=C:/path/to/python.exe` during configuration to select the interpreter to distribute. Installation stages Qt's runtime and Windows platform plugin, the MSVC runtime, a private CPython interpreter and standard library, the SDK, and the examples. Copy the complete install folder to relocate the application. No network service is involved in editing or running the demo.
 
+## Build and debug in VS Code
+
+Install the recommended **CMake Tools** and **C/C++** extensions. Set `QTDIR` to the Qt MSVC x64 kit before starting VS Code, for example:
+
+```powershell
+$env:QTDIR = 'C:/Qt/6.11.1/msvc2022_64'
+code .
+```
+
+In CMake Tools, select configure preset **Windows x64 MSVC (QTDIR)**. Select the **Release**, **RelWithDebInfo**, or **Debug** build preset; corresponding test presets use the same names. All three share `build-vscode`, a Visual Studio multi-configuration build tree. Select `smartflow-sandbox` as the launch target and use **SmartFlow (CMake target)** in Run and Debug. It supplies the Qt runtime path from the configured kit and uses an isolated profile under `build-vscode/vscode-profile`.
+
+For a machine-specific Qt path without setting an environment variable for every VS Code session, copy `cmake/CMakeUserPresets.example.json` to `CMakeUserPresets.json`, edit its `QTDIR` to match your kit, and select **Windows x64 MSVC (local Qt)** and one of its matching build/test presets. The user preset is ignored by Git. The project still supports the command-line build above.
+
 To use an isolated workspace profile or open a graph, workspace or project ([numbers](examples/number.project.json), [with a component](examples/component.project.json)) directly:
 
 ```powershell

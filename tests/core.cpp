@@ -621,7 +621,7 @@ static void components()
                         g["nodes"] = nodes;
                         return g;
                     }};
-    auto sink{[](const Object& run) { return run["outputs"].toObject()["sink"]; }};
+    auto sink{[](const Object& run) { return run["outputs"].toObject().value("sink"); }};
     const Object graph{
         {"schemaVersion", 1},
         {"id", "g"},

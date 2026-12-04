@@ -1,0 +1,62 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "local-windows-msvc",
+      "displayName": "Windows x64 MSVC (local Qt)",
+      "inherits": "windows-msvc",
+      "environment": {
+        "QTDIR": "C:/Qt/6.11.1/msvc2022_64"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "local-release",
+      "displayName": "Release (local Qt)",
+      "configurePreset": "local-windows-msvc",
+      "configuration": "Release",
+      "jobs": 8
+    },
+    {
+      "name": "local-rel-with-deb-info",
+      "displayName": "RelWithDebInfo (local Qt)",
+      "configurePreset": "local-windows-msvc",
+      "configuration": "RelWithDebInfo",
+      "jobs": 8
+    },
+    {
+      "name": "local-debug",
+      "displayName": "Debug (local Qt)",
+      "configurePreset": "local-windows-msvc",
+      "configuration": "Debug",
+      "jobs": 8
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "local-release",
+      "configurePreset": "local-windows-msvc",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "local-rel-with-deb-info",
+      "configurePreset": "local-windows-msvc",
+      "configuration": "RelWithDebInfo",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "local-debug",
+      "configurePreset": "local-windows-msvc",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

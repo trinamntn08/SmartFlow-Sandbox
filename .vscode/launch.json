@@ -1,0 +1,25 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "SmartFlow (CMake target)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${command:cmake.launchTargetPath}",
+      "args": ["--profile", "${workspaceFolder}/build-vscode/vscode-profile"],
+      "cwd": "${workspaceFolder}",
+      "environment": [
+        { "name": "PATH", "value": "${input:qtKit}/bin;${env:PATH}" },
+        { "name": "QT_PLUGIN_PATH", "value": "${input:qtKit}/plugins" }
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "id": "qtKit",
+      "type": "command",
+      "command": "cmake.cacheVariable",
+      "args": { "name": "CMAKE_PREFIX_PATH" }
+    }
+  ]
+}

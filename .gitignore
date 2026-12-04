@@ -1,5 +1,6 @@
 build*/
 out/
+CMakeUserPresets.json
 .tmp/
 __pycache__/
 *.user
