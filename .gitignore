@@ -3,4 +3,7 @@ out/
 .tmp/
 __pycache__/
 *.user
+CLAUDE.local.md
+.claude/settings.local.json
+.gemini/settings.local.json
 

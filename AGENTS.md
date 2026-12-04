@@ -1,0 +1,63 @@
+# SmartFlow Sandbox repository instructions
+
+Codex/GPT, Gemini and Claude Code share these rules. Setup: [Codex](docs/codex-setup.md), [Gemini/Antigravity](docs/gemini-setup.md), [Claude Code](docs/claude-setup.md).
+
+## Start here
+
+- Check `git status --short --branch` and the intended baseline. Preserve existing edits. Read [README.md](README.md), [host integration](docs/INTEGRATION.md), and the [verification report](docs/VERIFICATION.md) for the area being changed.
+- Work in this checkout. Here, "launch SmartFlow" means the native `smartflow-sandbox.exe`, using a separate `--profile` for experiments. SmartSmash's browser launcher and npm commands do not apply.
+- Use the [shared workflow](docs/agents/WORKFLOW.md) for implementation and review. For work spanning dependent steps or a session handoff, keep one task record using the [handoff template](docs/agents/HANDOFF_TEMPLATE.md).
+
+## Repository map
+
+| Paths | Responsibility | Role |
+| --- | --- | --- |
+| `src/canvas.*`, `src/editor*`, `src/workspace.cpp`, `src/inspection.cpp`, `include/smartflow/Editor.h`, `app/main.cpp` | Native editor, panels, interactions, workspace UI | `ui-builder` |
+| `include/smartflow/Flow.h`, `include/smartflow/Python.h`, `src/document.cpp`, `src/runner.cpp`, `src/python_operation.cpp` | Portable contracts, validation, execution, Python process bridge | `domain-builder` |
+| `python/smartflow/`, `app/cli.cpp`, `app/demo.*`, `examples/` | Python SDK, runner, registry and host examples | `domain-builder` |
+| `tests/core.cpp`, `tests/editor.cpp`, `tests/test_python_host.py`, `tests/desktop.py` | Core, offscreen Qt, Python boundary, installed desktop checks | Owner of changed behavior |
+| `CMakeLists.txt`, `cmake/`, `docs/`, agent configuration | Build, packaging, public documentation and shared setup | Primary agent |
+
+The primary agent coordinates public headers, graph schemas, shared editor state and build changes before splitting work. `src/workspace.cpp` includes both widgets and recovery behavior; assign ownership explicitly when UI and persistence work overlap.
+
+## Contracts to preserve
+
+- Keep version-1 graphs/workspaces compatible with the committed reference fixtures. Retain unknown contracts and algorithms when loading/saving; execution must report unavailable registrations. See [provenance](docs/PROVENANCE.md).
+- Preserve node IDs, wiring, positions and undo/redo behavior. Rejected edits must leave the retained document intact. Preserve atomic recovery writes and stale-writer protection.
+- Keep execution work off the UI thread, signal delivery on the UI thread, cancellation cooperative for native operations, and preview values distinct from settled outputs. Context affecting results belongs in cache identity.
+- Python operations use trusted registry module paths and named module-level functions in a child process. Keep transport JSON-compatible and UTF-8. Imported documents must not choose arbitrary executable code.
+- Keep the SDK and install tree independent of sibling checkouts. Preserve Qt widget ownership and callable lifetime contracts documented in [INTEGRATION.md](docs/INTEGRATION.md).
+
+## Checks
+
+Use the Windows x64 MSVC/Qt kit and configure/build/install commands in [README.md](README.md#build-and-launch-on-windows). The application supports CPython 3.9+; the agent setup checker alone needs Python 3.11+.
+
+| Change | Minimum meaningful verification |
+| --- | --- |
+| Contracts, graph validation or runner | Release build; `ctest --test-dir build -C Release -R '^core$' --output-on-failure` |
+| Editor, workspace or interactions | Release build; `ctest --test-dir build -C Release -R '^editor$' --output-on-failure`; observe the affected journey in the native app |
+| Python SDK or process bridge | Release build; `ctest --test-dir build -C Release -R '^python-host$' --output-on-failure`; include `core`/`editor` when their paths change |
+| Public API, packaging or host integration | Full CTest suite, install, installed Python checks and external Qt host verification from [INTEGRATION.md](docs/INTEGRATION.md) |
+| Agent instructions, roles or skills | `python tools/check_agents.py`; `git diff --check` |
+| Other documentation | Check referenced paths, examples and commands; `git diff --check` |
+
+Run the full `ctest --test-dir build -C Release --output-on-failure` before completing an app change. Offscreen tests and browser screenshots do not prove native desktop usability. Follow [VERIFICATION.md](docs/VERIFICATION.md#reproduce-the-checks) for installed desktop checks when relevant; record unavailable checks instead of claiming they passed. Documentation-only agent setup changes do not require rebuilding the application.
+
+## Project roles and skills
+
+| Role | Assign | Codex | Antigravity | Gemini CLI | Claude Code |
+| --- | --- | --- | --- | --- | --- |
+| `ui-builder` | All UI work, including copy, accessibility and interaction fixes | [.toml](.codex/agents/ui-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/ui-builder.md) | [.md](.gemini/agents/ui-builder.md) | [.md](.claude/agents/ui-builder.md) |
+| `domain-builder` | Contracts, execution, Python bridge and assigned persistence work | [.toml](.codex/agents/domain-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/domain-builder.md) | [.md](.gemini/agents/domain-builder.md) | [.md](.claude/agents/domain-builder.md) |
+| `change-reviewer` | Read-only review of an assigned diff and its evidence | [.toml](.codex/agents/change-reviewer.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/change-reviewer.md) | [.md](.gemini/agents/change-reviewer.md) | [.md](.claude/agents/change-reviewer.md) |
+
+- Assign UI work to `ui-builder` when the client supports delegation. If unavailable, follow that role's instructions directly. For other tasks, delegate when requested or useful within the session's authorization; keep small changes proportional.
+- Give each worker the baseline, owned paths, acceptance criteria, contracts and checks. Workers report changes and evidence without staging or committing. The primary agent owns integration and final validation.
+- Keep each role's name, description and instruction body identical in all four formats. Model choices inherit the active session; do not pin a provider model in shared project definitions.
+- Shared skills: [smartflow-sandbox-deliver-feature](.agents/skills/smartflow-sandbox-deliver-feature/SKILL.md) and [smartflow-sandbox-review-change](.agents/skills/smartflow-sandbox-review-change/SKILL.md). Claude Code uses thin wrappers in `.claude/skills/`.
+
+## Git and scope
+
+- Keep changes focused. Verify the destination remote before any requested push. SmartSmash's standing push/merge permissions are specific to SmartSmash and are not transferred here by this integration.
+- Review the diff and whitespace checks before any requested commit. If staging, also review `git diff --cached` and `git diff --cached --check`.
+- Keep build/install trees, local profiles, credentials and personal client overrides out of Git. Do not copy unrelated integrations, footage, generated output, or app-specific SmartSmash rules.

@@ -39,3 +39,7 @@ To use an isolated workspace profile or open a graph directly:
 C++ hosts use the installed CMake package and a `smartflow::Editor` widget. Python hosts register module-level functions and execute version-1 graphs through the same C++ runner. The [integration guide](docs/INTEGRATION.md) documents the public API, widget ownership, callback contracts, interpreter behavior and both working examples.
 
 See [reference comparison and verification](docs/VERIFICATION.md) for paired screenshots, compatibility coverage, exact test commands, and differences. [Source provenance](docs/PROVENANCE.md) records both reference revisions.
+
+## Coding agents
+
+In the source checkout, [AGENTS.md](AGENTS.md) shares repository guidance across Codex/GPT, Gemini and Claude Code. The SmartSmash roles and delivery/review skills are adapted to this native Qt/C++ and Python project. Setup: [Codex](docs/codex-setup.md), [Gemini/Antigravity](docs/gemini-setup.md), [Claude Code](docs/claude-setup.md). Use the [shared workflow](docs/agents/WORKFLOW.md) and run `python tools/check_agents.py` (Python 3.11+) when updating the agent setup. Agent configuration, skills and checker are development files and are not included in the application install.

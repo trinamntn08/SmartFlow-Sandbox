@@ -1,0 +1,23 @@
+# Shared agent workflow
+
+This workflow adapts SmartSmash's delivery and review roles to SmartFlow Sandbox. [Repository rules](../../AGENTS.md) define ownership and checks. [Codex](../codex-setup.md), [Gemini](../gemini-setup.md) and [Claude Code](../claude-setup.md) use the same outcomes and role instructions.
+
+## Implement a change
+
+Start from the user's requested outcome and the current Git baseline. Identify the entry point: native editor, embedded Qt host, native runner or Python registry. Read [host integration](../INTEGRATION.md) for public interfaces and [verification](../VERIFICATION.md) for existing behavior and evidence.
+
+For work spanning dependent changes, keep the acceptance criteria, ownership and progress in a task record based on [HANDOFF_TEMPLATE.md](HANDOFF_TEMPLATE.md). Small fixes need no separate plan. Give delegated workers exclusive paths and coordinate shared headers, schemas and editor state before editing. The primary agent integrates their results and runs final checks.
+
+Use the existing CMake/CTest and Python commands in [README.md](../../README.md). UI work needs observation in the native application with an isolated profile. Packaging or SDK work also needs the installed runtime and external host checks. Record actual commands, results and unavailable checks; historical evidence is not evidence for a new change.
+
+Update documentation when behavior, public contracts, setup or commands change. Review the final diff, including new files, and report the resulting behavior and material gaps. Follow the session's authorization for commits and remote actions.
+
+## Review a change
+
+Supply `change-reviewer` with the baseline, assigned diff, acceptance criteria and available evidence. The reviewer follows [smartflow-sandbox-review-change](../../.agents/skills/smartflow-sandbox-review-change/SKILL.md), stays read-only and reports concrete defects with locations, triggers and impact. Keep integration and corrections with the primary agent.
+
+## Maintain this setup
+
+Change all four definitions of a role together: `.codex/agents/`, `.agents/plugins/smartflow-sandbox/agents/`, `.gemini/agents/` and `.claude/agents/`. Only client metadata and tools should differ. Keep shared skill metadata synchronized with the Claude wrappers. Frontmatter uses one JSON-compatible YAML value per line so the dependency-free checker can read it.
+
+Run `python tools/check_agents.py` with Python 3.11+ and `git diff --check`. The checker verifies structure, role parity, wrapper metadata and local Markdown link targets. It does not launch clients or prove their runtime discovery. Use the setup guides for client-specific discovery checks.

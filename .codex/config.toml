@@ -1,0 +1,3 @@
+# Project roles inherit the active model and session permissions.
+[agents]
+max_concurrent_threads_per_session = 3
