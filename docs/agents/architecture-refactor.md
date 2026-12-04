@@ -22,9 +22,9 @@ The boundaries can be expressed with private functions and translation units beh
 | Step | Owner/role | Exclusive paths | Dependencies | State |
 | --- | --- | --- | --- | --- |
 | Separate project document operations and registry-aware validation | Primary | `src/document.cpp`, `src/component.cpp`, `src/project.cpp`, `src/validation.cpp` | Baseline assessment | Core and Python-host tests passed |
-| Separate editor recovery, retained edits, component commands and run lifecycle | Primary | `src/editor.cpp`, `src/editor_state.h`, `src/editor_{files,document,components,execution}.cpp` | Baseline assessment | Editor tests passed |
-| Separate shell, component UI and Use panel | `ui-builder` | `src/workspace.cpp`, `src/workspace_{components,use}.cpp`, `src/workspace_widgets.h` | Private editor methods | Editor tests passed |
-| Extract component report assembly and reuse the effective parameters overlay | Primary | `src/runner.cpp`, `src/runner_report.{h,cpp}` | Validation boundary | Core, editor, and Python-host tests passed |
+| Separate editor recovery, retained edits, component commands and run lifecycle | Primary | `src/editor.cpp`, `src/editorState.h`, `src/editor{Files,Document,Components,Execution}.cpp` | Baseline assessment | Editor tests passed |
+| Separate shell, component UI and Use panel | `ui-builder` | `src/workspace.cpp`, `src/workspace{Components,Use}.cpp`, `src/workspaceWidgets.h` | Private editor methods | Editor tests passed |
+| Extract component report assembly and reuse the effective parameters overlay | Primary | `src/runner.cpp`, `src/runnerReport.{h,cpp}` | Validation boundary | Core, editor, and Python-host tests passed |
 | Integrate build and docs, review and publish | Primary | `CMakeLists.txt`, architecture, integration and this record | Implementation and verification | Release built and reviewed |
 
 ## Verification

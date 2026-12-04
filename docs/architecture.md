@@ -14,7 +14,9 @@ There are three principal entry points:
 
 Application-specific source is grouped under `src/app/`: `desktop/` assembles the Qt application and its Viewer, `runner/` contains the command-line entry point, and `demo/` supplies the example operations shared by both. Application icons and the Windows resource file live in `resources/`. The reusable Flow and Editor implementations remain directly under `src/`.
 
-The system is local: editing and running the demo require no network service. Python operations execute in child processes, but the process boundary is an execution and transport boundary, not a claim that arbitrary Python code is sandboxed. The host's registry supplies executable paths and functions. [README](../README.md), [Python bridge](../src/python_operation.cpp)
+Production C++ filenames use lower camel case, such as `editorFiles.cpp`. Each production `.cpp` has a same-name internal header included first, except the desktop and runner `main.cpp` entry points. Some internal headers refer to a shared declaration: the public Flow API remains in `include/smartflow/flow.h`, and editor implementation files share `editorState.h` because they implement one `Editor::State` class. These internal headers do not add to the installed API. Run `python tools/check_cpp_headers.py` to check the convention; CTest runs the same check.
+
+The system is local: editing and running the demo require no network service. Python operations execute in child processes, but the process boundary is an execution and transport boundary, not a claim that arbitrary Python code is sandboxed. The host's registry supplies executable paths and functions. [README](../README.md), [Python bridge](../src/pythonOperation.cpp)
 
 ## 2. High-level architecture
 
@@ -51,7 +53,7 @@ flowchart TB
 
 The `Flow` static library implements JSON-based document and component functions, validation, execution, and the Python bridge. It links Qt Core. The `Editor` static library adds Qt Widgets and uses Qt Concurrent to run work away from the UI thread; it depends on Flow. The standalone app and CLI use the demo registry. CMake exports `SmartFlow::Flow` and `SmartFlow::Editor` for hosts. Qt supplies the UI, JSON, process and concurrency primitives; Python's standard library implements the worker and SDK transport. C++17 and CMake define the build. These roles follow directly from [CMakeLists.txt](../CMakeLists.txt); no additional reason for the technology choices is asserted here.
 
-The model is retained as Qt JSON objects rather than a database. The editor coordinates a current project and active workspace; the runner takes graph, registry, context, cancellation state, observer, and optional cache as arguments. Python access adds a CLI process between the host and runner, and each Python operation adds a worker process. See [flow.h](../include/smartflow/flow.h), [editor_state.h](../src/editor_state.h), and [Python SDK](../python/smartflow/__init__.py).
+The model is retained as Qt JSON objects rather than a database. The editor coordinates a current project and active workspace; the runner takes graph, registry, context, cancellation state, observer, and optional cache as arguments. Python access adds a CLI process between the host and runner, and each Python operation adds a worker process. See [flow.h](../include/smartflow/flow.h), [editorState.h](../src/editorState.h), and [Python SDK](../python/smartflow/__init__.py).
 
 ## 3. Core domain and data model
 
@@ -95,35 +97,35 @@ Reference version-1 graphs and workspaces come from the SmartSmash behavioral re
 
 ### Editor and interactions
 
-`smartflow::Editor` is a `QWidget`. Its public methods delegate to a private `State` that holds the project, active workspace, registry options, histories, execution state, cache and widgets. Qt owns the child widgets through parentage. The editor shuts down its jobs before Qt destroys those children. [editor.h](../include/smartflow/editor.h), [editor.cpp](../src/editor.cpp), [editor_state.h](../src/editor_state.h)
+`smartflow::Editor` is a `QWidget`. Its public methods delegate to a private `State` that holds the project, active workspace, registry options, histories, execution state, cache and widgets. Qt owns the child widgets through parentage. The editor shuts down its jobs before Qt destroys those children. [editor.h](../include/smartflow/editor.h), [editor.cpp](../src/editor.cpp), [editorState.h](../src/editorState.h)
 
-The workspace builds the header and run settings, graph toolbar and dock layout. The canvas draws the graph and handles pointer and keyboard edits. The inspection code builds parameter editors and renders the inspector and timeline. Component menus and dialogs and the Use panel each have their own implementation. All interface construction uses Qt Widgets in C++ code. [workspace.cpp](../src/workspace.cpp), [canvas.cpp](../src/canvas.cpp), [inspection.cpp](../src/inspection.cpp), [workspace_components.cpp](../src/workspace_components.cpp), [workspace_use.cpp](../src/workspace_use.cpp)
+The workspace builds the header and run settings, graph toolbar and dock layout. The canvas draws the graph and handles pointer and keyboard edits. The inspection code builds parameter editors and renders the inspector and timeline. Component menus and dialogs and the Use panel each have their own implementation. All interface construction uses Qt Widgets in C++ code. [workspace.cpp](../src/workspace.cpp), [canvas.cpp](../src/canvas.cpp), [inspection.cpp](../src/inspection.cpp), [workspaceComponents.cpp](../src/workspaceComponents.cpp), [workspaceUse.cpp](../src/workspaceUse.cpp)
 
 Build mode exposes graph editing. Use mode presents an instance's exposed controls and output while running the whole active graph, including its upstream steps. The per-graph `use` view key stores mode, tool and output; edits to controls use the same graph history. Host-provided viewer and results widgets become Qt children of the editor. [Integration guide](integration.md)
 
 ### Editing and validation
 
-`Editor::State::load` parses and checks replacement data before applying it. Loading a graph or workspace replaces the active graph as one undoable edit. Loading a project replaces all graphs and clears history. `activate` parks and restores separate undo/redo histories per graph and invalidates the displayed run. Component commands use the same edit path as node and wire edits. Collapse and expansion each form one graph undo step. Library and project graph-list changes have separate lifetimes from graph history. [editor_document.cpp](../src/editor_document.cpp), [editor_components.cpp](../src/editor_components.cpp), [Integration guide](integration.md)
+`Editor::State::load` parses and checks replacement data before applying it. Loading a graph or workspace replaces the active graph as one undoable edit. Loading a project replaces all graphs and clears history. `activate` parks and restores separate undo/redo histories per graph and invalidates the displayed run. Component commands use the same edit path as node and wire edits. Collapse and expansion each form one graph undo step. Library and project graph-list changes have separate lifetimes from graph history. [editorDocument.cpp](../src/editorDocument.cpp), [editorComponents.cpp](../src/editorComponents.cpp), [Integration guide](integration.md)
 
-`wireIssue()` checks a proposed connection before it is applied. `validate()` checks the whole graph and component interfaces against the registry before execution. A rejected edit leaves the retained state intact. [validation.cpp](../src/validation.cpp), [editor_document.cpp](../src/editor_document.cpp)
+`wireIssue()` checks a proposed connection before it is applied. `validate()` checks the whole graph and component interfaces against the registry before execution. A rejected edit leaves the retained state intact. [validation.cpp](../src/validation.cpp), [editorDocument.cpp](../src/editorDocument.cpp)
 
 ### Persistence and recovery
 
-The standalone profile supplies an autosave filename. `Editor::State::restoreFiles` reads recovery and named workflows during startup. Recovery accepts project data and earlier version-1 workspaces. When possible, it copies unreadable recovery to an `.unreadable` file. `Editor::State::store` acquires a `QLockFile`, compares the file's `autosaveRevision` with the revision last seen by this editor, and refuses a stale write. `writeFile` uses `QSaveFile` for atomic replacement. Named workflows use a separate profile file. The editor file commands also handle explicit open, save and export. An embedded editor can omit the autosave filename and remain memory-only. [editor_files.cpp](../src/editor_files.cpp), [document.cpp](../src/document.cpp), [Integration guide](integration.md)
+The standalone profile supplies an autosave filename. `Editor::State::restoreFiles` reads recovery and named workflows during startup. Recovery accepts project data and earlier version-1 workspaces. When possible, it copies unreadable recovery to an `.unreadable` file. `Editor::State::store` acquires a `QLockFile`, compares the file's `autosaveRevision` with the revision last seen by this editor, and refuses a stale write. `writeFile` uses `QSaveFile` for atomic replacement. Named workflows use a separate profile file. The editor file commands also handle explicit open, save and export. An embedded editor can omit the autosave filename and remain memory-only. [editorFiles.cpp](../src/editorFiles.cpp), [document.cpp](../src/document.cpp), [Integration guide](integration.md)
 
 ### Registry and execution
 
 `Registry::add` binds a contract descriptor to algorithm descriptors and C++ callables. `execute()` validates, flattens components, builds a dependency plan, schedules ready steps, and returns a report. A node's effective parameters combine algorithm defaults with saved values. Sequential mode invokes operations on the `execute` calling thread; parallel mode gives each running step a scheduler thread, subject to the 1–64 thread budget, declared thread demand, reentrancy, and exclusive resources. The coordinating thread owns report and cache updates and observer calls. [flow.h](../include/smartflow/flow.h), [runner.cpp](../src/runner.cpp)
 
-The cache key is a SHA-256 hash of compact JSON containing the node, its settled inputs, and context. Only settled results enter the cache. A hit is checked against the output declaration. The editor run coordinator carries a bounded cache across runs, including completed work from superseded runs. External state that influences output therefore needs a suitable identity in context. [runner.cpp](../src/runner.cpp), [editor_execution.cpp](../src/editor_execution.cpp)
+The cache key is a SHA-256 hash of compact JSON containing the node, its settled inputs, and context. Only settled results enter the cache. A hit is checked against the output declaration. The editor run coordinator carries a bounded cache across runs, including completed work from superseded runs. External state that influences output therefore needs a suitable identity in context. [runner.cpp](../src/runner.cpp), [editorExecution.cpp](../src/editorExecution.cpp)
 
-The report contains run phase, per-step status and timing, progress, diagnostics, primary `outputs`, and port-level `values`. The component report code summarizes inner step statuses and maps settled values and provisional outputs onto each instance's exposed ports. The scheduler skips consumers of failed steps while unrelated branches finish. A preview failure retracts the provisional view. [flow.h](../include/smartflow/flow.h), [runner.cpp](../src/runner.cpp), [runner_report.cpp](../src/runner_report.cpp)
+The report contains run phase, per-step status and timing, progress, diagnostics, primary `outputs`, and port-level `values`. The component report code summarizes inner step statuses and maps settled values and provisional outputs onto each instance's exposed ports. The scheduler skips consumers of failed steps while unrelated branches finish. A preview failure retracts the provisional view. [flow.h](../include/smartflow/flow.h), [runner.cpp](../src/runner.cpp), [runnerReport.cpp](../src/runnerReport.cpp)
 
 ### Native and Python operations
 
 An `Invocation` supplies inputs, effective parameters, context, cancellation, progress, publication and a thread allowance. Native operations must poll cancellation during long work. The invocation and callbacks must not outlive the operation. [flow.h](../include/smartflow/flow.h), [Integration guide](integration.md)
 
-`pythonOperation` starts a `QProcess` with the configured interpreter, isolated mode (`-I`), UTF-8 mode and the worker script. It sends one JSON request on stdin and reads line-delimited JSON progress, preview and final-value messages. The worker imports the trusted module and calls its named function with three dictionaries. A generator can yield previews or `smartflow.Progress` and return a final value. Exceptions cause a process failure and are reported by the runner. On cancellation the bridge kills the child; native operations are cooperative instead. [python_operation.cpp](../src/python_operation.cpp), [worker.py](../python/smartflow/worker.py)
+`pythonOperation` starts a `QProcess` with the configured interpreter, isolated mode (`-I`), UTF-8 mode and the worker script. It sends one JSON request on stdin and reads line-delimited JSON progress, preview and final-value messages. The worker imports the trusted module and calls its named function with three dictionaries. A generator can yield previews or `smartflow.Progress` and return a final value. Exceptions cause a process failure and are reported by the runner. On cancellation the bridge kills the child; native operations are cooperative instead. [pythonOperation.cpp](../src/pythonOperation.cpp), [worker.py](../python/smartflow/worker.py)
 
 ### Host interfaces
 
@@ -152,7 +154,7 @@ sequenceDiagram
     Note over Editor,Disk: Later startup reads recovery and retains invalid data when possible
 ```
 
-The editor validates the new document before replacing retained state. Committed changes update the project and, if configured, recovery. A stale revision prevents a recovery overwrite. Explicit save provides a way to keep a stale window's work elsewhere. [editor_document.cpp](../src/editor_document.cpp), [editor_files.cpp](../src/editor_files.cpp)
+The editor validates the new document before replacing retained state. Committed changes update the project and, if configured, recovery. A stale revision prevents a recovery overwrite. Explicit save provides a way to keep a stale window's work elsewhere. [editorDocument.cpp](../src/editorDocument.cpp), [editorFiles.cpp](../src/editorFiles.cpp)
 
 ### Validate and run
 
@@ -173,9 +175,9 @@ sequenceDiagram
     Coord-->>UI: Finished report
 ```
 
-In sequential mode the coordinator itself invokes each step. Parallel mode uses the separate operation threads shown above. Ready steps start when their dependencies have settled and policy and budget permit them. The editor delivers signals on the UI thread through queued callbacks. Changes invalidate the displayed run and request cancellation. A subsequent job waits for the old job to finish. Live updates debounce changes by 80 ms. [editor_execution.cpp](../src/editor_execution.cpp), [runner.cpp](../src/runner.cpp)
+In sequential mode the coordinator itself invokes each step. Parallel mode uses the separate operation threads shown above. Ready steps start when their dependencies have settled and policy and budget permit them. The editor delivers signals on the UI thread through queued callbacks. Changes invalidate the displayed run and request cancellation. A subsequent job waits for the old job to finish. Live updates debounce changes by 80 ms. [editorExecution.cpp](../src/editorExecution.cpp), [runner.cpp](../src/runner.cpp)
 
-Progress advances in increments of at least one percent. Intermediate publications and lightweight preview functions can update inspection while producers run. Downstream final invocations use settled inputs. Native code must cooperate with cancellation. The editor destructor waits for jobs to finish. [runner.cpp](../src/runner.cpp), [editor.cpp](../src/editor.cpp), [editor_execution.cpp](../src/editor_execution.cpp)
+Progress advances in increments of at least one percent. Intermediate publications and lightweight preview functions can update inspection while producers run. Downstream final invocations use settled inputs. Native code must cooperate with cancellation. The editor destructor waits for jobs to finish. [runner.cpp](../src/runner.cpp), [editor.cpp](../src/editor.cpp), [editorExecution.cpp](../src/editorExecution.cpp)
 
 ### Python step
 
@@ -197,7 +199,7 @@ sequenceDiagram
     CLI-->>Host: JSON report
 ```
 
-The first and last CLI hops apply to the Python SDK; a C++ editor host can register the bridge directly. Worker stdout carries the protocol, while operation stdout is redirected to stderr. Payloads must be JSON-compatible and UTF-8; worker exceptions include diagnostic output. [worker.py](../python/smartflow/worker.py), [Python SDK](../python/smartflow/__init__.py), [python_operation.cpp](../src/python_operation.cpp)
+The first and last CLI hops apply to the Python SDK; a C++ editor host can register the bridge directly. Worker stdout carries the protocol, while operation stdout is redirected to stderr. Payloads must be JSON-compatible and UTF-8; worker exceptions include diagnostic output. [worker.py](../python/smartflow/worker.py), [Python SDK](../python/smartflow/__init__.py), [pythonOperation.cpp](../src/pythonOperation.cpp)
 
 ### Component creation and execution
 
@@ -270,13 +272,13 @@ The verification report records Windows Release builds, CTest runs, installed Py
 | Public model and execution API | [flow.h](../include/smartflow/flow.h) |
 | Graph, workspace and project documents | [document.cpp](../src/document.cpp), [project.cpp](../src/project.cpp) |
 | Components | [component.cpp](../src/component.cpp), [component example](../examples/component.project.json) |
-| Validation, scheduling and component reports | [validation.cpp](../src/validation.cpp), [runner.cpp](../src/runner.cpp), [runner_report.cpp](../src/runner_report.cpp) |
-| Editor façade, retained edits and run lifecycle | [editor.cpp](../src/editor.cpp), [editor_document.cpp](../src/editor_document.cpp), [editor_execution.cpp](../src/editor_execution.cpp) |
-| Editor component commands and file handling | [editor_components.cpp](../src/editor_components.cpp), [editor_files.cpp](../src/editor_files.cpp) |
-| Canvas, shell, component menus and Use panel | [canvas.cpp](../src/canvas.cpp), [workspace.cpp](../src/workspace.cpp), [workspace_components.cpp](../src/workspace_components.cpp), [workspace_use.cpp](../src/workspace_use.cpp) |
+| Validation, scheduling and component reports | [validation.cpp](../src/validation.cpp), [runner.cpp](../src/runner.cpp), [runnerReport.cpp](../src/runnerReport.cpp) |
+| Editor façade, retained edits and run lifecycle | [editor.cpp](../src/editor.cpp), [editorDocument.cpp](../src/editorDocument.cpp), [editorExecution.cpp](../src/editorExecution.cpp) |
+| Editor component commands and file handling | [editorComponents.cpp](../src/editorComponents.cpp), [editorFiles.cpp](../src/editorFiles.cpp) |
+| Canvas, shell, component menus and Use panel | [canvas.cpp](../src/canvas.cpp), [workspace.cpp](../src/workspace.cpp), [workspaceComponents.cpp](../src/workspaceComponents.cpp), [workspaceUse.cpp](../src/workspaceUse.cpp) |
 | Inspector and timeline | [inspection.cpp](../src/inspection.cpp) |
-| Image demo registry and standalone Viewer | [image_demo.cpp](../src/app/demo/image_demo.cpp), [image_viewer.cpp](../src/app/desktop/image_viewer.cpp), [image-contours.graph.json](../examples/image-contours.graph.json) |
-| Python bridge and SDK | [python_operation.cpp](../src/python_operation.cpp), [worker.py](../python/smartflow/worker.py), [SDK](../python/smartflow/__init__.py), [CLI](../src/app/runner/main.cpp) |
+| Image demo registry and standalone Viewer | [imageDemo.cpp](../src/app/demo/imageDemo.cpp), [imageViewer.cpp](../src/app/desktop/imageViewer.cpp), [image-contours.graph.json](../examples/image-contours.graph.json) |
+| Python bridge and SDK | [pythonOperation.cpp](../src/pythonOperation.cpp), [worker.py](../python/smartflow/worker.py), [SDK](../python/smartflow/__init__.py), [CLI](../src/app/runner/main.cpp) |
 | Demo and integration | [src/app/desktop/main.cpp](../src/app/desktop/main.cpp), [src/app/demo/demo.cpp](../src/app/demo/demo.cpp), [host integration](integration.md) |
 | Tests and history | [tests](../tests), [VERIFICATION](verification.md), [PROVENANCE](provenance.md) |
 

@@ -1,4 +1,4 @@
-#include "editor_state.h"
+#include "editorDocument.h"
 
 namespace smartflow {
 static Object historyEntry(Object w) { return {{"graph", w["graph"]}, {"positions", w["positions"]}}; }

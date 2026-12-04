@@ -1,4 +1,4 @@
-#include "internal.h"
+#include "validation.h"
 #include <QSet>
 
 namespace smartflow {

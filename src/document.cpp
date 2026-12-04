@@ -1,4 +1,4 @@
-#include "internal.h"
+#include "document.h"
 #include <QFile>
 #include <QJsonDocument>
 #include <QRegularExpression>

@@ -1,6 +1,6 @@
-#include "editor_state.h"
+#include "workspace.h"
 #include "canvas.h"
-#include "workspace_widgets.h"
+#include "workspaceWidgets.h"
 #include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>

@@ -16,8 +16,8 @@ add_library(Flow STATIC
   src/project.cpp
   src/validation.cpp
   src/runner.cpp
-  src/runner_report.cpp
-  src/python_operation.cpp)
+  src/runnerReport.cpp
+  src/pythonOperation.cpp)
 target_include_directories(Flow PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
 target_compile_features(Flow PUBLIC cxx_std_17)
 target_link_libraries(Flow PUBLIC Qt6::Core)
@@ -36,22 +36,22 @@ endif()
 add_library(Editor STATIC
   include/smartflow/editor.h
   src/editor.cpp
-  src/editor_document.cpp
-  src/editor_components.cpp
-  src/editor_files.cpp
-  src/editor_execution.cpp
+  src/editorDocument.cpp
+  src/editorComponents.cpp
+  src/editorFiles.cpp
+  src/editorExecution.cpp
   src/workspace.cpp
-  src/workspace_components.cpp
-  src/workspace_use.cpp
+  src/workspaceComponents.cpp
+  src/workspaceUse.cpp
   src/inspection.cpp
   src/canvas.cpp)
 set_target_properties(Editor PROPERTIES AUTOMOC ON)
 target_link_libraries(Editor PUBLIC Flow Qt6::Widgets PRIVATE Qt6::Concurrent)
 install(TARGETS Editor EXPORT SmartFlowTargets ARCHIVE DESTINATION lib)
-add_library(Demo STATIC src/app/demo/demo.cpp src/app/demo/image_demo.cpp)
+add_library(Demo STATIC src/app/demo/demo.cpp src/app/demo/imageDemo.cpp)
 target_include_directories(Demo PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/app/demo")
 target_link_libraries(Demo PUBLIC Flow PRIVATE Qt6::Gui)
-qt_add_executable(smartflow-sandbox src/app/desktop/main.cpp src/app/desktop/image_viewer.cpp)
+qt_add_executable(smartflow-sandbox src/app/desktop/main.cpp src/app/desktop/imageViewer.cpp)
 set_target_properties(smartflow-sandbox PROPERTIES WIN32_EXECUTABLE TRUE)
 qt_add_resources(smartflow-sandbox app_icons
   PREFIX "/icons" BASE "resources/icons" FILES resources/icons/smartflow.png)
@@ -100,5 +100,6 @@ if(BUILD_TESTING)
   target_compile_definitions(editor-test PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures" PYTHON="${Python3_EXECUTABLE}")
   add_test(NAME editor COMMAND editor-test -platform offscreen -o -,txt)
   add_test(NAME python-host COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_python_host.py" "${CMAKE_CURRENT_BINARY_DIR}" --runner $<TARGET_FILE:smartflow-run>)
+  add_test(NAME cpp-headers COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_cpp_headers.py")
   set_tests_properties(core editor python-host PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${qt_bin}" TIMEOUT 180)
 endif()

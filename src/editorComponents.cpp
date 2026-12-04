@@ -1,4 +1,4 @@
-#include "editor_state.h"
+#include "editorComponents.h"
 #include <stdexcept>
 
 namespace smartflow {

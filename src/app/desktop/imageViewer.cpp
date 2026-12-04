@@ -1,5 +1,5 @@
-#include "image_viewer.h"
-#include "image_demo.h"
+#include "imageViewer.h"
+#include "imageDemo.h"
 #include <smartflow/editor.h>
 #include <QComboBox>
 #include <QFileDialog>

@@ -1,4 +1,4 @@
-#include "editor_state.h"
+#include "inspection.h"
 #include "canvas.h"
 #include <QCheckBox>
 #include <QComboBox>

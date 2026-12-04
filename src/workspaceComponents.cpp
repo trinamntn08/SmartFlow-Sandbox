@@ -1,4 +1,4 @@
-#include "editor_state.h"
+#include "workspaceComponents.h"
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QHeaderView>

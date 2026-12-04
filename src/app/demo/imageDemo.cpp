@@ -1,4 +1,4 @@
-#include "image_demo.h"
+#include "imageDemo.h"
 #include "demo.h"
 #include <QBitArray>
 #include <QBuffer>

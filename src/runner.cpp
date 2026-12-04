@@ -1,4 +1,5 @@
-#include "runner_report.h"
+#include "runner.h"
+#include "runnerReport.h"
 #include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QHash>

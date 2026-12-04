@@ -1,4 +1,4 @@
-#include "internal.h"
+#include "project.h"
 #include <QSet>
 
 namespace smartflow {

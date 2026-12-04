@@ -1,4 +1,4 @@
-#include "editor_state.h"
+#include "editorFiles.h"
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>

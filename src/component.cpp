@@ -1,4 +1,4 @@
-#include "internal.h"
+#include "component.h"
 #include <QCryptographicHash>
 #include <QHash>
 #include <QSet>

@@ -1,5 +1,5 @@
-#include "editor_state.h"
-#include "workspace_widgets.h"
+#include "workspaceUse.h"
+#include "workspaceWidgets.h"
 #include <QComboBox>
 #include <QFrame>
 #include <QLabel>

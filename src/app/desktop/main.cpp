@@ -1,5 +1,5 @@
 #include "demo.h"
-#include "image_viewer.h"
+#include "imageViewer.h"
 #include <smartflow/editor.h>
 #include <QApplication>
 #include <QCommandLineParser>
