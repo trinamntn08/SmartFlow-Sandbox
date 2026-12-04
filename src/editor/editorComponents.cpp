@@ -17,7 +17,7 @@ QPointF freeSpot(const Object& positions, QPointF wanted, int count)
     };
     for (;;)
     {
-        bool occupied = false;
+        bool occupied{false};
         for (int i = 0; i < count && !occupied; ++i)
             occupied = taken(wanted + QPointF(226 * i, 0));
         if (!occupied)
@@ -31,8 +31,8 @@ QString slug(QString text, QString fallback)
     QString out;
     for (auto character : text.trimmed().toLower())
     {
-        bool plain = (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') ||
-                     character == '_' || character == '.';
+        bool plain{(character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') ||
+                   character == '_' || character == '.'};
         if (plain)
             out += character;
         else if (!out.isEmpty() && !out.endsWith('-'))
@@ -118,7 +118,7 @@ bool Editor::State::addComponent(Object component)
 
 bool Editor::State::removeComponent(QString id, int version)
 {
-    bool held = false;
+    bool held{false};
     for (auto value : project.value("components").toArray())
         held |= value.toObject()["id"] == id && value.toObject()["version"] == version;
     if (!held)
@@ -256,7 +256,8 @@ bool Editor::State::updateInstance(QString nodeId)
             values[control] = saved[control];
     }
     next["params"] = values;
-    const Object before = contractOf(options.registry, node), after = contractOf(options.registry, next);
+    const Object before = contractOf(options.registry, node);
+    const Object after = contractOf(options.registry, next);
     for (auto value : graph["edges"].toArray())
         for (bool output : {true, false})
         {
@@ -264,8 +265,8 @@ bool Editor::State::updateInstance(QString nodeId)
             if (end["node"] != nodeId)
                 continue;
             auto port = end["port"].toString();
-            const Object was = output ? outputsOf(before) : before["inputs"].toObject(),
-                         now = output ? outputsOf(after) : after["inputs"].toObject();
+            const Object was = output ? outputsOf(before) : before["inputs"].toObject();
+            const Object now = output ? outputsOf(after) : after["inputs"].toObject();
             if (!now.contains(port) || (was.contains(port) && was[port] != now[port]))
                 return refuse(QString("The library's %1 version %2 has no matching %3 %4, which is connected "
                                       "here. Disconnect it first.")

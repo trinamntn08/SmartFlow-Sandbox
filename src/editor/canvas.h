@@ -8,7 +8,9 @@ class Canvas final : public QWidget
 {
   public:
     Canvas(const Registry&, const Object& workspace, QWidget* parent = nullptr);
-    std::function<void(QString)> select, remove, message;
+    std::function<void(QString)> select;
+    std::function<void(QString)> remove;
+    std::function<void(QString)> message;
     std::function<void(QString, QPointF)> moveNode;
     std::function<void(Object, QPointF)> add;
     std::function<void(Object, Object, Object)> wire;
@@ -41,12 +43,16 @@ class Canvas final : public QWidget
         Wire
     } gesture = Idle;
 
-    QPointF start, last, origin, offset;
+    QPointF start;
+    QPointF last;
+    QPointF origin;
+    QPointF offset;
     double panScale = 1;
     QString moving;
     int focusedPart = -1;
     QList<Object> keyboardParts() const;
-    Object source, previous;
+    Object source;
+    Object previous;
     QPointF translation() const;
     double scale() const;
     QPointF world(QPointF p) const;

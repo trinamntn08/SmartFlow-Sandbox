@@ -61,7 +61,9 @@ QImage sampleImage()
 
 struct ColorSum
 {
-    int red = 0, green = 0, blue = 0;
+    int red = 0;
+    int green = 0;
+    int blue = 0;
 
     void add(QRgb pixel, int weight)
     {
@@ -79,7 +81,8 @@ struct ColorSum
 // Transpose each pass so both axes use the same sliding window over contiguous input rows.
 QImage blurRows(const QImage& image, int radius, const Invocation& call, double start)
 {
-    const int width = image.width(), height = image.height();
+    const int width = image.width();
+    const int height = image.height();
     QImage result(height, width, QImage::Format_RGB32);
     for (int y = 0; y < height; ++y)
     {
@@ -87,7 +90,8 @@ QImage blurRows(const QImage& image, int radius, const Invocation& call, double 
             return {};
         const auto* row = reinterpret_cast<const QRgb*>(image.constScanLine(y));
         ColorSum sum;
-        int first = 0, end = qMin(width, radius + 1);
+        int first = 0;
+        int end = qMin(width, radius + 1);
         for (int i = first; i < end; ++i)
             sum.add(row[i], 1);
         for (int x = 0; x < width; ++x)
@@ -126,7 +130,7 @@ QJsonValue threshold(const Invocation& call)
 {
     auto image = opaque(imageFromValue(call.inputs.value("image"))).convertToFormat(QImage::Format_Grayscale8);
     const int level = qRound(call.params.value("level").toDouble());
-    const bool invert = call.params.value("invert").toBool();
+    const bool invert{call.params.value("invert").toBool()};
     for (int y = 0; y < image.height(); ++y)
     {
         if (call.cancelled())
@@ -143,7 +147,8 @@ QJsonValue threshold(const Invocation& call)
 QJsonValue contours(const Invocation& call)
 {
     const auto mask = imageFromValue(call.inputs.value("mask")).convertToFormat(QImage::Format_Grayscale8);
-    const int width = mask.width(), height = mask.height();
+    const int width = mask.width();
+    const int height = mask.height();
     auto background = call.inputs.value("background");
     auto overlay = opaque(background.isUndefined() ? mask : imageFromValue(background));
     if (overlay.size() != mask.size())
@@ -173,7 +178,8 @@ QJsonValue contours(const Invocation& call)
             {
                 if (i % 4096 == 0 && call.cancelled())
                     return {};
-                const int px = region[i] % width, py = region[i] / width;
+                const int px = region[i] % width;
+                const int py = region[i] / width;
                 if (px == 0 || px == width - 1 || py == 0 || py == height - 1 || !foreground(px - 1, py) ||
                     !foreground(px + 1, py) || !foreground(px, py - 1) || !foreground(px, py + 1))
                     border.append(QPoint(px, py));

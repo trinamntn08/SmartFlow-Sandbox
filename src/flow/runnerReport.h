@@ -8,7 +8,9 @@ Object partialPorts(const Object& contract, const QJsonValue& value);
 
 struct ReportEntries
 {
-    Object nodes, outputs, values;
+    Object nodes;
+    Object outputs;
+    Object values;
 };
 
 class ComponentReports
@@ -20,12 +22,15 @@ class ComponentReports
   private:
     struct StepEntry
     {
-        QString id, name;
+        QString id;
+        QString name;
     };
 
     struct ExposedOutput
     {
-        QString id, step, port;
+        QString id;
+        QString step;
+        QString port;
     };
 
     struct Group

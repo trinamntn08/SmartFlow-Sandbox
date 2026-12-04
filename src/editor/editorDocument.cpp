@@ -19,7 +19,8 @@ static Object restoreEntry(Object workspace, Object entry)
 
 void Editor::State::travel(bool back)
 {
-    auto &from = back ? past : future, &to = back ? future : past;
+    auto& from = back ? past : future;
+    auto& to = back ? future : past;
     if (from.isEmpty())
         return;
     auto entry = from.takeLast();
@@ -68,7 +69,8 @@ bool Editor::State::load(Object input)
 
 bool Editor::State::activate(QString id)
 {
-    Object next, view;
+    Object next;
+    Object view;
     try
     {
         next = withActiveGraph(project, id);
@@ -101,7 +103,7 @@ void Editor::State::present(Object nextProject, Object view)
         *useLive = false;
     useShown = {};
     auto old = doc;
-    bool changed = project != nextProject;
+    bool changed{project != nextProject};
     project = nextProject;
     doc = view;
     inspectorGraph = {};
@@ -196,7 +198,8 @@ Object Editor::State::stepNode(const Object& contract, const Object& graph) cons
     if (!step || step->algorithms.isEmpty())
         return {};
     const auto algorithm = step->algorithms.first().descriptor;
-    auto base = contract.value("id").toString().replace('.', '-'), id = base;
+    auto base = contract.value("id").toString().replace('.', '-');
+    auto id = base;
     for (int i = 2; !findNode(graph, id).isEmpty(); ++i)
         id = base + "-" + QString::number(i);
     return {{"id", id},
@@ -231,7 +234,8 @@ void Editor::State::erase(QString id)
     auto existingNodes = graph["nodes"].toArray();
     if (existingNodes.size() <= 1 || findNode(graph, id).isEmpty())
         return;
-    Array nodes, edges;
+    Array nodes;
+    Array edges;
     for (auto value : existingNodes)
         if (value.toObject()["id"] != id)
             nodes.append(value);
@@ -310,7 +314,7 @@ void Editor::State::setUse(QString key, QJsonValue value)
 
 void Editor::State::announceUse()
 {
-    bool on = ui->useMode();
+    bool on{ui->useMode()};
     if (on == announcedUse)
         return;
     announcedUse = on;
@@ -319,7 +323,8 @@ void Editor::State::announceUse()
 
 bool Editor::State::addGraph(Object graph)
 {
-    Object next, view;
+    Object next;
+    Object view;
     try
     {
         next = withGraph(project, graph);
@@ -340,7 +345,8 @@ bool Editor::State::addGraph(Object graph)
 
 bool Editor::State::removeGraph(QString id)
 {
-    Object next, view;
+    Object next;
+    Object view;
     try
     {
         next = withoutGraph(project, id);

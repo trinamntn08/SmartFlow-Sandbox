@@ -51,15 +51,18 @@ struct Slot
         Cancelled
     };
 
-    Object node, inputs;
-    QString id, primary;
+    Object node;
+    Object inputs;
+    QString id;
+    QString primary;
     const Step* step = nullptr;
     const Implementation* impl = nullptr;
     QMap<QString, Object> sources; // input port -> producing endpoint
     QStringList producers;
     std::vector<int> consumers;
-    int pending = 0, demand = 1;
-    bool reentrant = false;
+    int pending = 0;
+    int demand = 1;
+    bool reentrant{false};
     QStringList exclusive;
     State state = Waiting;
     double fraction = 0;
@@ -121,12 +124,15 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
     clock.start();
     auto now = [&] { return clock.nsecsElapsed() / 1e6; };
     auto issues = validate(graph, registry);
-    Object reports, outputs, values;
+    Object reports;
+    Object outputs;
+    Object values;
     QString phase = issues.isEmpty() ? "running" : "failed";
     auto runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     // The run schedules the steps of every instance next to the graph's own.
     const auto flat = issues.isEmpty() ? flattened(graph) : Object{{"graph", graph}};
-    const auto steps = flat["graph"].toObject(), scopes = flat["scopes"].toObject();
+    const auto steps = flat["graph"].toObject();
+    const auto scopes = flat["scopes"].toObject();
     auto nodes = steps["nodes"].toArray();
     int completed = 0;
     const detail::ComponentReports componentReports(graph, steps, scopes, registry);
@@ -157,7 +163,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
     };
     if (!issues.isEmpty())
         return snapshot();
-    const bool parallel = options.mode == ExecutionOptions::Parallel;
+    const bool parallel{options.mode == ExecutionOptions::Parallel};
     const auto coordinator = std::this_thread::get_id();
     const int budget = qBound(1, options.maxThreads, 64);
 
@@ -201,7 +207,9 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
     }
     for (auto edgeValue : steps["edges"].toArray())
     {
-        auto edge = edgeValue.toObject(), from = edge["from"].toObject(), to = edge["to"].toObject();
+        auto edge = edgeValue.toObject();
+        auto from = edge["from"].toObject();
+        auto to = edge["to"].toObject();
         auto& slot = plan[index[nodeId(to)]];
         slot.sources[port(to)] = from;
         if (!slot.producers.contains(nodeId(from)))
@@ -227,10 +235,13 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
             makeReady(slot);
     }
 
-    int running = 0, reserved = 0, guarded = 0;
-    bool failed = false;
+    int running = 0;
+    int reserved = 0;
+    int guarded = 0;
+    bool failed{false};
     QSet<QString> held;
-    QHash<QString, Object> provisional, derived; // values published by running steps, and previews of later ones
+    QHash<QString, Object> provisional; // values published by running steps
+    QHash<QString, Object> derived;     // previews of later steps
     auto available = [&](const QString& id)
     {
         if (values.contains(id))
@@ -267,7 +278,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                     if (source.contains(port(i.value())))
                         inputs[i.key()] = source.value(port(i.value()));
                 }
-                bool ready = true;
+                bool ready{true};
                 for (auto inputName : slot.step->descriptor.value("inputs").toObject().keys())
                     if (!slot.step->descriptor.value("optional").toArray().contains(inputName) &&
                         !inputs.contains(inputName))
@@ -328,7 +339,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
         Object ports;
         if (value.isUndefined())
             value = QJsonValue();
-        const bool cancelled = stop && status != "reused";
+        const bool cancelled{stop && status != "reused"};
         if (ok && !cancelled)
             try
             {
@@ -448,7 +459,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
     publish();
     for (;;)
     {
-        bool changed = false;
+        bool changed{false};
         for (int i = 0; i < int(plan.size()) && !stop; ++i)
         {
             auto& slot = plan[i];
@@ -460,7 +471,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
             slot.key = QCryptographicHash::hash(
                 QJsonDocument(Array{slot.node, slot.inputs, context}).toJson(QJsonDocument::Compact),
                 QCryptographicHash::Sha256);
-            bool cached = cache && cache->contains(slot.key);
+            bool cached{cache && cache->contains(slot.key)};
             if (cached)
                 try
                 {
@@ -498,7 +509,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                 Event event{i, kind, value, reason, number};
                 if (!parallel && std::this_thread::get_id() == coordinator)
                 {
-                    bool terminal = kind == Event::Done || kind == Event::Failed;
+                    bool terminal{kind == Event::Done || kind == Event::Failed};
                     if (terminal)
                     { // first, whatever the operation's own threads posted
                         std::deque<Event> earlier;
@@ -579,7 +590,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
         if (changed)
             publish();
     }
-    bool stalled = false;
+    bool stalled{false};
     for (auto& slot : plan)
     {
         auto nodeReport = report(slot);

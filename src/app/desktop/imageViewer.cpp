@@ -141,14 +141,14 @@ void ImageViewer::refreshGraph()
     {
         // Rebuild selectable image outputs when the graph changes, preserving a valid prior choice.
         const auto previous = outputs.value(steps->currentIndex());
-        const bool sameGraph = next.value("id") == graph.value("id");
+        const bool sameGraph{next.value("id") == graph.value("id")};
         graph = next;
         const auto nodes = graph.value("nodes").toArray();
         finalNode = nodes.last().toObject().value("id").toString();
         outputs.clear();
         usesDemoInput = false;
         int contours = -1;
-        bool primaryIsImage = false;
+        bool primaryIsImage{false};
         for (auto nodeValue : nodes)
         {
             const auto node = nodeValue.toObject();
@@ -168,7 +168,7 @@ void ImageViewer::refreshGraph()
                 outputs.append({id, port.key(), title});
             }
         }
-        const bool imageGraph = !outputs.isEmpty();
+        const bool imageGraph{!outputs.isEmpty()};
         int selected = contours >= 0 ? contours : outputs.size() - 1;
         if (imageGraph && !primaryIsImage)
         {

@@ -454,8 +454,10 @@ void Editor::State::buildRunSettings(QHBoxLayout* header)
 
 void Editor::State::syncScheduling()
 {
-    QSignalBlocker mode(modeBox), threads(threadBox), live(liveBox);
-    bool parallel = options.execution.mode == ExecutionOptions::Parallel;
+    QSignalBlocker mode(modeBox);
+    QSignalBlocker threads(threadBox);
+    QSignalBlocker live(liveBox);
+    bool parallel{options.execution.mode == ExecutionOptions::Parallel};
     modeBox->setCurrentIndex(parallel ? 1 : 0);
     threadBox->setValue(options.execution.maxThreads);
     threadBox->setEnabled(parallel);
@@ -627,10 +629,13 @@ void Editor::State::layoutDock()
     int count = shown.size();
     if (!count)
         return;
-    int w = dock->width(), h = dock->height(), gap = 7;
-    int side = count == 5 ? qBound(180, int(w * .21), 368) : 0, main = w - (side ? side + gap : 0);
-    int left = qRound((main - gap) * doc["column"].toDouble() / 100),
-        top = qRound((h - gap) * doc["row"].toDouble() / 100);
+    int w = dock->width();
+    int h = dock->height();
+    int gap = 7;
+    int side = count == 5 ? qBound(180, int(w * .21), 368) : 0;
+    int main = w - (side ? side + gap : 0);
+    int left = qRound((main - gap) * doc["column"].toDouble() / 100);
+    int top = qRound((h - gap) * doc["row"].toDouble() / 100);
     auto put = [&](int i, int x, int y, int width, int height)
     {
         if (i < count)
@@ -650,7 +655,7 @@ void Editor::State::layoutDock()
 void Editor::State::arrange()
 {
     const auto panels = doc["panels"].toArray();
-    const bool use = ui->useMode();
+    const bool use{ui->useMode()};
     if (panels != arranged || use != arrangedUse)
     {
         arranged = panels;
@@ -705,7 +710,7 @@ void Editor::State::refreshMenus()
     graphButton->setText("&Graph · " + activeId);
     graphButton->setAccessibleDescription("Active graph: " + activeId);
     graphButton->setToolTip("Active graph: " + activeId);
-    const bool build = !ui->useMode();
+    const bool build{!ui->useMode()};
     newGraphAction->setVisible(build);
     removeGraphAction->setVisible(build);
     flows->menuAction()->setVisible(build);
@@ -769,7 +774,7 @@ void Editor::State::refresh()
 void Editor::State::newGraph()
 {
     auto ids = graphIds(project);
-    bool ok = false;
+    bool ok{false};
     auto id =
         QInputDialog::getText(ui, "New graph", "Graph ID (letters, digits, '.', '_' and '-')", QLineEdit::Normal,
                               unusedId("graph", [&](const QString& candidate) { return ids.contains(candidate); }), &ok)
@@ -785,7 +790,7 @@ void Editor::State::newGraph()
         const auto node = stepNode(step.descriptor, graph);
         if (node.isEmpty())
             continue;
-        bool open = false;
+        bool open{false};
         for (auto input : step.descriptor["inputs"].toObject().keys())
             open |= !step.descriptor["optional"].toArray().contains(input);
         if (starter.isEmpty() || !open)

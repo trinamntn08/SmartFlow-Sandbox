@@ -58,7 +58,8 @@ const Implementation* Registry::algorithm(const Step* step, Object reference) co
 
 Object defaults(const Object& algorithm)
 {
-    Object defaultValues, fields = algorithm["parameters"].toObject();
+    Object defaultValues;
+    Object fields = algorithm["parameters"].toObject();
     for (auto field = fields.begin(); field != fields.end(); ++field)
         defaultValues[field.key()] = field.value().toObject()["default"];
     return defaultValues;
@@ -115,7 +116,8 @@ QString structureIssue(const Object& graph)
     // Check document shape and bounds without requiring its operations to be registered.
     if (graph["schemaVersion"] != 1 || !identifier(graph["id"]))
         return "Expected a version-1 graph with a valid ID.";
-    auto nodes = graph["nodes"].toArray(), edges = graph["edges"].toArray();
+    auto nodes = graph["nodes"].toArray();
+    auto edges = graph["edges"].toArray();
     if (nodes.isEmpty() || nodes.size() > 64 || !graph["edges"].isArray() || edges.size() > 256)
         return "A graph needs 1–64 nodes and at most 256 edges.";
     for (auto nodeValue : nodes)
@@ -164,7 +166,8 @@ Object readWorkspace(Object workspace, bool imported)
     if (workspace["workspaceVersion"] != 1)
         fail("Unsupported workspace version.");
     // Start from graph defaults, then restore valid view state and bound imported coordinates.
-    auto normalized = workspaceFor(workspace["graph"].toObject()), positions = normalized["positions"].toObject();
+    auto normalized = workspaceFor(workspace["graph"].toObject());
+    auto positions = normalized["positions"].toObject();
     auto coordinate = [imported](QJsonValue value, int limit)
     {
         double coordinateValue = value.toDouble();

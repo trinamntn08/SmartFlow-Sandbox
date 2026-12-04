@@ -23,7 +23,8 @@ static QString jsonText(QJsonValue value)
 static QString display(QJsonValue value)
 {
     const auto image = value.toObject();
-    const auto width = image.value("width").toInteger(), height = image.value("height").toInteger();
+    const auto width = image.value("width").toInteger();
+    const auto height = image.value("height").toInteger();
     if (image.size() == 4 && image.value("format") == "png" && width > 0 && height > 0 &&
         image.value("data").toString().startsWith("iVBORw0KGgo"))
         return QString("PNG image · %1 × %2 pixels").arg(width).arg(height);
@@ -173,7 +174,8 @@ void Editor::State::refreshInspector()
     // A registered step offers its algorithms. A component instance has one definition, and its
     // exposed controls are edited like parameters and saved in the instance's params.
     auto* step = options.registry.step(node["contract"].toObject());
-    const auto contract = contractOf(options.registry, node), algorithm = algorithmOf(options.registry, node);
+    const auto contract = contractOf(options.registry, node);
+    const auto algorithm = algorithmOf(options.registry, node);
     auto heading = new QLabel;
     heading->setTextFormat(Qt::PlainText);
     heading->setObjectName("inspectorTitle");
@@ -210,7 +212,8 @@ void Editor::State::refreshInspector()
                              auto updatedNode = node;
                              auto selectedAlgorithm = step->algorithms[index].descriptor;
                              updatedNode["algorithm"] = box->itemData(index).toJsonObject();
-                             auto next = defaults(selectedAlgorithm), prev = updatedNode["params"].toObject();
+                             auto next = defaults(selectedAlgorithm);
+                             auto prev = updatedNode["params"].toObject();
                              for (auto name : next.keys())
                                  if (prev.value(name).type() == next.value(name).type())
                                      next[name] = prev[name];
@@ -295,12 +298,13 @@ void Editor::State::refreshUseRun()
 {
     if (!usePanel)
         return;
-    const auto tool = useTool->currentData().toString(), output = useOutput->currentData().toString();
+    const auto tool = useTool->currentData().toString();
+    const auto output = useOutput->currentData().toString();
     const auto report = run.value("nodes").toObject().value(tool).toObject();
     const auto values = run.value("values").toObject().value(tool).toObject();
     const auto phase = run.value("phase").toString();
     QString text;
-    bool problem = false;
+    bool problem{false};
     if (values.contains(output))
         text = display(values.value(output));
     else if (report.contains("reason"))
@@ -340,8 +344,9 @@ void Editor::State::refreshUseRun()
 
 void Editor::State::refreshRun()
 {
-    const auto reports = run.value("nodes").toObject(), outputs = run.value("outputs").toObject(),
-               scopes = run.value("scopes").toObject();
+    const auto reports = run.value("nodes").toObject();
+    const auto outputs = run.value("outputs").toObject();
+    const auto scopes = run.value("scopes").toObject();
     // A step of a component instance is named after both, as the run's own messages name it.
     auto named = [&](const QString& step)
     {

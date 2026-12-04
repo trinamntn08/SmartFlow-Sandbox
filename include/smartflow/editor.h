@@ -9,12 +9,14 @@ struct EditorOptions
     // The host supplies available operations, initial data, and optional output widgets.
     Registry registry;
     QMap<QString, Object> presets;
-    Object initialDocument, context;
-    QString autosaveFile, viewerTitle = "Viewer";
+    Object initialDocument;
+    Object context;
+    QString autosaveFile;
+    QString viewerTitle = "Viewer";
     QWidget* viewer = nullptr;
     QWidget* results = nullptr;
     ExecutionOptions execution;
-    bool liveUpdates = false; // run again after each graph or context change
+    bool liveUpdates{false}; // run again after each graph or context change
 };
 
 class Editor final : public QWidget

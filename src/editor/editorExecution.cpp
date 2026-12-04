@@ -47,7 +47,7 @@ void Editor::State::invalidate()
 void Editor::State::setExecution(ExecutionOptions next)
 {
     next = boundedExecution(next);
-    bool changed = next.mode != options.execution.mode || next.maxThreads != options.execution.maxThreads;
+    bool changed{next.mode != options.execution.mode || next.maxThreads != options.execution.maxThreads};
     options.execution = next;
     syncScheduling();
     if (!changed || !running || cancelling)
@@ -59,7 +59,7 @@ void Editor::State::setExecution(ExecutionOptions next)
 
 void Editor::State::setLive(bool on)
 {
-    bool changed = on != options.liveUpdates;
+    bool changed{on != options.liveUpdates};
     options.liveUpdates = on;
     syncScheduling();
     if (!on)
@@ -89,7 +89,7 @@ void Editor::State::runLive()
         livePending = options.liveUpdates; // a cancelled run is still ending; its completion starts this one
         return;
     }
-    bool manual = manualPending;
+    bool manual{manualPending};
     livePending = manualPending = false;
     if (manual || options.liveUpdates)
         begin(!manual);

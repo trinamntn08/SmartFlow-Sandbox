@@ -71,7 +71,7 @@ void Editor::State::store()
             throw std::runtime_error("Workspace is busy.");
         // Check the saved revision under the lock so an older window cannot overwrite a newer one.
         Object disk;
-        bool unreadable = false;
+        bool unreadable{false};
         if (QFile::exists(path))
         {
             try
@@ -172,7 +172,7 @@ void Editor::State::save(bool workspace)
         name = savedName;
     if (!workspace && presetName.isEmpty() && savedName.isEmpty())
     {
-        bool ok = false;
+        bool ok{false};
         name = QInputDialog::getText(ui, "Export graph JSON", "Workflow name", QLineEdit::Normal, name, &ok).trimmed();
         if (!ok || name.isEmpty())
             return;

@@ -45,7 +45,7 @@ void Editor::State::refreshComponents()
     if (state == componentsShown)
         return;
     componentsShown = state;
-    const bool instance = isInstance(selected) && componentIssue(selected["component"].toObject()).isEmpty();
+    const bool instance{isInstance(selected) && componentIssue(selected["component"].toObject()).isEmpty()};
     expandAction->setEnabled(instance);
     copyAction->setEnabled(instance);
     updateAction->setEnabled(!libraryUpdate(selected).isEmpty());
@@ -166,7 +166,8 @@ void Editor::State::openComponentDialog()
     for (auto nodeValue : graph["nodes"].toArray())
     {
         const auto node = nodeValue.toObject();
-        auto id = node["id"].toString(), name = contractOf(options.registry, node)["title"].toString();
+        auto id = node["id"].toString();
+        auto name = contractOf(options.registry, node)["title"].toString();
         auto item = new QListWidgetItem(name.isEmpty() ? id : id + " · " + name, steps);
         item->setData(Qt::UserRole, id);
         if (isInstance(node))
@@ -180,7 +181,8 @@ void Editor::State::openComponentDialog()
     }
     auto tabs = new QTabWidget;
     tabs->setObjectName("componentTabs");
-    const QStringList sections{"inputs", "outputs", "controls"}, names{"Inputs", "Outputs", "Controls"};
+    const QStringList sections{"inputs", "outputs", "controls"};
+    const QStringList names{"Inputs", "Outputs", "Controls"};
     QList<QTableWidget*> tables;
     for (int s = 0; s < 3; ++s)
     {
@@ -215,7 +217,8 @@ void Editor::State::openComponentDialog()
     // rows holds what the checked steps offer; edits what the user changed, by table and row target.
     auto rows = std::make_shared<Object>();
     auto edits = std::make_shared<QMap<QString, Object>>();
-    auto filling = std::make_shared<bool>(false), refused = std::make_shared<bool>(false);
+    auto filling = std::make_shared<bool>(false);
+    auto refused = std::make_shared<bool>(false);
     auto chosen = [steps]
     {
         QStringList ids;
@@ -239,7 +242,7 @@ void Editor::State::openComponentDialog()
                 auto key = QString("%1/%2/%3").arg(s).arg(row["node"].toString(), member);
                 const auto edit = edits->value(key);
                 // A row that is wired to a step outside the choice is always exposed.
-                bool required = row["required"].toBool();
+                bool required{row["required"].toBool()};
                 auto expose = new QTableWidgetItem;
                 expose->setData(Qt::UserRole, key);
                 expose->setFlags(required ? Qt::NoItemFlags

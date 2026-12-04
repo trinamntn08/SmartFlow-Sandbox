@@ -24,7 +24,8 @@ ComponentReports::ComponentReports(const Object& graph, const Object& steps, con
     // Map each component's exposed outputs and inner names to the flattened run's step IDs.
     for (auto nodeValue : graph["nodes"].toArray())
     {
-        const auto node = nodeValue.toObject(), component = node["component"].toObject();
+        const auto node = nodeValue.toObject();
+        const auto component = node["component"].toObject();
         if (scopes.isEmpty() || !isInstance(node))
             continue;
         Group group{node["id"].toString(), {}, {}};
@@ -51,9 +52,18 @@ ReportEntries ComponentReports::snapshot(Object& reports, const Object& outputs,
     ReportEntries entries{reports, outputs, values};
     for (const auto& group : groups)
     {
-        int settled = 0, reused = 0, open = 0;
-        bool failed = false, running = false, cancelled = false, skipped = false, ready = false;
-        double fraction = 0, readyMs = -1, startedMs = -1, finishedMs = -1;
+        int settled = 0;
+        int reused = 0;
+        int open = 0;
+        bool failed{false};
+        bool running{false};
+        bool cancelled{false};
+        bool skipped{false};
+        bool ready{false};
+        double fraction = 0;
+        double readyMs = -1;
+        double startedMs = -1;
+        double finishedMs = -1;
         QStringList reasons;
         for (const auto& step : group.steps)
         {
@@ -77,7 +87,7 @@ ReportEntries ComponentReports::snapshot(Object& reports, const Object& outputs,
                     startedMs < 0 ? report["startedMs"].toDouble() : qMin(startedMs, report["startedMs"].toDouble());
             finishedMs = qMax(finishedMs, report["finishedMs"].toDouble(-1));
         }
-        const bool all = settled == group.steps.size();
+        const bool all{settled == group.steps.size()};
         Object summary{{"status", failed      ? "failed"
                                   : running   ? "running"
                                   : cancelled ? "cancelled"
@@ -97,7 +107,8 @@ ReportEntries ComponentReports::snapshot(Object& reports, const Object& outputs,
             summary["reason"] = reasons.join(" ");
         else if (skipped && !running && !cancelled)
             summary["reason"] = "Upstream step failed.";
-        Object ports, previews;
+        Object ports;
+        Object previews;
         for (const auto& out : group.outputs)
         {
             // Keep the existing run's null entries for exposed producers before they settle.

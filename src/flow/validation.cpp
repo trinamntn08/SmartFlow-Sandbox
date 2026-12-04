@@ -20,7 +20,8 @@ static QString label(Object reference)
 
 Object outputsOf(const Object& contract)
 {
-    auto ports = contract["outputs"].toObject(), single = contract["output"].toObject();
+    auto ports = contract["outputs"].toObject();
+    auto single = contract["output"].toObject();
     if (single["port"].isString())
         ports[single["port"].toString()] = single["schema"];
     return ports;
@@ -61,10 +62,12 @@ static QStringList levelIssues(const Object& graph, const Registry& registry, co
                                const QString& scope)
 {
     QStringList errors;
-    QSet<QString> ids, connected;
+    QSet<QString> ids;
+    QSet<QString> connected;
     for (auto edgeValue : graph["edges"].toArray())
     {
-        auto edge = edgeValue.toObject(), to = edge["to"].toObject();
+        auto edge = edgeValue.toObject();
+        auto to = edge["to"].toObject();
         QString dest = nodeId(to) + "/" + port(to);
         if (connected.contains(dest))
             errors << "Multiple connections into " + scope + dest;
@@ -75,8 +78,9 @@ static QStringList levelIssues(const Object& graph, const Registry& registry, co
     }
     for (auto nodeValue : graph["nodes"].toArray())
     {
-        const auto node = nodeValue.toObject(), contract = node["contract"].toObject(),
-                   algorithmRef = node["algorithm"].toObject();
+        const auto node = nodeValue.toObject();
+        const auto contract = node["contract"].toObject();
+        const auto algorithmRef = node["algorithm"].toObject();
         auto id = node["id"].toString();
         if (ids.contains(id))
             errors << "Duplicate node ID " + scope + id;
@@ -140,7 +144,8 @@ static QStringList levelIssues(const Object& graph, const Registry& registry, co
             if (!connected.contains(id + "/" + name) && !open.contains(id + "/" + name) &&
                 !descriptor["optional"].toArray().contains(name))
                 errors << scope + id + ": connect input " + name + ".";
-        const auto fields = algorithmOf(registry, node)["parameters"].toObject(), params = node["params"].toObject();
+        const auto fields = algorithmOf(registry, node)["parameters"].toObject();
+        const auto params = node["params"].toObject();
         for (auto name : fields.keys())
         {
             auto field = fields[name].toObject();
@@ -166,7 +171,8 @@ QStringList validate(const Object& graph, const Registry& registry)
     int steps = 0;
     for (auto nodeValue : graph["nodes"].toArray())
     {
-        const auto node = nodeValue.toObject(), component = node["component"].toObject();
+        const auto node = nodeValue.toObject();
+        const auto component = node["component"].toObject();
         if (!isInstance(node) || !componentIssue(component).isEmpty())
         {
             ++steps;

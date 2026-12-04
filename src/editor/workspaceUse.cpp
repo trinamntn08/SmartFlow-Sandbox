@@ -109,7 +109,8 @@ void Editor::State::buildUse(QHBoxLayout* middle)
 static void choose(QComboBox* box, const QStringList& labels, const QStringList& ids, const QString& wanted)
 {
     QSignalBlocker quiet(box);
-    QStringList listed, held;
+    QStringList listed;
+    QStringList held;
     for (int i = 0; i < box->count(); ++i)
     {
         listed << box->itemText(i);
@@ -126,7 +127,7 @@ static void choose(QComboBox* box, const QStringList& labels, const QStringList&
 
 void Editor::State::refreshUse(const QStringList& issues)
 {
-    const bool on = ui->useMode();
+    const bool on{ui->useMode()};
     {
         QSignalBlocker quiet(modeSelector);
         modeSelector->setCurrentIndex(on ? 1 : 0);
@@ -136,9 +137,11 @@ void Editor::State::refreshUse(const QStringList& issues)
     useRedo->setEnabled(!future.isEmpty());
     if (!on)
         return;
-    const Object graph = ui->graph(), saved = viewValue(project, "use").toObject();
+    const Object graph = ui->graph();
+    const Object saved = viewValue(project, "use").toObject();
     QList<Object> tools;
-    QStringList labels, ids;
+    QStringList labels;
+    QStringList ids;
     for (auto value : graph["nodes"].toArray())
     {
         const auto node = value.toObject();
@@ -156,7 +159,8 @@ void Editor::State::refreshUse(const QStringList& issues)
     useBody->setVisible(!tools.isEmpty());
     const Object node = tools.value(useTool->currentIndex());
     const QString tool = node["id"].toString();
-    const Object algorithm = algorithmOf(options.registry, node), params = node["params"].toObject();
+    const Object algorithm = algorithmOf(options.registry, node);
+    const Object params = node["params"].toObject();
     const Object built{{"tool", tool}, {"parameters", algorithm["parameters"]}};
     if (built != useShown)
     {
@@ -208,7 +212,8 @@ void Editor::State::refreshUse(const QStringList& issues)
     else
         for (const auto& field : useFields)
             field.show(params.value(field.name));
-    QStringList ports, portLabels;
+    QStringList ports;
+    QStringList portLabels;
     const Object schemas = outputsOf(contractOf(options.registry, node));
     for (auto value : node["component"].toObject().value("outputs").toArray())
     {

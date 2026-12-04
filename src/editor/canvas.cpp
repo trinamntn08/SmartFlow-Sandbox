@@ -179,7 +179,7 @@ bool Canvas::event(QEvent* event)
         if ((key == Qt::Key_Space || key == Qt::Key_Return) && focusedPart >= 0 && focusedPart < parts.size())
         {
             auto part = parts[focusedPart];
-            bool out = part.take("output").toBool();
+            bool out{part.take("output").toBool()};
             if (!part.contains("port"))
                 select(part["node"].toString());
             else if (out)
@@ -217,7 +217,9 @@ void Canvas::paintEvent(QPaintEvent*)
     auto selected = workspace["selection"];
     for (auto value : graph["edges"].toArray())
     {
-        auto edge = value.toObject(), sourceEndpoint = edge["from"].toObject(), targetEndpoint = edge["to"].toObject();
+        auto edge = value.toObject();
+        auto sourceEndpoint = edge["from"].toObject();
+        auto targetEndpoint = edge["to"].toObject();
         curve(painter, anchor(sourceEndpoint, true), anchor(targetEndpoint, false),
               sourceEndpoint["node"] == selected || targetEndpoint["node"] == selected ? "#8be1e6" : "#687f8c");
     }
@@ -229,14 +231,17 @@ void Canvas::paintEvent(QPaintEvent*)
         QString id = node["id"].toString();
         // The card names the step and its algorithm, or the component and that it is one. A step this
         // registry does not know keeps the IDs it was saved with.
-        const auto contract = contractOf(registry, node), algorithm = algorithmOf(registry, node);
-        auto title = contract["title"].toString(), subtitle = algorithm["title"].toString();
+        const auto contract = contractOf(registry, node);
+        const auto algorithm = algorithmOf(registry, node);
+        auto title = contract["title"].toString();
+        auto subtitle = algorithm["title"].toString();
         if (title.isEmpty())
             title = isInstance(node) ? node["component"].toObject().value("title").toString("Component")
                                      : node["contract"].toObject().value("id").toString();
         if (subtitle.isEmpty())
             subtitle = isInstance(node) ? QString("Component") : node["algorithm"].toObject().value("id").toString();
-        auto ins = ports(node, false), outs = ports(node, true);
+        auto ins = ports(node, false);
+        auto outs = ports(node, true);
         painter.save();
         painter.translate(position(id));
         QRectF box(QPointF(), extent(node));
@@ -338,7 +343,8 @@ void Canvas::mousePressEvent(QMouseEvent* event)
     setFocus();
     last = start = event->position();
     auto graphPoint = world(start);
-    auto in = hitPort(graphPoint, false), out = hitPort(graphPoint, true);
+    auto in = hitPort(graphPoint, false);
+    auto out = hitPort(graphPoint, true);
     if (event->button() == Qt::LeftButton)
     {
         if (!out.isEmpty())
@@ -412,9 +418,9 @@ void Canvas::mouseReleaseEvent(QMouseEvent* event)
     {
         const auto cursor = world(last);
         const QPoint pixel(qFloor(last.x()), qFloor(last.y()));
-        const bool onCanvas = rect().contains(pixel) && !childAt(pixel);
+        const bool onCanvas{rect().contains(pixel) && !childAt(pixel)};
         const auto dst = onCanvas ? hitPort(cursor, false) : Object{};
-        const bool dragged = (last - start).manhattanLength() > 5;
+        const bool dragged{(last - start).manhattanLength() > 5};
         if (!dst.isEmpty())
         {
             if (!samePort(dst, previous))

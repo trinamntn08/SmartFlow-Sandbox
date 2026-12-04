@@ -81,7 +81,8 @@ void Editor::State::buildGantt()
 
 void Editor::State::refreshGantt()
 {
-    const auto reports = run.value("nodes").toObject(), scopes = run.value("scopes").toObject();
+    const auto reports = run.value("nodes").toObject();
+    const auto scopes = run.value("scopes").toObject();
     const auto id = doc["selection"].toString();
     // Show the empty state until a run has produced step reports.
     gantt->setVisible(!reports.isEmpty());
@@ -96,7 +97,9 @@ void Editor::State::refreshGantt()
     // its definition, instead of one for itself.
     struct Row
     {
-        QString label, step, node;
+        QString label;
+        QString step;
+        QString node;
     };
 
     QList<Row> rows;

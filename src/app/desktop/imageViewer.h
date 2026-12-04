@@ -24,7 +24,9 @@ class ImageViewer final : public QWidget
   private:
     struct Output
     {
-        QString node, port, label;
+        QString node;
+        QString port;
+        QString label;
     };
 
     void refreshGraph();
@@ -36,15 +38,22 @@ class ImageViewer final : public QWidget
 
     smartflow::Registry registry;
     QPointer<smartflow::Editor> editor;
-    smartflow::Object graph, inputContext;
+    smartflow::Object graph;
+    smartflow::Object inputContext;
     QList<Output> outputs;
-    QString fileName, finalNode;
+    QString fileName;
+    QString finalNode;
     QJsonValue shownImage = QJsonValue::Undefined;
-    bool loading = false, usesDemoInput = false;
-    QLabel *value, *inputName, *details;
-    QWidget *imagePage, *inputBar;
+    bool loading{false};
+    bool usesDemoInput{false};
+    QLabel* value;
+    QLabel* inputName;
+    QLabel* details;
+    QWidget* imagePage;
+    QWidget* inputBar;
     QComboBox* steps;
-    QPushButton *openButton, *sampleButton;
+    QPushButton* openButton;
+    QPushButton* sampleButton;
     ImagePreview* preview;
 };
 } // namespace demo

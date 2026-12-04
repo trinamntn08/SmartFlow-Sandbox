@@ -14,7 +14,9 @@ using Array = QJsonArray;
 
 struct Invocation
 {
-    Object inputs, params, context;
+    Object inputs;
+    Object params;
+    Object context;
     std::function<bool()> cancelled;
     // publish and progress may be called from any thread until the operation returns. In Sequential mode
     // a call from another thread than the invoking one is delivered when the operation returns.

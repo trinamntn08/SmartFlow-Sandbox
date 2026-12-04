@@ -42,7 +42,8 @@ QString componentIssue(const Object& definition)
     auto issue = structureIssue(body);
     if (!issue.isEmpty())
         return issue;
-    QSet<QString> nodes, fed;
+    QSet<QString> nodes;
+    QSet<QString> fed;
     for (auto itemValue : body["nodes"].toArray())
     {
         if (isInstance(itemValue.toObject()))
@@ -57,12 +58,14 @@ QString componentIssue(const Object& definition)
             definition[section].toArray().size() > 256)
             return "Invalid component interface.";
         auto member = section == "controls" ? "param" : "port";
-        QSet<QString> ids, targets;
+        QSet<QString> ids;
+        QSet<QString> targets;
         for (auto itemValue : definition[section].toArray())
         {
             auto entryObject = itemValue.toObject();
-            auto id = text(entryObject["id"]), where = target(entryObject, member);
-            bool named = section == "controls" ? !text(entryObject[member]).isEmpty() : identifier(entryObject[member]);
+            auto id = text(entryObject["id"]);
+            auto where = target(entryObject, member);
+            bool named{section == "controls" ? !text(entryObject[member]).isEmpty() : identifier(entryObject[member])};
             if (!identifier(entryObject["id"]))
                 return QString("The %1 name \"%2\" is not valid. Use letters, digits, '.', '_' or '-', "
                                "starting with a letter or digit, up to 80 characters.")
@@ -102,7 +105,8 @@ Object contractOf(const Registry& registry, const Object& node)
     if (!componentIssue(definition).isEmpty())
         return {};
     auto body = definition["graph"].toObject();
-    Object inputs, outputs;
+    Object inputs;
+    Object outputs;
     Array optional;
     // A port of an unavailable step keeps its place with a null schema, which matches nothing.
     for (auto itemValue : definition["inputs"].toArray())
@@ -178,7 +182,8 @@ Object detail::controlled(const Object& component, const Object& inner, const Ob
 Object flattened(const Object& graph)
 {
     // Expand embedded definitions into runnable steps and retain their instance-to-step mapping.
-    Array nodes, edges;
+    Array nodes;
+    Array edges;
     Object scopes;
     QStringList issues;
     QSet<QString> used;
@@ -270,11 +275,17 @@ Object flattened(const Object& graph)
 
 Object componentCandidates(const Object& graph, const Registry& registry, QStringList chosen)
 {
-    QSet<QString> inside(chosen.begin(), chosen.end()), fedInside, fedOutside, usedOutside, used;
+    QSet<QString> inside(chosen.begin(), chosen.end());
+    QSet<QString> fedInside;
+    QSet<QString> fedOutside;
+    QSet<QString> usedOutside;
+    QSet<QString> used;
     for (auto itemValue : graph["edges"].toArray())
     {
-        auto from = itemValue.toObject()["from"].toObject(), to = itemValue.toObject()["to"].toObject();
-        bool source = inside.contains(text(from["node"])), sink = inside.contains(text(to["node"]));
+        auto from = itemValue.toObject()["from"].toObject();
+        auto to = itemValue.toObject()["to"].toObject();
+        bool source{inside.contains(text(from["node"]))};
+        bool sink{inside.contains(text(to["node"]))};
         if (sink)
             (source ? fedInside : fedOutside).insert(target(to, "port"));
         if (source)
@@ -292,7 +303,8 @@ Object componentCandidates(const Object& graph, const Registry& registry, QStrin
         if (!inside.contains(id) || isInstance(node))
             continue;
         auto descriptor = contractOf(registry, node);
-        auto inputs = descriptor["inputs"].toObject(), outputs = outputsOf(descriptor);
+        auto inputs = descriptor["inputs"].toObject();
+        auto outputs = outputsOf(descriptor);
         for (auto port : inputs.keys())
             if (!fedInside.contains(id + "/" + port))
                 rows[0].append(Object{{"node", id},
@@ -302,7 +314,7 @@ Object componentCandidates(const Object& graph, const Registry& registry, QStrin
                                       {"exposed", true}});
         for (auto port : outputs.keys())
         {
-            bool required = usedOutside.contains(id + "/" + port);
+            bool required{usedOutside.contains(id + "/" + port)};
             rows[1].append(Object{{"node", id},
                                   {"port", port},
                                   {"schema", outputs[port]},
@@ -336,7 +348,8 @@ Object makeComponent(const Object& graph, const Registry& registry, QStringList 
                      const Object& choice)
 {
     QSet<QString> inside(chosen.begin(), chosen.end());
-    Array nodes, edges;
+    Array nodes;
+    Array edges;
     for (auto itemValue : graph["nodes"].toArray())
         if (inside.contains(text(itemValue.toObject()["id"])))
             nodes.append(itemValue);
@@ -400,8 +413,9 @@ Object collapsed(const Object& graph, QStringList chosen, const Object& componen
                  .arg(text(end["node"]), text(end["port"])));
         return Object{};
     };
-    Array nodes, edges;
-    bool placed = false;
+    Array nodes;
+    Array edges;
+    bool placed{false};
     for (auto itemValue : graph["nodes"].toArray())
     {
         if (!inside.contains(text(itemValue.toObject()["id"])))
@@ -415,8 +429,10 @@ Object collapsed(const Object& graph, QStringList chosen, const Object& componen
     for (auto itemValue : graph["edges"].toArray())
     {
         auto entryObject = itemValue.toObject();
-        auto from = entryObject["from"].toObject(), to = entryObject["to"].toObject();
-        bool source = inside.contains(text(from["node"])), sink = inside.contains(text(to["node"]));
+        auto from = entryObject["from"].toObject();
+        auto to = entryObject["to"].toObject();
+        bool source{inside.contains(text(from["node"]))};
+        bool sink{inside.contains(text(to["node"]))};
         if (source && sink)
             continue;
         if (source)
@@ -446,7 +462,8 @@ Object expanded(const Object& graph, QString instanceId, Object* ids)
     for (auto itemValue : definition["graph"].toObject()["nodes"].toArray())
     {
         auto inner = itemValue.toObject();
-        auto local = text(inner["id"]), id = local;
+        auto local = text(inner["id"]);
+        auto id = local;
         for (int suffix = 2; used.contains(id); ++suffix)
             id = local.left(76) + "-" + QString::number(suffix);
         used.insert(id);
@@ -455,7 +472,8 @@ Object expanded(const Object& graph, QString instanceId, Object* ids)
         inner["id"] = id;
         body.append(inner);
     }
-    Array nodes, edges;
+    Array nodes;
+    Array edges;
     for (auto itemValue : graph["nodes"].toArray())
     {
         if (itemValue.toObject()["id"] != instanceId)
@@ -476,7 +494,7 @@ Object expanded(const Object& graph, QString instanceId, Object* ids)
     for (auto itemValue : graph["edges"].toArray())
     {
         auto entryObject = itemValue.toObject();
-        bool kept = true;
+        bool kept{true};
         for (auto end : {"from", "to"})
         {
             auto endpointObject = entryObject[end].toObject();

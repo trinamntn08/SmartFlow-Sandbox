@@ -50,7 +50,7 @@ QString projectIssue(const Object& project)
         seen.insert(id);
     }
     auto state = project["workspace"].toObject();
-    bool views = !state.contains("graphs") || state["graphs"].isObject();
+    bool views{!state.contains("graphs") || state["graphs"].isObject()};
     for (auto view : state["graphs"].toObject())
         views &= view.isObject();
     if ((project.contains("components") && !project["components"].isArray()) ||
@@ -95,7 +95,8 @@ Object withWorkspace(Object project, const Object& workspace)
     if (!issue.isEmpty())
         fail(issue);
     auto ids = graphIds(project);
-    auto id = graph["id"].toString(), active = activeGraph(project);
+    auto id = graph["id"].toString();
+    auto active = activeGraph(project);
     if (id != active && ids.contains(id))
         fail("The project already has a graph with the ID " + id + ".");
     auto graphs = project["graphs"].toArray();
@@ -104,7 +105,8 @@ Object withWorkspace(Object project, const Object& workspace)
     else
         graphs[ids.indexOf(active)] = graph;
     project["graphs"] = graphs;
-    auto state = project["workspace"].toObject(), views = state["graphs"].toObject();
+    auto state = project["workspace"].toObject();
+    auto views = state["graphs"].toObject();
     // A replacement graph with another ID takes over the slot, including its unknown view keys.
     auto view = views[active].toObject();
     views.remove(active);
@@ -137,7 +139,8 @@ Object readProject(Object input, bool imported)
     if (!issue.isEmpty())
         fail(issue);
     // Update known workspace fields while retaining other keys in the project and graph views.
-    auto state = input["workspace"].toObject(), views = state["graphs"].toObject();
+    auto state = input["workspace"].toObject();
+    auto views = state["graphs"].toObject();
     Object clean;
     for (auto graph : input["graphs"].toArray())
     {
@@ -215,7 +218,8 @@ Object withoutGraph(Object project, QString graphId)
     graphs.removeAt(ids.indexOf(graphId));
     ids.removeAll(graphId);
     project["graphs"] = graphs;
-    auto state = project["workspace"].toObject(), views = state["graphs"].toObject();
+    auto state = project["workspace"].toObject();
+    auto views = state["graphs"].toObject();
     views.remove(graphId);
     state["graphs"] = views;
     state["active"] = active == graphId ? ids.first() : active;
@@ -238,7 +242,8 @@ Object withViewValue(Object project, QString key, QJsonValue value, QString grap
         fail("The project has no graph " + graphId + ".");
     if (QStringList({"positions", "selection", "viewport"}).contains(key) || key.isEmpty())
         fail(key + " belongs to the graph's workspace view.");
-    auto state = project["workspace"].toObject(), views = state["graphs"].toObject();
+    auto state = project["workspace"].toObject();
+    auto views = state["graphs"].toObject();
     auto view = views[graphId].toObject();
     if (value.isUndefined())
         view.remove(key);
