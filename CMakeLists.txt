@@ -43,6 +43,7 @@ add_library(Editor STATIC
   src/editor/workspace.cpp
   src/editor/workspaceComponents.cpp
   src/editor/workspaceUse.cpp
+  src/editor/gantt/gantt.cpp
   src/editor/inspection.cpp
   src/editor/canvas.cpp)
 set_target_properties(Editor PROPERTIES AUTOMOC ON)

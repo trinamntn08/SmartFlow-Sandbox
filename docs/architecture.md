@@ -18,6 +18,7 @@ Source files are grouped by their role and existing build target:
 src/
   flow/           Graphs, validation, execution and the Python bridge
   editor/         Qt editor, canvas, workspace and inspection
+    gantt/        Gantt panel and timeline rendering
   app/
     desktop/      Desktop entry point and Viewer
     runner/       Command-line entry point
@@ -111,7 +112,7 @@ Reference version-1 graphs and workspaces come from the SmartSmash behavioral re
 
 `smartflow::Editor` is a `QWidget`. Its public methods delegate to a private `State` that holds the project, active workspace, registry options, histories, execution state, cache and widgets. Qt owns the child widgets through parentage. The editor shuts down its jobs before Qt destroys those children. [editor.h](../include/smartflow/editor.h), [editor.cpp](../src/editor/editor.cpp), [editorState.h](../src/editor/editorState.h)
 
-The workspace builds the header and run settings, graph toolbar and dock layout. The canvas draws the graph and handles pointer and keyboard edits. The inspection code builds parameter editors and renders the inspector and timeline. Component menus and dialogs and the Use panel each have their own implementation. All interface construction uses Qt Widgets in C++ code. [workspace.cpp](../src/editor/workspace.cpp), [canvas.cpp](../src/editor/canvas.cpp), [inspection.cpp](../src/editor/inspection.cpp), [workspaceComponents.cpp](../src/editor/workspaceComponents.cpp), [workspaceUse.cpp](../src/editor/workspaceUse.cpp)
+The workspace builds the header and run settings, graph toolbar and dock layout. The canvas draws the graph and handles pointer and keyboard edits. The inspection code builds parameter editors and renders the inspector, while the Gantt module renders execution timelines from runner reports. Component menus and dialogs and the Use panel each have their own implementation. All interface construction uses Qt Widgets in C++ code. [workspace.cpp](../src/editor/workspace.cpp), [canvas.cpp](../src/editor/canvas.cpp), [inspection.cpp](../src/editor/inspection.cpp), [gantt.cpp](../src/editor/gantt/gantt.cpp), [workspaceComponents.cpp](../src/editor/workspaceComponents.cpp), [workspaceUse.cpp](../src/editor/workspaceUse.cpp)
 
 Build mode exposes graph editing. Use mode presents an instance's exposed controls and output while running the whole active graph, including its upstream steps. The per-graph `use` view key stores mode, tool and output; edits to controls use the same graph history. Host-provided viewer and results widgets become Qt children of the editor. [Integration guide](integration.md)
 
@@ -288,7 +289,8 @@ The verification report records Windows Release builds, CTest runs, installed Py
 | Editor façade, retained edits and run lifecycle | [editor.cpp](../src/editor/editor.cpp), [editorDocument.cpp](../src/editor/editorDocument.cpp), [editorExecution.cpp](../src/editor/editorExecution.cpp) |
 | Editor component commands and file handling | [editorComponents.cpp](../src/editor/editorComponents.cpp), [editorFiles.cpp](../src/editor/editorFiles.cpp) |
 | Canvas, shell, component menus and Use panel | [canvas.cpp](../src/editor/canvas.cpp), [workspace.cpp](../src/editor/workspace.cpp), [workspaceComponents.cpp](../src/editor/workspaceComponents.cpp), [workspaceUse.cpp](../src/editor/workspaceUse.cpp) |
-| Inspector and timeline | [inspection.cpp](../src/editor/inspection.cpp) |
+| Inspector | [inspection.cpp](../src/editor/inspection.cpp) |
+| Gantt timeline | [gantt.cpp](../src/editor/gantt/gantt.cpp); timing data in [runner.cpp](../src/flow/runner.cpp) |
 | Image demo registry and standalone Viewer | [imageDemo.cpp](../src/app/demo/imageDemo.cpp), [imageViewer.cpp](../src/app/desktop/imageViewer.cpp), [image-contours.graph.json](../examples/image-contours.graph.json) |
 | Python bridge and SDK | [pythonOperation.cpp](../src/flow/pythonOperation.cpp), [worker.py](../python/smartflow/worker.py), [SDK](../python/smartflow/__init__.py), [CLI](../src/app/runner/main.cpp) |
 | Demo and integration | [src/app/desktop/main.cpp](../src/app/desktop/main.cpp), [src/app/demo/demo.cpp](../src/app/demo/demo.cpp), [host integration](integration.md) |

@@ -117,6 +117,7 @@ struct Editor::State {
     void buildDock(QVBoxLayout* root);
     void buildGraph();
     void buildGantt();
+    void refreshGantt();
     void buildComponents();
     void arrange();
     void layoutDock();
