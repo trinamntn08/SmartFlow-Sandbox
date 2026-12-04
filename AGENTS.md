@@ -12,13 +12,13 @@ Codex/GPT, Gemini and Claude Code share these rules. Setup: [Codex](docs/codex-s
 
 | Paths | Responsibility | Role |
 | --- | --- | --- |
-| `src/canvas.*`, `src/editor*`, `src/workspace.cpp`, `src/inspection.cpp`, `include/smartflow/editor.h`, `src/app/desktop/main.cpp` | Native editor, panels, interactions, workspace UI | `ui-builder` |
-| `include/smartflow/flow.h`, `include/smartflow/python.h`, `src/component.cpp`, `src/document.cpp`, `src/runner.cpp`, `src/pythonOperation.cpp` | Portable contracts, components, validation, execution, Python process bridge | `domain-builder` |
+| `src/editor/`, `include/smartflow/editor.h`, `src/app/desktop/` | Native editor, panels, interactions, workspace UI | `ui-builder` |
+| `src/flow/`, `include/smartflow/flow.h`, `include/smartflow/python.h` | Portable contracts, components, validation, execution, Python process bridge | `domain-builder` |
 | `python/smartflow/`, `src/app/runner/main.cpp`, `src/app/demo/*`, `examples/` | Python SDK, runner, registry and host examples | `domain-builder` |
 | `tests/core.cpp`, `tests/editor.cpp`, `tests/test_python_host.py`, `tests/desktop.py` | Core, offscreen Qt, Python boundary, installed desktop checks | Owner of changed behavior |
 | `CMakeLists.txt`, `cmake/`, `docs/`, agent configuration | Build, packaging, public documentation and shared setup | Primary agent |
 
-The primary agent coordinates public headers, graph schemas, shared editor state and build changes before splitting work. `src/workspace.cpp` includes both widgets and recovery behavior; assign ownership explicitly when UI and persistence work overlap.
+The primary agent coordinates public headers, graph schemas, shared editor state and build changes before splitting work. `src/editor/workspace.cpp` includes both widgets and recovery behavior; assign ownership explicitly when UI and persistence work overlap.
 
 ## Contracts to preserve
 

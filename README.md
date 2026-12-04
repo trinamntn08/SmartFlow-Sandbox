@@ -62,6 +62,8 @@ C++ hosts use the installed CMake package and a `smartflow::Editor` widget. Pyth
 
 See the [system architecture](docs/architecture.md) for the application design and implementation flows, and [reference comparison and verification](docs/verification.md) for paired screenshots, compatibility coverage, exact test commands, and differences. [Source provenance](docs/provenance.md) records both reference revisions.
 
+For source navigation, start with `src/flow/` for the workflow engine, `src/editor/` for the Qt editor, and `src/app/` for the desktop and command-line programs. Public headers for embedding are in `include/smartflow/`.
+
 ## Coding agents
 
 In the source checkout, [AGENTS.md](AGENTS.md) shares repository guidance across Codex/GPT, Gemini and Claude Code. The SmartSmash roles and delivery/review skills are adapted to this native Qt/C++ and Python project. Setup: [Codex](docs/codex-setup.md), [Gemini/Antigravity](docs/gemini-setup.md), [Claude Code](docs/claude-setup.md). Use the [shared workflow](docs/agents/workflow.md) and run `python tools/check_agents.py` (Python 3.11+) when updating the agent setup. Agent configuration, skills and checker are development files and are not included in the application install.

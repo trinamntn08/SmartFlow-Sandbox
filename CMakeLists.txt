@@ -11,13 +11,13 @@ include(CTest)
 include(CMakePackageConfigHelpers)
 
 add_library(Flow STATIC
-  src/component.cpp
-  src/document.cpp
-  src/project.cpp
-  src/validation.cpp
-  src/runner.cpp
-  src/runnerReport.cpp
-  src/pythonOperation.cpp)
+  src/flow/component.cpp
+  src/flow/document.cpp
+  src/flow/project.cpp
+  src/flow/validation.cpp
+  src/flow/runner.cpp
+  src/flow/runnerReport.cpp
+  src/flow/pythonOperation.cpp)
 target_include_directories(Flow PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
 target_compile_features(Flow PUBLIC cxx_std_17)
 target_link_libraries(Flow PUBLIC Qt6::Core)
@@ -35,16 +35,16 @@ endif()
 
 add_library(Editor STATIC
   include/smartflow/editor.h
-  src/editor.cpp
-  src/editorDocument.cpp
-  src/editorComponents.cpp
-  src/editorFiles.cpp
-  src/editorExecution.cpp
-  src/workspace.cpp
-  src/workspaceComponents.cpp
-  src/workspaceUse.cpp
-  src/inspection.cpp
-  src/canvas.cpp)
+  src/editor/editor.cpp
+  src/editor/editorDocument.cpp
+  src/editor/editorComponents.cpp
+  src/editor/editorFiles.cpp
+  src/editor/editorExecution.cpp
+  src/editor/workspace.cpp
+  src/editor/workspaceComponents.cpp
+  src/editor/workspaceUse.cpp
+  src/editor/inspection.cpp
+  src/editor/canvas.cpp)
 set_target_properties(Editor PROPERTIES AUTOMOC ON)
 target_link_libraries(Editor PUBLIC Flow Qt6::Widgets PRIVATE Qt6::Concurrent)
 install(TARGETS Editor EXPORT SmartFlowTargets ARCHIVE DESTINATION lib)
