@@ -62,6 +62,7 @@ class Registry
     QMap<QString, Step> entries;
 };
 
+// Graph and workspace helpers for building and checking version-1 documents.
 Object ref(QString id, int version = 1);
 Object endpoint(QString node, QString port);
 Object defaults(const Object& algorithm);
@@ -118,6 +119,7 @@ Object withoutGraph(Object project, QString graphId);  // throws for the last gr
 QJsonValue viewValue(const Object& project, QString key, QString graphId = {});
 Object withViewValue(Object project, QString key, QJsonValue value, QString graphId = {});
 
+// Validate registered graph wiring before running or accepting an edit.
 QString wireIssue(const Object& graph, const Registry&, Object from, Object to);
 QStringList validate(const Object& graph, const Registry&);
 using Cache = QMap<QByteArray, QJsonValue>;
@@ -142,6 +144,7 @@ struct ExecutionOptions
 // calling thread, Parallel mode on one scheduler thread per running step.
 Object execute(const Object& graph, const Registry&, const Object& context, const std::atomic_bool& stop,
                Observer updates = {}, Cache* cache = nullptr, ExecutionOptions options = {});
+// JSON file I/O uses the same document representation as the in-memory helpers.
 Object readFile(const QString& path);
 void writeFile(const QString& path, const Object& data);
 } // namespace smartflow

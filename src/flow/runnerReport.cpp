@@ -21,22 +21,23 @@ ComponentReports::ComponentReports(const Object& graph, const Object& steps, con
                                    const Registry& registry)
     : steps(steps), registry(registry)
 {
-    for (auto v : graph["nodes"].toArray())
+    // Map each component's exposed outputs and inner names to the flattened run's step IDs.
+    for (auto nodeValue : graph["nodes"].toArray())
     {
-        const auto n = v.toObject(), c = n["component"].toObject();
-        if (scopes.isEmpty() || !isInstance(n))
+        const auto node = nodeValue.toObject(), component = node["component"].toObject();
+        if (scopes.isEmpty() || !isInstance(node))
             continue;
-        Group group{n["id"].toString(), {}, {}};
+        Group group{node["id"].toString(), {}, {}};
         QHash<QString, QString> stepOf;
         for (auto i = scopes.begin(); i != scopes.end(); ++i)
             if (i.value().toObject()["instance"] == group.id)
                 stepOf[i.value().toObject()["node"].toString()] = i.key();
-        for (auto inner : c["graph"].toObject()["nodes"].toArray())
+        for (auto inner : component["graph"].toObject()["nodes"].toArray())
         {
             auto name = inner.toObject()["id"].toString();
             group.steps.append(StepEntry{stepOf.value(name), name});
         }
-        for (auto out : c["outputs"].toArray())
+        for (auto out : component["outputs"].toArray())
             group.outputs << ExposedOutput{out.toObject()["id"].toString(),
                                            stepOf.value(out.toObject()["node"].toString()),
                                            out.toObject()["port"].toString()};
@@ -56,8 +57,8 @@ ReportEntries ComponentReports::snapshot(Object& reports, const Object& outputs,
         QStringList reasons;
         for (const auto& step : group.steps)
         {
-            const auto r = reports[step.id].toObject();
-            auto status = r["status"].toString();
+            const auto report = reports[step.id].toObject();
+            auto status = report["status"].toString();
             failed |= status == "failed";
             running |= status == "running";
             cancelled |= status == "cancelled";
@@ -66,35 +67,36 @@ ReportEntries ComponentReports::snapshot(Object& reports, const Object& outputs,
             settled += status == "complete" || status == "reused";
             reused += status == "reused";
             open += status == "waiting" || status == "ready" || status == "running";
-            fraction += r["fraction"].toDouble();
+            fraction += report["fraction"].toDouble();
             if (status == "failed")
-                reasons << step.name + ": " + r["reason"].toString();
-            if (r["readyMs"].isDouble())
-                readyMs = readyMs < 0 ? r["readyMs"].toDouble() : qMin(readyMs, r["readyMs"].toDouble());
-            if (r["startedMs"].isDouble())
-                startedMs = startedMs < 0 ? r["startedMs"].toDouble() : qMin(startedMs, r["startedMs"].toDouble());
-            finishedMs = qMax(finishedMs, r["finishedMs"].toDouble(-1));
+                reasons << step.name + ": " + report["reason"].toString();
+            if (report["readyMs"].isDouble())
+                readyMs = readyMs < 0 ? report["readyMs"].toDouble() : qMin(readyMs, report["readyMs"].toDouble());
+            if (report["startedMs"].isDouble())
+                startedMs =
+                    startedMs < 0 ? report["startedMs"].toDouble() : qMin(startedMs, report["startedMs"].toDouble());
+            finishedMs = qMax(finishedMs, report["finishedMs"].toDouble(-1));
         }
         const bool all = settled == group.steps.size();
-        Object r{{"status", failed      ? "failed"
-                            : running   ? "running"
-                            : cancelled ? "cancelled"
-                            : skipped   ? "skipped"
-                            : all       ? (reused == settled ? "reused" : "complete")
-                            : settled   ? "running"
-                            : ready     ? "ready"
-                                        : "waiting"},
-                 {"fraction", fraction / group.steps.size()}};
+        Object summary{{"status", failed      ? "failed"
+                                  : running   ? "running"
+                                  : cancelled ? "cancelled"
+                                  : skipped   ? "skipped"
+                                  : all       ? (reused == settled ? "reused" : "complete")
+                                  : settled   ? "running"
+                                  : ready     ? "ready"
+                                              : "waiting"},
+                       {"fraction", fraction / group.steps.size()}};
         if (readyMs >= 0)
-            r["readyMs"] = readyMs;
+            summary["readyMs"] = readyMs;
         if (startedMs >= 0)
-            r["startedMs"] = startedMs;
+            summary["startedMs"] = startedMs;
         if (finishedMs >= 0 && !open)
-            r["finishedMs"] = finishedMs;
+            summary["finishedMs"] = finishedMs;
         if (!reasons.isEmpty())
-            r["reason"] = reasons.join(" ");
+            summary["reason"] = reasons.join(" ");
         else if (skipped && !running && !cancelled)
-            r["reason"] = "Upstream step failed.";
+            summary["reason"] = "Upstream step failed.";
         Object ports, previews;
         for (const auto& out : group.outputs)
         {
@@ -111,7 +113,7 @@ ReportEntries ComponentReports::snapshot(Object& reports, const Object& outputs,
             }
         }
         if (!previews.isEmpty())
-            r["preview"] = previews;
+            summary["preview"] = previews;
         if (!group.outputs.isEmpty())
         {
             if (ports.contains(group.outputs.first().id))
@@ -121,7 +123,7 @@ ReportEntries ComponentReports::snapshot(Object& reports, const Object& outputs,
             entries.outputs[group.id] = QJsonValue();
         if (all || !ports.isEmpty())
             entries.values[group.id] = ports;
-        entries.nodes[group.id] = r;
+        entries.nodes[group.id] = summary;
     }
     return entries;
 }

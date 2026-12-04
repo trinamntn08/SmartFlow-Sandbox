@@ -177,6 +177,7 @@ void ImageViewer::refreshGraph()
     const auto next = editor->graph();
     if (next != graph)
     {
+        // Rebuild selectable image outputs when the graph changes, preserving a valid prior choice.
         const auto previous = outputs.value(steps->currentIndex());
         const bool sameGraph = next.value("id") == graph.value("id");
         graph = next;
@@ -186,9 +187,9 @@ void ImageViewer::refreshGraph()
         usesDemoInput = false;
         int contours = -1;
         bool primaryIsImage = false;
-        for (auto v : nodes)
+        for (auto nodeValue : nodes)
         {
-            const auto node = v.toObject();
+            const auto node = nodeValue.toObject();
             const auto contract = contractOf(registry, node);
             const auto ports = outputsOf(contract);
             const auto id = node.value("id").toString();
@@ -257,6 +258,7 @@ void ImageViewer::refreshRun()
     }
     const auto values = run.value("values").toObject().value(output.node).toObject();
     const auto image = values.value(output.port);
+    // A selected image may not be ready yet, or the producing step may have failed.
     if (image.isUndefined())
     {
         const auto report = run.value("nodes").toObject().value(output.node).toObject();
@@ -326,6 +328,7 @@ void ImageViewer::openImage()
         return;
     loading = true;
     refreshInput();
+    // Decode the image off the UI thread, then apply its context on the UI thread.
     auto watcher = new QFutureWatcher<LoadedInput>(this);
     connect(watcher, &QFutureWatcher<LoadedInput>::finished, this,
             [this, watcher, path]

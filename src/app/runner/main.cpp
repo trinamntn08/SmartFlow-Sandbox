@@ -10,19 +10,22 @@ int main(int argc, char** argv)
     QCoreApplication app(argc, argv);
     try
     {
+        // Read one JSON request from the Python host through standard input.
         QByteArray bytes;
         char chunk[4096];
-        while (auto n = fread(chunk, 1, sizeof(chunk), stdin))
-            bytes.append(chunk, n);
+        while (auto bytesRead = fread(chunk, 1, sizeof(chunk), stdin))
+            bytes.append(chunk, bytesRead);
         const auto request = QJsonDocument::fromJson(bytes).object(); // const: operator[] must not insert
+        // The host's registered Python functions augment the built-in demo operations.
         auto registry = demo::registry();
-        for (auto v : request["steps"].toArray())
+        for (auto stepValue : request["steps"].toArray())
         {
-            auto s = v.toObject();
-            demo::addPython(registry, s["contract"].toObject(), s["algorithms"].toArray(),
+            auto step = stepValue.toObject();
+            demo::addPython(registry, step["contract"].toObject(), step["algorithms"].toArray(),
                             request["interpreter"].toString(demo::python()));
         }
         demo::addImageSteps(registry);
+        // A project may choose a graph; a graph request runs directly.
         auto graph = request["graph"].toObject();
         if (request.contains("project"))
         {
@@ -31,6 +34,7 @@ int main(int argc, char** argv)
                 throw std::runtime_error("graphId must name a graph in the project.");
             graph = workspaceOf(readProject(request["project"].toObject()), id).value("graph").toObject();
         }
+        // Validate the requested scheduling settings before invoking the shared runner.
         std::atomic_bool stop{false};
         const auto requested = request["options"].toObject();
         ExecutionOptions options;
@@ -43,14 +47,15 @@ int main(int argc, char** argv)
         if (mode == "parallel")
             options.mode = ExecutionOptions::Parallel;
         options.maxThreads = int(threads);
+        // Return the run report as JSON; errors use stderr and a nonzero exit code.
         auto result = execute(graph, registry, request["context"].toObject(), stop, {}, nullptr, options);
         auto output = QJsonDocument(result).toJson(QJsonDocument::Compact);
         fwrite(output.data(), 1, output.size(), stdout);
         return 0;
     }
-    catch (const std::exception& e)
+    catch (const std::exception& error)
     {
-        fprintf(stderr, "%s\n", e.what());
+        fprintf(stderr, "%s\n", error.what());
         return 2;
     }
 }

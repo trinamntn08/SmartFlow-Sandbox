@@ -139,9 +139,9 @@ void Editor::State::refreshUse(const QStringList& issues)
     const Object graph = ui->graph(), saved = viewValue(project, "use").toObject();
     QList<Object> tools;
     QStringList labels, ids;
-    for (auto v : graph["nodes"].toArray())
+    for (auto value : graph["nodes"].toArray())
     {
-        const auto node = v.toObject();
+        const auto node = value.toObject();
         if (!isInstance(node))
             continue;
         auto title = contractOf(options.registry, node).value("title").toString();
@@ -180,13 +180,13 @@ void Editor::State::refreshUse(const QStringList& issues)
         useControls->layout()->addWidget(body);
         if (!tool.isEmpty())
             useFields = buildFields(fields, algorithm, params, "use-", live,
-                                    [=](QString name, QJsonValue v)
+                                    [=](QString name, QJsonValue value)
                                     {
                                         auto current = findNode(ui->graph(), tool);
                                         if (!isInstance(current))
                                             return;
                                         auto settings = current.value("params").toObject();
-                                        settings[name] = v;
+                                        settings[name] = value;
                                         current["params"] = settings;
                                         updateNode(current);
                                     });
@@ -210,9 +210,9 @@ void Editor::State::refreshUse(const QStringList& issues)
             field.show(params.value(field.name));
     QStringList ports, portLabels;
     const Object schemas = outputsOf(contractOf(options.registry, node));
-    for (auto v : node["component"].toObject().value("outputs").toArray())
+    for (auto value : node["component"].toObject().value("outputs").toArray())
     {
-        auto id = v.toObject().value("id").toString();
+        auto id = value.toObject().value("id").toString();
         if (!schemas.contains(id))
             continue;
         ports << id;

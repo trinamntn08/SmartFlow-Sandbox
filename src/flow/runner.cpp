@@ -19,14 +19,14 @@ namespace smartflow
 {
 using detail::partialPorts;
 
-static QString nodeId(Object e)
+static QString nodeId(Object endpoint)
 {
-    return e["node"].toString();
+    return endpoint["node"].toString();
 }
 
-static QString port(Object e)
+static QString port(Object endpoint)
 {
-    return e["port"].toString();
+    return endpoint["port"].toString();
 }
 
 // The port whose value a run lists under outputs: the single declaration, or the first port by name.
@@ -114,22 +114,22 @@ static Object effectiveParams(const Object& algorithm, const Object& node)
 // The calling thread coordinates the run: it alone changes reports, values and the cache and calls the
 // observer. Sequential mode invokes each operation inline. Parallel mode starts one thread per running
 // step; those threads only post events back.
-Object execute(const Object& g, const Registry& reg, const Object& ctx, const std::atomic_bool& stop, Observer updates,
-               Cache* cache, ExecutionOptions options)
+Object execute(const Object& graph, const Registry& registry, const Object& context, const std::atomic_bool& stop,
+               Observer updates, Cache* cache, ExecutionOptions options)
 {
     QElapsedTimer clock;
     clock.start();
     auto now = [&] { return clock.nsecsElapsed() / 1e6; };
-    auto issues = validate(g, reg);
+    auto issues = validate(graph, registry);
     Object reports, outputs, values;
     QString phase = issues.isEmpty() ? "running" : "failed";
     auto runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     // The run schedules the steps of every instance next to the graph's own.
-    const auto flat = issues.isEmpty() ? flattened(g) : Object{{"graph", g}};
+    const auto flat = issues.isEmpty() ? flattened(graph) : Object{{"graph", graph}};
     const auto steps = flat["graph"].toObject(), scopes = flat["scopes"].toObject();
     auto nodes = steps["nodes"].toArray();
     int completed = 0;
-    const detail::ComponentReports componentReports(g, steps, scopes, reg);
+    const detail::ComponentReports componentReports(graph, steps, scopes, registry);
     auto named = [&](const QString& step)
     {
         const auto scope = scopes[step].toObject();
@@ -139,7 +139,7 @@ Object execute(const Object& g, const Registry& reg, const Object& ctx, const st
     {
         const auto entries = componentReports.snapshot(reports, outputs, values);
         return Object{{"id", runId},
-                      {"graph", g},
+                      {"graph", graph},
                       {"phase", phase},
                       {"nodes", entries.nodes},
                       {"outputs", entries.outputs},
@@ -176,54 +176,55 @@ Object execute(const Object& g, const Registry& reg, const Object& ctx, const st
         ~Join()
         {
             abandoned = true;
-            for (auto& s : plan)
-                if (s.thread)
-                    s.thread->wait();
+            for (auto& slot : plan)
+                if (slot.thread)
+                    slot.thread->wait();
         }
     } join{plan, abandoned};
 
+    // Build the scheduling plan and connect each consumer to its upstream producers.
     QHash<QString, int> index;
     for (int i = 0; i < nodes.size(); ++i)
     {
-        auto& s = plan[i];
-        s.node = nodes[i].toObject();
-        s.id = s.node["id"].toString();
-        s.step = reg.step(s.node["contract"].toObject());
-        s.impl = reg.algorithm(s.step, s.node["algorithm"].toObject());
-        s.primary = primaryOutput(s.step->descriptor);
-        auto policy = s.impl->descriptor["execution"].toObject();
-        s.reentrant = policy["reentrant"].toBool();
-        s.demand = qBound(1, policy["threadLimit"].toInt(1), budget);
+        auto& slot = plan[i];
+        slot.node = nodes[i].toObject();
+        slot.id = slot.node["id"].toString();
+        slot.step = registry.step(slot.node["contract"].toObject());
+        slot.impl = registry.algorithm(slot.step, slot.node["algorithm"].toObject());
+        slot.primary = primaryOutput(slot.step->descriptor);
+        auto policy = slot.impl->descriptor["execution"].toObject();
+        slot.reentrant = policy["reentrant"].toBool();
+        slot.demand = qBound(1, policy["threadLimit"].toInt(1), budget);
         for (auto name : policy["exclusive"].toArray())
-            s.exclusive << name.toString();
-        index[s.id] = i;
+            slot.exclusive << name.toString();
+        index[slot.id] = i;
     }
-    for (auto v : steps["edges"].toArray())
+    for (auto edgeValue : steps["edges"].toArray())
     {
-        auto e = v.toObject(), from = e["from"].toObject(), to = e["to"].toObject();
-        auto& s = plan[index[nodeId(to)]];
-        s.sources[port(to)] = from;
-        if (!s.producers.contains(nodeId(from)))
+        auto edge = edgeValue.toObject(), from = edge["from"].toObject(), to = edge["to"].toObject();
+        auto& slot = plan[index[nodeId(to)]];
+        slot.sources[port(to)] = from;
+        if (!slot.producers.contains(nodeId(from)))
         {
-            s.producers << nodeId(from);
-            plan[index[nodeId(from)]].consumers.push_back(index[s.id]);
+            slot.producers << nodeId(from);
+            plan[index[nodeId(from)]].consumers.push_back(index[slot.id]);
         }
     }
-    auto report = [&](const Slot& s) { return reports.value(s.id).toObject(); };
-    auto makeReady = [&](Slot& s)
+    auto report = [&](const Slot& slot) { return reports.value(slot.id).toObject(); };
+    auto makeReady = [&](Slot& slot)
     {
-        s.state = Slot::Ready;
-        auto r = report(s);
-        r["status"] = "ready";
-        r["readyMs"] = now();
-        reports[s.id] = r;
+        slot.state = Slot::Ready;
+        auto nodeReport = report(slot);
+        nodeReport["status"] = "ready";
+        nodeReport["readyMs"] = now();
+        reports[slot.id] = nodeReport;
     };
-    for (auto& s : plan)
+    for (auto& slot : plan)
     {
-        s.pending = s.producers.size();
-        reports[s.id] = Object{{"status", "waiting"}};
-        if (!s.pending)
-            makeReady(s);
+        slot.pending = slot.producers.size();
+        reports[slot.id] = Object{{"status", "waiting"}};
+        if (!slot.pending)
+            makeReady(slot);
     }
 
     int running = 0, reserved = 0, guarded = 0;
@@ -237,11 +238,11 @@ Object execute(const Object& g, const Registry& reg, const Object& ctx, const st
         return provisional.contains(id) ? provisional.value(id) : derived.value(id);
     };
     // Whether the policy lets this step's code run now, next to the steps already running.
-    auto allowed = [&](const Slot& s)
+    auto allowed = [&](const Slot& slot)
     {
-        if (!s.reentrant && guarded)
+        if (!slot.reentrant && guarded)
             return false;
-        for (auto name : s.exclusive)
+        for (auto name : slot.exclusive)
             if (held.contains(name))
                 return false;
         return true;
@@ -254,30 +255,32 @@ Object execute(const Object& g, const Registry& reg, const Object& ctx, const st
         while (!pending.isEmpty() && !stop)
         {
             auto changed = pending.takeFirst();
-            for (auto& s : plan)
+            for (auto& slot : plan)
             {
-                if ((s.state != Slot::Waiting && s.state != Slot::Ready) || !s.producers.contains(changed) ||
-                    !s.impl->preview || (parallel && !allowed(s)))
+                if ((slot.state != Slot::Waiting && slot.state != Slot::Ready) || !slot.producers.contains(changed) ||
+                    !slot.impl->preview || (parallel && !allowed(slot)))
                     continue;
                 Object inputs;
-                for (auto i = s.sources.begin(); i != s.sources.end(); ++i)
+                for (auto i = slot.sources.begin(); i != slot.sources.end(); ++i)
                 {
                     auto source = available(nodeId(i.value()));
                     if (source.contains(port(i.value())))
                         inputs[i.key()] = source.value(port(i.value()));
                 }
                 bool ready = true;
-                for (auto k : s.step->descriptor.value("inputs").toObject().keys())
-                    if (!s.step->descriptor.value("optional").toArray().contains(k) && !inputs.contains(k))
+                for (auto inputName : slot.step->descriptor.value("inputs").toObject().keys())
+                    if (!slot.step->descriptor.value("optional").toArray().contains(inputName) &&
+                        !inputs.contains(inputName))
                         ready = false;
-                auto r = report(s);
+                auto nodeReport = report(slot);
                 QJsonValue view(QJsonValue::Undefined);
                 if (ready)
                 {
-                    auto params = effectiveParams(s.impl->descriptor, s.node);
+                    auto params = effectiveParams(slot.impl->descriptor, slot.node);
                     try
                     {
-                        view = s.impl->preview({inputs, params, ctx, [&] { return stop.load(); }, [](QJsonValue) {}});
+                        view = slot.impl->preview(
+                            {inputs, params, context, [&] { return stop.load(); }, [](QJsonValue) {}});
                     }
                     catch (...)
                     {
@@ -285,43 +288,43 @@ Object execute(const Object& g, const Registry& reg, const Object& ctx, const st
                 }
                 if (view.isUndefined())
                 {
-                    if (!r.contains("preview"))
+                    if (!nodeReport.contains("preview"))
                         continue;
-                    r.remove("preview");
-                    derived.remove(s.id);
+                    nodeReport.remove("preview");
+                    derived.remove(slot.id);
                 }
                 else
                 {
-                    if (r.value("preview") == view && derived.contains(s.id))
+                    if (nodeReport.value("preview") == view && derived.contains(slot.id))
                         continue;
-                    r["preview"] = view;
-                    derived[s.id] = partialPorts(s.step->descriptor, view);
+                    nodeReport["preview"] = view;
+                    derived[slot.id] = partialPorts(slot.step->descriptor, view);
                 }
-                reports[s.id] = r;
-                if (!pending.contains(s.id))
-                    pending.append(s.id);
+                reports[slot.id] = nodeReport;
+                if (!pending.contains(slot.id))
+                    pending.append(slot.id);
             }
         }
     };
-    auto release = [&](Slot& s)
+    auto release = [&](Slot& slot)
     {
-        if (s.state != Slot::Running)
+        if (slot.state != Slot::Running)
             return;
         --running;
-        reserved -= s.demand;
-        guarded -= !s.reentrant;
-        for (auto name : s.exclusive)
+        reserved -= slot.demand;
+        guarded -= !slot.reentrant;
+        for (auto name : slot.exclusive)
             held.remove(name);
     };
     // Ends a step with its return value or its failure, then readies or skips its consumers.
-    auto finish = [&](Slot& s, bool ok, QJsonValue value, QString reason, QString status, double at)
+    auto finish = [&](Slot& slot, bool ok, QJsonValue value, QString reason, QString status, double at)
     {
-        release(s);
-        provisional.remove(s.id);
-        derived.remove(s.id);
-        auto r = report(s);
-        r.remove("preview");
-        r["finishedMs"] = at;
+        release(slot);
+        provisional.remove(slot.id);
+        derived.remove(slot.id);
+        auto nodeReport = report(slot);
+        nodeReport.remove("preview");
+        nodeReport["finishedMs"] = at;
         Object ports;
         if (value.isUndefined())
             value = QJsonValue();
@@ -329,146 +332,148 @@ Object execute(const Object& g, const Registry& reg, const Object& ctx, const st
         if (ok && !cancelled)
             try
             {
-                ports = split(s.step->descriptor, value);
+                ports = split(slot.step->descriptor, value);
             }
-            catch (const std::exception& e)
+            catch (const std::exception& error)
             {
                 ok = false;
-                reason = QString::fromUtf8(e.what());
+                reason = QString::fromUtf8(error.what());
             }
         if (cancelled)
         {
-            s.state = Slot::Cancelled;
-            r["status"] = "cancelled";
+            slot.state = Slot::Cancelled;
+            nodeReport["status"] = "cancelled";
         }
         else if (ok)
         {
-            s.state = Slot::Settled;
-            s.fraction = 1;
-            r["status"] = status;
-            r["fraction"] = 1;
-            values[s.id] = ports;
-            outputs[s.id] = s.primary.isEmpty() ? value : ports.value(s.primary);
+            slot.state = Slot::Settled;
+            slot.fraction = 1;
+            nodeReport["status"] = status;
+            nodeReport["fraction"] = 1;
+            values[slot.id] = ports;
+            outputs[slot.id] = slot.primary.isEmpty() ? value : ports.value(slot.primary);
             ++completed;
             if (cache && status != "reused")
             {
                 if (cache->size() >= 256)
                     cache->erase(cache->begin());
-                cache->insert(s.key, value);
+                cache->insert(slot.key, value);
             }
         }
         else
         {
-            s.state = Slot::Failed;
+            slot.state = Slot::Failed;
             failed = true;
-            r["status"] = "failed";
-            r["reason"] = reason;
-            issues << named(s.id) + ": " + reason;
+            nodeReport["status"] = "failed";
+            nodeReport["reason"] = reason;
+            issues << named(slot.id) + ": " + reason;
         }
-        reports[s.id] = r;
+        reports[slot.id] = nodeReport;
         // Previews computed from this step's provisional value no longer feed later previews.
-        for (std::vector<int> stale = s.consumers; !stale.empty();)
+        for (std::vector<int> stale = slot.consumers; !stale.empty();)
         {
-            auto& c = plan[stale.back()];
+            auto& consumer = plan[stale.back()];
             stale.pop_back();
-            if (derived.remove(c.id))
-                stale.insert(stale.end(), c.consumers.begin(), c.consumers.end());
+            if (derived.remove(consumer.id))
+                stale.insert(stale.end(), consumer.consumers.begin(), consumer.consumers.end());
         }
-        if (s.state == Slot::Settled)
-            for (int c : s.consumers)
+        if (slot.state == Slot::Settled)
+            for (int consumer : slot.consumers)
             {
-                if (--plan[c].pending == 0 && plan[c].state == Slot::Waiting)
-                    makeReady(plan[c]);
+                if (--plan[consumer].pending == 0 && plan[consumer].state == Slot::Waiting)
+                    makeReady(plan[consumer]);
             }
-        else if (s.state == Slot::Failed)
+        else if (slot.state == Slot::Failed)
         {
-            std::vector<int> pending = s.consumers;
+            std::vector<int> pending = slot.consumers;
             while (!pending.empty())
             {
-                auto& c = plan[pending.back()];
+                auto& consumer = plan[pending.back()];
                 pending.pop_back();
-                if (c.state != Slot::Waiting && c.state != Slot::Ready)
+                if (consumer.state != Slot::Waiting && consumer.state != Slot::Ready)
                     continue;
-                c.state = Slot::Skipped;
-                derived.remove(c.id);
-                auto skipped = report(c);
+                consumer.state = Slot::Skipped;
+                derived.remove(consumer.id);
+                auto skipped = report(consumer);
                 skipped.remove("preview");
                 skipped["status"] = "skipped";
                 skipped["reason"] = "Upstream step failed.";
-                reports[c.id] = skipped;
-                pending.insert(pending.end(), c.consumers.begin(), c.consumers.end());
+                reports[consumer.id] = skipped;
+                pending.insert(pending.end(), consumer.consumers.begin(), consumer.consumers.end());
             }
         }
     };
     // Applies one event from a running step. Returns whether the snapshot changed.
     auto handle = [&](const Event& event)
     {
-        auto& s = plan[event.node];
+        auto& slot = plan[event.node];
         if (event.kind == Event::Done || event.kind == Event::Failed)
         {
-            if (s.thread)
+            if (slot.thread)
             {
-                s.thread->wait();
-                s.thread.reset();
+                slot.thread->wait();
+                slot.thread.reset();
             }
-            finish(s, event.kind == Event::Done, event.value, event.reason, "complete", event.number);
+            finish(slot, event.kind == Event::Done, event.value, event.reason, "complete", event.number);
             return true;
         }
-        if (s.state != Slot::Running || stop)
+        if (slot.state != Slot::Running || stop)
             return false;
-        auto r = report(s);
+        auto nodeReport = report(slot);
         if (event.kind == Event::Preview)
         {
-            r["preview"] = event.value;
-            reports[s.id] = r;
-            provisional[s.id] = partialPorts(s.step->descriptor, event.value);
-            previewDependents(s.id);
+            nodeReport["preview"] = event.value;
+            reports[slot.id] = nodeReport;
+            provisional[slot.id] = partialPorts(slot.step->descriptor, event.value);
+            previewDependents(slot.id);
             return true;
         }
         // Progress only moves forward, in steps of at least one percent.
         double fraction = event.number >= 1 ? 1 : event.number; // a NaN fails every comparison below
-        if (!(fraction >= s.fraction + .01) && !(fraction == 1 && s.fraction < 1))
+        if (!(fraction >= slot.fraction + .01) && !(fraction == 1 && slot.fraction < 1))
             return false;
-        s.fraction = fraction;
-        r["fraction"] = fraction;
-        reports[s.id] = r;
+        slot.fraction = fraction;
+        nodeReport["fraction"] = fraction;
+        reports[slot.id] = nodeReport;
         return true;
     };
-    auto fits = [&](const Slot& s)
+    auto fits = [&](const Slot& slot)
     {
         if (!parallel)
             return running == 0;
-        return reserved + s.demand <= budget && allowed(s);
+        return reserved + slot.demand <= budget && allowed(slot);
     };
 
+    // Dispatch ready work within the scheduling policy and reuse matching settled results.
     publish();
     for (;;)
     {
         bool changed = false;
         for (int i = 0; i < int(plan.size()) && !stop; ++i)
         {
-            auto& s = plan[i];
-            if (s.state != Slot::Ready || !fits(s))
+            auto& slot = plan[i];
+            if (slot.state != Slot::Ready || !fits(slot))
                 continue;
-            s.inputs = {};
-            for (auto p = s.sources.begin(); p != s.sources.end(); ++p)
-                s.inputs[p.key()] = values.value(nodeId(p.value())).toObject().value(port(p.value()));
-            s.key = QCryptographicHash::hash(QJsonDocument(Array{s.node, s.inputs, ctx}).toJson(QJsonDocument::Compact),
-                                             QCryptographicHash::Sha256);
-            bool cached = cache && cache->contains(s.key);
+            slot.inputs = {};
+            for (auto source = slot.sources.begin(); source != slot.sources.end(); ++source)
+                slot.inputs[source.key()] = values.value(nodeId(source.value())).toObject().value(port(source.value()));
+            slot.key = QCryptographicHash::hash(
+                QJsonDocument(Array{slot.node, slot.inputs, context}).toJson(QJsonDocument::Compact),
+                QCryptographicHash::Sha256);
+            bool cached = cache && cache->contains(slot.key);
             if (cached)
                 try
                 {
-                    split(s.step->descriptor, cache->value(s.key));
+                    split(slot.step->descriptor, cache->value(slot.key));
                 }
                 catch (const std::exception&)
                 {
                     cached = false; // stored under another declaration of the outputs
-                    cache->remove(s.key);
+                    cache->remove(slot.key);
                 }
             if (cached)
             {
-                finish(s, true, cache->value(s.key), {}, "reused", now());
+                finish(slot, true, cache->value(slot.key), {}, "reused", now());
                 if (parallel)
                     changed = true;
                 else
@@ -476,18 +481,18 @@ Object execute(const Object& g, const Registry& reg, const Object& ctx, const st
                 i = -1; // a settled step may have readied an earlier one
                 continue;
             }
-            auto params = effectiveParams(s.impl->descriptor, s.node);
-            s.state = Slot::Running;
+            auto params = effectiveParams(slot.impl->descriptor, slot.node);
+            slot.state = Slot::Running;
             ++running;
-            reserved += s.demand;
-            guarded += !s.reentrant;
-            for (auto name : s.exclusive)
+            reserved += slot.demand;
+            guarded += !slot.reentrant;
+            for (auto name : slot.exclusive)
                 held.insert(name);
-            auto r = report(s);
-            r["status"] = "running";
-            r["startedMs"] = now();
-            r["fraction"] = 0;
-            reports[s.id] = r;
+            auto nodeReport = report(slot);
+            nodeReport["status"] = "running";
+            nodeReport["startedMs"] = now();
+            nodeReport["fraction"] = 0;
+            reports[slot.id] = nodeReport;
             auto post = [&, i](Event::Kind kind, QJsonValue value, QString reason, double number)
             {
                 Event event{i, kind, value, reason, number};
@@ -501,8 +506,8 @@ Object execute(const Object& g, const Registry& reg, const Object& ctx, const st
                             std::lock_guard<std::mutex> lock(mutex);
                             earlier.swap(queue);
                         }
-                        for (auto& e : earlier)
-                            if (handle(e))
+                        for (auto& earlierEvent : earlier)
+                            if (handle(earlierEvent))
                                 publish();
                     }
                     if (handle(event) && !terminal)
@@ -515,23 +520,23 @@ Object execute(const Object& g, const Registry& reg, const Object& ctx, const st
                 }
                 wake.notify_one();
             };
-            Invocation call{s.inputs,
+            Invocation call{slot.inputs,
                             params,
-                            ctx,
+                            context,
                             [&] { return stop.load() || abandoned.load(); },
                             [post](QJsonValue partial) { post(Event::Preview, partial, {}, 0); },
                             [post](double fraction) { post(Event::Progress, {}, {}, fraction); },
-                            s.demand};
-            auto work = [call, post, invoke = s.impl->invoke, &clock]
+                            slot.demand};
+            auto work = [call, post, invoke = slot.impl->invoke, &clock]
             {
                 try
                 {
                     auto value = invoke(call);
                     post(Event::Done, value, {}, clock.nsecsElapsed() / 1e6);
                 }
-                catch (const std::exception& e)
+                catch (const std::exception& error)
                 {
-                    post(Event::Failed, {}, QString::fromUtf8(e.what()), clock.nsecsElapsed() / 1e6);
+                    post(Event::Failed, {}, QString::fromUtf8(error.what()), clock.nsecsElapsed() / 1e6);
                 }
                 catch (...)
                 {
@@ -541,8 +546,8 @@ Object execute(const Object& g, const Registry& reg, const Object& ctx, const st
             if (parallel)
             {
                 changed = true;
-                s.thread.reset(QThread::create(work));
-                s.thread->start();
+                slot.thread.reset(QThread::create(work));
+                slot.thread->start();
                 continue;
             }
             publish();
@@ -575,16 +580,16 @@ Object execute(const Object& g, const Registry& reg, const Object& ctx, const st
             publish();
     }
     bool stalled = false;
-    for (auto& s : plan)
+    for (auto& slot : plan)
     {
-        auto r = report(s);
-        if (s.state == Slot::Waiting || s.state == Slot::Ready)
+        auto nodeReport = report(slot);
+        if (slot.state == Slot::Waiting || slot.state == Slot::Ready)
         {
             stalled = true;
-            r["status"] = "cancelled";
+            nodeReport["status"] = "cancelled";
         }
-        r.remove("preview");
-        reports[s.id] = r;
+        nodeReport.remove("preview");
+        reports[slot.id] = nodeReport;
     }
     if (stalled && !stop)
     {

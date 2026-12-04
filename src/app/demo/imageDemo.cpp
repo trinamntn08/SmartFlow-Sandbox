@@ -154,6 +154,7 @@ QJsonValue contours(const Invocation& call)
     QList<int> region;
     QPolygon border;
     int count = 0;
+    // Visit each connected foreground region once, keeping borders only for large enough regions.
     auto foreground = [&](int x, int y) { return mask.constScanLine(y)[x] >= 128; };
     for (int y = 0; y < height; ++y)
     {
@@ -236,6 +237,7 @@ void addStep(Registry& registry, QString id, QString title, Object inputs, QStri
 
 Object imageValue(const QImage& image)
 {
+    // Encode image values as bounded JSON-compatible PNG payloads for graph transport.
     if (!supportedSize(image.size()))
         throw std::runtime_error("Image dimensions must be from 1 to 1024 pixels per side.");
     QByteArray bytes;
@@ -290,6 +292,7 @@ QImage loadImage(const QString& path)
 
 void addImageSteps(Registry& registry)
 {
+    // The sample source feeds the same image contracts used by the remaining operations.
     addStep(registry, "image.source", "Image source", {}, "sample", "Sample or loaded image", {},
             [](const Invocation& call) -> QJsonValue
             {

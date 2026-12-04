@@ -36,38 +36,38 @@ class Divider final : public QWidget
     bool vertical;
     std::function<void(int, int)> change;
 
-    Divider(QWidget* p, bool vertical) : QWidget(p), vertical(vertical)
+    Divider(QWidget* parent, bool vertical) : QWidget(parent), vertical(vertical)
     {
         setFocusPolicy(Qt::StrongFocus);
         setCursor(vertical ? Qt::SplitHCursor : Qt::SplitVCursor);
         setAccessibleName(vertical ? "Resize columns" : "Resize rows");
     }
 
-    void mouseMoveEvent(QMouseEvent* e) override
+    void mouseMoveEvent(QMouseEvent* event) override
     {
-        if (e->buttons() & Qt::LeftButton)
+        if (event->buttons() & Qt::LeftButton)
         {
-            auto pt = mapToParent(e->position().toPoint());
-            change(vertical ? pt.x() : pt.y(), 0);
+            auto position = mapToParent(event->position().toPoint());
+            change(vertical ? position.x() : position.y(), 0);
         }
     }
 
-    void keyPressEvent(QKeyEvent* e) override
+    void keyPressEvent(QKeyEvent* event) override
     {
-        int k = e->key();
-        if (k == (vertical ? Qt::Key_Left : Qt::Key_Up))
+        int key = event->key();
+        if (key == (vertical ? Qt::Key_Left : Qt::Key_Up))
             change(0, -3);
-        else if (k == (vertical ? Qt::Key_Right : Qt::Key_Down))
+        else if (key == (vertical ? Qt::Key_Right : Qt::Key_Down))
             change(0, 3);
     }
 
     void paintEvent(QPaintEvent*) override
     {
-        QPainter p(this);
-        p.setPen(hasFocus() ? QColor("#8be1e6") : QColor("#526772"));
-        auto c = rect().center();
-        auto d = vertical ? QPoint(0, 8) : QPoint(8, 0);
-        p.drawLine(c - d, c + d);
+        QPainter painter(this);
+        painter.setPen(hasFocus() ? QColor("#8be1e6") : QColor("#526772"));
+        auto center = rect().center();
+        auto offset = vertical ? QPoint(0, 8) : QPoint(8, 0);
+        painter.drawLine(center - offset, center + offset);
     }
 };
 
@@ -205,6 +205,7 @@ QMenu#graphMenu::item, QMenu#graphMenu QMenu::item {padding:4px 20px 4px 19px;}
 #SmartFlowEditor QFrame#runSettingsPanel {background:#141d25;border:1px solid #33434e;}
 #SmartFlowEditor QFrame#runSettingsPanel QSpinBox {background:#111a22;border:1px solid #33434e;border-radius:3px;padding:4px 8px;}
 )");
+    // Build the shell and file actions before restoring the saved project and panels.
     auto root = column(ui, 8);
     root->setSpacing(8);
     buildHeader(root);
@@ -234,11 +235,12 @@ QMenu#graphMenu::item, QMenu#graphMenu QMenu::item {padding:4px 20px 4px 19px;}
     QObject::connect(files, &QMenu::aboutToShow, ui, [=] { diagnostics->setEnabled(!running && !run.isEmpty()); });
     const auto initialIssue = restoreFiles();
     buildDock(root);
+    // Focused text fields handle undo locally; otherwise the graph history handles it.
     auto shortcut = [this](QKeySequence key, auto action)
     {
-        auto s = new QShortcut(key, ui);
-        s->setContext(Qt::WidgetWithChildrenShortcut);
-        QObject::connect(s, &QShortcut::activated, ui,
+        auto keyShortcut = new QShortcut(key, ui);
+        keyShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+        QObject::connect(keyShortcut, &QShortcut::activated, ui,
                          [=]
                          {
                              if (auto line = qobject_cast<QLineEdit*>(QApplication::focusWidget()))
@@ -503,7 +505,7 @@ void Editor::State::buildDock(QVBoxLayout* root)
     {
         auto frame = new QFrame(dock);
         frame->setObjectName("panel");
-        auto l = column(frame, 1);
+        auto layout = column(frame, 1);
         auto top = new QWidget;
         top->setObjectName("panelHeader");
         auto row = new QHBoxLayout(top);
@@ -517,11 +519,11 @@ void Editor::State::buildDock(QVBoxLayout* root)
                             [=]
                             {
                                 auto next = doc;
-                                auto p = next["panels"].toArray();
-                                if (p.size() > 1)
+                                auto panels = next["panels"].toArray();
+                                if (panels.size() > 1)
                                 {
-                                    p.removeAt(p.toVariantList().indexOf(id));
-                                    next["panels"] = p;
+                                    panels.removeAt(panels.toVariantList().indexOf(id));
+                                    next["panels"] = panels;
                                     apply(next);
                                 }
                             });
@@ -532,29 +534,29 @@ void Editor::State::buildDock(QVBoxLayout* root)
                          {
                              auto choice = select->itemData(index).toString();
                              auto next = doc;
-                             auto p = next["panels"].toArray();
-                             int slot = p.toVariantList().indexOf(id);
+                             auto panels = next["panels"].toArray();
+                             int slot = panels.toVariantList().indexOf(id);
                              if (choice.startsWith("+"))
-                                 p.append(choice.mid(1));
+                                 panels.append(choice.mid(1));
                              else
                              {
-                                 int other = p.toVariantList().indexOf(choice);
+                                 int other = panels.toVariantList().indexOf(choice);
                                  if (other >= 0)
-                                     p[other] = id;
-                                 p[slot] = choice;
+                                     panels[other] = id;
+                                 panels[slot] = choice;
                              }
-                             next["panels"] = p;
+                             next["panels"] = panels;
                              apply(next);
                          });
-        l->addWidget(top);
-        l->addWidget(contents[id], 1);
+        layout->addWidget(top);
+        layout->addWidget(contents[id], 1);
         frames[id] = frame;
     }
     for (bool vertical : {true, false})
     {
-        auto d = new Divider(dock, vertical);
-        handles.append(d);
-        d->change = [=](int pixel, int delta)
+        auto divider = new Divider(dock, vertical);
+        handles.append(divider);
+        divider->change = [=](int pixel, int delta)
         {
             int space = vertical ? dock->width() : dock->height();
             if (vertical && shown.size() == 5)
@@ -572,40 +574,40 @@ void Editor::State::buildDock(QVBoxLayout* root)
 void Editor::State::buildGraph()
 {
     graphPanel = new QWidget;
-    auto l = column(graphPanel);
-    auto tools = bar(l);
+    auto layout = column(graphPanel);
+    auto tools = bar(layout);
     choices = new QComboBox;
     choices->addItem("Choose a step");
-    for (auto s : options.registry.steps())
-        choices->addItem(s.descriptor["title"].toString(), s.descriptor);
+    for (auto step : options.registry.steps())
+        choices->addItem(step.descriptor["title"].toString(), step.descriptor);
     tools->addWidget(choices, 1);
     auto addButton = button(tools, "Add node",
                             [this]
                             {
                                 const auto pos = doc.value("positions").toObject();
                                 const auto origin = pos[doc.value("selection").toString()].toObject();
-                                QPointF p(origin["x"].toDouble(16), origin["y"].toDouble(20) + 156);
-                                add(choices->currentData().toJsonObject(), freeSpot(pos, p));
+                                QPointF position(origin["x"].toDouble(16), origin["y"].toDouble(20) + 156);
+                                add(choices->currentData().toJsonObject(), freeSpot(pos, position));
                             });
     addButton->setEnabled(false);
     QObject::connect(choices, &QComboBox::currentIndexChanged, ui, [=](int i) { addButton->setEnabled(i > 0); });
     undoButton = button(tools, "Undo", [this] { ui->undo(); });
     redoButton = button(tools, "Redo", [this] { ui->redo(); });
     canvas = new Canvas(options.registry, doc);
-    l->addWidget(canvas, 1);
+    layout->addWidget(canvas, 1);
     canvas->select = [this](QString id) { select(id); };
     canvas->remove = [this](QString id) { erase(id); };
-    canvas->message = [this](QString s) { showIssue(s); };
-    canvas->setView = [this](Object v) { setView(v); };
-    canvas->add = [this](Object s, QPointF p) { add(s, p); };
-    canvas->wire = [this](Object a, Object b, Object c) { connectPorts(a, b, c); };
+    canvas->message = [this](QString message) { showIssue(message); };
+    canvas->setView = [this](Object view) { setView(view); };
+    canvas->add = [this](Object contract, QPointF position) { add(contract, position); };
+    canvas->wire = [this](Object from, Object to, Object previous) { connectPorts(from, to, previous); };
     canvas->moveNode = [this](QString id, QPointF pt)
     {
-        auto n = doc;
-        auto pos = n["positions"].toObject();
-        pos[id] = Object{{"x", pt.x()}, {"y", pt.y()}};
-        n["positions"] = pos;
-        apply(n, true);
+        auto next = doc;
+        auto positions = next["positions"].toObject();
+        positions[id] = Object{{"x", pt.x()}, {"y", pt.y()}};
+        next["positions"] = positions;
+        apply(next, true);
     };
     auto toolsOverlay = new QWidget(canvas);
     auto bottom = new QHBoxLayout(toolsOverlay);
@@ -647,32 +649,32 @@ void Editor::State::layoutDock()
 
 void Editor::State::arrange()
 {
-    const auto p = doc["panels"].toArray();
+    const auto panels = doc["panels"].toArray();
     const bool use = ui->useMode();
-    if (p != arranged || use != arrangedUse)
+    if (panels != arranged || use != arrangedUse)
     {
-        arranged = p;
+        arranged = panels;
         arrangedUse = use;
         // Use mode keeps the panels that show a result, without the controls that rearrange them.
         shown = {};
-        for (auto v : p)
-            if (!use || v == "viewer" || v == "results")
-                shown.append(v);
+        for (auto panel : panels)
+            if (!use || panel == "viewer" || panel == "results")
+                shown.append(panel);
         for (auto id : frames.keys())
         {
-            auto f = frames[id];
-            f->setVisible(shown.contains(id));
-            auto box = f->findChild<QComboBox*>("selector");
+            auto frame = frames[id];
+            frame->setVisible(shown.contains(id));
+            auto box = frame->findChild<QComboBox*>("selector");
             box->setVisible(!use);
-            f->findChild<QPushButton*>("close")->setVisible(!use);
+            frame->findChild<QPushButton*>("close")->setVisible(!use);
             box->clear();
             for (auto name : QStringList{"graph", "viewer", "gantt", "inspector", "results"})
                 box->addItem(titles[name], name);
             for (auto name : titles.keys())
-                if (!p.contains(name))
+                if (!panels.contains(name))
                     box->addItem("Add " + titles[name] + " panel", "+" + name);
             box->setCurrentIndex(box->findData(id));
-            f->findChild<QPushButton*>("close")->setEnabled(p.size() > 1);
+            frame->findChild<QPushButton*>("close")->setEnabled(panels.size() > 1);
         }
         dock->setVisible(!shown.isEmpty());
     }
@@ -731,10 +733,10 @@ void Editor::State::refreshMenus()
                              {
                                  if (graph == ui->graph())
                                      return;
-                                 auto n = workspaceFor(graph);
+                                 auto nextWorkspace = workspaceFor(graph);
                                  for (auto key : {"panels", "row", "column"})
-                                     n[key] = doc[key];
-                                 apply(n, true);
+                                     nextWorkspace[key] = doc[key];
+                                 apply(nextWorkspace, true);
                              });
             flows->insertAction(workflowSeparator, item);
             workflowActions << item;
@@ -768,9 +770,10 @@ void Editor::State::newGraph()
 {
     auto ids = graphIds(project);
     bool ok = false;
-    auto id = QInputDialog::getText(ui, "New graph", "Graph ID (letters, digits, '.', '_' and '-')", QLineEdit::Normal,
-                                    unusedId("graph", [&](const QString& s) { return ids.contains(s); }), &ok)
-                  .trimmed();
+    auto id =
+        QInputDialog::getText(ui, "New graph", "Graph ID (letters, digits, '.', '_' and '-')", QLineEdit::Normal,
+                              unusedId("graph", [&](const QString& candidate) { return ids.contains(candidate); }), &ok)
+            .trimmed();
     if (!ok)
         return;
     // One node makes the graph a valid document to start from: the first registered step that needs

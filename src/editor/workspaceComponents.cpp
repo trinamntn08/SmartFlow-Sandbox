@@ -56,11 +56,11 @@ void Editor::State::refreshComponents()
             old->deleteLater();
         menu->clear();
     }
-    auto label = [](const Object& c)
+    auto label = [](const Object& component)
     {
         return QString("%1 (%2 v%3)")
-            .arg(c["title"].toString(), c["id"].toString())
-            .arg(c["version"].toInt())
+            .arg(component["title"].toString(), component["id"].toString())
+            .arg(component["version"].toInt())
             .replace("&", "&&");
     };
     const auto entries = components();
@@ -69,27 +69,27 @@ void Editor::State::refreshComponents()
         [this]
         { exportComponent(findNode(ui->graph(), doc.value("selection").toString()).value("component").toObject()); });
     held->setEnabled(instance);
-    for (const auto& c : entries)
+    for (const auto& component : entries)
     {
-        auto choice = insertMenu->addMenu(label(c));
-        auto whole = choice->addAction("As one node", ui, [this, c] { insertComponent(c, true); });
-        choice->addAction("As separate steps", ui, [this, c] { insertComponent(c, false); });
+        auto choice = insertMenu->addMenu(label(component));
+        auto whole = choice->addAction("As one node", ui, [this, component] { insertComponent(component, true); });
+        choice->addAction("As separate steps", ui, [this, component] { insertComponent(component, false); });
         choice->setDefaultAction(whole);
         removeMenu->addAction(
-            label(c), ui,
-            [this, c]
+            label(component), ui,
+            [this, component]
             {
                 auto answer = QMessageBox::question(
                     ui, "Remove from library",
                     QString("Remove %1 version %2 from the library? This cannot be undone. Nodes that use it keep "
                             "their own copy and keep working.")
-                        .arg(c["title"].toString())
-                        .arg(c["version"].toInt()),
+                        .arg(component["title"].toString())
+                        .arg(component["version"].toInt()),
                     QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
                 if (answer == QMessageBox::Yes)
-                    removeComponent(c["id"].toString(), c["version"].toInt());
+                    removeComponent(component["id"].toString(), component["version"].toInt());
             });
-        exportMenu->addAction(label(c), ui, [this, c] { exportComponent(c); });
+        exportMenu->addAction(label(component), ui, [this, component] { exportComponent(component); });
     }
     if (entries.isEmpty())
         for (auto menu : {insertMenu, removeMenu})
@@ -163,9 +163,9 @@ void Editor::State::openComponentDialog()
     labelled("&Steps to package", steps, 1);
     const auto graph = ui->graph();
     auto selection = doc.value("selection").toString();
-    for (auto v : graph["nodes"].toArray())
+    for (auto nodeValue : graph["nodes"].toArray())
     {
-        const auto node = v.toObject();
+        const auto node = nodeValue.toObject();
         auto id = node["id"].toString(), name = contractOf(options.registry, node)["title"].toString();
         auto item = new QListWidgetItem(name.isEmpty() ? id : id + " · " + name, steps);
         item->setData(Qt::UserRole, id);

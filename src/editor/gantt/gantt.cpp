@@ -15,24 +15,24 @@ class TimelineDelegate final : public QStyledItemDelegate
   public:
     using QStyledItemDelegate::QStyledItemDelegate;
 
-    void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& idx) const override
+    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
-        QStyledItemDelegate::paint(p, opt, idx);
-        auto m = idx.data(Qt::UserRole).toJsonObject();
-        if (m.isEmpty())
+        QStyledItemDelegate::paint(painter, option, index);
+        auto timing = index.data(Qt::UserRole).toJsonObject();
+        if (timing.isEmpty())
             return;
-        auto rect = opt.rect.adjusted(4, 6, -4, -6);
-        auto duration = m["duration"].toDouble(1);
-        auto x = [&](QString key) { return rect.left() + rect.width() * m[key].toDouble() / duration; };
+        auto rect = option.rect.adjusted(4, 6, -4, -6);
+        auto duration = timing["duration"].toDouble(1);
+        auto x = [&](QString key) { return rect.left() + rect.width() * timing[key].toDouble() / duration; };
         // A step still waiting for a thread has queued from readyMs until now.
-        QString queued = m.contains("startedMs") ? "startedMs" : m["status"] == "ready" ? "duration" : "";
-        if (m.contains("readyMs") && !queued.isEmpty())
-            p->fillRect(QRectF(x("readyMs"), rect.top(), qMax(1., x(queued) - x("readyMs")), rect.height()),
-                        QColor("#e7ba75"));
-        QString begin = m.contains("startedMs") ? "startedMs" : "finishedMs";
-        if (m.contains(begin))
-            p->fillRect(QRectF(x(begin), rect.top(), qMax(2., x("finishedMs") - x(begin)), rect.height()),
-                        QColor("#83dce2"));
+        QString queued = timing.contains("startedMs") ? "startedMs" : timing["status"] == "ready" ? "duration" : "";
+        if (timing.contains("readyMs") && !queued.isEmpty())
+            painter->fillRect(QRectF(x("readyMs"), rect.top(), qMax(1., x(queued) - x("readyMs")), rect.height()),
+                              QColor("#e7ba75"));
+        QString begin = timing.contains("startedMs") ? "startedMs" : "finishedMs";
+        if (timing.contains(begin))
+            painter->fillRect(QRectF(x(begin), rect.top(), qMax(2., x("finishedMs") - x(begin)), rect.height()),
+                              QColor("#83dce2"));
     }
 };
 
@@ -50,9 +50,9 @@ void Editor::State::buildGantt()
     row->addStretch();
     auto control = [&](QString label, double factor)
     {
-        auto b = new QPushButton(label);
-        row->addWidget(b);
-        QObject::connect(b, &QPushButton::clicked, ui,
+        auto button = new QPushButton(label);
+        row->addWidget(button);
+        QObject::connect(button, &QPushButton::clicked, ui,
                          [=]
                          {
                              timelineZoom = factor == 0 ? 1 : qBound(1., timelineZoom * factor, 8.);
@@ -83,6 +83,7 @@ void Editor::State::refreshGantt()
 {
     const auto reports = run.value("nodes").toObject(), scopes = run.value("scopes").toObject();
     const auto id = doc["selection"].toString();
+    // Show the empty state until a run has produced step reports.
     gantt->setVisible(!reports.isEmpty());
     ganttPanel->findChild<QWidget*>("timelineTools")->setVisible(!reports.isEmpty());
     ganttEmpty->setAlignment(Qt::AlignTop);
@@ -99,9 +100,9 @@ void Editor::State::refreshGantt()
     };
 
     QList<Row> rows;
-    for (auto v : ui->graph()["nodes"].toArray())
+    for (auto nodeValue : ui->graph()["nodes"].toArray())
     {
-        const auto node = v.toObject();
+        const auto node = nodeValue.toObject();
         auto name = node["id"].toString();
         QMap<QString, QString> inner; // body node -> step ID
         for (auto i = scopes.begin(); i != scopes.end(); ++i)
@@ -112,9 +113,9 @@ void Editor::State::refreshGantt()
             rows << Row{name, name, name};
             continue;
         }
-        for (auto b : node["component"].toObject().value("graph").toObject().value("nodes").toArray())
+        for (auto bodyNode : node["component"].toObject().value("graph").toObject().value("nodes").toArray())
         {
-            auto local = b.toObject().value("id").toString();
+            auto local = bodyNode.toObject().value("id").toString();
             if (inner.contains(local))
                 rows << Row{name + " / " + local, inner[local], name};
         }
@@ -128,29 +129,29 @@ void Editor::State::refreshGantt()
     for (const auto& row : rows)
     {
         auto name = row.label;
-        auto r = reports[row.step].toObject();
+        auto report = reports[row.step].toObject();
         auto elapsed = [&](QString end, QString begin)
         {
-            return r.contains(end) && r.contains(begin)
-                       ? QString::number(r[end].toDouble() - r[begin].toDouble(), 'f', 2) + " ms"
+            return report.contains(end) && report.contains(begin)
+                       ? QString::number(report[end].toDouble() - report[begin].toDouble(), 'f', 2) + " ms"
                        : QString("—");
         };
-        auto state = r.value("status").toString();
-        double fraction = r.value("fraction").toDouble();
+        auto state = report.value("status").toString();
+        double fraction = report.value("fraction").toDouble();
         if (state == "running" && fraction > 0)
             state += QString(" %1%").arg(qRound(fraction * 100));
         auto item = new QTreeWidgetItem(
             gantt, {name, state, {}, elapsed("startedMs", "readyMs"), elapsed("finishedMs", "startedMs")});
         // Why a step failed or was skipped: the last line of the reason. The inspector shows all of it.
-        auto lines = r.value("reason").toString().split('\n', Qt::SkipEmptyParts);
+        auto lines = report.value("reason").toString().split('\n', Qt::SkipEmptyParts);
         if (!lines.isEmpty())
             for (int column = 0; column < gantt->columnCount(); ++column)
                 item->setToolTip(column, Qt::convertFromPlainText(lines.last().trimmed(), Qt::WhiteSpaceNormal));
-        r["duration"] = qMax(.001, run["elapsedMs"].toDouble());
-        if (!r.contains("finishedMs") && r.contains("startedMs"))
-            r["finishedMs"] = r["duration"];
+        report["duration"] = qMax(.001, run["elapsedMs"].toDouble());
+        if (!report.contains("finishedMs") && report.contains("startedMs"))
+            report["finishedMs"] = report["duration"];
         item->setData(0, Qt::UserRole, row.node);
-        item->setData(2, Qt::UserRole, r);
+        item->setData(2, Qt::UserRole, report);
         item->setSelected(row.node == id);
     }
 }

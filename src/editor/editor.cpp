@@ -169,12 +169,12 @@ Editor::State::~State()
     stopRuns();
 }
 
-void Editor::State::showIssue(QString s)
+void Editor::State::showIssue(QString message)
 {
-    banner->setText(s);
-    banner->setVisible(!s.isEmpty());
-    if (!s.isEmpty())
-        emit ui->diagnostic(s);
+    banner->setText(message);
+    banner->setVisible(!message.isEmpty());
+    if (!message.isEmpty())
+        emit ui->diagnostic(message);
 }
 
 bool Editor::State::refuse(QString message)

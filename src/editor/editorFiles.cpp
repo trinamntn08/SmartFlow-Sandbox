@@ -42,9 +42,9 @@ QString Editor::State::restoreFiles()
         try
         {
             auto saved = readFile(libraryPath());
-            for (auto k : saved.keys())
-                if (structureIssue(saved[k].toObject()).isEmpty())
-                    library[k] = saved[k].toObject();
+            for (auto key : saved.keys())
+                if (structureIssue(saved[key].toObject()).isEmpty())
+                    library[key] = saved[key].toObject();
         }
         catch (const std::exception& e)
         {
@@ -69,6 +69,7 @@ void Editor::State::store()
         QLockFile lock(path + ".lock");
         if (!lock.tryLock(100))
             throw std::runtime_error("Workspace is busy.");
+        // Check the saved revision under the lock so an older window cannot overwrite a newer one.
         Object disk;
         bool unreadable = false;
         if (QFile::exists(path))
@@ -107,6 +108,7 @@ void Editor::State::remember(QString name, Object graph)
     library[name] = graph;
     if (libraryPath().isEmpty())
         return;
+    // Named workflows use a separate locked profile file from project recovery.
     QDir().mkpath(QFileInfo(libraryPath()).absolutePath());
     QLockFile lock(libraryPath() + ".lock");
     if (!lock.tryLock(200))
@@ -162,10 +164,10 @@ void Editor::State::open(bool any)
 
 void Editor::State::save(bool workspace)
 {
-    auto g = ui->graph();
-    QString name = g["id"].toString();
-    const auto presetName = options.presets.key(g);
-    const auto savedName = library.key(g);
+    auto graph = ui->graph();
+    QString name = graph["id"].toString();
+    const auto presetName = options.presets.key(graph);
+    const auto savedName = library.key(graph);
     if (!workspace && !savedName.isEmpty())
         name = savedName;
     if (!workspace && presetName.isEmpty() && savedName.isEmpty())
@@ -181,9 +183,9 @@ void Editor::State::save(bool workspace)
         return;
     try
     {
-        writeFile(path, workspace ? doc : g);
+        writeFile(path, workspace ? doc : graph);
         if (!workspace && presetName.isEmpty())
-            remember(name, g);
+            remember(name, graph);
         refreshMenus();
     }
     catch (const std::exception& e)

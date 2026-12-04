@@ -29,48 +29,56 @@ static Object number(QString label, double value)
 
 static Object descriptor(QString id, QString title, Object inputs)
 {
-    auto d = ref(id);
-    d["title"] = title;
-    d["inputs"] = inputs;
-    d["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
-    return d;
+    auto contract = ref(id);
+    contract["title"] = title;
+    contract["inputs"] = inputs;
+    contract["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
+    return contract;
 }
 
 static Object algorithm(QString id, QString title, Object fields)
 {
-    auto d = ref(id);
-    d["title"] = title;
-    d["parameters"] = fields;
+    auto implementation = ref(id);
+    implementation["title"] = title;
+    implementation["parameters"] = fields;
     // The demo steps keep no shared state, so several may run at once.
-    d["execution"] = Object{{"reentrant", true}};
-    return d;
+    implementation["execution"] = Object{{"reentrant", true}};
+    return implementation;
 }
 
 Registry registry()
 {
-    Registry r;
-    r.add({descriptor("number.source", "Number source", {}),
-           {{algorithm("constant", "Constant value", {{"value", number("Value", 7)}}), [](const Invocation& c)
-             { return c.context.value("number").isDouble() ? c.context.value("number") : c.params.value("value"); }}}});
+    // Both desktop and command-line programs use these sample number operations.
+    Registry registry;
+    registry.add(
+        {descriptor("number.source", "Number source", {}),
+         {{algorithm("constant", "Constant value", {{"value", number("Value", 7)}}), [](const Invocation& invocation)
+           {
+               return invocation.context.value("number").isDouble() ? invocation.context.value("number")
+                                                                    : invocation.params.value("value");
+           }}}});
     auto fields = Object{{"factor", number("Factor", 3)}};
-    r.add({descriptor("number.scale", "Scale number", {{"number", "number@1"}}),
-           {{algorithm("multiply-python", "Multiply · Python", fields),
-             pythonOperation(python(), worker(), prefix() + "/examples/scale.py", "scale")},
-            {algorithm("multiply-native", "Multiply · C++", fields), [](const Invocation& c)
-             { return c.inputs.value("number").toDouble() * c.params.value("factor").toDouble(); }}}});
-    return r;
+    registry.add({descriptor("number.scale", "Scale number", {{"number", "number@1"}}),
+                  {{algorithm("multiply-python", "Multiply · Python", fields),
+                    pythonOperation(python(), worker(), prefix() + "/examples/scale.py", "scale")},
+                   {algorithm("multiply-native", "Multiply · C++", fields), [](const Invocation& invocation) {
+                        return invocation.inputs.value("number").toDouble() *
+                               invocation.params.value("factor").toDouble();
+                    }}}});
+    return registry;
 }
 
-void addPython(Registry& r, const Object& descriptor, const Array& algorithms, QString interpreter)
+void addPython(Registry& registry, const Object& descriptor, const Array& algorithms, QString interpreter)
 {
+    // Turn the host's trusted module and function registrations into native operations.
     Step step{descriptor, {}};
-    for (auto v : algorithms)
+    for (auto algorithmValue : algorithms)
     {
-        auto a = v.toObject();
+        auto algorithm = algorithmValue.toObject();
         step.algorithms.append(
-            {a["descriptor"].toObject(),
-             pythonOperation(interpreter, worker(), a["module"].toString(), a["function"].toString())});
+            {algorithm["descriptor"].toObject(),
+             pythonOperation(interpreter, worker(), algorithm["module"].toString(), algorithm["function"].toString())});
     }
-    r.add(std::move(step));
+    registry.add(std::move(step));
 }
 } // namespace demo

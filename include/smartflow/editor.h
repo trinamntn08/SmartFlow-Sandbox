@@ -6,6 +6,7 @@ namespace smartflow
 {
 struct EditorOptions
 {
+    // The host supplies available operations, initial data, and optional output widgets.
     Registry registry;
     QMap<QString, Object> presets;
     Object initialDocument, context;
@@ -52,11 +53,13 @@ class Editor final : public QWidget
     void setExecutionOptions(ExecutionOptions options); // a change cancels the current run
     bool liveUpdates() const;
     void setLiveUpdates(bool on);
+    // Execution and history commands can also be connected to Qt signals.
   public slots:
     void start();
     void cancel();
     void undo();
     void redo();
+    // Editor notifications are delivered on the UI thread.
   signals:
     void documentChanged(QJsonObject workspace);
     void projectChanged(QJsonObject project);

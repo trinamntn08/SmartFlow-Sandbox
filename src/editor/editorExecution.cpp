@@ -5,11 +5,12 @@
 
 namespace smartflow
 {
-ExecutionOptions Editor::State::boundedExecution(ExecutionOptions o)
+ExecutionOptions Editor::State::boundedExecution(ExecutionOptions executionOptions)
 {
-    o.mode = o.mode == ExecutionOptions::Parallel ? ExecutionOptions::Parallel : ExecutionOptions::Sequential;
-    o.maxThreads = qBound(1, o.maxThreads, 64);
-    return o;
+    executionOptions.mode =
+        executionOptions.mode == ExecutionOptions::Parallel ? ExecutionOptions::Parallel : ExecutionOptions::Sequential;
+    executionOptions.maxThreads = qBound(1, executionOptions.maxThreads, 64);
+    return executionOptions;
 }
 
 void Editor::State::setupLiveTimer()
@@ -33,8 +34,8 @@ void Editor::State::stopRuns()
 void Editor::State::invalidate()
 {
     ++generation;
-    for (auto j : jobs)
-        *j.stop = true;
+    for (auto job : jobs)
+        *job.stop = true;
     running = false;
     cancelling = false;
     run = {};
@@ -98,8 +99,8 @@ void Editor::State::begin(bool automatic)
 {
     if (running)
         return;
-    auto g = ui->graph();
-    auto issues = validate(g, options.registry);
+    auto graph = ui->graph();
+    auto issues = validate(graph, options.registry);
     if (!issues.isEmpty())
     {
         if (!automatic)
@@ -114,6 +115,7 @@ void Editor::State::begin(bool automatic)
         (automatic ? livePending : manualPending) = true;
         return;
     }
+    // Give this run a generation token and a private cache before starting background work.
     liveTimer->stop(); // this run covers every change so far
     livePending = manualPending = false;
     auto token = ++generation;
@@ -127,7 +129,7 @@ void Editor::State::begin(bool automatic)
     QObject::connect(watcher, &QFutureWatcher<Object>::finished, ui,
                      [this, watcher, token, localCache]
                      {
-                         jobs.removeIf([watcher](const Job& j) { return j.watcher == watcher; });
+                         jobs.removeIf([watcher](const Job& job) { return job.watcher == watcher; });
                          auto result = watcher->result();
                          watcher->deleteLater();
                          // Keys are content hashes, so what a superseded or cancelled run completed stays valid.
@@ -159,11 +161,12 @@ void Editor::State::begin(bool automatic)
     auto context = options.context;
     auto execution = options.execution;
     auto* receiver = ui;
+    // Execute outside the UI thread and queue progress delivery back to the editor.
     watcher->setFuture(QtConcurrent::run(
-        [this, receiver, g, registry, context, stop, token, localCache, execution]
+        [this, receiver, graph, registry, context, stop, token, localCache, execution]
         {
             return execute(
-                g, registry, context, *stop,
+                graph, registry, context, *stop,
                 [this, receiver, token](const Object& snapshot)
                 {
                     QMetaObject::invokeMethod(

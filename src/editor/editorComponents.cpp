@@ -7,10 +7,10 @@ QPointF freeSpot(const Object& positions, QPointF wanted, int count)
 {
     auto taken = [&](QPointF at)
     {
-        for (auto v : positions)
+        for (auto positionValue : positions)
         {
-            const auto q = v.toObject();
-            if (qAbs(q["x"].toDouble() - at.x()) < 198 && qAbs(q["y"].toDouble() - at.y()) < 140)
+            const auto position = positionValue.toObject();
+            if (qAbs(position["x"].toDouble() - at.x()) < 198 && qAbs(position["y"].toDouble() - at.y()) < 140)
                 return true;
         }
         return false;
@@ -29,11 +29,12 @@ QPointF freeSpot(const Object& positions, QPointF wanted, int count)
 QString slug(QString text, QString fallback)
 {
     QString out;
-    for (auto c : text.trimmed().toLower())
+    for (auto character : text.trimmed().toLower())
     {
-        bool plain = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.';
+        bool plain = (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') ||
+                     character == '_' || character == '.';
         if (plain)
-            out += c;
+            out += character;
         else if (!out.isEmpty() && !out.endsWith('-'))
             out += '-'; // one dash for a run of other characters
     }
@@ -53,15 +54,15 @@ QString unusedId(QString base, const std::function<bool(const QString&)>& used)
     return id;
 }
 
-static Object spot(QPointF p)
+static Object spot(QPointF position)
 {
-    return {{"x", p.x()}, {"y", p.y()}};
+    return {{"x", position.x()}, {"y", position.y()}};
 }
 
 static QPointF placed(const Object& positions, const QString& id)
 {
-    const auto p = positions[id].toObject();
-    return {p["x"].toDouble(16), p["y"].toDouble(20)};
+    const auto position = positions[id].toObject();
+    return {position["x"].toDouble(16), position["y"].toDouble(20)};
 }
 
 // Whether a node of the graph has this ID or one that a step of an instance with this ID would take.
@@ -69,9 +70,9 @@ static std::function<bool(const QString&)> nodeTaken(const Object& graph)
 {
     return [graph](const QString& id)
     {
-        for (auto v : graph["nodes"].toArray())
+        for (auto nodeValue : graph["nodes"].toArray())
         {
-            auto other = v.toObject()["id"].toString();
+            auto other = nodeValue.toObject()["id"].toString();
             if (other == id || other.startsWith(id + "."))
                 return true;
         }
@@ -82,9 +83,9 @@ static std::function<bool(const QString&)> nodeTaken(const Object& graph)
 QList<Object> Editor::State::components() const
 {
     QList<Object> valid;
-    for (auto v : project.value("components").toArray())
-        if (componentIssue(v.toObject()).isEmpty())
-            valid << v.toObject();
+    for (auto componentValue : project.value("components").toArray())
+        if (componentIssue(componentValue.toObject()).isEmpty())
+            valid << componentValue.toObject();
     return valid;
 }
 
@@ -96,9 +97,9 @@ Object Editor::State::libraryUpdate(const Object& node) const
     const auto held = node["component"].toObject();
     const auto id = held.contains("id") ? held.value("id") : node["algorithm"].toObject().value("id");
     Object latest;
-    for (const auto& c : components())
-        if (c["id"] == id && (latest.isEmpty() || c["version"].toInt() > latest["version"].toInt()))
-            latest = c;
+    for (const auto& component : components())
+        if (component["id"] == id && (latest.isEmpty() || component["version"].toInt() > latest["version"].toInt()))
+            latest = component;
     return latest == held ? Object{} : latest;
 }
 
@@ -118,8 +119,8 @@ bool Editor::State::addComponent(Object component)
 bool Editor::State::removeComponent(QString id, int version)
 {
     bool held = false;
-    for (auto v : project.value("components").toArray())
-        held |= v.toObject()["id"] == id && v.toObject()["version"] == version;
+    for (auto value : project.value("components").toArray())
+        held |= value.toObject()["id"] == id && value.toObject()["version"] == version;
     if (!held)
         return refuse(QString("The library has no component %1 version %2.").arg(id).arg(version));
     setProject(withoutComponent(project, id, version));
@@ -136,19 +137,19 @@ QString Editor::State::createComponent(QStringList nodes, QString title, Object 
         if (nodes.isEmpty())
             throw std::runtime_error("Choose the steps the component replaces.");
         QStringList stored;
-        for (auto v : project.value("components").toArray())
-            stored << v.toObject()["id"].toString();
+        for (auto value : project.value("components").toArray())
+            stored << value.toObject()["id"].toString();
         auto base = slug(title, "component");
-        auto id = unusedId(base, [&](const QString& s) { return stored.contains(s); });
+        auto id = unusedId(base, [&](const QString& candidate) { return stored.contains(candidate); });
         const auto component = makeComponent(graph, options.registry, nodes, id, title, choice);
         auto nodeId = unusedId(base, nodeTaken(graph));
         const auto packed = collapsed(graph, nodes, component, nodeId);
         // The instance stands where the first of the replaced steps stood.
         auto positions = doc.value("positions").toObject();
         QJsonValue first(QJsonValue::Undefined);
-        for (auto v : graph["nodes"].toArray())
+        for (auto value : graph["nodes"].toArray())
         {
-            auto replaced = v.toObject()["id"].toString();
+            auto replaced = value.toObject()["id"].toString();
             if (!nodes.contains(replaced))
                 continue;
             if (first.isUndefined())
@@ -189,8 +190,8 @@ QStringList Editor::State::insertComponent(Object definition, bool asInstance)
             Object ids;
             next = expanded(next, nodeId, &ids);
             added.clear();
-            for (auto v : component["graph"].toObject()["nodes"].toArray())
-                added << ids[v.toObject()["id"].toString()].toString();
+            for (auto value : component["graph"].toObject()["nodes"].toArray())
+                added << ids[value.toObject()["id"].toString()].toString();
         }
         // The new cards go below the selected step, side by side.
         auto positions = doc.value("positions").toObject();
@@ -219,8 +220,8 @@ bool Editor::State::expandInstance(QString nodeId)
         auto origin = placed(positions, nodeId);
         positions.remove(nodeId);
         QStringList steps;
-        for (auto v : findNode(graph, nodeId)["component"].toObject()["graph"].toObject()["nodes"].toArray())
-            steps << ids[v.toObject()["id"].toString()].toString();
+        for (auto value : findNode(graph, nodeId)["component"].toObject()["graph"].toObject()["nodes"].toArray())
+            steps << ids[value.toObject()["id"].toString()].toString();
         for (int i = 0; i < steps.size(); ++i)
             positions[steps[i]] = spot(freeSpot(positions, origin + QPointF(226 * i, 0)));
         auto selected = doc.value("selection").toString();
@@ -248,18 +249,18 @@ bool Editor::State::updateInstance(QString nodeId)
     next["component"] = latest;
     Object values;
     const auto saved = node["params"].toObject();
-    for (auto v : latest["controls"].toArray())
+    for (auto value : latest["controls"].toArray())
     {
-        auto control = v.toObject()["id"].toString();
+        auto control = value.toObject()["id"].toString();
         if (saved.contains(control))
             values[control] = saved[control];
     }
     next["params"] = values;
     const Object before = contractOf(options.registry, node), after = contractOf(options.registry, next);
-    for (auto v : graph["edges"].toArray())
+    for (auto value : graph["edges"].toArray())
         for (bool output : {true, false})
         {
-            const auto end = v.toObject()[output ? "from" : "to"].toObject();
+            const auto end = value.toObject()[output ? "from" : "to"].toObject();
             if (end["node"] != nodeId)
                 continue;
             auto port = end["port"].toString();
@@ -290,7 +291,8 @@ bool Editor::State::editCopy(Object definition)
         return refuse(issue);
     auto ids = graphIds(project);
     Object body = component["graph"].toObject();
-    body["id"] = unusedId(component["id"].toString().left(60), [&](const QString& s) { return ids.contains(s); });
+    body["id"] = unusedId(component["id"].toString().left(60),
+                          [&](const QString& candidate) { return ids.contains(candidate); });
     return addGraph(body);
 }
 } // namespace smartflow

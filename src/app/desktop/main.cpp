@@ -14,31 +14,34 @@ int main(int argc, char** argv)
     app.setApplicationName("SmartFlow Sandbox");
     app.setOrganizationName("SmartFlow");
     app.setWindowIcon(QIcon(":/icons/smartflow.png"));
-    QCommandLineParser args;
-    args.addHelpOption();
-    args.addOption({"profile", "Directory for project recovery and named workflows.", "directory"});
-    args.addOption({"use", "Open in Use mode: one component of the graph as a tool."});
-    args.addPositionalArgument("document", "Optional graph, workspace or project JSON.", "[document]");
-    args.process(app);
+    // Parse the profile, startup mode and optional document from the command line.
+    QCommandLineParser commandLine;
+    commandLine.addHelpOption();
+    commandLine.addOption({"profile", "Directory for project recovery and named workflows.", "directory"});
+    commandLine.addOption({"use", "Open in Use mode: one component of the graph as a tool."});
+    commandLine.addPositionalArgument("document", "Optional graph, workspace or project JSON.", "[document]");
+    commandLine.process(app);
+    // Assemble the demo registry, restore or open a document, and launch the editor window.
     try
     {
-        EditorOptions o;
-        o.registry = demo::registry();
-        demo::addImageSteps(o.registry);
-        auto graph = readFile(demo::prefix() + "/examples/number.graph.json");
-        o.initialDocument = readFile(demo::prefix() + "/examples/number.workspace.json");
-        o.presets.insert("Number scale", graph);
-        o.presets.insert("Image contours", readFile(demo::prefix() + "/examples/image-contours.graph.json"));
-        auto dir = args.value("profile");
-        if (dir.isEmpty())
-            dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-        o.autosaveFile = dir + "/workspace.json";
-        auto viewer = new demo::ImageViewer(o.registry);
-        o.viewer = viewer;
-        Editor editor(std::move(o));
-        if (!args.positionalArguments().isEmpty())
-            editor.loadDocument(readFile(args.positionalArguments().first()));
-        if (args.isSet("use"))
+        EditorOptions editorOptions;
+        editorOptions.registry = demo::registry();
+        demo::addImageSteps(editorOptions.registry);
+        auto numberGraph = readFile(demo::prefix() + "/examples/number.graph.json");
+        editorOptions.initialDocument = readFile(demo::prefix() + "/examples/number.workspace.json");
+        editorOptions.presets.insert("Number scale", numberGraph);
+        editorOptions.presets.insert("Image contours",
+                                     readFile(demo::prefix() + "/examples/image-contours.graph.json"));
+        auto profileDirectory = commandLine.value("profile");
+        if (profileDirectory.isEmpty())
+            profileDirectory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        editorOptions.autosaveFile = profileDirectory + "/workspace.json";
+        auto viewer = new demo::ImageViewer(editorOptions.registry);
+        editorOptions.viewer = viewer;
+        Editor editor(std::move(editorOptions));
+        if (!commandLine.positionalArguments().isEmpty())
+            editor.loadDocument(readFile(commandLine.positionalArguments().first()));
+        if (commandLine.isSet("use"))
             editor.setUseMode(true); // for the graph that the document or the recovery made active
         viewer->attach(editor);
         editor.setWindowTitle("SmartFlow Sandbox");
@@ -46,9 +49,9 @@ int main(int argc, char** argv)
         editor.show();
         return app.exec();
     }
-    catch (const std::exception& e)
+    catch (const std::exception& error)
     {
-        QMessageBox::critical(nullptr, "SmartFlow Sandbox", QString::fromUtf8(e.what()));
+        QMessageBox::critical(nullptr, "SmartFlow Sandbox", QString::fromUtf8(error.what()));
         return 1;
     }
 }

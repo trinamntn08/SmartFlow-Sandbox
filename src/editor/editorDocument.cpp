@@ -2,19 +2,19 @@
 
 namespace smartflow
 {
-static Object historyEntry(Object w)
+static Object historyEntry(Object workspace)
 {
-    return {{"graph", w["graph"]}, {"positions", w["positions"]}};
+    return {{"graph", workspace["graph"]}, {"positions", workspace["positions"]}};
 }
 
-static Object restoreEntry(Object w, Object entry)
+static Object restoreEntry(Object workspace, Object entry)
 {
-    w["graph"] = entry["graph"];
-    w["positions"] = entry["positions"];
-    auto g = entry["graph"].toObject();
-    if (findNode(g, w["selection"].toString()).isEmpty())
-        w["selection"] = g["nodes"].toArray().first().toObject()["id"];
-    return w;
+    workspace["graph"] = entry["graph"];
+    workspace["positions"] = entry["positions"];
+    auto graph = entry["graph"].toObject();
+    if (findNode(graph, workspace["selection"].toString()).isEmpty())
+        workspace["selection"] = graph["nodes"].toArray().first().toObject()["id"];
+    return workspace;
 }
 
 void Editor::State::travel(bool back)
@@ -35,6 +35,7 @@ bool Editor::State::load(Object input)
 {
     try
     {
+        // A graph or workspace replaces only the active graph; a project replaces all graphs.
         if (!input.contains("projectVersion"))
         {
             auto next = readWorkspace(input);
@@ -81,6 +82,7 @@ bool Editor::State::activate(QString id)
     auto current = activeGraph(project);
     if (id == current)
         return true;
+    // Each graph keeps its own undo history when the active graph changes.
     invalidate();
     parked[current] = {past, future};
     auto history = parked.take(id);
@@ -120,6 +122,7 @@ bool Editor::State::apply(Object next, bool history, Object base)
 {
     if (next == doc && base.isEmpty())
         return true;
+    // Compose and validate the replacement before changing retained editor state.
     Object composed;
     try
     {
@@ -138,6 +141,7 @@ bool Editor::State::apply(Object next, bool history, Object base)
     }
     if (doc["graph"] != next["graph"])
         invalidate();
+    // Publish the accepted document to views, recovery, and host listeners together.
     auto old = doc;
     doc = next;
     project = composed;
@@ -167,98 +171,98 @@ void Editor::State::setView(Object view)
 
 bool Editor::State::editGraph(Object graph, Object positions, QString selection)
 {
-    auto n = doc;
-    n["graph"] = graph;
-    n["positions"] = positions;
-    n["selection"] = selection;
-    return apply(n, true);
+    auto nextWorkspace = doc;
+    nextWorkspace["graph"] = graph;
+    nextWorkspace["positions"] = positions;
+    nextWorkspace["selection"] = selection;
+    return apply(nextWorkspace, true);
 }
 
 void Editor::State::updateNode(Object node)
 {
-    auto g = ui->graph();
-    auto ns = g["nodes"].toArray();
-    for (auto i = 0; i < ns.size(); ++i)
-        if (ns[i].toObject()["id"] == node["id"])
-            ns[i] = node;
-    g["nodes"] = ns;
-    editGraph(g, doc["positions"].toObject(), node["id"].toString());
+    auto graph = ui->graph();
+    auto nodes = graph["nodes"].toArray();
+    for (auto i = 0; i < nodes.size(); ++i)
+        if (nodes[i].toObject()["id"] == node["id"])
+            nodes[i] = node;
+    graph["nodes"] = nodes;
+    editGraph(graph, doc["positions"].toObject(), node["id"].toString());
 }
 
 // A new node of a registered step with its first algorithm and an ID the graph does not use yet.
 Object Editor::State::stepNode(const Object& contract, const Object& graph) const
 {
-    auto* s = options.registry.step(contract);
-    if (!s || s->algorithms.isEmpty())
+    auto* step = options.registry.step(contract);
+    if (!step || step->algorithms.isEmpty())
         return {};
-    const auto a = s->algorithms.first().descriptor;
+    const auto algorithm = step->algorithms.first().descriptor;
     auto base = contract.value("id").toString().replace('.', '-'), id = base;
     for (int i = 2; !findNode(graph, id).isEmpty(); ++i)
         id = base + "-" + QString::number(i);
     return {{"id", id},
             {"contract", ref(contract.value("id").toString(), contract.value("version").toInt())},
-            {"algorithm", ref(a.value("id").toString(), a.value("version").toInt())},
-            {"params", defaults(a)}};
+            {"algorithm", ref(algorithm.value("id").toString(), algorithm.value("version").toInt())},
+            {"params", defaults(algorithm)}};
 }
 
-void Editor::State::add(Object contract, QPointF pos)
+void Editor::State::add(Object contract, QPointF position)
 {
-    auto g = ui->graph();
-    auto ns = g["nodes"].toArray();
-    if (ns.size() >= 64)
+    auto graph = ui->graph();
+    auto nodes = graph["nodes"].toArray();
+    if (nodes.size() >= 64)
     {
         showIssue("The graph already has 64 steps.");
         return;
     }
-    const auto node = stepNode(contract, g);
+    const auto node = stepNode(contract, graph);
     if (node.isEmpty())
         return;
     auto id = node.value("id").toString();
-    ns.append(node);
-    g["nodes"] = ns;
+    nodes.append(node);
+    graph["nodes"] = nodes;
     auto positions = doc["positions"].toObject();
-    positions[id] = Object{{"x", pos.x()}, {"y", pos.y()}};
-    editGraph(g, positions, id);
+    positions[id] = Object{{"x", position.x()}, {"y", position.y()}};
+    editGraph(graph, positions, id);
 }
 
 void Editor::State::erase(QString id)
 {
-    auto g = ui->graph();
-    auto ns = g["nodes"].toArray();
-    if (ns.size() <= 1 || findNode(g, id).isEmpty())
+    auto graph = ui->graph();
+    auto existingNodes = graph["nodes"].toArray();
+    if (existingNodes.size() <= 1 || findNode(graph, id).isEmpty())
         return;
     Array nodes, edges;
-    for (auto v : ns)
-        if (v.toObject()["id"] != id)
-            nodes.append(v);
-    for (auto v : g["edges"].toArray())
+    for (auto value : existingNodes)
+        if (value.toObject()["id"] != id)
+            nodes.append(value);
+    for (auto value : graph["edges"].toArray())
     {
-        auto e = v.toObject();
-        if (e["from"].toObject()["node"] != id && e["to"].toObject()["node"] != id)
-            edges.append(e);
+        auto edge = value.toObject();
+        if (edge["from"].toObject()["node"] != id && edge["to"].toObject()["node"] != id)
+            edges.append(edge);
     }
-    g["nodes"] = nodes;
-    g["edges"] = edges;
+    graph["nodes"] = nodes;
+    graph["edges"] = edges;
     auto positions = doc["positions"].toObject();
     positions.remove(id);
     auto selected = doc["selection"].toString();
-    editGraph(g, positions, selected == id ? nodes.first().toObject()["id"].toString() : selected);
+    editGraph(graph, positions, selected == id ? nodes.first().toObject()["id"].toString() : selected);
 }
 
 void Editor::State::connectPorts(Object from, Object to, Object previous)
 {
-    auto g = ui->graph();
+    auto graph = ui->graph();
     Array edges;
-    for (auto v : g["edges"].toArray())
+    for (auto edgeValue : graph["edges"].toArray())
     {
-        auto dst = v.toObject()["to"].toObject();
-        if (dst != to && dst != previous)
-            edges.append(v);
+        auto destination = edgeValue.toObject()["to"].toObject();
+        if (destination != to && destination != previous)
+            edges.append(edgeValue);
     }
-    g["edges"] = edges;
+    graph["edges"] = edges;
     if (!from.isEmpty())
     {
-        auto issue = wireIssue(g, options.registry, from, to);
+        auto issue = wireIssue(graph, options.registry, from, to);
         if (!issue.isEmpty())
         {
             showIssue(issue);
@@ -270,9 +274,9 @@ void Editor::State::connectPorts(Object from, Object to, Object previous)
             return;
         }
         edges.append(Object{{"from", from}, {"to", to}});
-        g["edges"] = edges;
+        graph["edges"] = edges;
     }
-    editGraph(g, doc["positions"].toObject(), to["node"].toString());
+    editGraph(graph, doc["positions"].toObject(), to["node"].toString());
 }
 
 void Editor::State::setProject(Object next)

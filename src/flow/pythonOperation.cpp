@@ -9,6 +9,7 @@ Operation pythonOperation(QString interpreter, QString worker, QString moduleFil
 {
     return [=](const Invocation& call) -> QJsonValue
     {
+        // Launch the trusted registered function in a worker and send its invocation as JSON.
         QProcess child;
         child.setProgram(interpreter);
         child.setArguments({"-I", "-X", "utf8", "-u", worker, moduleFile, function});
@@ -19,6 +20,7 @@ Operation pythonOperation(QString interpreter, QString worker, QString moduleFil
                         .toJson(QJsonDocument::Compact));
         child.closeWriteChannel();
         QJsonValue terminal(QJsonValue::Undefined);
+        // Dispatch provisional events as they arrive and retain the final settled value.
         auto receive = [&]
         {
             while (child.canReadLine())
@@ -33,6 +35,7 @@ Operation pythonOperation(QString interpreter, QString worker, QString moduleFil
                     terminal = reply.value("value");
             }
         };
+        // Poll cancellation while waiting so the child does not outlive a cancelled operation.
         while (child.state() != QProcess::NotRunning && !child.waitForFinished(15))
         {
             if (call.cancelled())

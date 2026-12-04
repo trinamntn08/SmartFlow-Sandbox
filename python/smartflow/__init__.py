@@ -26,6 +26,7 @@ class Registry:
     def register(self, contract, algorithms):
         """algorithms contains pairs of (algorithm descriptor, top-level Python function)."""
         entries = []
+        # Record importable module paths; graph data never chooses the executable code.
         for descriptor, function in algorithms:
             module = sys.modules[function.__module__]
             if getattr(module, function.__name__, None) is not function:
@@ -51,6 +52,7 @@ class Registry:
             raise ValueError("threads must be an integer from 1 to 64.")
         request = {"context": context or {}, "steps": self.steps, "interpreter": sys.executable,
                    "options": {"mode": "parallel" if parallel else "sequential", "threads": threads}}
+        # The runner accepts either a graph or a project with an optional graph selection.
         if "projectVersion" in document:
             request["project"] = document
             if graph_id is not None:
@@ -59,6 +61,7 @@ class Registry:
             raise ValueError("graph_id selects a graph inside a project.")
         else:
             request["graph"] = document
+        # Keep the host and native runner boundary JSON-compatible and reject non-finite numbers.
         process = subprocess.run([self.executable], input=json.dumps(request, allow_nan=False).encode(),
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if process.returncode:
