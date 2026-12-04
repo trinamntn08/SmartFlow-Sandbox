@@ -140,6 +140,7 @@ void Editor::State::build() {
 #SmartFlowEditor QMenu {background:#141d25;color:#eaf3f7;}
 #SmartFlowEditor QMenu::item:selected {background:#304350;}
 #SmartFlowEditor QMenu::item:disabled {color:#73818b;}
+QMenu#graphMenu::item, QMenu#graphMenu QMenu::item {padding:4px 20px 4px 19px;}
 #SmartFlowEditor QHeaderView::section {background:#1c2832;color:#c5d5df;border:0;padding:4px;}
 #SmartFlowEditor QListWidget,#SmartFlowEditor QTableWidget {background:#111a22;border:1px solid #33434e;}
 #SmartFlowEditor QListWidget:focus,#SmartFlowEditor QTableWidget:focus {border-color:#8be1e6;}
