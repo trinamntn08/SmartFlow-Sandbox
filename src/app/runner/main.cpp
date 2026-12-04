@@ -1,4 +1,5 @@
 #include "demo.h"
+#include <smartflow/project.h>
 #include <QCoreApplication>
 #include <QJsonDocument>
 #include <cstdio>
@@ -32,7 +33,7 @@ int main(int argc, char** argv)
             auto id{request["graphId"].toString()};
             if (request.contains("graphId") && id.isEmpty())
                 throw std::runtime_error("graphId must name a graph in the project.");
-            graph = workspaceOf(readProject(request["project"].toObject()), id).value("graph").toObject();
+            graph = Project{request["project"].toObject()}.document(id).graph();
         }
         // Validate the requested scheduling settings before invoking the shared runner.
         std::atomic_bool stop{false};

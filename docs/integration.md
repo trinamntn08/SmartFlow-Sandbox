@@ -20,6 +20,20 @@ In your project, call `find_package(SmartFlow CONFIG REQUIRED)` and link to `Sma
 
 Hosts use the installed `smartflow/editor.h`, `smartflow/flow.h` and `smartflow/python.h` headers. Existing hosts using capitalized header names must update their include directives, especially on case-sensitive filesystems. The Editor target contains the Qt Widgets shell, document edits, recovery and background run coordination. The Flow target contains project and graph operations, registry-aware validation, scheduling and Python transport. See the architecture guide for the source layout. [Source navigation](architecture.md#9-architecture-navigation-guide)
 
+Hosts can also include `smartflow/document.h`, `smartflow/component.h`, and `smartflow/project.h` for stateful model objects. These classes retain their own JSON values and use the existing version-1 operations; existing free functions remain available. A `Component` may hold an unavailable or invalid definition so callers can inspect `issue()` before adding it to a project. `Document::replace` and project mutation methods leave the current value intact if validation fails.
+
+```cpp
+#include <smartflow/project.h>
+
+smartflow::Project project{smartflow::readFile("workflow.project.json")};
+smartflow::Document document{project.document()};
+auto graph{document.graph()};
+// After changing a workspace, replace the document and commit it back to the project.
+project.setDocument(document);
+```
+
+The model accessors return copies. They do not automatically update an open `Editor`; use the editor's document or project methods to apply changes there.
+
 The compact editor header groups graph switching, workflows and components under **Graph**. Scheduling, thread count and live updates are in **Run settings**; their public API and cancellation behavior are unchanged. The standalone app embeds its own window/executable icon. Embedded hosts may call `QApplication::setWindowIcon` before constructing the editor to use their icon in the header; otherwise the editor keeps its drawn mark.
 
 | Public API | Responsibility |

@@ -1,4 +1,5 @@
 #include <smartflow/editor.h>
+#include <smartflow/document.h>
 #include <QApplication>
 #include <QLabel>
 #include <QMainWindow>
@@ -20,6 +21,8 @@ int main(int argc, char** argv)
     // Start with a one-node graph and place the host's label in the Viewer panel.
     Object n{{"id", "greet"}, {"contract", ref("host.greeting")}, {"algorithm", ref("hello")}, {"params", Object{}}};
     opts.initialDocument = {{"schemaVersion", 1}, {"id", "external"}, {"nodes", Array{n}}, {"edges", Array{}}};
+    Document document{opts.initialDocument};
+    opts.initialDocument = document.workspace();
     auto label{new QLabel("Run the greeting")};
     label->setAlignment(Qt::AlignCenter);
     opts.viewer = label;

@@ -1,5 +1,6 @@
 #include "project.h"
 #include <QSet>
+#include <utility>
 
 namespace smartflow
 {
@@ -126,7 +127,7 @@ Object readProject(Object input, bool imported)
     // Wrap legacy graph or workspace input in a project before normalizing its view state.
     if (!input.contains("projectVersion"))
     {
-        auto workspace{readWorkspace(input, imported)};
+        auto workspace{Document{input, imported}.workspace()};
         return withWorkspace({{"projectVersion", 1},
                               {"id", workspace["graph"].toObject()["id"]},
                               {"graphs", Array{}},
@@ -253,5 +254,69 @@ Object withViewValue(Object project, QString key, QJsonValue value, QString grap
     state["graphs"] = views;
     project["workspace"] = state;
     return project;
+}
+
+Project::Project(Object input, bool imported) : projectData{readProject(std::move(input), imported)} {}
+
+Object Project::data() const
+{
+    return projectData;
+}
+
+QStringList Project::graphIds() const
+{
+    return smartflow::graphIds(projectData);
+}
+
+QString Project::activeGraph() const
+{
+    return smartflow::activeGraph(projectData);
+}
+
+Document Project::document(QString graphId) const
+{
+    return Document{workspaceOf(projectData, std::move(graphId)), false};
+}
+
+void Project::replace(Object input, bool imported)
+{
+    auto next{readProject(std::move(input), imported)};
+    projectData = std::move(next);
+}
+
+void Project::setActiveGraph(QString graphId)
+{
+    auto next{withActiveGraph(projectData, std::move(graphId))};
+    projectData = std::move(next);
+}
+
+void Project::setDocument(const Document& document)
+{
+    auto next{withWorkspace(projectData, document.workspace())};
+    projectData = std::move(next);
+}
+
+void Project::addComponent(const Component& component)
+{
+    auto next{withComponent(projectData, component.definition())};
+    projectData = std::move(next);
+}
+
+void Project::removeComponent(QString id, int version)
+{
+    auto next{withoutComponent(projectData, std::move(id), version)};
+    projectData = std::move(next);
+}
+
+void Project::addGraph(const Object& graph)
+{
+    auto next{withGraph(projectData, graph)};
+    projectData = std::move(next);
+}
+
+void Project::removeGraph(QString graphId)
+{
+    auto next{withoutGraph(projectData, std::move(graphId))};
+    projectData = std::move(next);
 }
 } // namespace smartflow

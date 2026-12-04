@@ -6,6 +6,7 @@
 #include <QSet>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace smartflow
 {
@@ -230,5 +231,28 @@ void writeFile(const QString& path, const Object& data)
     auto bytes{QJsonDocument(data).toJson()};
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
         fail(file.errorString());
+}
+
+Document::Document(Object input, bool imported) : workspaceData{readWorkspace(std::move(input), imported)} {}
+
+Object Document::workspace() const
+{
+    return workspaceData;
+}
+
+Object Document::graph() const
+{
+    return workspaceData.value("graph").toObject();
+}
+
+QStringList Document::issues(const Registry& registry) const
+{
+    return validate(graph(), registry);
+}
+
+void Document::replace(Object input, bool imported)
+{
+    auto next{readWorkspace(std::move(input), imported)};
+    workspaceData = std::move(next);
 }
 } // namespace smartflow

@@ -83,6 +83,8 @@ The model is retained as Qt JSON objects rather than a database. The editor coor
 
 Definitions and accessors are in [flow.h](../include/smartflow/flow.h). Graph and workspace parsing and structural checks are in [document.cpp](../src/flow/document.cpp). Project parsing, active-graph selection, composition and library operations are in [project.cpp](../src/flow/project.cpp). `readProject` also wraps a graph or workspace as a project. Loading and saving retain unknown keys and unavailable registrations. Registry-aware checks in [validation.cpp](../src/flow/validation.cpp) report unavailable registrations before execution. Structural errors leave the current editor project intact. [Integration guide](integration.md)
 
+For object-oriented host code, [Document](../include/smartflow/document.h) owns a normalized workspace, [Component](../include/smartflow/component.h) owns a component definition, and [Project](../include/smartflow/project.h) owns a project and applies graph and component changes. Their methods use the same version-1 operations as the existing functions. A component can retain an unavailable or invalid definition for inspection; adding it to a project uses the existing validation. Failed document or project changes leave the object unchanged.
+
 For example, the following is a compact, valid transcription of [number.graph.json](../examples/number.graph.json):
 
 ```json

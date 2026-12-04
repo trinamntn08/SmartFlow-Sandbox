@@ -2,6 +2,7 @@
 #include <QCryptographicHash>
 #include <QHash>
 #include <QSet>
+#include <utility>
 
 namespace smartflow
 {
@@ -421,7 +422,7 @@ Object collapsed(const Object& graph, QStringList chosen, const Object& componen
         if (!inside.contains(text(itemValue.toObject()["id"])))
             nodes.append(itemValue);
         else if (!placed)
-            nodes.append(instanceNode(component, instanceId));
+            nodes.append(Component{component}.instance(instanceId));
         placed |= inside.contains(text(itemValue.toObject()["id"]));
     }
     if (!placed)
@@ -513,5 +514,38 @@ Object expanded(const Object& graph, QString instanceId, Object* ids)
     out["nodes"] = nodes;
     out["edges"] = edges;
     return out;
+}
+
+Component::Component(Object definition) : definitionData{std::move(definition)} {}
+
+Component Component::fromGraph(const Object& graph, const Registry& registry, QStringList nodes, QString id,
+                               QString title, const Object& choice)
+{
+    return Component{makeComponent(graph, registry, std::move(nodes), std::move(id), std::move(title), choice)};
+}
+
+Object Component::definition() const
+{
+    return definitionData;
+}
+
+void Component::replace(Object definition)
+{
+    definitionData = std::move(definition);
+}
+
+QString Component::issue() const
+{
+    return componentIssue(definitionData);
+}
+
+Object Component::instance(QString nodeId, Object params) const
+{
+    return instanceNode(definitionData, std::move(nodeId), std::move(params));
+}
+
+Object Component::collapse(const Object& graph, QStringList nodes, QString instanceId) const
+{
+    return collapsed(graph, std::move(nodes), definitionData, std::move(instanceId));
 }
 } // namespace smartflow

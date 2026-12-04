@@ -1,4 +1,7 @@
 #include <smartflow/flow.h>
+#include <smartflow/component.h>
+#include <smartflow/document.h>
+#include <smartflow/project.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -30,6 +33,66 @@ template <typename F> static bool throws(F action)
         return true;
     }
     return false;
+}
+
+static void statefulModels()
+{
+    auto graph{readFile(QString(FIXTURES) + "/../../examples/number.graph.json")};
+    graph["futureGraphKey"] = "preserved";
+    Document document{graph};
+    check(document.graph() == graph && document.workspace() == readWorkspace(graph));
+    check(!document.issues(Registry{}).isEmpty()); // unavailable registrations remain loadable
+    auto beforeDocument{document.workspace()};
+    check(throws([&] { document.replace(Object{{"schemaVersion", 2}}); }));
+    check(document.workspace() == beforeDocument);
+
+    auto definition{readFile(QString(FIXTURES) + "/../../examples/scale-twice.component.json")};
+    definition["futureComponentKey"] = "preserved";
+    Component component{definition};
+    check(component.issue().isEmpty() && component.definition() == definition);
+    check(component.instance("tool", {{"first-factor", 4}}) == instanceNode(definition, "tool", {{"first-factor", 4}}));
+    Component unavailable{Object{{"future", "preserved"}}};
+    check(!unavailable.issue().isEmpty() && unavailable.definition()["future"] == "preserved");
+    unavailable.replace(definition);
+    check(unavailable.issue().isEmpty() && unavailable.definition() == definition);
+    unavailable.replace(Object{{"future", "preserved"}});
+
+    Object input{{"projectVersion", 1},
+                 {"id", "project"},
+                 {"graphs", Array{graph}},
+                 {"components", Array{}},
+                 {"futureProjectKey", "preserved"},
+                 {"workspace", Object{{"active", graph["id"]},
+                                      {"futureWorkspaceKey", "preserved"},
+                                      {"graphs", Object{{graph["id"].toString(), Object{{"futureViewKey", 42}}}}}}}};
+    Project project{input};
+    check(project.data()["futureProjectKey"] == "preserved" && project.document().graph() == graph);
+    auto beforeProject{project.data()};
+    check(throws([&] { project.setActiveGraph("missing"); }));
+    check(throws([&] { project.addComponent(unavailable); }));
+    check(throws([&] { project.replace(Object{{"projectVersion", 2}}); }));
+    check(project.data() == beforeProject);
+    project.addComponent(component);
+    check(project.data()["components"].toArray().contains(definition));
+    project.removeComponent(definition["id"].toString(), definition["version"].toInt());
+    check(project.data()["components"].toArray().isEmpty());
+    auto secondGraph{graph};
+    secondGraph["id"] = "second";
+    project.addGraph(secondGraph);
+    check(project.activeGraph() == "second" && project.document().graph() == secondGraph);
+    project.setActiveGraph(graph["id"].toString());
+    auto beforeCollision{project.data()};
+    check(throws([&] { project.setDocument(Document{secondGraph}); }));
+    check(project.data() == beforeCollision);
+    project.setDocument(document);
+    check(project.document().graph()["futureGraphKey"] == "preserved");
+    check(project.data()["workspace"].toObject()["futureWorkspaceKey"] == "preserved");
+    check(project.data()["workspace"]
+              .toObject()["graphs"]
+              .toObject()[graph["id"].toString()]
+              .toObject()["futureViewKey"] == 42);
+    project.removeGraph("second");
+    check(project.graphIds().size() == 1 && project.data()["futureProjectKey"] == "preserved");
 }
 
 static void projects()
@@ -590,6 +653,8 @@ static void components()
     control["exposed"] = true;
     choice["controls"] = Array{control};
     const auto tool{makeComponent(graph, r, {"a1", "p"}, "scale-pair", " Scale pair ", choice)};
+    const auto model{Component::fromGraph(graph, r, {"a1", "p"}, "scale-pair", " Scale pair ", choice)};
+    check(model.definition() == tool);
     check(componentIssue(tool).isEmpty() && tool["title"] == "Scale pair" && tool["version"] == 1);
     check(tool["inputs"].toArray().size() == 2 && tool["outputs"].toArray().size() == 2 &&
           tool["controls"].toArray().size() == 1);
@@ -598,6 +663,7 @@ static void components()
 
     // One instance replaces the steps, keeps the wiring and runs to the same result.
     const auto packed{collapsed(graph, {"a1", "p"}, tool, "tool")};
+    check(model.collapse(graph, {"a1", "p"}, "tool") == packed);
     check(packed["nodes"].toArray().size() == 3 && packed["edges"].toArray().size() == 3 &&
           validate(packed, r).isEmpty() && structureIssue(packed).isEmpty());
     const auto instance{findNode(packed, "tool")};
@@ -871,6 +937,7 @@ static void components()
 
 int main()
 {
+    statefulModels();
     Registry r;
     auto descriptor{ref("count")};
     descriptor["output"] = Object{{"port", "n"}, {"schema", "number"}};
