@@ -41,6 +41,7 @@ void Editor::State::invalidate()
     if (options.liveUpdates)
         scheduleLive();
 }
+
 // Changing how steps are scheduled cancels the current run. Live updates then run it again.
 void Editor::State::setExecution(ExecutionOptions next)
 {
@@ -54,6 +55,7 @@ void Editor::State::setExecution(ExecutionOptions next)
     if (options.liveUpdates)
         scheduleLive();
 }
+
 void Editor::State::setLive(bool on)
 {
     bool changed = on != options.liveUpdates;
@@ -70,12 +72,14 @@ void Editor::State::setLive(bool on)
     else if (changed && !running && run.isEmpty())
         scheduleLive();
 }
+
 // One run follows the last of several quick changes.
 void Editor::State::scheduleLive()
 {
     livePending = false;
     liveTimer->start(80);
 }
+
 // Starts the run the timer was waiting for: a queued Run, or a live update.
 void Editor::State::runLive()
 {

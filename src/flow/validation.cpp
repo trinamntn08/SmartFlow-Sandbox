@@ -7,14 +7,17 @@ static QString nodeId(Object e)
 {
     return e["node"].toString();
 }
+
 static QString port(Object e)
 {
     return e["port"].toString();
 }
+
 static QString label(Object r)
 {
     return r["id"].toString() + "@" + QString::number(r["version"].toInt());
 }
+
 Object outputsOf(const Object& contract)
 {
     auto ports = contract["outputs"].toObject(), single = contract["output"].toObject();
@@ -51,6 +54,7 @@ QString wireIssue(const Object& graph, const Registry& reg, Object from, Object 
     }
     return {};
 }
+
 // The issues of one level: the graph itself, or the body of a component, whose exposed inputs are open.
 static QStringList levelIssues(const Object& g, const Registry& reg, const QSet<QString>& open, const QString& scope)
 {
@@ -144,6 +148,7 @@ static QStringList levelIssues(const Object& g, const Registry& reg, const QSet<
     }
     return errors;
 }
+
 // An instance counts as one node of its graph, so a connection may not loop through it. Its body is
 // checked like a graph of its own, and the steps of all instances share the run with the graph's own.
 QStringList validate(const Object& g, const Registry& reg)

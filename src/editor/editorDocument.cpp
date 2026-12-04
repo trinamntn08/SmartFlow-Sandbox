@@ -6,6 +6,7 @@ static Object historyEntry(Object w)
 {
     return {{"graph", w["graph"]}, {"positions", w["positions"]}};
 }
+
 static Object restoreEntry(Object w, Object entry)
 {
     w["graph"] = entry["graph"];
@@ -63,6 +64,7 @@ bool Editor::State::load(Object input)
         return false;
     }
 }
+
 bool Editor::State::activate(QString id)
 {
     Object next, view;
@@ -87,6 +89,7 @@ bool Editor::State::activate(QString id)
     present(next, view);
     return true;
 }
+
 // Shows a loaded project or another active graph. This is not an undo step.
 void Editor::State::present(Object nextProject, Object view)
 {
@@ -147,18 +150,21 @@ bool Editor::State::apply(Object next, bool history, Object base)
     announceUse();
     return true;
 }
+
 void Editor::State::select(QString id)
 {
     auto next = doc;
     next["selection"] = id;
     apply(next);
 }
+
 void Editor::State::setView(Object view)
 {
     auto next = doc;
     next["viewport"] = view;
     apply(next);
 }
+
 bool Editor::State::editGraph(Object graph, Object positions, QString selection)
 {
     auto n = doc;
@@ -167,6 +173,7 @@ bool Editor::State::editGraph(Object graph, Object positions, QString selection)
     n["selection"] = selection;
     return apply(n, true);
 }
+
 void Editor::State::updateNode(Object node)
 {
     auto g = ui->graph();
@@ -177,6 +184,7 @@ void Editor::State::updateNode(Object node)
     g["nodes"] = ns;
     editGraph(g, doc["positions"].toObject(), node["id"].toString());
 }
+
 // A new node of a registered step with its first algorithm and an ID the graph does not use yet.
 Object Editor::State::stepNode(const Object& contract, const Object& graph) const
 {
@@ -192,6 +200,7 @@ Object Editor::State::stepNode(const Object& contract, const Object& graph) cons
             {"algorithm", ref(a.value("id").toString(), a.value("version").toInt())},
             {"params", defaults(a)}};
 }
+
 void Editor::State::add(Object contract, QPointF pos)
 {
     auto g = ui->graph();
@@ -211,6 +220,7 @@ void Editor::State::add(Object contract, QPointF pos)
     positions[id] = Object{{"x", pos.x()}, {"y", pos.y()}};
     editGraph(g, positions, id);
 }
+
 void Editor::State::erase(QString id)
 {
     auto g = ui->graph();
@@ -234,6 +244,7 @@ void Editor::State::erase(QString id)
     auto selected = doc["selection"].toString();
     editGraph(g, positions, selected == id ? nodes.first().toObject()["id"].toString() : selected);
 }
+
 void Editor::State::connectPorts(Object from, Object to, Object previous)
 {
     auto g = ui->graph();
@@ -274,6 +285,7 @@ void Editor::State::setProject(Object next)
     emit ui->projectChanged(project);
     announceUse();
 }
+
 void Editor::State::setUse(QString key, QJsonValue value)
 {
     // Read through a constant object: what else the view keeps under "use" stays as it is.
@@ -291,6 +303,7 @@ void Editor::State::setUse(QString key, QJsonValue value)
         refuse(QString::fromUtf8(e.what()));
     }
 }
+
 void Editor::State::announceUse()
 {
     bool on = ui->useMode();
@@ -299,6 +312,7 @@ void Editor::State::announceUse()
     announcedUse = on;
     emit ui->useModeChanged(on);
 }
+
 bool Editor::State::addGraph(Object graph)
 {
     Object next, view;
@@ -319,6 +333,7 @@ bool Editor::State::addGraph(Object graph)
     present(next, view);
     return true;
 }
+
 bool Editor::State::removeGraph(QString id)
 {
     Object next, view;

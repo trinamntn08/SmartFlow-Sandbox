@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <stdexcept>
 using namespace smartflow;
+
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);

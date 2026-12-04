@@ -66,7 +66,7 @@ For source navigation, start with `src/flow/` for the workflow engine, `src/edit
 
 ## C++ formatting
 
-The repository's `.clang-format` defines the C++ style. The Visual Studio 2022 LLVM tools include clang-format; use that executable or another clang-format 16 installation. From PowerShell, check or format all tracked C++ files:
+The repository's `.clang-format` defines the C++ style, including braces on their own lines and blank lines between definitions. The Visual Studio 2022 LLVM tools include clang-format; use that executable or another clang-format 16 installation. From PowerShell, check or format all tracked C++ files:
 
 ```powershell
 $clangFormat = 'C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/Llvm/x64/bin/clang-format.exe'

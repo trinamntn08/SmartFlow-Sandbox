@@ -1,5 +1,6 @@
 #pragma once
 #include <smartflow/flow.h>
+
 namespace demo
 {
 QString prefix();

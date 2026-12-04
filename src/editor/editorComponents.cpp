@@ -25,6 +25,7 @@ QPointF freeSpot(const Object& positions, QPointF wanted, int count)
         wanted.ry() += 156;
     }
 }
+
 QString slug(QString text, QString fallback)
 {
     QString out;
@@ -43,6 +44,7 @@ QString slug(QString text, QString fallback)
         out.chop(1);
     return out.isEmpty() ? fallback : out;
 }
+
 QString unusedId(QString base, const std::function<bool(const QString&)>& used)
 {
     auto id = base;
@@ -50,15 +52,18 @@ QString unusedId(QString base, const std::function<bool(const QString&)>& used)
         id = base + "-" + QString::number(i);
     return id;
 }
+
 static Object spot(QPointF p)
 {
     return {{"x", p.x()}, {"y", p.y()}};
 }
+
 static QPointF placed(const Object& positions, const QString& id)
 {
     const auto p = positions[id].toObject();
     return {p["x"].toDouble(16), p["y"].toDouble(20)};
 }
+
 // Whether a node of the graph has this ID or one that a step of an instance with this ID would take.
 static std::function<bool(const QString&)> nodeTaken(const Object& graph)
 {
@@ -73,6 +78,7 @@ static std::function<bool(const QString&)> nodeTaken(const Object& graph)
         return false;
     };
 }
+
 QList<Object> Editor::State::components() const
 {
     QList<Object> valid;
@@ -81,6 +87,7 @@ QList<Object> Editor::State::components() const
             valid << v.toObject();
     return valid;
 }
+
 // The newest library definition with the ID of an instance's component, unless the instance holds it.
 Object Editor::State::libraryUpdate(const Object& node) const
 {
@@ -107,6 +114,7 @@ bool Editor::State::addComponent(Object component)
         return refuse(QString::fromUtf8(e.what()));
     }
 }
+
 bool Editor::State::removeComponent(QString id, int version)
 {
     bool held = false;
@@ -117,6 +125,7 @@ bool Editor::State::removeComponent(QString id, int version)
     setProject(withoutComponent(project, id, version));
     return true;
 }
+
 QString Editor::State::createComponent(QStringList nodes, QString title, Object choice)
 {
     const auto graph = ui->graph();
@@ -159,6 +168,7 @@ QString Editor::State::createComponent(QStringList nodes, QString title, Object 
         return {};
     }
 }
+
 QStringList Editor::State::insertComponent(Object definition, bool asInstance)
 {
     const auto graph = ui->graph();
@@ -196,6 +206,7 @@ QStringList Editor::State::insertComponent(Object definition, bool asInstance)
         return {};
     }
 }
+
 bool Editor::State::expandInstance(QString nodeId)
 {
     const auto graph = ui->graph();
@@ -220,6 +231,7 @@ bool Editor::State::expandInstance(QString nodeId)
         return refuse(QString::fromUtf8(e.what()));
     }
 }
+
 // Replaces the definition an instance holds by the library's. What is wired to the instance has to fit
 // the new definition as it fitted the old one.
 bool Editor::State::updateInstance(QString nodeId)
@@ -268,6 +280,7 @@ bool Editor::State::updateInstance(QString nodeId)
     changed["nodes"] = nodes;
     return editGraph(changed, doc.value("positions").toObject(), doc.value("selection").toString());
 }
+
 // The steps of a component as one more graph of the project, to change them and package them again.
 bool Editor::State::editCopy(Object definition)
 {

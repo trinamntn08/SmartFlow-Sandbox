@@ -9,6 +9,7 @@
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
+
 namespace smartflow
 {
 static QString jsonText(QJsonValue v)
@@ -18,6 +19,7 @@ static QString jsonText(QJsonValue v)
     auto json = QJsonDocument(Array{v}).toJson(QJsonDocument::Compact);
     return QString::fromUtf8(json.mid(1, json.size() - 2));
 }
+
 static QString display(QJsonValue v)
 {
     const auto image = v.toObject();
@@ -27,6 +29,7 @@ static QString display(QJsonValue v)
         return QString("PNG image · %1 × %2 pixels").arg(width).arg(height);
     return jsonText(v);
 }
+
 // The inspector and the Use panel edit parameters by the same rules: a checkbox for a boolean, and a
 // line for a number within its range, a text or any other JSON value.
 QList<Editor::State::Field> Editor::State::buildFields(QVBoxLayout* layout, const Object& algorithm,
@@ -135,6 +138,7 @@ QList<Editor::State::Field> Editor::State::buildFields(QVBoxLayout* layout, cons
     }
     return made;
 }
+
 void Editor::State::refreshInspector()
 {
     auto id = doc["selection"].toString();
@@ -284,6 +288,7 @@ void Editor::State::refreshInspector()
                      });
     inspector->setWidget(body);
 }
+
 // The result and progress of the Use panel: the chosen output of the chosen tool in the shown run.
 void Editor::State::refreshUseRun()
 {
@@ -331,6 +336,7 @@ void Editor::State::refreshUseRun()
                          : phase.isEmpty() ? QString("Not run yet")
                                            : count + " · " + phase);
 }
+
 void Editor::State::refreshRun()
 {
     const auto reports = run.value("nodes").toObject(), outputs = run.value("outputs").toObject(),

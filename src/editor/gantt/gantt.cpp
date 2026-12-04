@@ -14,6 +14,7 @@ class TimelineDelegate final : public QStyledItemDelegate
 {
   public:
     using QStyledItemDelegate::QStyledItemDelegate;
+
     void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& idx) const override
     {
         QStyledItemDelegate::paint(p, opt, idx);
@@ -34,6 +35,7 @@ class TimelineDelegate final : public QStyledItemDelegate
                         QColor("#83dce2"));
     }
 };
+
 void Editor::State::buildGantt()
 {
     ganttPanel = new QWidget;
@@ -76,6 +78,7 @@ void Editor::State::buildGantt()
     QObject::connect(gantt, &QTreeWidget::itemActivated, ui,
                      [this](QTreeWidgetItem* item, int) { select(item->data(0, Qt::UserRole).toString()); });
 }
+
 void Editor::State::refreshGantt()
 {
     const auto reports = run.value("nodes").toObject(), scopes = run.value("scopes").toObject();
@@ -87,12 +90,14 @@ void Editor::State::refreshGantt()
     gantt->clear();
     if (reports.isEmpty())
         return;
+
     // One row per step in graph order. An instance has a row for each of its steps, in the order of
     // its definition, instead of one for itself.
     struct Row
     {
         QString label, step, node;
     };
+
     QList<Row> rows;
     for (auto v : ui->graph()["nodes"].toArray())
     {

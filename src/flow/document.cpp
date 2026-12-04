@@ -6,25 +6,31 @@
 #include <QSet>
 #include <cmath>
 #include <stdexcept>
+
 namespace smartflow
 {
 void detail::fail(const QString& s)
 {
     throw std::runtime_error(s.toStdString());
 }
+
 using detail::fail;
+
 Object ref(QString id, int version)
 {
     return {{"id", id}, {"version", version}};
 }
+
 Object endpoint(QString node, QString port)
 {
     return {{"node", node}, {"port", port}};
 }
+
 static QString key(Object r)
 {
     return r["id"].toString() + "@" + QString::number(r["version"].toInt());
 }
+
 void Registry::add(Step s)
 {
     auto k = key(s.descriptor);
@@ -34,11 +40,13 @@ void Registry::add(Step s)
         fail("The contract ID smartflow.component is reserved for component instances.");
     entries.insert(k, std::move(s));
 }
+
 const Step* Registry::step(Object r) const
 {
     auto it = entries.constFind(key(r));
     return it == entries.cend() ? nullptr : &it.value();
 }
+
 const Implementation* Registry::algorithm(const Step* s, Object r) const
 {
     if (s)
@@ -47,6 +55,7 @@ const Implementation* Registry::algorithm(const Step* s, Object r) const
                 return &a;
     return nullptr;
 }
+
 Object defaults(const Object& algorithm)
 {
     Object d, fields = algorithm["parameters"].toObject();
@@ -54,6 +63,7 @@ Object defaults(const Object& algorithm)
         d[i.key()] = i.value().toObject()["default"];
     return d;
 }
+
 Object findNode(const Object& graph, QString id)
 {
     for (auto v : graph["nodes"].toArray())
@@ -61,16 +71,20 @@ Object findNode(const Object& graph, QString id)
             return v.toObject();
     return {};
 }
+
 bool detail::identifier(const QJsonValue& v)
 {
     static QRegularExpression pattern("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$");
     return v.isString() && pattern.match(v.toString()).hasMatch();
 }
+
 using detail::identifier;
+
 static bool versioned(Object r)
 {
     return identifier(r["id"]) && r["version"].toInteger() > 0;
 }
+
 static bool boundedJson(QJsonValue v, int depth = 0)
 {
     if (depth > 8)
@@ -95,6 +109,7 @@ static bool boundedJson(QJsonValue v, int depth = 0)
     }
     return true;
 }
+
 QString structureIssue(const Object& g)
 {
     if (g["schemaVersion"] != 1 || !identifier(g["id"]))
@@ -118,6 +133,7 @@ QString structureIssue(const Object& g)
         }
     return {};
 }
+
 Object workspaceFor(Object graph)
 {
     QString issue = structureIssue(graph);
@@ -139,6 +155,7 @@ Object workspaceFor(Object graph)
             {"column", 56},
             {"row", 63}};
 }
+
 Object readWorkspace(Object w, bool imported)
 {
     if (!w.contains("workspaceVersion"))
@@ -185,6 +202,7 @@ Object readWorkspace(Object w, bool imported)
         out["selection"] = w["selection"];
     return out;
 }
+
 Object readFile(const QString& path)
 {
     QFile file(path);
@@ -198,6 +216,7 @@ Object readFile(const QString& path)
         fail("Unreadable JSON document: " + err.errorString());
     return doc.object();
 }
+
 void writeFile(const QString& path, const Object& data)
 {
     QSaveFile file(path);

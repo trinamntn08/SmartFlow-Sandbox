@@ -2,6 +2,7 @@
 #include <QJsonDocument>
 #include <QProcess>
 #include <stdexcept>
+
 namespace smartflow
 {
 Operation pythonOperation(QString interpreter, QString worker, QString moduleFile, QString function)

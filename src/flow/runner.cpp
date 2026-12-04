@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <thread>
 #include <vector>
+
 namespace smartflow
 {
 using detail::partialPorts;
@@ -22,16 +23,19 @@ static QString nodeId(Object e)
 {
     return e["node"].toString();
 }
+
 static QString port(Object e)
 {
     return e["port"].toString();
 }
+
 // The port whose value a run lists under outputs: the single declaration, or the first port by name.
 static QString primaryOutput(const Object& contract)
 {
     auto single = contract["output"].toObject()["port"];
     return single.isString() ? single.toString() : outputsOf(contract).keys().value(0);
 }
+
 namespace
 {
 struct Slot
@@ -46,6 +50,7 @@ struct Slot
         Skipped,
         Cancelled
     };
+
     Object node, inputs;
     QString id, primary;
     const Step* step = nullptr;
@@ -61,6 +66,7 @@ struct Slot
     QByteArray key;
     std::unique_ptr<QThread> thread;
 };
+
 struct Event
 {
     enum Kind
@@ -70,6 +76,7 @@ struct Event
         Done,
         Failed
     };
+
     int node;
     Kind kind;
     QJsonValue value;
@@ -77,6 +84,7 @@ struct Event
     double number = 0; // a fraction for Progress, a finish time for Done and Failed
 };
 } // namespace
+
 // A complete return value as {port:value}: the value itself for a contract's single output, an object
 // keyed by port for its outputs. Throws when a declared port is missing.
 static Object split(const Object& contract, const QJsonValue& value)
@@ -93,6 +101,7 @@ static Object split(const Object& contract, const QJsonValue& value)
     }
     return ports;
 }
+
 static Object effectiveParams(const Object& algorithm, const Object& node)
 {
     auto params = defaults(algorithm);
@@ -157,11 +166,13 @@ Object execute(const Object& g, const Registry& reg, const Object& ctx, const st
     std::deque<Event> queue;
     std::atomic_bool abandoned{false};
     std::vector<Slot> plan(nodes.size());
+
     // Declared after everything the step threads use, so they are joined before any of it goes away.
     struct Join
     {
         std::vector<Slot>& plan;
         std::atomic_bool& abandoned;
+
         ~Join()
         {
             abandoned = true;

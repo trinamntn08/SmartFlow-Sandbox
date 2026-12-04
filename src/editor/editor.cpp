@@ -13,68 +13,85 @@ Editor::Editor(EditorOptions o, QWidget* p) : QWidget(p), d(std::make_unique<Sta
 {
     d->build();
 }
+
 Editor::~Editor() = default;
+
 Object Editor::workspace() const
 {
     return d->doc;
 }
+
 Object Editor::graph() const
 {
     return d->doc["graph"].toObject();
 }
+
 Object Editor::project() const
 {
     return d->project;
 }
+
 Object Editor::lastRun() const
 {
     return d->run;
 }
+
 bool Editor::loadDocument(Object doc)
 {
     return d->load(doc);
 }
+
 bool Editor::setActiveGraph(QString id)
 {
     return d->activate(id);
 }
+
 bool Editor::addGraph(Object graph)
 {
     return d->addGraph(graph);
 }
+
 bool Editor::removeGraph(QString id)
 {
     return d->removeGraph(id);
 }
+
 bool Editor::addComponent(Object component)
 {
     return d->addComponent(component);
 }
+
 bool Editor::removeComponent(QString id, int version)
 {
     return d->removeComponent(id, version);
 }
+
 QString Editor::createComponent(QStringList nodes, QString title, Object choice)
 {
     return d->createComponent(nodes, title, choice);
 }
+
 QStringList Editor::insertComponent(Object component, bool asInstance)
 {
     return d->insertComponent(component, asInstance);
 }
+
 bool Editor::expandInstance(QString nodeId)
 {
     return d->expandInstance(nodeId);
 }
+
 bool Editor::useMode() const
 {
     return viewValue(d->project, "use").toObject().value("mode") == "use";
 }
+
 void Editor::setUseMode(bool on)
 {
     if (on != useMode())
         d->setUse("mode", on ? "use" : "build");
 }
+
 void Editor::setInputContext(Object ctx)
 {
     if (ctx == d->options.context)
@@ -83,34 +100,42 @@ void Editor::setInputContext(Object ctx)
     d->options.context = ctx;
     d->refresh();
 }
+
 ExecutionOptions Editor::executionOptions() const
 {
     return d->options.execution;
 }
+
 void Editor::setExecutionOptions(ExecutionOptions options)
 {
     d->setExecution(options);
 }
+
 bool Editor::liveUpdates() const
 {
     return d->options.liveUpdates;
 }
+
 void Editor::setLiveUpdates(bool on)
 {
     d->setLive(on);
 }
+
 void Editor::start()
 {
     d->begin();
 }
+
 void Editor::cancel()
 {
     d->cancelRun();
 }
+
 void Editor::undo()
 {
     d->travel(true);
 }
+
 void Editor::redo()
 {
     d->travel(false);
@@ -151,6 +176,7 @@ void Editor::State::showIssue(QString s)
     if (!s.isEmpty())
         emit ui->diagnostic(s);
 }
+
 bool Editor::State::refuse(QString message)
 {
     refusal = message;

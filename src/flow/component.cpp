@@ -2,16 +2,19 @@
 #include <QCryptographicHash>
 #include <QHash>
 #include <QSet>
+
 namespace smartflow
 {
 using detail::controlled;
 using detail::fail;
 using detail::identifier;
 static const QString instanceContract = "smartflow.component";
+
 static QString target(const Object& e, const char* member)
 {
     return e["node"].toString() + "/" + e[member].toString();
 }
+
 static Object entry(const QJsonValue& list, const QString& id)
 {
     for (auto v : list.toArray())
@@ -19,14 +22,17 @@ static Object entry(const QJsonValue& list, const QString& id)
             return v.toObject();
     return {};
 }
+
 static QString text(const QJsonValue& v)
 {
     return v.toString();
 }
+
 bool isInstance(const Object& node)
 {
     return node["contract"].toObject()["id"] == instanceContract;
 }
+
 QString componentIssue(const Object& c)
 {
     if (c["componentVersion"] != 1 || !identifier(c["id"]) || c["version"].toInteger() < 1 ||
@@ -74,6 +80,7 @@ QString componentIssue(const Object& c)
     }
     return {};
 }
+
 Object instanceNode(const Object& component, QString nodeId, Object params)
 {
     return {{"id", nodeId},
@@ -82,6 +89,7 @@ Object instanceNode(const Object& component, QString nodeId, Object params)
             {"params", params},
             {"component", component}};
 }
+
 Object contractOf(const Registry& reg, const Object& node)
 {
     if (!isInstance(node))
@@ -118,6 +126,7 @@ Object contractOf(const Registry& reg, const Object& node)
     d["optional"] = optional;
     return d;
 }
+
 Object algorithmOf(const Registry& reg, const Object& node)
 {
     if (!isInstance(node))
@@ -149,6 +158,7 @@ Object algorithmOf(const Registry& reg, const Object& node)
     d["parameters"] = fields;
     return d;
 }
+
 Object detail::controlled(const Object& component, const Object& inner, const Object& values)
 {
     auto params = inner["params"].toObject();
@@ -160,6 +170,7 @@ Object detail::controlled(const Object& component, const Object& inner, const Ob
     }
     return params;
 }
+
 Object flattened(const Object& g)
 {
     Array nodes, edges;
@@ -250,6 +261,7 @@ Object flattened(const Object& g)
     issues.removeDuplicates();
     return {{"graph", flat}, {"scopes", scopes}, {"issues", Array::fromStringList(issues)}};
 }
+
 Object componentCandidates(const Object& g, const Registry& reg, QStringList chosen)
 {
     QSet<QString> inside(chosen.begin(), chosen.end()), fedInside, fedOutside, usedOutside, used;
@@ -313,6 +325,7 @@ Object componentCandidates(const Object& g, const Registry& reg, QStringList cho
     }
     return {{"inputs", rows[0]}, {"outputs", rows[1]}, {"controls", rows[2]}};
 }
+
 Object makeComponent(const Object& g, const Registry& reg, QStringList chosen, QString id, QString title,
                      const Object& choice)
 {
@@ -362,6 +375,7 @@ Object makeComponent(const Object& g, const Registry& reg, QStringList chosen, Q
     }
     return c;
 }
+
 Object collapsed(const Object& g, QStringList chosen, const Object& component, QString instanceId)
 {
     QSet<QString> inside(chosen.begin(), chosen.end());
@@ -409,6 +423,7 @@ Object collapsed(const Object& g, QStringList chosen, const Object& component, Q
     out["edges"] = edges;
     return out;
 }
+
 Object expanded(const Object& g, QString instanceId, Object* ids)
 {
     auto instance = findNode(g, instanceId);

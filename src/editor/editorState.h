@@ -30,24 +30,29 @@ QPointF freeSpot(const Object& positions, QPointF wanted, int count = 1);
 // An ID made from a title: lowercase, with a dash for every character an ID cannot hold.
 QString slug(QString text, QString fallback);
 QString unusedId(QString base, const std::function<bool(const QString&)>& used);
+
 struct Editor::State
 {
     Editor* ui;
     EditorOptions options;
     // doc is the active graph's version-1 workspace view of project; apply keeps the two composed.
     Object project, doc, run;
+
     struct History
     {
         QList<Object> past, future;
     };
+
     QList<Object> past, future;    // the active graph
     QMap<QString, History> parked; // every other graph, by ID
     Cache cache;
+
     struct Job
     {
         std::shared_ptr<std::atomic_bool> stop;
         QFutureWatcher<Object>* watcher;
     };
+
     QList<Job> jobs;
     quint64 generation = 0;
     bool running = false, cancelling = false;
@@ -99,6 +104,7 @@ struct Editor::State
     QWidget *usePanel = nullptr, *useBody = nullptr, *useControls = nullptr;
     QLabel *useEmpty = nullptr, *useResult = nullptr, *useProgress = nullptr, *useIssue = nullptr;
     QPushButton *useUndo = nullptr, *useRedo = nullptr;
+
     // A value editor made by buildFields; show puts a value into it unless the person is changing it.
     struct Field
     {
@@ -106,6 +112,7 @@ struct Editor::State
         QWidget* editor;
         std::function<void(QJsonValue)> show;
     };
+
     QList<Field> useFields;
     Object useShown;               // the tool and the controls useFields was built for
     std::shared_ptr<bool> useLive; // like inspectorLive, for the controls of the Use panel

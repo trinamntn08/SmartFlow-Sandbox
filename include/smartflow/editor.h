@@ -1,6 +1,7 @@
 #pragma once
 #include "flow.h"
 #include <QWidget>
+
 namespace smartflow
 {
 struct EditorOptions
@@ -14,6 +15,7 @@ struct EditorOptions
     ExecutionOptions execution;
     bool liveUpdates = false; // run again after each graph or context change
 };
+
 class Editor final : public QWidget
 {
     Q_OBJECT

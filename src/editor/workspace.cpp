@@ -35,12 +35,14 @@ class Divider final : public QWidget
   public:
     bool vertical;
     std::function<void(int, int)> change;
+
     Divider(QWidget* p, bool vertical) : QWidget(p), vertical(vertical)
     {
         setFocusPolicy(Qt::StrongFocus);
         setCursor(vertical ? Qt::SplitHCursor : Qt::SplitVCursor);
         setAccessibleName(vertical ? "Resize columns" : "Resize rows");
     }
+
     void mouseMoveEvent(QMouseEvent* e) override
     {
         if (e->buttons() & Qt::LeftButton)
@@ -49,6 +51,7 @@ class Divider final : public QWidget
             change(vertical ? pt.x() : pt.y(), 0);
         }
     }
+
     void keyPressEvent(QKeyEvent* e) override
     {
         int k = e->key();
@@ -57,6 +60,7 @@ class Divider final : public QWidget
         else if (k == (vertical ? Qt::Key_Right : Qt::Key_Down))
             change(0, 3);
     }
+
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
@@ -66,16 +70,19 @@ class Divider final : public QWidget
         p.drawLine(c - d, c + d);
     }
 };
+
 class DockArea final : public QWidget
 {
   public:
     std::function<void()> changed;
+
     void resizeEvent(QResizeEvent*) override
     {
         if (changed)
             changed();
     }
 };
+
 static QHBoxLayout* bar(QVBoxLayout* parent)
 {
     auto row = new QHBoxLayout;
@@ -84,6 +91,7 @@ static QHBoxLayout* bar(QVBoxLayout* parent)
     parent->addLayout(row);
     return row;
 }
+
 // The active graph stays readable without giving a long saved ID the whole toolbar.
 class GraphMenuButton final : public QPushButton
 {
@@ -94,10 +102,12 @@ class GraphMenuButton final : public QPushButton
         hint.setWidth(qBound(144, hint.width(), 280));
         return hint;
     }
+
     QSize minimumSizeHint() const override
     {
         return {144, 32};
     }
+
     void paintEvent(QPaintEvent*) override
     {
         QStyleOptionButton option;
@@ -106,6 +116,7 @@ class GraphMenuButton final : public QPushButton
         QStylePainter(this).drawControl(QStyle::CE_PushButton, option);
     }
 };
+
 // A form in a native popup keeps ordinary field editing and Tab navigation. Escape and a click
 // outside close it; its button tracks that state without capturing the editor's shorter-lived State.
 class RunSettingsPopup final : public QFrame
@@ -120,6 +131,7 @@ class RunSettingsPopup final : public QFrame
         setWindowTitle("Run settings");
         setAttribute(Qt::WA_NoMouseReplay); // dismissing on its own button must not reopen it
     }
+
     void keyPressEvent(QKeyEvent* event) override
     {
         if (event->key() == Qt::Key_Escape)
@@ -130,6 +142,7 @@ class RunSettingsPopup final : public QFrame
         else
             QFrame::keyPressEvent(event);
     }
+
     void hideEvent(QHideEvent* event) override
     {
         QFrame::hideEvent(event);
@@ -149,6 +162,7 @@ class RunSettingsPopup final : public QFrame
         }
     }
 };
+
 void Editor::State::build()
 {
     ui->setObjectName("SmartFlowEditor");
@@ -605,6 +619,7 @@ void Editor::State::buildGraph()
     button(bottom, "Fit graph", [this] { canvas->fit(); });
     contents["graph"] = graphPanel;
 }
+
 void Editor::State::layoutDock()
 {
     int count = shown.size();
@@ -629,6 +644,7 @@ void Editor::State::layoutDock()
     handles[1]->setVisible(count >= 3);
     handles[1]->setGeometry(0, top, main, gap);
 }
+
 void Editor::State::arrange()
 {
     const auto p = doc["panels"].toArray();
@@ -662,6 +678,7 @@ void Editor::State::arrange()
     }
     layoutDock();
 }
+
 void Editor::State::refreshMenus()
 {
     const auto activeId = activeGraph(project);

@@ -1,6 +1,7 @@
 #pragma once
 #include <smartflow/flow.h>
 #include <QWidget>
+
 namespace smartflow
 {
 class Canvas final : public QWidget
@@ -31,6 +32,7 @@ class Canvas final : public QWidget
   private:
     const Registry& registry;
     const Object& workspace;
+
     enum Gesture
     {
         Idle,
@@ -38,6 +40,7 @@ class Canvas final : public QWidget
         Move,
         Wire
     } gesture = Idle;
+
     QPointF start, last, origin, offset;
     double panScale = 1;
     QString moving;

@@ -6,16 +6,19 @@
 #include <QPainterPath>
 #include <QtMath>
 #include <cmath>
+
 namespace smartflow
 {
 static QPointF point(Object o)
 {
     return {o["x"].toDouble(), o["y"].toDouble()};
 }
+
 static bool samePort(const Object& a, const Object& b)
 {
     return a["node"] == b["node"] && a["port"] == b["port"];
 }
+
 Canvas::Canvas(const Registry& r, const Object& w, QWidget* p) : QWidget(p), registry(r), workspace(w)
 {
     setFocusPolicy(Qt::StrongFocus);
@@ -23,22 +26,27 @@ Canvas::Canvas(const Registry& r, const Object& w, QWidget* p) : QWidget(p), reg
     setObjectName("canvas");
     setMouseTracking(true);
 }
+
 double Canvas::scale() const
 {
     return gesture == Pan ? panScale : workspace["viewport"].toObject()["scale"].toDouble(.75);
 }
+
 QPointF Canvas::translation() const
 {
     return gesture == Pan ? offset : point(workspace["viewport"].toObject());
 }
+
 QPointF Canvas::world(QPointF p) const
 {
     return (p - translation()) / scale();
 }
+
 QPointF Canvas::position(QString id) const
 {
     return gesture == Move && id == moving ? offset : point(workspace["positions"].toObject()[id].toObject());
 }
+
 QStringList Canvas::ports(Object node, bool output) const
 {
     // A registered step or a component instance: one port per declared input and output, by name.
@@ -55,10 +63,12 @@ QStringList Canvas::ports(Object node, bool output) const
     names.removeDuplicates();
     return names;
 }
+
 QSizeF Canvas::extent(Object node) const
 {
     return {188, 58. + 21 * std::max({qsizetype(1), ports(node, false).size(), ports(node, true).size()})};
 }
+
 // The line under a card: failures stand out, a skipped step is muted, every other state is as before.
 static QColor stateColor(QString status)
 {
@@ -68,12 +78,14 @@ static QColor stateColor(QString status)
         return "#73818b";
     return "#85d5ae"; // waiting, ready, running, reused, complete, cancelled
 }
+
 QPointF Canvas::anchor(Object e, bool output) const
 {
     auto n = findNode(workspace["graph"].toObject(), e["node"].toString());
     auto i = ports(n, output).indexOf(e["port"].toString());
     return position(e["node"].toString()) + QPointF(output ? 188 : 0, 48 + 21 * (qMax(0, int(i)) + .5));
 }
+
 Object Canvas::hitPort(QPointF p, bool out) const
 {
     for (auto v : workspace["graph"].toObject()["nodes"].toArray())
@@ -89,6 +101,7 @@ Object Canvas::hitPort(QPointF p, bool out) const
     }
     return {};
 }
+
 QString Canvas::hitNode(QPointF p) const
 {
     auto nodes = workspace["graph"].toObject()["nodes"].toArray();
@@ -101,6 +114,7 @@ QString Canvas::hitNode(QPointF p) const
     }
     return {};
 }
+
 static void curve(QPainter& painter, QPointF a, QPointF b, QColor color)
 {
     double bend = qMax(34., std::abs(a.x() - b.x()) * .44);
@@ -110,6 +124,7 @@ static void curve(QPainter& painter, QPointF a, QPointF b, QColor color)
     painter.setPen(QPen(color, 2));
     painter.drawPath(path);
 }
+
 void Canvas::resizeEvent(QResizeEvent*)
 {
     if (viewTools)
@@ -118,6 +133,7 @@ void Canvas::resizeEvent(QResizeEvent*)
         viewTools->move(width() - viewTools->width() - 8, height() - viewTools->height() - 8);
     }
 }
+
 QList<Object> Canvas::keyboardParts() const
 {
     QList<Object> parts;
@@ -136,6 +152,7 @@ QList<Object> Canvas::keyboardParts() const
     }
     return parts;
 }
+
 bool Canvas::event(QEvent* event)
 {
     if (event->type() == QEvent::FocusOut)
@@ -180,6 +197,7 @@ bool Canvas::event(QEvent* event)
     }
     return QWidget::event(event);
 }
+
 void Canvas::paintEvent(QPaintEvent*)
 {
     QPainter p(this);
@@ -272,10 +290,12 @@ void Canvas::paintEvent(QPaintEvent*)
         }
     }
 }
+
 void Canvas::commitView(QPointF pos, double z)
 {
     setView({{"x", pos.x()}, {"y", pos.y()}, {"scale", z}});
 }
+
 void Canvas::zoom(double factor, QPointF center)
 {
     double z = qBound(.25, scale() * factor, 2.);
@@ -290,6 +310,7 @@ void Canvas::zoom(double factor, QPointF center)
     }
     commitView(pos, z);
 }
+
 void Canvas::fit()
 {
     QRectF bounds;
@@ -303,6 +324,7 @@ void Canvas::fit()
     double z = qBound(.25, qMin((width() - 42) / bounds.width(), (height() - 42) / bounds.height()), 1.25);
     commitView(QPointF(width() / 2., height() / 2.) - bounds.center() * z, z);
 }
+
 void Canvas::mousePressEvent(QMouseEvent* e)
 {
     if (e->button() != Qt::LeftButton && e->button() != Qt::MiddleButton)
@@ -359,6 +381,7 @@ void Canvas::mousePressEvent(QMouseEvent* e)
     panScale = scale();
     gesture = Pan;
 }
+
 void Canvas::mouseMoveEvent(QMouseEvent* e)
 {
     last = e->position();
@@ -368,6 +391,7 @@ void Canvas::mouseMoveEvent(QMouseEvent* e)
         offset = origin + last - start;
     update();
 }
+
 void Canvas::mouseReleaseEvent(QMouseEvent* e)
 {
     if (gesture == Idle || (gesture == Wire && e->button() != Qt::LeftButton))
@@ -404,11 +428,13 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e)
     }
     update();
 }
+
 void Canvas::wheelEvent(QWheelEvent* e)
 {
     zoom(e->angleDelta().y() > 0 ? 1.12 : 1 / 1.12, e->position());
     e->accept();
 }
+
 void Canvas::keyPressEvent(QKeyEvent* e)
 {
     QPointF delta;
@@ -447,6 +473,7 @@ void Canvas::keyPressEvent(QKeyEvent* e)
     auto retained = workspace["viewport"].toObject();
     commitView(point(retained) + delta, retained["scale"].toDouble());
 }
+
 void Canvas::contextMenuEvent(QContextMenuEvent* e)
 {
     auto local = e->reason() == QContextMenuEvent::Keyboard ? rect().center() : e->pos();

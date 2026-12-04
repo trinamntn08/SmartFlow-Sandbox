@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <thread>
 using namespace smartflow;
+
 static void checkAt(bool b, int line)
 {
     if (!b)
@@ -15,7 +16,9 @@ static void checkAt(bool b, int line)
         throw std::runtime_error("Core invariant failed");
     }
 }
+
 #define check(...) checkAt((__VA_ARGS__), __LINE__)
+
 template <typename F> static bool throws(F action)
 {
     try
@@ -28,6 +31,7 @@ template <typename F> static bool throws(F action)
     }
     return false;
 }
+
 static void projects()
 {
     // Version-1 workspaces and graphs open as one-graph projects and come back unchanged.
@@ -110,10 +114,12 @@ static void projects()
     broken["projectVersion"] = 2;
     check(throws([&] { readProject(broken); }));
 }
+
 static Object status(const Object& run, QString node)
 {
     return run["nodes"].toObject()[node].toObject();
 }
+
 static void scheduling()
 {
     using namespace std::chrono;
@@ -480,6 +486,7 @@ static void scheduling()
         check(status(cancelled, id)["status"] == "cancelled");
     check(began == 2 && !status(cancelled, "r").contains("startedMs")); // "r" was ready and never started
 }
+
 static void components()
 {
     Registry r;
@@ -856,6 +863,7 @@ static void components()
     check(activeGraph(withoutGraph(withActiveGraph(two, "g"), "second")) == "g" &&
           activeGraph(withoutGraph(two, "g")) == "second");
 }
+
 int main()
 {
     Registry r;

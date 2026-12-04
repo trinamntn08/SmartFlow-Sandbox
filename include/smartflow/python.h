@@ -1,5 +1,6 @@
 #pragma once
 #include "flow.h"
+
 namespace smartflow
 {
 // Entry paths come from the trusted host registry, never from a graph document.

@@ -4,24 +4,29 @@
 #include <QDir>
 #include <QFileInfo>
 using namespace smartflow;
+
 namespace demo
 {
 QString prefix()
 {
     return QDir::cleanPath(QCoreApplication::applicationDirPath() + "/..");
 }
+
 QString python()
 {
     return prefix() + "/libexec/python/python.exe";
 }
+
 QString worker()
 {
     return prefix() + "/python/smartflow/worker.py";
 }
+
 static Object number(QString label, double value)
 {
     return {{"label", label}, {"default", value}};
 }
+
 static Object descriptor(QString id, QString title, Object inputs)
 {
     auto d = ref(id);
@@ -30,6 +35,7 @@ static Object descriptor(QString id, QString title, Object inputs)
     d["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
     return d;
 }
+
 static Object algorithm(QString id, QString title, Object fields)
 {
     auto d = ref(id);
@@ -39,6 +45,7 @@ static Object algorithm(QString id, QString title, Object fields)
     d["execution"] = Object{{"reentrant", true}};
     return d;
 }
+
 Registry registry()
 {
     Registry r;
@@ -53,6 +60,7 @@ Registry registry()
              { return c.inputs.value("number").toDouble() * c.params.value("factor").toDouble(); }}}});
     return r;
 }
+
 void addPython(Registry& r, const Object& descriptor, const Array& algorithms, QString interpreter)
 {
     Step step{descriptor, {}};

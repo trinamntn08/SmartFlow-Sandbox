@@ -7,6 +7,7 @@
 #include <QMessageBox>
 #include <QStandardPaths>
 using namespace smartflow;
+
 int main(int argc, char** argv)
 {
     QApplication app(argc, argv);

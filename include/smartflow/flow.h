@@ -11,6 +11,7 @@ namespace smartflow
 {
 using Object = QJsonObject;
 using Array = QJsonArray;
+
 struct Invocation
 {
     Object inputs, params, context;
@@ -21,6 +22,7 @@ struct Invocation
     std::function<void(double)> progress = [](double) {}; // completed fraction, 0..1
     int threads = 1;                                      // threads this invocation may use itself
 };
+
 using Operation = std::function<QJsonValue(const Invocation&)>;
 using Observer = std::function<void(const Object&)>;
 
@@ -37,17 +39,20 @@ struct Implementation
     Operation invoke;
     Operation preview = {};
 };
+
 struct Step
 {
     Object descriptor;
     QList<Implementation> algorithms;
 };
+
 class Registry
 {
   public:
     void add(Step step);
     const Step* step(Object ref) const;
     const Implementation* algorithm(const Step*, Object ref) const;
+
     QList<Step> steps() const
     {
         return entries.values();
@@ -56,6 +61,7 @@ class Registry
   private:
     QMap<QString, Step> entries;
 };
+
 Object ref(QString id, int version = 1);
 Object endpoint(QString node, QString port);
 Object defaults(const Object& algorithm);
@@ -115,6 +121,7 @@ Object withViewValue(Object project, QString key, QJsonValue value, QString grap
 QString wireIssue(const Object& graph, const Registry&, Object from, Object to);
 QStringList validate(const Object& graph, const Registry&);
 using Cache = QMap<QByteArray, QJsonValue>;
+
 struct ExecutionOptions
 {
     enum Mode
@@ -122,8 +129,10 @@ struct ExecutionOptions
         Sequential,
         Parallel
     } mode = Sequential;
+
     int maxThreads = 1; // 1..64, shared by every step running at once in Parallel mode
 };
+
 // The run has id, graph, phase, nodes {id:{status,readyMs,startedMs,finishedMs,fraction,reason,preview}},
 // outputs {id:value of the primary output}, values {id:{port:value}}, completed, total, elapsedMs,
 // scopes and diagnostics. An instance runs as its steps: each has its own entry under its step ID (see

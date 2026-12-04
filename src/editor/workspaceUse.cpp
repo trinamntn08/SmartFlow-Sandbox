@@ -104,6 +104,7 @@ void Editor::State::buildUse(QHBoxLayout* middle)
                              setUse("output", useOutput->itemData(index).toString());
                      });
 }
+
 // Fills a combo with labelled IDs when they changed and selects the wanted one, or the first.
 static void choose(QComboBox* box, const QStringList& labels, const QStringList& ids, const QString& wanted)
 {
@@ -122,6 +123,7 @@ static void choose(QComboBox* box, const QStringList& labels, const QStringList&
     }
     box->setCurrentIndex(ids.isEmpty() ? -1 : qMax(0, int(ids.indexOf(wanted))));
 }
+
 void Editor::State::refreshUse(const QStringList& issues)
 {
     const bool on = ui->useMode();

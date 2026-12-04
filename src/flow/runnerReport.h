@@ -22,16 +22,19 @@ class ComponentReports
     {
         QString id, name;
     };
+
     struct ExposedOutput
     {
         QString id, step, port;
     };
+
     struct Group
     {
         QString id;
         QList<StepEntry> steps;
         QList<ExposedOutput> outputs;
     };
+
     const Object& steps;
     const Registry& registry;
     QList<Group> groups;

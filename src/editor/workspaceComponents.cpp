@@ -37,6 +37,7 @@ void Editor::State::buildComponents()
     exportMenu = menu->addMenu("Export component…");
     exportMenu->setObjectName("componentExport");
 }
+
 void Editor::State::refreshComponents()
 {
     const auto selected = findNode(ui->graph(), doc.value("selection").toString());
@@ -109,6 +110,7 @@ void Editor::State::importComponent()
         refuse(QString::fromUtf8(e.what()));
     }
 }
+
 void Editor::State::exportComponent(Object component)
 {
     auto path = QFileDialog::getSaveFileName(ui, "Export component",
@@ -124,6 +126,7 @@ void Editor::State::exportComponent(Object component)
         showIssue(QString::fromUtf8(e.what()));
     }
 }
+
 // Chooses the steps a new component replaces and what it exposes. The dialog stays open, with the
 // reason shown in it, while the choice is refused.
 void Editor::State::openComponentDialog()

@@ -57,6 +57,7 @@ QString Editor::State::libraryPath() const
 {
     return options.autosaveFile.isEmpty() ? QString{} : options.autosaveFile + ".workflows.json";
 }
+
 void Editor::State::store()
 {
     if (constructing || options.autosaveFile.isEmpty())
@@ -98,6 +99,7 @@ void Editor::State::store()
         showIssue(QString::fromUtf8(e.what()));
     }
 }
+
 void Editor::State::remember(QString name, Object graph)
 {
     if (name.trimmed().isEmpty())
@@ -115,6 +117,7 @@ void Editor::State::remember(QString name, Object graph)
     obj[name] = graph;
     writeFile(libraryPath(), obj);
 }
+
 // Open accepts a project, workspace or graph. Import accepts a graph and names it in the workflow library.
 void Editor::State::open(bool any)
 {
@@ -156,6 +159,7 @@ void Editor::State::open(bool any)
         showIssue(QString::fromUtf8(e.what()));
     }
 }
+
 void Editor::State::save(bool workspace)
 {
     auto g = ui->graph();
@@ -187,6 +191,7 @@ void Editor::State::save(bool workspace)
         showIssue(QString::fromUtf8(e.what()));
     }
 }
+
 void Editor::State::saveProject()
 {
     auto path =
