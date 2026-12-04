@@ -7,24 +7,32 @@
 #include <stdexcept>
 #include <thread>
 using namespace smartflow;
-static void checkAt(bool b, int line) {
-    if (!b) {
+static void checkAt(bool b, int line)
+{
+    if (!b)
+    {
         std::fprintf(stderr, "Core invariant failed at line %d\n", line);
         throw std::runtime_error("Core invariant failed");
     }
 }
 #define check(...) checkAt((__VA_ARGS__), __LINE__)
-template <typename F> static bool throws(F action) {
-    try {
+template <typename F> static bool throws(F action)
+{
+    try
+    {
         action();
-    } catch (const std::exception&) {
+    }
+    catch (const std::exception&)
+    {
         return true;
     }
     return false;
 }
-static void projects() {
+static void projects()
+{
     // Version-1 workspaces and graphs open as one-graph projects and come back unchanged.
-    for (auto name : {"reference-default.json", "reference-edited.json"}) {
+    for (auto name : {"reference-default.json", "reference-edited.json"})
+    {
         auto w = readFile(QString(FIXTURES) + "/" + name);
         auto p = readProject(w);
         check(projectIssue(p).isEmpty() && graphIds(p).size() == 1);
@@ -41,26 +49,25 @@ static void projects() {
     noted["future"] = "kept";
     auto first = graph("first", {noted, node("b")}), second = graph("second", {node("c")});
     first["future"] = "kept";
-    Object project{{"projectVersion", 1},
-                   {"id", "pair"},
-                   {"graphs", Array{first, second}},
-                   {"components", Array{Object{{"id", "kept"}}}},
-                   {"future", "kept"},
-                   {"workspace",
-                    Object{{"active", "second"},
-                           {"future", 1},
-                           {"graphs",
-                            Object{{"first",
-                                    Object{{"positions", Object{{"a", Object{{"x", 90000}, {"y", 5}}}}},
-                                           {"selection", "b"},
-                                           {"viewers", Object{{"table", 3}}}}}}}}}};
+    Object project{
+        {"projectVersion", 1},
+        {"id", "pair"},
+        {"graphs", Array{first, second}},
+        {"components", Array{Object{{"id", "kept"}}}},
+        {"future", "kept"},
+        {"workspace",
+         Object{{"active", "second"},
+                {"future", 1},
+                {"graphs", Object{{"first", Object{{"positions", Object{{"a", Object{{"x", 90000}, {"y", 5}}}}},
+                                                   {"selection", "b"},
+                                                   {"viewers", Object{{"table", 3}}}}}}}}}};
     auto p = readProject(project);
     check(activeGraph(p) == "second" && graphIds(p) == QStringList({"first", "second"}));
     check(p["future"] == "kept" && p["components"] == project["components"]);
     check(p["workspace"].toObject()["future"] == 1);
     auto view = workspaceOf(p, "first");
     check(view["graph"] == first && view["selection"] == "b");
-    check(p["graphs"].toArray().first() == first); // unknown graph and node keys included
+    check(p["graphs"].toArray().first() == first);                     // unknown graph and node keys included
     check(view["positions"].toObject()["a"].toObject()["x"] == 10000); // imported coordinates are bounded
     check(workspaceOf(p)["graph"] == second && throws([&] { workspaceOf(p, "missing"); }));
     check(workspaceOf(p)["selection"] == "c"); // no stored view: selected like a bare graph
@@ -87,8 +94,7 @@ static void projects() {
     check(!views.contains("first") && views["fourth"].toObject()["viewers"] == Object{{"table", 3}});
     auto back = withWorkspace(away, view);
     check(workspaceOf(back) == view);
-    check(back["workspace"].toObject()["graphs"].toObject()["first"].toObject()["viewers"] ==
-          Object{{"table", 3}});
+    check(back["workspace"].toObject()["graphs"].toObject()["first"].toObject()["viewers"] == Object{{"table", 3}});
     edited["graph"] = graph("first", {node("e")});
     check(throws([&] { withWorkspace(p, readWorkspace(edited, false)); }));
     // Structural errors are refused before anything is read.
@@ -104,8 +110,12 @@ static void projects() {
     broken["projectVersion"] = 2;
     check(throws([&] { readProject(broken); }));
 }
-static Object status(const Object& run, QString node) { return run["nodes"].toObject()[node].toObject(); }
-static void scheduling() {
+static Object status(const Object& run, QString node)
+{
+    return run["nodes"].toObject()[node].toObject();
+}
+static void scheduling()
+{
     using namespace std::chrono;
     const ExecutionOptions parallel4{ExecutionOptions::Parallel, 4};
     std::atomic_bool stop{false};
@@ -113,9 +123,11 @@ static void scheduling() {
     std::mutex mutex;
     QStringList order;
     // A step that stays busy until the wanted number of steps overlap, or a short time has passed.
-    auto busy = [&](const Invocation& c) {
+    auto busy = [&](const Invocation& c)
+    {
         int now = ++active, seen = peak.load();
-        while (now > seen && !peak.compare_exchange_weak(seen, now)) {
+        while (now > seen && !peak.compare_exchange_weak(seen, now))
+        {
         }
         threads = c.threads;
         auto until = steady_clock::now() + milliseconds(wanted > 1 ? 3000 : 30);
@@ -126,7 +138,8 @@ static void scheduling() {
         --active;
         return 1;
     };
-    auto policy = [](QString id, Object execution) {
+    auto policy = [](QString id, Object execution)
+    {
         auto a = ref(id);
         if (!execution.isEmpty())
             a["execution"] = execution;
@@ -141,7 +154,8 @@ static void scheduling() {
             {policy("wide", {{"reentrant", true}, {"threadLimit", 3}}), busy},
             {policy("locked", {{"reentrant", true}, {"exclusive", Array{"device"}}}), busy},
             {policy("bound", {{"reentrant", true}, {"exclusive", Array{"device", "other"}}}), busy}}});
-    auto independent = [](QStringList algorithms) {
+    auto independent = [](QStringList algorithms)
+    {
         Array nodes;
         int i = 0;
         for (auto id : {"a", "b", "c", "d"})
@@ -151,7 +165,8 @@ static void scheduling() {
                                 {"params", Object{}}});
         return Object{{"schemaVersion", 1}, {"id", "wide"}, {"nodes", nodes}, {"edges", Array{}}};
     };
-    auto peakOf = [&](QString algorithms, ExecutionOptions options, int expectOverlap) {
+    auto peakOf = [&](QString algorithms, ExecutionOptions options, int expectOverlap)
+    {
         active = 0, peak = 0, wanted = expectOverlap;
         auto run = execute(independent(algorithms.split(' ')), r, {}, stop, {}, nullptr, options);
         check(run["phase"] == "complete" && run["completed"] == 4 && run["total"] == 4);
@@ -165,8 +180,8 @@ static void scheduling() {
     check(peakOf("wide", parallel4, 1) == 1 && threads == 3);                       // 3 + 3 exceeds 4
     check(peakOf("wide", {ExecutionOptions::Parallel, 2}, 1) == 1 && threads == 2); // bounded by the budget
     check(peakOf("wide", {ExecutionOptions::Parallel, 64}, 4) == 4 && threads == 3);
-    check(peakOf("locked bound", parallel4, 1) == 1);  // two algorithms, one resource
-    check(peakOf("guarded free", parallel4, 3) == 3);  // one guarded step beside both free ones
+    check(peakOf("locked bound", parallel4, 1) == 1); // two algorithms, one resource
+    check(peakOf("guarded free", parallel4, 3) == 3); // one guarded step beside both free ones
 
     // One failure skips its consumers; the other branch still finishes.
     auto flaky = ref("flaky");
@@ -175,16 +190,21 @@ static void scheduling() {
     next["inputs"] = Object{{"x", "number"}};
     next["output"] = Object{{"port", "n"}, {"schema", "number"}};
     auto reentrant = policy("free", {{"reentrant", true}});
-    r.add({flaky, {{reentrant, [&](const Invocation& c) -> QJsonValue {
-                        if (c.params["fail"].toBool())
-                            throw std::runtime_error("boom");
-                        return c.params["value"].toInt(1);
-                    }}}});
-    r.add({next, {{reentrant, [&](const Invocation& c) {
-                       std::lock_guard<std::mutex> lock(mutex);
-                       order << QString::number(c.inputs["x"].toInt());
-                       return c.inputs["x"].toInt() + 1;
-                   }}}});
+    r.add({flaky,
+           {{reentrant,
+             [&](const Invocation& c) -> QJsonValue
+             {
+                 if (c.params["fail"].toBool())
+                     throw std::runtime_error("boom");
+                 return c.params["value"].toInt(1);
+             }}}});
+    r.add({next,
+           {{reentrant, [&](const Invocation& c)
+             {
+                 std::lock_guard<std::mutex> lock(mutex);
+                 order << QString::number(c.inputs["x"].toInt());
+                 return c.inputs["x"].toInt() + 1;
+             }}}});
     auto node = [](QString id, QString contract, Object params = {}) {
         return Object{{"id", id}, {"contract", ref(contract)}, {"algorithm", ref("free")}, {"params", params}};
     };
@@ -197,7 +217,8 @@ static void scheduling() {
                                     node("e", "next"), node("d", "flaky", {{"value", 5}})}},
                     {"edges", Array{wire("a", "b"), wire("b", "c"), wire("d", "e")}}};
     check(validate(branches, r).isEmpty());
-    for (auto options : {ExecutionOptions{}, parallel4}) {
+    for (auto options : {ExecutionOptions{}, parallel4})
+    {
         auto run = execute(branches, r, {}, stop, {}, nullptr, options);
         check(run["phase"] == "failed" && run["completed"] == 2 && run["total"] == 5);
         check(status(run, "a")["status"] == "failed" && status(run, "a")["reason"] == "boom");
@@ -213,23 +234,26 @@ static void scheduling() {
     auto strange = branches;
     strange["nodes"] = Array{node("a", "odd"), node("b", "next"), node("d", "flaky", {{"value", 5}})};
     strange["edges"] = Array{wire("a", "b")};
-    for (auto options : {ExecutionOptions{}, parallel4}) {
+    for (auto options : {ExecutionOptions{}, parallel4})
+    {
         auto run = execute(strange, r, {}, stop, {}, nullptr, options);
         check(run["phase"] == "failed" && !status(run, "a")["reason"].toString().isEmpty());
         check(status(run, "b")["status"] == "skipped" && run["outputs"] == Object{{"d", 5}});
     }
     // Sequential runs take the first ready step in file order, as before.
     auto chain = branches;
-    chain["nodes"] = Array{node("c", "next"), node("a", "flaky", {{"value", 10}}), node("b", "next"),
-                           node("e", "next"), node("d", "flaky", {{"value", 20}})};
+    chain["nodes"] = Array{node("c", "next"), node("a", "flaky", {{"value", 10}}), node("b", "next"), node("e", "next"),
+                           node("d", "flaky", {{"value", 20}})};
     chain["edges"] = Array{wire("a", "c"), wire("d", "b"), wire("b", "e")};
     order.clear();
     Array sequence;
-    execute(chain, r, {}, stop, [&](Object snap) {
-        for (auto id : snap["nodes"].toObject().keys())
-            if (status(snap, id)["status"] == "running" && !sequence.contains(id))
-                sequence.append(id);
-    });
+    execute(chain, r, {}, stop,
+            [&](Object snap)
+            {
+                for (auto id : snap["nodes"].toObject().keys())
+                    if (status(snap, id)["status"] == "running" && !sequence.contains(id))
+                        sequence.append(id);
+            });
     check(sequence == Array{"a", "c", "d", "b", "e"} && order == QStringList({"10", "20", "21"}));
 
     // Several outputs: each port is wired by name, and the whole return value is cached.
@@ -237,14 +261,17 @@ static void scheduling() {
     auto split = ref("split");
     split["inputs"] = Object{{"x", "number"}};
     split["outputs"] = Object{{"low", "number"}, {"high", "number"}, {"name", "text"}};
-    r.add({split, {{reentrant, [&](const Invocation& c) -> QJsonValue {
-                        ++splits;
-                        int x = c.inputs["x"].toInt();
-                        Object ports{{"low", x - 1}, {"high", x + 1}};
-                        if (!c.params["partial"].toBool())
-                            ports["name"] = "split";
-                        return ports;
-                    }}}});
+    r.add({split,
+           {{reentrant,
+             [&](const Invocation& c) -> QJsonValue
+             {
+                 ++splits;
+                 int x = c.inputs["x"].toInt();
+                 Object ports{{"low", x - 1}, {"high", x + 1}};
+                 if (!c.params["partial"].toBool())
+                     ports["name"] = "split";
+                 return ports;
+             }}}});
     check(outputsOf(split).keys() == QStringList({"high", "low", "name"}) &&
           outputsOf(work) == Object{{"n", "number"}});
     Object fan{{"schemaVersion", 1},
@@ -256,7 +283,8 @@ static void scheduling() {
     check(!wireIssue(fan, r, endpoint("s", "name"), endpoint("lo", "x")).isEmpty()); // text into number
     check(!wireIssue(fan, r, endpoint("s", "n"), endpoint("lo", "x")).isEmpty());    // no such port
     Cache cache;
-    for (auto options : {ExecutionOptions{}, parallel4}) {
+    for (auto options : {ExecutionOptions{}, parallel4})
+    {
         auto run = execute(fan, r, {}, stop, {}, &cache, options);
         check(run["phase"] == "complete" && splits == 1);
         check(run["values"].toObject()["s"] == Object{{"low", 9}, {"high", 11}, {"name", "split"}});
@@ -304,30 +332,34 @@ static void scheduling() {
     // Progress moves forward only and ends at 1; a step waiting for a thread is ready.
     auto paced = ref("paced");
     paced["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    r.add({paced, {{reentrant, [&](const Invocation& c) {
-                        for (double f : {.2, .1, .6, 2.})
-                            c.progress(f);
-                        std::this_thread::sleep_for(milliseconds(30));
-                        return 1;
-                    }}}});
+    r.add({paced,
+           {{reentrant, [&](const Invocation& c)
+             {
+                 for (double f : {.2, .1, .6, 2.})
+                     c.progress(f);
+                 std::this_thread::sleep_for(milliseconds(30));
+                 return 1;
+             }}}});
     Object two{{"schemaVersion", 1},
                {"id", "two"},
                {"nodes", Array{node("p", "paced"), node("q", "paced")}},
                {"edges", Array{}}};
-    for (auto options : {ExecutionOptions{}, ExecutionOptions{ExecutionOptions::Parallel, 1}}) {
+    for (auto options : {ExecutionOptions{}, ExecutionOptions{ExecutionOptions::Parallel, 1}})
+    {
         QList<double> fractions;
         bool queued = false;
         auto run = execute(
             two, r, {}, stop,
-            [&](Object snap) {
+            [&](Object snap)
+            {
                 auto p = status(snap, "p");
                 if (p.contains("fraction"))
                     fractions << p["fraction"].toDouble();
                 queued |= p["status"] == "running" && status(snap, "q")["status"] == "ready";
             },
             nullptr, options);
-        check(std::is_sorted(fractions.begin(), fractions.end()) && fractions.contains(1.) &&
-              !fractions.contains(.1) && queued);
+        check(std::is_sorted(fractions.begin(), fractions.end()) && fractions.contains(1.) && !fractions.contains(.1) &&
+              queued);
         if (!options.mode) // every sequential progress call is delivered as it happens
             check(fractions.contains(.2) && fractions.contains(.6));
         check(status(run, "p")["fraction"] == 1 && status(run, "q")["fraction"] == 1);
@@ -336,21 +368,27 @@ static void scheduling() {
     // Progress and values published from an operation's own thread are safe in both modes.
     auto remote = ref("remote");
     remote["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    r.add({remote, {{reentrant, [](const Invocation& c) {
-                         std::thread helper([&] {
-                             c.publish(5);
-                             c.progress(.5);
-                         });
-                         helper.join();
-                         return 6;
-                     }}}});
+    r.add({remote,
+           {{reentrant, [](const Invocation& c)
+             {
+                 std::thread helper(
+                     [&]
+                     {
+                         c.publish(5);
+                         c.progress(.5);
+                     });
+                 helper.join();
+                 return 6;
+             }}}});
     Object far{{"schemaVersion", 1}, {"id", "far"}, {"nodes", Array{node("p", "remote")}}, {"edges", Array{}}};
-    for (auto options : {ExecutionOptions{}, parallel4}) {
+    for (auto options : {ExecutionOptions{}, parallel4})
+    {
         bool half = false, previewed = false;
         auto calling = std::this_thread::get_id();
         auto run = execute(
             far, r, {}, stop,
-            [&](Object snap) {
+            [&](Object snap)
+            {
                 check(std::this_thread::get_id() == calling);
                 half |= status(snap, "p")["fraction"] == .5;
                 previewed |= status(snap, "p")["preview"] == 5;
@@ -364,29 +402,34 @@ static void scheduling() {
     std::atomic_bool overlapped{false}, viewed{false};
     auto emitter = ref("emit");
     emitter["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    r.add({emitter, {{reentrant, [](const Invocation& c) {
-                       c.publish(2);
-                       std::this_thread::sleep_for(milliseconds(c.params["ms"].toInt()));
-                       return 3;
-                   }}}});
+    r.add({emitter,
+           {{reentrant, [](const Invocation& c)
+             {
+                 c.publish(2);
+                 std::this_thread::sleep_for(milliseconds(c.params["ms"].toInt()));
+                 return 3;
+             }}}});
     auto view = ref("view");
     view["inputs"] = Object{{"x", "number"}};
     view["optional"] = Array{"x"};
     view["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    auto doubled = [&](const Invocation& c) {
+    auto doubled = [&](const Invocation& c)
+    {
         if (++guardedActive > 1)
             overlapped = true;
         std::this_thread::sleep_for(milliseconds(c.inputs.contains("x") ? 0 : 60));
         --guardedActive;
         return c.inputs["x"].toInt() * 2;
     };
-    auto peek = [&](const Invocation& c) {
+    auto peek = [&](const Invocation& c)
+    {
         overlapped = overlapped || guardedActive > 0;
         viewed = true;
         return c.inputs["x"].toInt() * 2;
     };
     r.add({view, {{reentrant, doubled, peek}, {policy("guarded", {}), doubled, peek}}});
-    auto viewer = [&](QString id, QString algorithm) {
+    auto viewer = [&](QString id, QString algorithm)
+    {
         auto n = node(id, "view");
         n["algorithm"] = ref(algorithm);
         return n;
@@ -410,31 +453,35 @@ static void scheduling() {
     auto patient = ref("patient");
     patient["output"] = Object{{"port", "n"}, {"schema", "number"}};
     std::atomic_int began{0};
-    r.add({patient, {{reentrant, [&](const Invocation& c) {
-                          ++began;
-                          while (!c.cancelled())
-                              std::this_thread::sleep_for(milliseconds(1));
-                          return 1;
-                      }}}});
-    Object held{{"schemaVersion", 1},
-                {"id", "held"},
-                {"nodes", Array{node("p", "patient"), node("q", "patient"), node("r", "patient"),
-                                node("after", "next")}},
-                {"edges", Array{wire("p", "after")}}};
+    r.add({patient,
+           {{reentrant, [&](const Invocation& c)
+             {
+                 ++began;
+                 while (!c.cancelled())
+                     std::this_thread::sleep_for(milliseconds(1));
+                 return 1;
+             }}}});
+    Object held{
+        {"schemaVersion", 1},
+        {"id", "held"},
+        {"nodes", Array{node("p", "patient"), node("q", "patient"), node("r", "patient"), node("after", "next")}},
+        {"edges", Array{wire("p", "after")}}};
     std::atomic_bool halt{false};
-    auto cancelled = execute(
-        held, r, {}, halt,
-        [&](Object snap) {
-            if (status(snap, "p")["status"] == "running" && status(snap, "q")["status"] == "running")
-                halt = true;
-        },
-        nullptr, {ExecutionOptions::Parallel, 2});
+    auto cancelled =
+        execute(held, r, {}, halt,
+                [&](Object snap)
+                {
+                    if (status(snap, "p")["status"] == "running" && status(snap, "q")["status"] == "running")
+                        halt = true;
+                },
+                nullptr, {ExecutionOptions::Parallel, 2});
     check(cancelled["phase"] == "cancelled" && cancelled["outputs"].toObject().isEmpty());
     for (auto id : {"p", "q", "r", "after"})
         check(status(cancelled, id)["status"] == "cancelled");
     check(began == 2 && !status(cancelled, "r").contains("startedMs")); // "r" was ready and never started
 }
-static void components() {
+static void components()
+{
     Registry r;
     std::atomic_int sums{0};
     auto number = ref("num");
@@ -450,7 +497,9 @@ static void components() {
     sum["parameters"] = Object{{"extra", Object{{"default", 0}, {"min", 0}, {"max", 50}}}};
     sum["execution"] = Object{{"reentrant", true}};
     r.add({add,
-           {{sum, [&](const Invocation& c) -> QJsonValue {
+           {{sum,
+             [&](const Invocation& c) -> QJsonValue
+             {
                  ++sums;
                  return c.inputs["a"].toDouble() + c.inputs["b"].toDouble() + c.params["extra"].toDouble();
              }}}});
@@ -458,7 +507,9 @@ static void components() {
     pair["inputs"] = Object{{"x", "number"}};
     pair["outputs"] = Object{{"double", "number"}, {"half", "number"}};
     r.add({pair,
-           {{ref("calc"), [](const Invocation& c) -> QJsonValue {
+           {{ref("calc"),
+             [](const Invocation& c) -> QJsonValue
+             {
                  double x = c.inputs["x"].toDouble();
                  c.publish(Object{{"double", x}, {"half", x / 4}});
                  return Object{{"double", x * 2}, {"half", x / 2}};
@@ -467,10 +518,12 @@ static void components() {
     bad["inputs"] = Object{{"x", "number"}};
     bad["output"] = Object{{"port", "out"}, {"schema", "number"}};
     r.add({bad, {{ref("boom"), [](const Invocation&) -> QJsonValue { throw std::runtime_error("boom"); }}}});
-    check(throws([] {
-        Registry reserved;
-        reserved.add({ref("smartflow.component"), {}});
-    }));
+    check(throws(
+        []
+        {
+            Registry reserved;
+            reserved.add({ref("smartflow.component"), {}});
+        }));
 
     auto node = [](QString id, QString contract, QString algorithm, Object params = {}) {
         return Object{{"id", id}, {"contract", ref(contract)}, {"algorithm", ref(algorithm)}, {"params", params}};
@@ -478,11 +531,14 @@ static void components() {
     auto wire = [](QString from, QString out, QString to, QString in) {
         return Object{{"from", endpoint(from, out)}, {"to", endpoint(to, in)}};
     };
-    auto withParams = [](Object g, QString id, Object params) {
+    auto withParams = [](Object g, QString id, Object params)
+    {
         auto nodes = g["nodes"].toArray();
-        for (int i = 0; i < nodes.size(); ++i) {
+        for (int i = 0; i < nodes.size(); ++i)
+        {
             auto n = nodes[i].toObject();
-            if (n["id"] == id) {
+            if (n["id"] == id)
+            {
                 n["params"] = params;
                 nodes[i] = n;
             }
@@ -491,20 +547,21 @@ static void components() {
         return g;
     };
     auto sink = [](const Object& run) { return run["outputs"].toObject()["sink"]; };
-    const Object graph{{"schemaVersion", 1},
-                       {"id", "g"},
-                       {"nodes", Array{node("src", "num", "const", {{"value", 3}}),
-                                       node("a1", "add", "sum", {{"extra", 1}}), node("p", "pair", "calc"),
-                                       node("sink", "add", "sum")}},
-                       {"edges", Array{wire("src", "n", "a1", "a"), wire("a1", "out", "p", "x"),
-                                       wire("p", "double", "sink", "a"), wire("p", "half", "sink", "b")}}};
+    const Object graph{
+        {"schemaVersion", 1},
+        {"id", "g"},
+        {"nodes", Array{node("src", "num", "const", {{"value", 3}}), node("a1", "add", "sum", {{"extra", 1}}),
+                        node("p", "pair", "calc"), node("sink", "add", "sum")}},
+        {"edges", Array{wire("src", "n", "a1", "a"), wire("a1", "out", "p", "x"), wire("p", "double", "sink", "a"),
+                        wire("p", "half", "sink", "b")}}};
     std::atomic_bool stop{false};
     const auto plain = execute(graph, r, {}, stop);
     check(plain["phase"] == "complete" && sink(plain) == 10 && plain["scopes"].toObject().isEmpty());
 
     // The chosen steps offer their open inputs, their outputs and their parameters.
     const auto rows = componentCandidates(graph, r, {"a1", "p"});
-    auto row = [&](QString section, QString id) {
+    auto row = [&](QString section, QString id)
+    {
         for (auto v : rows[section].toArray())
             if (v.toObject()["id"] == id)
                 return v.toObject();
@@ -536,8 +593,7 @@ static void components() {
           instance["algorithm"] == ref("scale-pair"));
     const auto contract = contractOf(r, instance);
     check(contract["inputs"] == Object{{"a", "number"}, {"b", "number"}} && contract["optional"] == Array{"b"} &&
-          outputsOf(contract) == Object{{"double", "number"}, {"half", "number"}} &&
-          contract["title"] == "Scale pair");
+          outputsOf(contract) == Object{{"double", "number"}, {"half", "number"}} && contract["title"] == "Scale pair");
     const auto field = algorithmOf(r, instance)["parameters"].toObject()["extra"].toObject();
     check(field["default"] == 1 && field["max"] == 50 && field["label"] == "extra");
     check(contractOf(r, findNode(packed, "sink")) == add && algorithmOf(r, findNode(packed, "sink")) == sum);
@@ -550,27 +606,34 @@ static void components() {
     check(status(run, "tool")["fraction"] == 1 && status(run, "tool").contains("finishedMs"));
     check(run["scopes"].toObject()["tool.p"] == Object{{"instance", "tool"}, {"node", "p"}});
     check(run["total"] == 4 && run["completed"] == 4 && run["graph"] == packed);
-    check(std::any_of(seen.begin(), seen.end(), [](const Object& s) {
-        return status(s, "tool")["preview"] == Object{{"double", 4}, {"half", 1}};
-    }));
+    check(std::any_of(seen.begin(), seen.end(),
+                      [](const Object& s) {
+                          return status(s, "tool")["preview"] == Object{{"double", 4}, {"half", 1}};
+                      }));
     // Exposed aliases, including a non-primary inner port, determine the preview interface.
     auto aliased = tool;
     aliased["outputs"] = Array{Object{{"id", "result"}, {"node", "p"}, {"port", "half"}}};
     auto previewGraph = packed;
     previewGraph["nodes"] = Array{findNode(packed, "src"), instanceNode(aliased, "tool")};
     previewGraph["edges"] = Array{wire("src", "n", "tool", "a")};
-    for (auto mode : {ExecutionOptions::Sequential, ExecutionOptions::Parallel}) {
+    for (auto mode : {ExecutionOptions::Sequential, ExecutionOptions::Parallel})
+    {
         bool previewSeen = false;
-        const auto previewRun = execute(previewGraph, r, {}, stop, [&](const Object& s) {
-            previewSeen |= status(s, "tool")["preview"] == Object{{"result", 1}};
-        }, nullptr, {mode, 4});
+        const auto previewRun = execute(previewGraph, r, {}, stop,
+                                        [&](const Object& s) {
+                                            previewSeen |= status(s, "tool")["preview"] == Object{{"result", 1}};
+                                        },
+                                        nullptr, {mode, 4});
         check(previewSeen && previewRun["values"].toObject()["tool"] == Object{{"result", 2}} &&
               !status(previewRun, "tool").contains("preview"));
     }
-    check(std::any_of(seen.begin(), seen.end(), [](const Object& s) {
-        return status(s, "tool")["status"] == "running" && status(s, "tool.a1")["status"] == "complete" &&
-               !s["values"].toObject().contains("tool");
-    }));
+    check(std::any_of(seen.begin(), seen.end(),
+                      [](const Object& s)
+                      {
+                          return status(s, "tool")["status"] == "running" &&
+                                 status(s, "tool.a1")["status"] == "complete" &&
+                                 !s["values"].toObject().contains("tool");
+                      }));
 
     // A control value replaces the parameter saved in the component and is checked like one.
     const auto tuned = withParams(packed, "tool", {{"extra", 5}});
@@ -579,7 +642,8 @@ static void components() {
     check(validate(withParams(packed, "tool", {{"extra", 51}}), r).contains("tool: invalid extra."));
 
     // Validate the effective control values, just as expanding the instance would.
-    for (QJsonValue invalidDefault : {QJsonValue(100), QJsonValue("invalid")}) {
+    for (QJsonValue invalidDefault : {QJsonValue(100), QJsonValue("invalid")})
+    {
         auto overrideTool = tool;
         auto overrideBody = tool["graph"].toObject();
         auto overrideNodes = overrideBody["nodes"].toArray();
@@ -603,8 +667,8 @@ static void components() {
 
     // Unknown instance versions and mismatched embedded definitions remain loadable but cannot run.
     for (auto changed : {Object{{"contract", ref("smartflow.component", 99)}},
-                         Object{{"algorithm", ref("scale-pair", 99)}},
-                         Object{{"algorithm", ref("different")}}}) {
+                         Object{{"algorithm", ref("scale-pair", 99)}}, Object{{"algorithm", ref("different")}}})
+    {
         auto invalid = packed;
         auto badInstance = instance;
         for (auto key : changed.keys())
@@ -614,7 +678,8 @@ static void components() {
         check(!validate(invalid, r).isEmpty() && execute(invalid, r, {}, stop)["outputs"].toObject().isEmpty());
     }
     // Every exposed target must exist in the registered body's interface, including unused outputs.
-    for (QString section : {"inputs", "outputs", "controls"}) {
+    for (QString section : {"inputs", "outputs", "controls"})
+    {
         auto invalidComponent = tool;
         auto entries = invalidComponent[section].toArray();
         auto exposed = entries[0].toObject();
@@ -664,19 +729,18 @@ static void components() {
           status(retuned, "tool")["status"] == "complete" && sink(retuned) == 20);
 
     // A failure inside an instance fails it, keeps its settled outputs and skips what depends on the rest.
-    const Object fragile{
-        {"componentVersion", 1},
-        {"id", "fragile"},
-        {"version", 2},
-        {"title", "Fragile"},
-        {"graph", Object{{"schemaVersion", 1},
-                         {"id", "body"},
-                         {"nodes", Array{node("ok", "add", "sum"), node("x", "bad", "boom")}},
-                         {"edges", Array{}}}},
-        {"inputs", Array{Object{{"id", "in"}, {"node", "ok"}, {"port", "a"}},
-                         Object{{"id", "bad"}, {"node", "x"}, {"port", "x"}}}},
-        {"outputs", Array{Object{{"id", "sum"}, {"node", "ok"}, {"port", "out"}},
-                          Object{{"id", "out"}, {"node", "x"}, {"port", "out"}}}}};
+    const Object fragile{{"componentVersion", 1},
+                         {"id", "fragile"},
+                         {"version", 2},
+                         {"title", "Fragile"},
+                         {"graph", Object{{"schemaVersion", 1},
+                                          {"id", "body"},
+                                          {"nodes", Array{node("ok", "add", "sum"), node("x", "bad", "boom")}},
+                                          {"edges", Array{}}}},
+                         {"inputs", Array{Object{{"id", "in"}, {"node", "ok"}, {"port", "a"}},
+                                          Object{{"id", "bad"}, {"node", "x"}, {"port", "x"}}}},
+                         {"outputs", Array{Object{{"id", "sum"}, {"node", "ok"}, {"port", "out"}},
+                                           Object{{"id", "out"}, {"node", "x"}, {"port", "out"}}}}};
     check(componentIssue(fragile).isEmpty());
     const Object broken{{"schemaVersion", 1},
                         {"id", "broken"},
@@ -684,12 +748,12 @@ static void components() {
                                         node("after", "add", "sum"), node("side", "add", "sum")}},
                         {"edges", Array{wire("src", "n", "f", "in"), wire("src", "n", "f", "bad"),
                                         wire("f", "out", "after", "a"), wire("f", "sum", "side", "a")}}};
-    for (auto mode : {ExecutionOptions::Sequential, ExecutionOptions::Parallel}) {
+    for (auto mode : {ExecutionOptions::Sequential, ExecutionOptions::Parallel})
+    {
         const auto failed = execute(broken, r, {}, stop, {}, nullptr, {mode, 4});
         check(failed["phase"] == "failed" && status(failed, "f")["status"] == "failed" &&
               status(failed, "f")["reason"] == "x: boom" && status(failed, "after")["status"] == "skipped");
-        check(failed["diagnostics"].toArray().contains("f / x: boom") &&
-              failed["outputs"].toObject()["side"] == 3 &&
+        check(failed["diagnostics"].toArray().contains("f / x: boom") && failed["outputs"].toObject()["side"] == 3 &&
               failed["values"].toObject()["f"] == Object{{"sum", 3}});
     }
 
@@ -707,8 +771,8 @@ static void components() {
     holder["nodes"] = held;
     check(validate(holder, r).value(0).startsWith("tool: ") && execute(holder, r, {}, stop)["phase"] == "failed");
     auto doubled = tool;
-    doubled["inputs"] = Array{Object{{"id", "a"}, {"node", "a1"}, {"port", "a"}},
-                              Object{{"id", "a"}, {"node", "a1"}, {"port", "b"}}};
+    doubled["inputs"] =
+        Array{Object{{"id", "a"}, {"node", "a1"}, {"port", "a"}}, Object{{"id", "a"}, {"node", "a1"}, {"port", "b"}}};
     check(componentIssue(doubled) == "Duplicate component input a.");
     doubled["inputs"] = Array{Object{{"id", "x"}, {"node", "p"}, {"port", "x"}}};
     check(componentIssue(doubled).contains("already connected inside"));
@@ -723,7 +787,10 @@ static void components() {
     partial["outputs"] = Array{row("outputs", "double")};
     const auto narrow = makeComponent(graph, r, {"a1", "p"}, "narrow", "Narrow", partial);
     check(throws([&] { collapsed(graph, {"a1", "p"}, narrow, "tool"); }));
-    check(throws([&] { collapsed(graph, {"a1", "p"}, tool, "sink"); }) &&
+    check(throws(
+              [&] {
+                  collapsed(graph, {"a1", "p"}, tool, "sink");
+              }) &&
           throws([&] { collapsed(graph, {}, tool, "tool"); }));
     auto crowded = packed;
     auto crowd = crowded["nodes"].toArray();
@@ -789,17 +856,20 @@ static void components() {
     check(activeGraph(withoutGraph(withActiveGraph(two, "g"), "second")) == "g" &&
           activeGraph(withoutGraph(two, "g")) == "second");
 }
-int main() {
+int main()
+{
     Registry r;
     auto descriptor = ref("count");
     descriptor["output"] = Object{{"port", "n"}, {"schema", "number"}};
     auto alg = ref("add");
     int count = 0;
-    r.add({descriptor, {{alg, [&](const Invocation& c) {
-                             ++count;
-                             c.publish(2);
-                             return 3;
-                         }}}});
+    r.add({descriptor,
+           {{alg, [&](const Invocation& c)
+             {
+                 ++count;
+                 c.publish(2);
+                 return 3;
+             }}}});
     auto node = Object{{"id", "first"}, {"contract", ref("count")}, {"algorithm", alg}, {"params", Object{}}};
     Object graph{{"schemaVersion", 1}, {"id", "test"}, {"nodes", Array{node}}, {"edges", Array{}}};
     check(validate(graph, r).isEmpty());
@@ -810,14 +880,14 @@ int main() {
     int previews = 0;
     auto run = execute(
         graph, r, {}, stop,
-        [&](Object snap) {
+        [&](Object snap)
+        {
             if (snap["nodes"].toObject()["first"].toObject().contains("preview"))
                 ++previews;
         },
         &cache);
     check(previews == 1 && run["outputs"].toObject()["first"] == 3);
-    check(execute(graph, r, {}, stop, {}, &cache)["nodes"].toObject()["first"].toObject()["status"] ==
-              "reused" &&
+    check(execute(graph, r, {}, stop, {}, &cache)["nodes"].toObject()["first"].toObject()["status"] == "reused" &&
           count == 1);
     // A provisional producer value can feed a lightweight preview; the batch operation gets the terminal
     // value.
@@ -835,9 +905,10 @@ int main() {
     wired["edges"] = Array{Object{{"from", endpoint("first", "n")}, {"to", endpoint("second", "x")}}};
     check(validate(wired, r).isEmpty());
     bool sawPreview = false;
-    auto completed = execute(wired, r, {}, stop, [&](Object snap) {
-        sawPreview |= snap.value("nodes").toObject().value("second").toObject().value("preview") == 4;
-    });
+    auto completed =
+        execute(wired, r, {}, stop,
+                [&](Object snap)
+                { sawPreview |= snap.value("nodes").toObject().value("second").toObject().value("preview") == 4; });
     check(sawPreview && completed.value("outputs").toObject().value("second") == 6);
     check(!wireIssue(wired, r, endpoint("second", "out"), endpoint("second", "x")).isEmpty());
     check(!wireIssue(wired, r, endpoint("first", "wrong"), endpoint("second", "x")).isEmpty());

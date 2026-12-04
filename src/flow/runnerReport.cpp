@@ -1,10 +1,12 @@
 #include "runnerReport.h"
 #include <QHash>
 
-namespace smartflow::detail {
+namespace smartflow::detail
+{
 
 // A provisional value as {port:value}, holding the declared ports it provides.
-Object partialPorts(const Object& contract, const QJsonValue& value) {
+Object partialPorts(const Object& contract, const QJsonValue& value)
+{
     auto declared = outputsOf(contract);
     if (!contract["outputs"].isObject())
         return declared.isEmpty() ? Object{} : Object{{declared.begin().key(), value}};
@@ -16,9 +18,11 @@ Object partialPorts(const Object& contract, const QJsonValue& value) {
 }
 
 ComponentReports::ComponentReports(const Object& graph, const Object& steps, const Object& scopes,
-                                    const Registry& registry)
-    : steps(steps), registry(registry) {
-    for (auto v : graph["nodes"].toArray()) {
+                                   const Registry& registry)
+    : steps(steps), registry(registry)
+{
+    for (auto v : graph["nodes"].toArray())
+    {
         const auto n = v.toObject(), c = n["component"].toObject();
         if (scopes.isEmpty() || !isInstance(n))
             continue;
@@ -27,7 +31,8 @@ ComponentReports::ComponentReports(const Object& graph, const Object& steps, con
         for (auto i = scopes.begin(); i != scopes.end(); ++i)
             if (i.value().toObject()["instance"] == group.id)
                 stepOf[i.value().toObject()["node"].toString()] = i.key();
-        for (auto inner : c["graph"].toObject()["nodes"].toArray()) {
+        for (auto inner : c["graph"].toObject()["nodes"].toArray())
+        {
             auto name = inner.toObject()["id"].toString();
             group.steps.append(StepEntry{stepOf.value(name), name});
         }
@@ -40,14 +45,17 @@ ComponentReports::ComponentReports(const Object& graph, const Object& steps, con
 }
 
 // Project each instance's inner reports onto its exposed outputs and its aggregate status.
-ReportEntries ComponentReports::snapshot(Object& reports, const Object& outputs, Object& values) const {
+ReportEntries ComponentReports::snapshot(Object& reports, const Object& outputs, Object& values) const
+{
     ReportEntries entries{reports, outputs, values};
-    for (const auto& group : groups) {
+    for (const auto& group : groups)
+    {
         int settled = 0, reused = 0, open = 0;
         bool failed = false, running = false, cancelled = false, skipped = false, ready = false;
         double fraction = 0, readyMs = -1, startedMs = -1, finishedMs = -1;
         QStringList reasons;
-        for (const auto& step : group.steps) {
+        for (const auto& step : group.steps)
+        {
             const auto r = reports[step.id].toObject();
             auto status = r["status"].toString();
             failed |= status == "failed";
@@ -88,13 +96,15 @@ ReportEntries ComponentReports::snapshot(Object& reports, const Object& outputs,
         else if (skipped && !running && !cancelled)
             r["reason"] = "Upstream step failed.";
         Object ports, previews;
-        for (const auto& out : group.outputs) {
+        for (const auto& out : group.outputs)
+        {
             // Keep the existing run's null entries for exposed producers before they settle.
             const auto produced = values[out.step].toObject();
             if (produced.contains(out.port))
                 ports[out.id] = produced[out.port];
             const auto inner = reports[out.step].toObject();
-            if (inner.contains("preview")) {
+            if (inner.contains("preview"))
+            {
                 const auto partial = partialPorts(contractOf(registry, findNode(steps, out.step)), inner["preview"]);
                 if (partial.contains(out.port))
                     previews[out.id] = partial[out.port];
@@ -102,10 +112,12 @@ ReportEntries ComponentReports::snapshot(Object& reports, const Object& outputs,
         }
         if (!previews.isEmpty())
             r["preview"] = previews;
-        if (!group.outputs.isEmpty()) {
+        if (!group.outputs.isEmpty())
+        {
             if (ports.contains(group.outputs.first().id))
                 entries.outputs[group.id] = ports[group.outputs.first().id];
-        } else if (all)
+        }
+        else if (all)
             entries.outputs[group.id] = QJsonValue();
         if (all || !ports.isEmpty())
             entries.values[group.id] = ports;

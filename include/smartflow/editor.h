@@ -1,8 +1,10 @@
 #pragma once
 #include "flow.h"
 #include <QWidget>
-namespace smartflow {
-struct EditorOptions {
+namespace smartflow
+{
+struct EditorOptions
+{
     Registry registry;
     QMap<QString, Object> presets;
     Object initialDocument, context;
@@ -12,7 +14,8 @@ struct EditorOptions {
     ExecutionOptions execution;
     bool liveUpdates = false; // run again after each graph or context change
 };
-class Editor final : public QWidget {
+class Editor final : public QWidget
+{
     Q_OBJECT
   public:
     explicit Editor(EditorOptions options, QWidget* parent = nullptr);

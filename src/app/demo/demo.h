@@ -1,6 +1,7 @@
 #pragma once
 #include <smartflow/flow.h>
-namespace demo {
+namespace demo
+{
 QString prefix();
 QString python();
 QString worker();

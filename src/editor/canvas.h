@@ -1,8 +1,10 @@
 #pragma once
 #include <smartflow/flow.h>
 #include <QWidget>
-namespace smartflow {
-class Canvas final : public QWidget {
+namespace smartflow
+{
+class Canvas final : public QWidget
+{
   public:
     Canvas(const Registry&, const Object& workspace, QWidget* parent = nullptr);
     std::function<void(QString)> select, remove, message;
@@ -29,7 +31,13 @@ class Canvas final : public QWidget {
   private:
     const Registry& registry;
     const Object& workspace;
-    enum Gesture { Idle, Pan, Move, Wire } gesture = Idle;
+    enum Gesture
+    {
+        Idle,
+        Pan,
+        Move,
+        Wire
+    } gesture = Idle;
     QPointF start, last, origin, offset;
     double panScale = 1;
     QString moving;

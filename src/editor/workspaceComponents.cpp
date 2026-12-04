@@ -12,22 +12,24 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
-namespace smartflow {
+namespace smartflow
+{
 // Components live with the graph's other editing actions; their submenus follow the library.
-void Editor::State::buildComponents() {
+void Editor::State::buildComponents()
+{
     auto menu = componentMenu = graphs->addMenu("Components");
     menu->setObjectName("componentsMenu");
     menu->setAccessibleName("Components");
     menu->addAction("Create component…", ui, [this] { openComponentDialog(); });
     insertMenu = menu->addMenu("Insert");
     insertMenu->setObjectName("componentInsert");
-    expandAction = menu->addAction("Expand selected component", ui,
-                                   [this] { expandInstance(doc.value("selection").toString()); });
+    expandAction =
+        menu->addAction("Expand selected component", ui, [this] { expandInstance(doc.value("selection").toString()); });
     updateAction = menu->addAction("Update selected from library", ui,
                                    [this] { updateInstance(doc.value("selection").toString()); });
-    copyAction = menu->addAction("Edit a copy of selected…", ui, [this] {
-        editCopy(findNode(ui->graph(), doc.value("selection").toString()).value("component").toObject());
-    });
+    copyAction = menu->addAction(
+        "Edit a copy of selected…", ui,
+        [this] { editCopy(findNode(ui->graph(), doc.value("selection").toString()).value("component").toObject()); });
     menu->addSeparator();
     removeMenu = menu->addMenu("Remove from library");
     removeMenu->setObjectName("componentRemove");
@@ -35,7 +37,8 @@ void Editor::State::buildComponents() {
     exportMenu = menu->addMenu("Export component…");
     exportMenu->setObjectName("componentExport");
 }
-void Editor::State::refreshComponents() {
+void Editor::State::refreshComponents()
+{
     const auto selected = findNode(ui->graph(), doc.value("selection").toString());
     const Object state{{"components", project.value("components")}, {"selected", selected}};
     if (state == componentsShown)
@@ -46,39 +49,45 @@ void Editor::State::refreshComponents() {
     copyAction->setEnabled(instance);
     updateAction->setEnabled(!libraryUpdate(selected).isEmpty());
     // A submenu that is replaced may be the one whose action is running, so it is deleted later.
-    for (auto menu : {insertMenu, removeMenu, exportMenu}) {
+    for (auto menu : {insertMenu, removeMenu, exportMenu})
+    {
         for (auto old : menu->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly))
             old->deleteLater();
         menu->clear();
     }
-    auto label = [](const Object& c) {
+    auto label = [](const Object& c)
+    {
         return QString("%1 (%2 v%3)")
             .arg(c["title"].toString(), c["id"].toString())
             .arg(c["version"].toInt())
             .replace("&", "&&");
     };
     const auto entries = components();
-    auto held = exportMenu->addAction("Selected instance", ui, [this] {
-        exportComponent(
-            findNode(ui->graph(), doc.value("selection").toString()).value("component").toObject());
-    });
+    auto held = exportMenu->addAction(
+        "Selected instance", ui,
+        [this]
+        { exportComponent(findNode(ui->graph(), doc.value("selection").toString()).value("component").toObject()); });
     held->setEnabled(instance);
-    for (const auto& c : entries) {
+    for (const auto& c : entries)
+    {
         auto choice = insertMenu->addMenu(label(c));
         auto whole = choice->addAction("As one node", ui, [this, c] { insertComponent(c, true); });
         choice->addAction("As separate steps", ui, [this, c] { insertComponent(c, false); });
         choice->setDefaultAction(whole);
-        removeMenu->addAction(label(c), ui, [this, c] {
-            auto answer = QMessageBox::question(
-                ui, "Remove from library",
-                QString("Remove %1 version %2 from the library? This cannot be undone. Nodes that use it keep "
-                        "their own copy and keep working.")
-                    .arg(c["title"].toString())
-                    .arg(c["version"].toInt()),
-                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
-            if (answer == QMessageBox::Yes)
-                removeComponent(c["id"].toString(), c["version"].toInt());
-        });
+        removeMenu->addAction(
+            label(c), ui,
+            [this, c]
+            {
+                auto answer = QMessageBox::question(
+                    ui, "Remove from library",
+                    QString("Remove %1 version %2 from the library? This cannot be undone. Nodes that use it keep "
+                            "their own copy and keep working.")
+                        .arg(c["title"].toString())
+                        .arg(c["version"].toInt()),
+                    QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+                if (answer == QMessageBox::Yes)
+                    removeComponent(c["id"].toString(), c["version"].toInt());
+            });
         exportMenu->addAction(label(c), ui, [this, c] { exportComponent(c); });
     }
     if (entries.isEmpty())
@@ -86,31 +95,41 @@ void Editor::State::refreshComponents() {
             menu->addAction("No components in this project")->setEnabled(false);
 }
 
-void Editor::State::importComponent() {
+void Editor::State::importComponent()
+{
     auto path = QFileDialog::getOpenFileName(ui, "Import component", {}, "JSON (*.json)");
     if (path.isEmpty())
         return;
-    try {
+    try
+    {
         addComponent(readFile(path));
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e)
+    {
         refuse(QString::fromUtf8(e.what()));
     }
 }
-void Editor::State::exportComponent(Object component) {
-    auto path = QFileDialog::getSaveFileName(
-        ui, "Export component", component.value("id").toString() + ".component.json", "JSON (*.json)");
+void Editor::State::exportComponent(Object component)
+{
+    auto path = QFileDialog::getSaveFileName(ui, "Export component",
+                                             component.value("id").toString() + ".component.json", "JSON (*.json)");
     if (path.isEmpty())
         return;
-    try {
+    try
+    {
         writeFile(path, component);
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e)
+    {
         showIssue(QString::fromUtf8(e.what()));
     }
 }
 // Chooses the steps a new component replaces and what it exposes. The dialog stays open, with the
 // reason shown in it, while the choice is refused.
-void Editor::State::openComponentDialog() {
-    if (componentDialog) {
+void Editor::State::openComponentDialog()
+{
+    if (componentDialog)
+    {
         componentDialog->raise();
         componentDialog->activateWindow();
         return;
@@ -123,7 +142,8 @@ void Editor::State::openComponentDialog() {
     dialog->resize(660, 620);
     auto layout = new QVBoxLayout(dialog);
     layout->setSpacing(6);
-    auto labelled = [layout](QString text, QWidget* field, int stretch = 0) {
+    auto labelled = [layout](QString text, QWidget* field, int stretch = 0)
+    {
         auto label = new QLabel(text);
         label->setBuddy(field);
         layout->addWidget(label);
@@ -140,15 +160,18 @@ void Editor::State::openComponentDialog() {
     labelled("&Steps to package", steps, 1);
     const auto graph = ui->graph();
     auto selection = doc.value("selection").toString();
-    for (auto v : graph["nodes"].toArray()) {
+    for (auto v : graph["nodes"].toArray())
+    {
         const auto node = v.toObject();
         auto id = node["id"].toString(), name = contractOf(options.registry, node)["title"].toString();
         auto item = new QListWidgetItem(name.isEmpty() ? id : id + " · " + name, steps);
         item->setData(Qt::UserRole, id);
-        if (isInstance(node)) {
+        if (isInstance(node))
+        {
             item->setText(item->text() + " (a component; nesting is not supported)");
             item->setFlags(Qt::NoItemFlags);
-        } else
+        }
+        else
             item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
         item->setCheckState(id == selection && !isInstance(node) ? Qt::Checked : Qt::Unchecked);
     }
@@ -156,7 +179,8 @@ void Editor::State::openComponentDialog() {
     tabs->setObjectName("componentTabs");
     const QStringList sections{"inputs", "outputs", "controls"}, names{"Inputs", "Outputs", "Controls"};
     QList<QTableWidget*> tables;
-    for (int s = 0; s < 3; ++s) {
+    for (int s = 0; s < 3; ++s)
+    {
         auto table = new QTableWidget(0, 4);
         table->setObjectName("component" + names[s]);
         table->setAccessibleName(names[s] + " to expose");
@@ -189,20 +213,24 @@ void Editor::State::openComponentDialog() {
     auto rows = std::make_shared<Object>();
     auto edits = std::make_shared<QMap<QString, Object>>();
     auto filling = std::make_shared<bool>(false), refused = std::make_shared<bool>(false);
-    auto chosen = [steps] {
+    auto chosen = [steps]
+    {
         QStringList ids;
         for (int i = 0; i < steps->count(); ++i)
             if (steps->item(i)->checkState() == Qt::Checked)
                 ids << steps->item(i)->data(Qt::UserRole).toString();
         return ids;
     };
-    auto fill = [=] {
+    auto fill = [=]
+    {
         *filling = true;
         *rows = componentCandidates(graph, options.registry, chosen());
-        for (int s = 0; s < 3; ++s) {
+        for (int s = 0; s < 3; ++s)
+        {
             const auto offered = rows->value(sections[s]).toArray();
             tables[s]->setRowCount(int(offered.size()));
-            for (int r = 0; r < offered.size(); ++r) {
+            for (int r = 0; r < offered.size(); ++r)
+            {
                 const auto row = offered[r].toObject();
                 auto member = row[s == 2 ? "param" : "port"].toString();
                 auto key = QString("%1/%2/%3").arg(s).arg(row["node"].toString(), member);
@@ -213,13 +241,13 @@ void Editor::State::openComponentDialog() {
                 expose->setData(Qt::UserRole, key);
                 expose->setFlags(required ? Qt::NoItemFlags
                                           : Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
-                expose->setCheckState(required || edit.value("exposed").toBool(row["exposed"].toBool())
-                                          ? Qt::Checked
-                                          : Qt::Unchecked);
+                expose->setCheckState(
+                    required || edit.value("exposed").toBool(row["exposed"].toBool()) ? Qt::Checked : Qt::Unchecked);
                 if (required)
                     expose->setToolTip("Connected to a step outside the component.");
                 tables[s]->setItem(r, 0, expose);
-                for (int column : {1, 2}) {
+                for (int column : {1, 2})
+                {
                     auto fixed = new QTableWidgetItem(column == 1 ? row["node"].toString() : member);
                     fixed->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
                     tables[s]->setItem(r, column, fixed);
@@ -230,53 +258,62 @@ void Editor::State::openComponentDialog() {
         *filling = false;
     };
     for (auto table : tables)
-        QObject::connect(table, &QTableWidget::itemChanged, dialog, [=](QTableWidgetItem* item) {
-            if (*filling)
-                return;
-            issue->hide(); // the reason was about the choice before this change
-            auto key = table->item(item->row(), 0)->data(Qt::UserRole).toString();
-            auto edit = edits->value(key);
-            if (item->column() == 0)
-                edit["exposed"] = item->checkState() == Qt::Checked;
-            if (item->column() == 3)
-                edit["id"] = item->text();
-            edits->insert(key, edit);
-        });
+        QObject::connect(table, &QTableWidget::itemChanged, dialog,
+                         [=](QTableWidgetItem* item)
+                         {
+                             if (*filling)
+                                 return;
+                             issue->hide(); // the reason was about the choice before this change
+                             auto key = table->item(item->row(), 0)->data(Qt::UserRole).toString();
+                             auto edit = edits->value(key);
+                             if (item->column() == 0)
+                                 edit["exposed"] = item->checkState() == Qt::Checked;
+                             if (item->column() == 3)
+                                 edit["id"] = item->text();
+                             edits->insert(key, edit);
+                         });
     QObject::connect(steps, &QListWidget::itemChanged, dialog, fill);
     QObject::connect(steps, &QListWidget::itemChanged, issue, &QWidget::hide);
     QObject::connect(title, &QLineEdit::textEdited, issue, &QWidget::hide);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, [=] {
-        Object choice;
-        for (int s = 0; s < 3; ++s) {
-            Array list;
-            const auto offered = rows->value(sections[s]).toArray();
-            for (int r = 0; r < offered.size(); ++r) {
-                auto row = offered[r].toObject();
-                row["exposed"] = tables[s]->item(r, 0)->checkState() == Qt::Checked;
-                row["id"] = tables[s]->item(r, 3)->text().trimmed();
-                list.append(row);
-            }
-            choice[sections[s]] = list;
-        }
-        QString reason;
-        if (ui->graph() != graph)
-            reason = "The graph changed while this dialog was open. Close it and start again.";
-        else if (ui->createComponent(chosen(), title->text(), choice).isEmpty())
-            reason = refusal;
-        if (reason.isEmpty()) {
-            dialog->accept();
-            return;
-        }
-        *refused = true;
-        issue->setText(reason);
-        issue->show();
-    });
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog,
+                     [=]
+                     {
+                         Object choice;
+                         for (int s = 0; s < 3; ++s)
+                         {
+                             Array list;
+                             const auto offered = rows->value(sections[s]).toArray();
+                             for (int r = 0; r < offered.size(); ++r)
+                             {
+                                 auto row = offered[r].toObject();
+                                 row["exposed"] = tables[s]->item(r, 0)->checkState() == Qt::Checked;
+                                 row["id"] = tables[s]->item(r, 3)->text().trimmed();
+                                 list.append(row);
+                             }
+                             choice[sections[s]] = list;
+                         }
+                         QString reason;
+                         if (ui->graph() != graph)
+                             reason = "The graph changed while this dialog was open. Close it and start again.";
+                         else if (ui->createComponent(chosen(), title->text(), choice).isEmpty())
+                             reason = refusal;
+                         if (reason.isEmpty())
+                         {
+                             dialog->accept();
+                             return;
+                         }
+                         *refused = true;
+                         issue->setText(reason);
+                         issue->show();
+                     });
     QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
     // A refusal is on the banner too. Leaving without a component shows the graph's own state again.
-    QObject::connect(dialog, &QDialog::rejected, ui, [this, refused] {
-        if (*refused)
-            refresh();
-    });
+    QObject::connect(dialog, &QDialog::rejected, ui,
+                     [this, refused]
+                     {
+                         if (*refused)
+                             refresh();
+                     });
     fill();
     title->setFocus();
     dialog->open();

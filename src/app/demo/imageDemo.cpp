@@ -9,17 +9,21 @@
 #include <QPolygon>
 #include <stdexcept>
 
-namespace demo {
+namespace demo
+{
 using namespace smartflow;
 
-namespace {
+namespace
+{
 constexpr int imageLimit = 1024;
 
-bool supportedSize(const QSize& size) {
+bool supportedSize(const QSize& size)
+{
     return !size.isEmpty() && size.width() <= imageLimit && size.height() <= imageLimit;
 }
 
-QImage opaque(const QImage& image) {
+QImage opaque(const QImage& image)
+{
     if (!image.hasAlphaChannel())
         return image.convertToFormat(QImage::Format_RGB32);
     QImage result(image.size(), QImage::Format_RGB32);
@@ -30,7 +34,8 @@ QImage opaque(const QImage& image) {
     return result;
 }
 
-QImage sampleImage() {
+QImage sampleImage()
+{
     QImage image(768, 480, QImage::Format_RGB32);
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
@@ -54,26 +59,30 @@ QImage sampleImage() {
     return image;
 }
 
-struct ColorSum {
+struct ColorSum
+{
     int red = 0, green = 0, blue = 0;
 
-    void add(QRgb pixel, int weight) {
+    void add(QRgb pixel, int weight)
+    {
         red += weight * qRed(pixel);
         green += weight * qGreen(pixel);
         blue += weight * qBlue(pixel);
     }
 
-    QRgb average(int count) const {
-        return qRgb((red + count / 2) / count, (green + count / 2) / count,
-                    (blue + count / 2) / count);
+    QRgb average(int count) const
+    {
+        return qRgb((red + count / 2) / count, (green + count / 2) / count, (blue + count / 2) / count);
     }
 };
 
 // Transpose each pass so both axes use the same sliding window over contiguous input rows.
-QImage blurRows(const QImage& image, int radius, const Invocation& call, double start) {
+QImage blurRows(const QImage& image, int radius, const Invocation& call, double start)
+{
     const int width = image.width(), height = image.height();
     QImage result(height, width, QImage::Format_RGB32);
-    for (int y = 0; y < height; ++y) {
+    for (int y = 0; y < height; ++y)
+    {
         if (call.cancelled())
             return {};
         const auto* row = reinterpret_cast<const QRgb*>(image.constScanLine(y));
@@ -81,7 +90,8 @@ QImage blurRows(const QImage& image, int radius, const Invocation& call, double 
         int first = 0, end = qMin(width, radius + 1);
         for (int i = first; i < end; ++i)
             sum.add(row[i], 1);
-        for (int x = 0; x < width; ++x) {
+        for (int x = 0; x < width; ++x)
+        {
             auto* target = reinterpret_cast<QRgb*>(result.scanLine(x));
             target[y] = sum.average(end - first);
             if (x >= radius)
@@ -95,12 +105,14 @@ QImage blurRows(const QImage& image, int radius, const Invocation& call, double 
     return result;
 }
 
-QJsonValue grayscale(const Invocation& call) {
+QJsonValue grayscale(const Invocation& call)
+{
     const auto image = imageFromValue(call.inputs.value("image"));
     return imageValue(opaque(image).convertToFormat(QImage::Format_Grayscale8));
 }
 
-QJsonValue blur(const Invocation& call) {
+QJsonValue blur(const Invocation& call)
+{
     const auto image = opaque(imageFromValue(call.inputs.value("image")));
     const auto radius = qRound(call.params.value("radius").toDouble());
     auto horizontal = blurRows(image, radius, call, 0);
@@ -110,11 +122,13 @@ QJsonValue blur(const Invocation& call) {
     return result.isNull() ? QJsonValue() : QJsonValue(imageValue(result));
 }
 
-QJsonValue threshold(const Invocation& call) {
+QJsonValue threshold(const Invocation& call)
+{
     auto image = opaque(imageFromValue(call.inputs.value("image"))).convertToFormat(QImage::Format_Grayscale8);
     const int level = qRound(call.params.value("level").toDouble());
     const bool invert = call.params.value("invert").toBool();
-    for (int y = 0; y < image.height(); ++y) {
+    for (int y = 0; y < image.height(); ++y)
+    {
         if (call.cancelled())
             return {};
         auto* row = image.scanLine(y);
@@ -126,7 +140,8 @@ QJsonValue threshold(const Invocation& call) {
     return imageValue(image);
 }
 
-QJsonValue contours(const Invocation& call) {
+QJsonValue contours(const Invocation& call)
+{
     const auto mask = imageFromValue(call.inputs.value("mask")).convertToFormat(QImage::Format_Grayscale8);
     const int width = mask.width(), height = mask.height();
     auto background = call.inputs.value("background");
@@ -140,10 +155,12 @@ QJsonValue contours(const Invocation& call) {
     QPolygon border;
     int count = 0;
     auto foreground = [&](int x, int y) { return mask.constScanLine(y)[x] >= 128; };
-    for (int y = 0; y < height; ++y) {
+    for (int y = 0; y < height; ++y)
+    {
         if (call.cancelled())
             return {};
-        for (int x = 0; x < width; ++x) {
+        for (int x = 0; x < width; ++x)
+        {
             const int start = y * width + x;
             if (visited.testBit(start) || !foreground(x, y))
                 continue;
@@ -151,18 +168,20 @@ QJsonValue contours(const Invocation& call) {
             region.clear();
             region.append(start);
             const auto firstBorder = border.size();
-            for (qsizetype i = 0; i < region.size(); ++i) {
+            for (qsizetype i = 0; i < region.size(); ++i)
+            {
                 if (i % 4096 == 0 && call.cancelled())
                     return {};
                 const int px = region[i] % width, py = region[i] / width;
-                if (px == 0 || px == width - 1 || py == 0 || py == height - 1 ||
-                    !foreground(px - 1, py) || !foreground(px + 1, py) ||
-                    !foreground(px, py - 1) || !foreground(px, py + 1))
+                if (px == 0 || px == width - 1 || py == 0 || py == height - 1 || !foreground(px - 1, py) ||
+                    !foreground(px + 1, py) || !foreground(px, py - 1) || !foreground(px, py + 1))
                     border.append(QPoint(px, py));
                 for (int ny = qMax(0, py - 1); ny <= qMin(height - 1, py + 1); ++ny)
-                    for (int nx = qMax(0, px - 1); nx <= qMin(width - 1, px + 1); ++nx) {
+                    for (int nx = qMax(0, px - 1); nx <= qMin(width - 1, px + 1); ++nx)
+                    {
                         const int index = ny * width + nx;
-                        if (!visited.testBit(index) && foreground(nx, ny)) {
+                        if (!visited.testBit(index) && foreground(nx, ny))
+                        {
                             visited.setBit(index);
                             region.append(index);
                         }
@@ -185,23 +204,27 @@ QJsonValue contours(const Invocation& call) {
     return Object{{"image", imageValue(overlay)}, {"objects", count}};
 }
 
-Object numeric(QString label, int value, int min, int max) {
+Object numeric(QString label, int value, int min, int max)
+{
     return {{"label", label}, {"default", value}, {"min", min}, {"max", max}};
 }
 
 // A single-output image step returns the image object itself. Contours also reports an object count.
 void addStep(Registry& registry, QString id, QString title, Object inputs, QString method, QString methodTitle,
-             Object parameters, Operation operation, bool findsContours = false) {
+             Object parameters, Operation operation, bool findsContours = false)
+{
     auto contract = ref(id);
     // The headless host can already own this contract ID and version.
     if (registry.step(contract))
         return;
     contract["title"] = title;
     contract["inputs"] = inputs;
-    if (findsContours) {
+    if (findsContours)
+    {
         contract["outputs"] = Object{{"image", "image@1"}, {"objects", "number@1"}};
         contract["optional"] = Array{"background"};
-    } else
+    }
+    else
         contract["output"] = Object{{"port", "image"}, {"schema", "image@1"}};
     auto algorithm = ref(method);
     algorithm["title"] = methodTitle;
@@ -211,30 +234,34 @@ void addStep(Registry& registry, QString id, QString title, Object inputs, QStri
 }
 } // namespace
 
-Object imageValue(const QImage& image) {
+Object imageValue(const QImage& image)
+{
     if (!supportedSize(image.size()))
         throw std::runtime_error("Image dimensions must be from 1 to 1024 pixels per side.");
     QByteArray bytes;
     QBuffer buffer(&bytes);
     if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "PNG"))
         throw std::runtime_error("Could not encode the image as PNG.");
-    return {{"format", "png"}, {"width", image.width()}, {"height", image.height()},
+    return {{"format", "png"},
+            {"width", image.width()},
+            {"height", image.height()},
             {"data", QString::fromLatin1(bytes.toBase64())}};
 }
 
-QImage imageFromValue(const QJsonValue& value) {
+QImage imageFromValue(const QJsonValue& value)
+{
     const auto payload = value.toObject();
     const QSize size(payload.value("width").toInt(), payload.value("height").toInt());
     const auto text = payload.value("data").toString();
-    if (payload.value("format") != "png" || !supportedSize(size) || text.isEmpty() ||
-        text.size() > 6 * 1024 * 1024)
+    if (payload.value("format") != "png" || !supportedSize(size) || text.isEmpty() || text.size() > 6 * 1024 * 1024)
         throw std::runtime_error("Expected a PNG image payload of at most 1024 pixels per side.");
     auto bytes = QByteArray::fromBase64(text.toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
     QBuffer buffer(&bytes);
     buffer.open(QIODevice::ReadOnly);
     QImageReader reader(&buffer, "png");
     reader.setAutoDetectImageFormat(false);
-    if (reader.size() == size) {
+    if (reader.size() == size)
+    {
         auto image = reader.read();
         if (!image.isNull() && image.size() == size)
             return image;
@@ -242,7 +269,8 @@ QImage imageFromValue(const QJsonValue& value) {
     throw std::runtime_error("Invalid PNG data or image dimensions.");
 }
 
-QImage loadImage(const QString& path) {
+QImage loadImage(const QString& path)
+{
     if (QFileInfo(path).size() > 32 * 1024 * 1024)
         throw std::runtime_error("Choose an image file under 32 MB.");
     QImageReader reader(path);
@@ -260,9 +288,11 @@ QImage loadImage(const QString& path) {
     return opaque(image);
 }
 
-void addImageSteps(Registry& registry) {
+void addImageSteps(Registry& registry)
+{
     addStep(registry, "image.source", "Image source", {}, "sample", "Sample or loaded image", {},
-            [](const Invocation& call) -> QJsonValue {
+            [](const Invocation& call) -> QJsonValue
+            {
                 const auto input = call.context.value("image");
                 if (input.isUndefined())
                     return imageValue(sampleImage());
@@ -275,10 +305,10 @@ void addImageSteps(Registry& registry) {
             {{"radius", numeric("Radius (px)", 3, 0, 32)}}, blur);
     addStep(registry, "image.threshold", "Threshold", imageInput, "binary", "Binary mask",
             {{"level", numeric("Threshold", 145, 0, 255)},
-             {"invert", Object{{"label", "Dark foreground"}, {"default", false}}}}, threshold);
+             {"invert", Object{{"label", "Dark foreground"}, {"default", false}}}},
+            threshold);
     addStep(registry, "image.contours", "Detect contours", {{"mask", "image@1"}, {"background", "image@1"}},
             "connected", "Connected regions",
-            {{"minimum-area", numeric("Minimum area (px²)", 120, 1, imageLimit * imageLimit)}},
-            contours, true);
+            {{"minimum-area", numeric("Minimum area (px²)", 120, 1, imageLimit * imageLimit)}}, contours, true);
 }
 } // namespace demo

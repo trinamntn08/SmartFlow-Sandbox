@@ -7,10 +7,12 @@
 #include <functional>
 #include <memory>
 
-namespace smartflow {
+namespace smartflow
+{
 using Object = QJsonObject;
 using Array = QJsonArray;
-struct Invocation {
+struct Invocation
+{
     Object inputs, params, context;
     std::function<bool()> cancelled;
     // publish and progress may be called from any thread until the operation returns. In Sequential mode
@@ -29,21 +31,27 @@ using Observer = std::function<void(const Object&)>;
 // execution {reentrant:false, threadLimit:1, exclusive:[names]} policy for parallel runs: steps that
 // are not reentrant never overlap each other, and steps sharing an exclusive name never overlap. A
 // preview function runs on the calling thread under the same policy.
-struct Implementation {
+struct Implementation
+{
     Object descriptor;
     Operation invoke;
     Operation preview = {};
 };
-struct Step {
+struct Step
+{
     Object descriptor;
     QList<Implementation> algorithms;
 };
-class Registry {
+class Registry
+{
   public:
     void add(Step step);
     const Step* step(Object ref) const;
     const Implementation* algorithm(const Step*, Object ref) const;
-    QList<Step> steps() const { return entries.values(); }
+    QList<Step> steps() const
+    {
+        return entries.values();
+    }
 
   private:
     QMap<QString, Step> entries;
@@ -62,7 +70,7 @@ QString projectIssue(const Object& project);
 Object readProject(Object input, bool imported = true); // project, workspace or graph; throws like readWorkspace
 QStringList graphIds(const Object& project);
 QString activeGraph(const Object& project);
-Object withActiveGraph(Object project, QString graphId); // throws for an unknown graph
+Object withActiveGraph(Object project, QString graphId);         // throws for an unknown graph
 Object workspaceOf(const Object& project, QString graphId = {}); // throws for an unknown graph
 // Stores a workspace view in the active graph's slot. Throws when its graph ID belongs to another graph.
 Object withWorkspace(Object project, const Object& workspace);
@@ -107,17 +115,22 @@ Object withViewValue(Object project, QString key, QJsonValue value, QString grap
 QString wireIssue(const Object& graph, const Registry&, Object from, Object to);
 QStringList validate(const Object& graph, const Registry&);
 using Cache = QMap<QByteArray, QJsonValue>;
-struct ExecutionOptions {
-    enum Mode { Sequential, Parallel } mode = Sequential;
+struct ExecutionOptions
+{
+    enum Mode
+    {
+        Sequential,
+        Parallel
+    } mode = Sequential;
     int maxThreads = 1; // 1..64, shared by every step running at once in Parallel mode
 };
 // The run has id, graph, phase, nodes {id:{status,readyMs,startedMs,finishedMs,fraction,reason,preview}},
 // outputs {id:value of the primary output}, values {id:{port:value}}, completed, total, elapsedMs,
 // scopes and diagnostics. An instance runs as its steps: each has its own entry under its step ID (see
-// flattened), the instance has a summary entry, and completed and total count steps. Status is waiting, ready, running, reused, complete, failed, skipped or cancelled. A failed
-// step skips its consumers and other branches finish; the phase is failed once they have. Updates arrive on
-// the calling thread. Sequential mode invokes operations on the calling thread, Parallel mode on one
-// scheduler thread per running step.
+// flattened), the instance has a summary entry, and completed and total count steps. Status is waiting, ready, running,
+// reused, complete, failed, skipped or cancelled. A failed step skips its consumers and other branches finish; the
+// phase is failed once they have. Updates arrive on the calling thread. Sequential mode invokes operations on the
+// calling thread, Parallel mode on one scheduler thread per running step.
 Object execute(const Object& graph, const Registry&, const Object& context, const std::atomic_bool& stop,
                Observer updates = {}, Cache* cache = nullptr, ExecutionOptions options = {});
 Object readFile(const QString& path);

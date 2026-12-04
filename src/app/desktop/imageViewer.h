@@ -7,20 +7,24 @@ class QComboBox;
 class QLabel;
 class QPushButton;
 
-namespace smartflow {
+namespace smartflow
+{
 class Editor;
 }
 
-namespace demo {
+namespace demo
+{
 class ImagePreview;
 
-class ImageViewer final : public QWidget {
+class ImageViewer final : public QWidget
+{
   public:
     explicit ImageViewer(smartflow::Registry registry, QWidget* parent = nullptr);
     void attach(smartflow::Editor& editor);
 
   private:
-    struct Output {
+    struct Output
+    {
         QString node, port, label;
     };
 

@@ -18,23 +18,31 @@
 #include <exception>
 #include <utility>
 
-namespace demo {
+namespace demo
+{
 using namespace smartflow;
 
-class ImagePreview final : public QLabel {
+class ImagePreview final : public QLabel
+{
   public:
     using QLabel::QLabel;
 
-    void setImage(QImage next) {
+    void setImage(QImage next)
+    {
         image = std::move(next);
         update();
     }
 
-    QSize imageSize() const { return image.size(); }
+    QSize imageSize() const
+    {
+        return image.size();
+    }
 
   protected:
-    void paintEvent(QPaintEvent* event) override {
-        if (image.isNull()) {
+    void paintEvent(QPaintEvent* event) override
+    {
+        if (image.isNull())
+        {
             QLabel::paintEvent(event);
             return;
         }
@@ -51,11 +59,14 @@ class ImagePreview final : public QLabel {
     QImage image;
 };
 
-namespace {
+namespace
+{
 const QString runHint = "Run the pipeline to view its output";
 
-bool usesImageSource(const Object& node) {
-    auto isSource = [](const QJsonValue& value) {
+bool usesImageSource(const Object& node)
+{
+    auto isSource = [](const QJsonValue& value)
+    {
         const auto contract = value.toObject().value("contract").toObject();
         return contract.value("id") == "image.source" && contract.value("version") == 1;
     };
@@ -65,21 +76,23 @@ bool usesImageSource(const Object& node) {
     return isInstance(node) && std::any_of(body.begin(), body.end(), isSource);
 }
 
-QString valueText(const QJsonValue& value) {
+QString valueText(const QJsonValue& value)
+{
     if (value.isUndefined())
         return runHint;
     const auto json = QJsonDocument(Array{value}).toJson(QJsonDocument::Compact);
     return QString::fromUtf8(json.mid(1, json.size() - 2));
 }
 
-struct LoadedInput {
+struct LoadedInput
+{
     Object value;
     QString error;
 };
 } // namespace
 
-ImageViewer::ImageViewer(Registry registry, QWidget* parent)
-    : QWidget(parent), registry(std::move(registry)) {
+ImageViewer::ImageViewer(Registry registry, QWidget* parent) : QWidget(parent), registry(std::move(registry))
+{
     auto layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
@@ -110,11 +123,13 @@ ImageViewer::ImageViewer(Registry registry, QWidget* parent)
     input->addWidget(inputName, 1);
     page->addWidget(inputBar);
     connect(openButton, &QPushButton::clicked, this, &ImageViewer::openImage);
-    connect(sampleButton, &QPushButton::clicked, this, [this] {
-        inputContext = {};
-        fileName.clear();
-        applyInput();
-    });
+    connect(sampleButton, &QPushButton::clicked, this,
+            [this]
+            {
+                inputContext = {};
+                fileName.clear();
+                applyInput();
+            });
 
     auto choices = new QHBoxLayout;
     auto label = new QLabel("&Output", imagePage);
@@ -147,7 +162,8 @@ ImageViewer::ImageViewer(Registry registry, QWidget* parent)
     refreshInput();
 }
 
-void ImageViewer::attach(Editor& host) {
+void ImageViewer::attach(Editor& host)
+{
     editor = &host;
     connect(&host, &Editor::documentChanged, this, &ImageViewer::refreshGraph);
     connect(&host, &Editor::projectChanged, this, &ImageViewer::refreshGraph);
@@ -156,9 +172,11 @@ void ImageViewer::attach(Editor& host) {
     refreshGraph();
 }
 
-void ImageViewer::refreshGraph() {
+void ImageViewer::refreshGraph()
+{
     const auto next = editor->graph();
-    if (next != graph) {
+    if (next != graph)
+    {
         const auto previous = outputs.value(steps->currentIndex());
         const bool sameGraph = next.value("id") == graph.value("id");
         graph = next;
@@ -168,7 +186,8 @@ void ImageViewer::refreshGraph() {
         usesDemoInput = false;
         int contours = -1;
         bool primaryIsImage = false;
-        for (auto v : nodes) {
+        for (auto v : nodes)
+        {
             const auto node = v.toObject();
             const auto contract = contractOf(registry, node);
             const auto ports = outputsOf(contract);
@@ -176,7 +195,8 @@ void ImageViewer::refreshGraph() {
             usesDemoInput |= usesImageSource(node);
             if (id == finalNode && !ports.isEmpty())
                 primaryIsImage = ports.constBegin().value() == "image@1";
-            for (auto port = ports.constBegin(); port != ports.constEnd(); ++port) {
+            for (auto port = ports.constBegin(); port != ports.constEnd(); ++port)
+            {
                 if (port.value() != "image@1")
                     continue;
                 if (contract.value("id") == "image.contours" && port.key() == "image")
@@ -187,7 +207,8 @@ void ImageViewer::refreshGraph() {
         }
         const bool imageGraph = !outputs.isEmpty();
         int selected = contours >= 0 ? contours : outputs.size() - 1;
-        if (imageGraph && !primaryIsImage) {
+        if (imageGraph && !primaryIsImage)
+        {
             selected = outputs.size();
             outputs.append({finalNode, {}, "Pipeline output"});
         }
@@ -197,7 +218,8 @@ void ImageViewer::refreshGraph() {
         {
             QSignalBlocker quiet(steps);
             steps->clear();
-            for (const auto& output : outputs) {
+            for (const auto& output : outputs)
+            {
                 const auto title = labels[output.label] > 1
                                        ? output.label + " (" + output.node + "." + output.port + ")"
                                        : output.label;
@@ -216,37 +238,45 @@ void ImageViewer::refreshGraph() {
     refreshRun();
 }
 
-void ImageViewer::refreshRun() {
+void ImageViewer::refreshRun()
+{
     if (!editor)
         return;
     const auto run = editor->lastRun();
     const auto primary = run.value("outputs").toObject();
-    if (outputs.isEmpty()) {
+    if (outputs.isEmpty())
+    {
         value->setText(valueText(primary.value(finalNode)));
         return;
     }
     const auto output = outputs.value(steps->currentIndex());
-    if (output.port.isEmpty()) {
+    if (output.port.isEmpty())
+    {
         showStatus(valueText(primary.value(output.node)));
         return;
     }
     const auto values = run.value("values").toObject().value(output.node).toObject();
     const auto image = values.value(output.port);
-    if (image.isUndefined()) {
+    if (image.isUndefined())
+    {
         const auto report = run.value("nodes").toObject().value(output.node).toObject();
         const auto reason = report.value("reason").toString();
         const auto phase = run.value("phase").toString();
-        showStatus(!reason.isEmpty() ? reason
+        showStatus(!reason.isEmpty()    ? reason
                    : phase == "running" ? QString("Waiting for this step…")
-                   : phase.isEmpty() ? runHint
-                   : QString("This run produced no image for this output."));
+                   : phase.isEmpty()    ? runHint
+                                        : QString("This run produced no image for this output."));
         return;
     }
-    if (image != shownImage) {
-        try {
+    if (image != shownImage)
+    {
+        try
+        {
             preview->setImage(imageFromValue(image));
             preview->clear();
-        } catch (const std::exception& e) {
+        }
+        catch (const std::exception& e)
+        {
             showStatus(QString::fromUtf8(e.what()));
         }
         shownImage = image;
@@ -263,7 +293,8 @@ void ImageViewer::refreshRun() {
     details->show();
 }
 
-void ImageViewer::showStatus(const QString& text) {
+void ImageViewer::showStatus(const QString& text)
+{
     shownImage = QJsonValue::Undefined;
     preview->setImage({});
     preview->setText(text);
@@ -271,49 +302,60 @@ void ImageViewer::showStatus(const QString& text) {
     details->hide();
 }
 
-void ImageViewer::refreshInput() {
+void ImageViewer::refreshInput()
+{
     openButton->setEnabled(!loading);
     sampleButton->setEnabled(!loading && !inputContext.isEmpty());
     inputName->setText(loading ? QString("Loading image…") : fileName.isEmpty() ? "Sample image" : fileName);
     inputName->setToolTip(fileName);
 }
 
-void ImageViewer::applyInput() {
+void ImageViewer::applyInput()
+{
     if (editor)
         editor->setInputContext(usesDemoInput ? inputContext : Object{});
     refreshInput();
     refreshRun();
 }
 
-void ImageViewer::openImage() {
-    const auto path = QFileDialog::getOpenFileName(
-        this, "Open image", {}, "Images (*.png *.jpg *.jpeg *.bmp);;All files (*)");
+void ImageViewer::openImage()
+{
+    const auto path =
+        QFileDialog::getOpenFileName(this, "Open image", {}, "Images (*.png *.jpg *.jpeg *.bmp);;All files (*)");
     if (path.isEmpty())
         return;
     loading = true;
     refreshInput();
     auto watcher = new QFutureWatcher<LoadedInput>(this);
-    connect(watcher, &QFutureWatcher<LoadedInput>::finished, this, [this, watcher, path] {
-        const auto input = watcher->result();
-        watcher->deleteLater();
-        loading = false;
-        if (!input.error.isEmpty()) {
-            refreshInput();
-            QMessageBox error(QMessageBox::Warning, "Open image", input.error, QMessageBox::Ok, this);
-            error.setTextFormat(Qt::PlainText);
-            error.exec();
-            return;
-        }
-        fileName = QFileInfo(path).fileName();
-        inputContext = {{"image", input.value}};
-        applyInput();
-    });
-    watcher->setFuture(QtConcurrent::run([path] {
-        try {
-            return LoadedInput{imageValue(loadImage(path)), {}};
-        } catch (const std::exception& e) {
-            return LoadedInput{{}, QString::fromUtf8(e.what())};
-        }
-    }));
+    connect(watcher, &QFutureWatcher<LoadedInput>::finished, this,
+            [this, watcher, path]
+            {
+                const auto input = watcher->result();
+                watcher->deleteLater();
+                loading = false;
+                if (!input.error.isEmpty())
+                {
+                    refreshInput();
+                    QMessageBox error(QMessageBox::Warning, "Open image", input.error, QMessageBox::Ok, this);
+                    error.setTextFormat(Qt::PlainText);
+                    error.exec();
+                    return;
+                }
+                fileName = QFileInfo(path).fileName();
+                inputContext = {{"image", input.value}};
+                applyInput();
+            });
+    watcher->setFuture(QtConcurrent::run(
+        [path]
+        {
+            try
+            {
+                return LoadedInput{imageValue(loadImage(path)), {}};
+            }
+            catch (const std::exception& e)
+            {
+                return LoadedInput{{}, QString::fromUtf8(e.what())};
+            }
+        }));
 }
 } // namespace demo

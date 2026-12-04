@@ -1,8 +1,13 @@
 #include "editorDocument.h"
 
-namespace smartflow {
-static Object historyEntry(Object w) { return {{"graph", w["graph"]}, {"positions", w["positions"]}}; }
-static Object restoreEntry(Object w, Object entry) {
+namespace smartflow
+{
+static Object historyEntry(Object w)
+{
+    return {{"graph", w["graph"]}, {"positions", w["positions"]}};
+}
+static Object restoreEntry(Object w, Object entry)
+{
     w["graph"] = entry["graph"];
     w["positions"] = entry["positions"];
     auto g = entry["graph"].toObject();
@@ -11,21 +16,26 @@ static Object restoreEntry(Object w, Object entry) {
     return w;
 }
 
-void Editor::State::travel(bool back) {
+void Editor::State::travel(bool back)
+{
     auto &from = back ? past : future, &to = back ? future : past;
     if (from.isEmpty())
         return;
     auto entry = from.takeLast();
     to.append(historyEntry(doc));
-    if (!apply(restoreEntry(doc, entry))) {
+    if (!apply(restoreEntry(doc, entry)))
+    {
         to.removeLast();
         from.append(entry);
     }
 }
 
-bool Editor::State::load(Object input) {
-    try {
-        if (!input.contains("projectVersion")) {
+bool Editor::State::load(Object input)
+{
+    try
+    {
+        if (!input.contains("projectVersion"))
+        {
             auto next = readWorkspace(input);
             withWorkspace(project, next); // throws before anything changes when another graph has this ID
             if (useLive)
@@ -46,17 +56,23 @@ bool Editor::State::load(Object input) {
         parked.clear();
         present(next, view);
         return true;
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e)
+    {
         showIssue(QString::fromUtf8(e.what()));
         return false;
     }
 }
-bool Editor::State::activate(QString id) {
+bool Editor::State::activate(QString id)
+{
     Object next, view;
-    try {
+    try
+    {
         next = withActiveGraph(project, id);
         view = workspaceOf(next);
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e)
+    {
         showIssue(QString::fromUtf8(e.what()));
         return false;
     }
@@ -72,7 +88,8 @@ bool Editor::State::activate(QString id) {
     return true;
 }
 // Shows a loaded project or another active graph. This is not an undo step.
-void Editor::State::present(Object nextProject, Object view) {
+void Editor::State::present(Object nextProject, Object view)
+{
     // A replacement document can use the same graph/tool IDs. Drafts in its predecessor's controls
     // must not survive the transition or commit when those controls lose focus.
     if (useLive)
@@ -84,7 +101,8 @@ void Editor::State::present(Object nextProject, Object view) {
     doc = view;
     inspectorGraph = {};
     refresh();
-    if (changed) {
+    if (changed)
+    {
         store();
         emit ui->projectChanged(project);
     }
@@ -95,16 +113,21 @@ void Editor::State::present(Object nextProject, Object view) {
     announceUse();
 }
 
-bool Editor::State::apply(Object next, bool history, Object base) {
+bool Editor::State::apply(Object next, bool history, Object base)
+{
     if (next == doc && base.isEmpty())
         return true;
     Object composed;
-    try {
+    try
+    {
         composed = withWorkspace(base.isEmpty() ? project : base, next);
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e)
+    {
         return refuse(QString::fromUtf8(e.what()));
     }
-    if (history) {
+    if (history)
+    {
         past.append(historyEntry(doc));
         if (past.size() > 100)
             past.removeFirst();
@@ -124,24 +147,28 @@ bool Editor::State::apply(Object next, bool history, Object base) {
     announceUse();
     return true;
 }
-void Editor::State::select(QString id) {
+void Editor::State::select(QString id)
+{
     auto next = doc;
     next["selection"] = id;
     apply(next);
 }
-void Editor::State::setView(Object view) {
+void Editor::State::setView(Object view)
+{
     auto next = doc;
     next["viewport"] = view;
     apply(next);
 }
-bool Editor::State::editGraph(Object graph, Object positions, QString selection) {
+bool Editor::State::editGraph(Object graph, Object positions, QString selection)
+{
     auto n = doc;
     n["graph"] = graph;
     n["positions"] = positions;
     n["selection"] = selection;
     return apply(n, true);
 }
-void Editor::State::updateNode(Object node) {
+void Editor::State::updateNode(Object node)
+{
     auto g = ui->graph();
     auto ns = g["nodes"].toArray();
     for (auto i = 0; i < ns.size(); ++i)
@@ -151,7 +178,8 @@ void Editor::State::updateNode(Object node) {
     editGraph(g, doc["positions"].toObject(), node["id"].toString());
 }
 // A new node of a registered step with its first algorithm and an ID the graph does not use yet.
-Object Editor::State::stepNode(const Object& contract, const Object& graph) const {
+Object Editor::State::stepNode(const Object& contract, const Object& graph) const
+{
     auto* s = options.registry.step(contract);
     if (!s || s->algorithms.isEmpty())
         return {};
@@ -164,10 +192,12 @@ Object Editor::State::stepNode(const Object& contract, const Object& graph) cons
             {"algorithm", ref(a.value("id").toString(), a.value("version").toInt())},
             {"params", defaults(a)}};
 }
-void Editor::State::add(Object contract, QPointF pos) {
+void Editor::State::add(Object contract, QPointF pos)
+{
     auto g = ui->graph();
     auto ns = g["nodes"].toArray();
-    if (ns.size() >= 64) {
+    if (ns.size() >= 64)
+    {
         showIssue("The graph already has 64 steps.");
         return;
     }
@@ -181,7 +211,8 @@ void Editor::State::add(Object contract, QPointF pos) {
     positions[id] = Object{{"x", pos.x()}, {"y", pos.y()}};
     editGraph(g, positions, id);
 }
-void Editor::State::erase(QString id) {
+void Editor::State::erase(QString id)
+{
     auto g = ui->graph();
     auto ns = g["nodes"].toArray();
     if (ns.size() <= 1 || findNode(g, id).isEmpty())
@@ -190,7 +221,8 @@ void Editor::State::erase(QString id) {
     for (auto v : ns)
         if (v.toObject()["id"] != id)
             nodes.append(v);
-    for (auto v : g["edges"].toArray()) {
+    for (auto v : g["edges"].toArray())
+    {
         auto e = v.toObject();
         if (e["from"].toObject()["node"] != id && e["to"].toObject()["node"] != id)
             edges.append(e);
@@ -202,22 +234,27 @@ void Editor::State::erase(QString id) {
     auto selected = doc["selection"].toString();
     editGraph(g, positions, selected == id ? nodes.first().toObject()["id"].toString() : selected);
 }
-void Editor::State::connectPorts(Object from, Object to, Object previous) {
+void Editor::State::connectPorts(Object from, Object to, Object previous)
+{
     auto g = ui->graph();
     Array edges;
-    for (auto v : g["edges"].toArray()) {
+    for (auto v : g["edges"].toArray())
+    {
         auto dst = v.toObject()["to"].toObject();
         if (dst != to && dst != previous)
             edges.append(v);
     }
     g["edges"] = edges;
-    if (!from.isEmpty()) {
+    if (!from.isEmpty())
+    {
         auto issue = wireIssue(g, options.registry, from, to);
-        if (!issue.isEmpty()) {
+        if (!issue.isEmpty())
+        {
             showIssue(issue);
             return;
         }
-        if (edges.size() >= 256) {
+        if (edges.size() >= 256)
+        {
             showIssue("Connection limit reached.");
             return;
         }
@@ -227,7 +264,8 @@ void Editor::State::connectPorts(Object from, Object to, Object previous) {
     editGraph(g, doc["positions"].toObject(), to["node"].toString());
 }
 
-void Editor::State::setProject(Object next) {
+void Editor::State::setProject(Object next)
+{
     if (next == project)
         return;
     project = next;
@@ -236,33 +274,42 @@ void Editor::State::setProject(Object next) {
     emit ui->projectChanged(project);
     announceUse();
 }
-void Editor::State::setUse(QString key, QJsonValue value) {
+void Editor::State::setUse(QString key, QJsonValue value)
+{
     // Read through a constant object: what else the view keeps under "use" stays as it is.
     const auto saved = viewValue(project, "use").toObject();
     if (saved.value(key) == value)
         return;
     auto next = saved;
     next[key] = value;
-    try {
+    try
+    {
         setProject(withViewValue(project, "use", next));
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e)
+    {
         refuse(QString::fromUtf8(e.what()));
     }
 }
-void Editor::State::announceUse() {
+void Editor::State::announceUse()
+{
     bool on = ui->useMode();
     if (on == announcedUse)
         return;
     announcedUse = on;
     emit ui->useModeChanged(on);
 }
-bool Editor::State::addGraph(Object graph) {
+bool Editor::State::addGraph(Object graph)
+{
     Object next, view;
-    try {
+    try
+    {
         next = withGraph(project, graph);
         view = workspaceOf(next);
         next = withWorkspace(next, view); // the new graph starts with a stored view, like a loaded one
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e)
+    {
         return refuse(QString::fromUtf8(e.what()));
     }
     invalidate();
@@ -272,20 +319,26 @@ bool Editor::State::addGraph(Object graph) {
     present(next, view);
     return true;
 }
-bool Editor::State::removeGraph(QString id) {
+bool Editor::State::removeGraph(QString id)
+{
     Object next, view;
-    try {
+    try
+    {
         next = withoutGraph(project, id);
         view = workspaceOf(next);
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e)
+    {
         return refuse(QString::fromUtf8(e.what()));
     }
     invalidate();
-    if (id == activeGraph(project)) {
+    if (id == activeGraph(project))
+    {
         auto history = parked.take(activeGraph(next));
         past = history.past;
         future = history.future;
-    } else
+    }
+    else
         parked.remove(id);
     present(next, view);
     return true;

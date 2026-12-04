@@ -9,14 +9,17 @@
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
-namespace smartflow {
-static QString jsonText(QJsonValue v) {
+namespace smartflow
+{
+static QString jsonText(QJsonValue v)
+{
     if (v.isUndefined())
         return {};
     auto json = QJsonDocument(Array{v}).toJson(QJsonDocument::Compact);
     return QString::fromUtf8(json.mid(1, json.size() - 2));
 }
-static QString display(QJsonValue v) {
+static QString display(QJsonValue v)
+{
     const auto image = v.toObject();
     const auto width = image.value("width").toInteger(), height = image.value("height").toInteger();
     if (image.size() == 4 && image.value("format") == "png" && width > 0 && height > 0 &&
@@ -27,9 +30,9 @@ static QString display(QJsonValue v) {
 // The inspector and the Use panel edit parameters by the same rules: a checkbox for a boolean, and a
 // line for a number within its range, a text or any other JSON value.
 QList<Editor::State::Field> Editor::State::buildFields(QVBoxLayout* layout, const Object& algorithm,
-                                                       const Object& params, QString prefix,
-                                                       std::shared_ptr<bool> live,
-                                                       std::function<void(QString, QJsonValue)> commit) {
+                                                       const Object& params, QString prefix, std::shared_ptr<bool> live,
+                                                       std::function<void(QString, QJsonValue)> commit)
+{
     QList<Field> made;
     const auto fields = algorithm["parameters"].toObject();
     // Two controls of a component can carry the same label, one from each step. They are told
@@ -37,7 +40,8 @@ QList<Editor::State::Field> Editor::State::buildFields(QVBoxLayout* layout, cons
     QMap<QString, int> labelled;
     for (auto name : fields.keys())
         ++labelled[fields[name].toObject().value("label").toString(name)];
-    for (auto name : fields.keys()) {
+    for (auto name : fields.keys())
+    {
         const auto rule = fields[name].toObject();
         auto fallback = rule.value("default");
         auto val = params.value(name);
@@ -47,23 +51,29 @@ QList<Editor::State::Field> Editor::State::buildFields(QVBoxLayout* layout, cons
         if (labelled[label] > 1)
             label += " (" + name + ")";
         layout->addWidget(new QLabel(label));
-        if (fallback.isBool()) {
+        if (fallback.isBool())
+        {
             auto check = new QCheckBox;
             check->setChecked(val.toBool());
             layout->addWidget(check);
             check->setAccessibleName(label);
             check->setObjectName(prefix + name);
-            QObject::connect(check, &QCheckBox::toggled, ui, [=](bool b) {
-                if (*live)
-                    commit(name, b);
-            });
-            made << Field{name, check, [=](QJsonValue v) {
+            QObject::connect(check, &QCheckBox::toggled, ui,
+                             [=](bool b)
+                             {
+                                 if (*live)
+                                     commit(name, b);
+                             });
+            made << Field{name, check,
+                          [=](QJsonValue v)
+                          {
                               QSignalBlocker quiet(check);
                               check->setChecked((v.isUndefined() ? fallback : v).toBool());
                           }};
             continue;
         }
-        auto text = [=](QJsonValue v) {
+        auto text = [=](QJsonValue v)
+        {
             if (v.isUndefined())
                 v = fallback;
             return v.isString() ? v.toString() : jsonText(v);
@@ -76,39 +86,47 @@ QList<Editor::State::Field> Editor::State::buildFields(QVBoxLayout* layout, cons
         error->setStyleSheet("color:#ffc49d;");
         error->hide();
         layout->addWidget(error);
-        QObject::connect(field, &QLineEdit::editingFinished, field, [=] {
-            if (!*live || !field->isModified())
-                return;
-            auto input = field->text();
-            QJsonValue v;
-            QString reason;
-            if (fallback.isDouble()) {
-                bool ok;
-                double value = input.toDouble(&ok);
-                if (!ok || !std::isfinite(value))
-                    reason = "Enter a number.";
-                else if ((rule.contains("min") && value < rule["min"].toDouble()) ||
-                         (rule.contains("max") && value > rule["max"].toDouble()))
-                    reason = "Value is outside the allowed range.";
-                v = value;
-            } else if (fallback.isString())
-                v = input;
-            else {
-                auto parsed = QJsonDocument::fromJson(("[" + input + "]").toUtf8()).array();
-                if (parsed.size() != 1)
-                    reason = "Enter a JSON value.";
-                else
-                    v = parsed.first();
-            }
-            error->setText(reason);
-            error->setVisible(!reason.isEmpty());
-            if (reason.isEmpty()) {
-                field->setModified(false);
-                commit(name, v);
-            }
-        });
+        QObject::connect(field, &QLineEdit::editingFinished, field,
+                         [=]
+                         {
+                             if (!*live || !field->isModified())
+                                 return;
+                             auto input = field->text();
+                             QJsonValue v;
+                             QString reason;
+                             if (fallback.isDouble())
+                             {
+                                 bool ok;
+                                 double value = input.toDouble(&ok);
+                                 if (!ok || !std::isfinite(value))
+                                     reason = "Enter a number.";
+                                 else if ((rule.contains("min") && value < rule["min"].toDouble()) ||
+                                          (rule.contains("max") && value > rule["max"].toDouble()))
+                                     reason = "Value is outside the allowed range.";
+                                 v = value;
+                             }
+                             else if (fallback.isString())
+                                 v = input;
+                             else
+                             {
+                                 auto parsed = QJsonDocument::fromJson(("[" + input + "]").toUtf8()).array();
+                                 if (parsed.size() != 1)
+                                     reason = "Enter a JSON value.";
+                                 else
+                                     v = parsed.first();
+                             }
+                             error->setText(reason);
+                             error->setVisible(!reason.isEmpty());
+                             if (reason.isEmpty())
+                             {
+                                 field->setModified(false);
+                                 commit(name, v);
+                             }
+                         });
         // What the person is typing stays; anything else follows the saved value.
-        made << Field{name, field, [=](QJsonValue v) {
+        made << Field{name, field,
+                      [=](QJsonValue v)
+                      {
                           if (field->isModified() || field->text() == text(v))
                               return;
                           field->setText(text(v));
@@ -117,7 +135,8 @@ QList<Editor::State::Field> Editor::State::buildFields(QVBoxLayout* layout, cons
     }
     return made;
 }
-void Editor::State::refreshInspector() {
+void Editor::State::refreshInspector()
+{
     auto id = doc["selection"].toString();
     auto graph = ui->graph();
     auto node = findNode(graph, id);
@@ -132,7 +151,8 @@ void Editor::State::refreshInspector() {
         *inspectorLive = false;
     auto live = inspectorLive = std::make_shared<bool>(true);
     auto old = inspector->takeWidget();
-    if (old) {
+    if (old)
+    {
         old->hide();
         old->deleteLater();
     }
@@ -140,7 +160,8 @@ void Editor::State::refreshInspector() {
     auto layout = new QVBoxLayout(body);
     layout->setAlignment(Qt::AlignTop);
     layout->setSpacing(6);
-    if (node.isEmpty()) {
+    if (node.isEmpty())
+    {
         layout->addWidget(new QLabel("Select a step to inspect it."));
         inspector->setWidget(body);
         return;
@@ -164,33 +185,38 @@ void Editor::State::refreshInspector() {
     heading->setFont(font);
     layout->addWidget(heading);
     layout->addWidget(new QLabel(id));
-    if (step) {
+    if (step)
+    {
         layout->addWidget(new QLabel("Algorithm"));
         auto box = new QComboBox;
         box->setAccessibleName("Algorithm");
         layout->addWidget(box);
-        for (auto& a : step->algorithms) {
+        for (auto& a : step->algorithms)
+        {
             auto desc = a.descriptor;
             box->addItem(desc["title"].toString(), ref(desc["id"].toString(), desc["version"].toInt()));
         }
         box->setCurrentIndex(box->findData(node["algorithm"].toObject()));
-        QObject::connect(box, &QComboBox::activated, ui, [=](int index) {
-            if (!*live)
-                return;
-            auto n = node;
-            auto a = step->algorithms[index].descriptor;
-            n["algorithm"] = box->itemData(index).toJsonObject();
-            auto next = defaults(a), prev = n["params"].toObject();
-            for (auto name : next.keys())
-                if (prev.value(name).type() == next.value(name).type())
-                    next[name] = prev[name];
-            n["params"] = next;
-            updateNode(n);
-        });
+        QObject::connect(box, &QComboBox::activated, ui,
+                         [=](int index)
+                         {
+                             if (!*live)
+                                 return;
+                             auto n = node;
+                             auto a = step->algorithms[index].descriptor;
+                             n["algorithm"] = box->itemData(index).toJsonObject();
+                             auto next = defaults(a), prev = n["params"].toObject();
+                             for (auto name : next.keys())
+                                 if (prev.value(name).type() == next.value(name).type())
+                                     next[name] = prev[name];
+                             n["params"] = next;
+                             updateNode(n);
+                         });
     }
     if (!algorithm.isEmpty())
         buildFields(layout, algorithm, node["params"].toObject(), "param-", live,
-                    [=](QString name, QJsonValue v) {
+                    [=](QString name, QJsonValue v)
+                    {
                         auto current = findNode(ui->graph(), id);
                         if (current != node)
                             return;
@@ -199,41 +225,48 @@ void Editor::State::refreshInspector() {
                         current["params"] = settings;
                         updateNode(current);
                     });
-    if (!contract.isEmpty()) {
+    if (!contract.isEmpty())
+    {
         const auto inputs = contract["inputs"].toObject();
-        for (auto port : inputs.keys()) {
+        for (auto port : inputs.keys())
+        {
             layout->addWidget(new QLabel("Input · " + port + "  (" + inputs[port].toString() + ")"));
             auto choice = new QComboBox;
             choice->setAccessibleName(port + " input");
             auto to = endpoint(id, port);
             choice->addItem("Disconnected", Object{});
             Object current;
-            for (auto v : graph["edges"].toArray()) {
+            for (auto v : graph["edges"].toArray())
+            {
                 auto e = v.toObject();
                 if (e["to"] == to)
                     current = e["from"].toObject();
             }
-            for (auto v : graph["nodes"].toArray()) {
+            for (auto v : graph["nodes"].toArray())
+            {
                 const auto n = v.toObject();
                 auto names = outputsOf(contractOf(options.registry, n)).keys();
-                for (auto name : names) {
+                for (auto name : names)
+                {
                     auto from = endpoint(n["id"].toString(), name);
                     if (wireIssue(graph, options.registry, from, to).isEmpty())
-                        choice->addItem(from["node"].toString() + (names.size() > 1 ? " · " : ".") + name,
-                                        from);
+                        choice->addItem(from["node"].toString() + (names.size() > 1 ? " · " : ".") + name, from);
                 }
             }
             int idx = choice->findData(current);
-            if (idx < 0 && !current.isEmpty()) {
+            if (idx < 0 && !current.isEmpty())
+            {
                 choice->addItem("Unavailable · " + current["node"].toString(), current);
                 idx = choice->count() - 1;
             }
             choice->setCurrentIndex(qMax(0, idx));
             layout->addWidget(choice);
-            QObject::connect(choice, &QComboBox::activated, ui, [=](int i) {
-                if (*live)
-                    connectPorts(choice->itemData(i).toJsonObject(), to, {});
-            });
+            QObject::connect(choice, &QComboBox::activated, ui,
+                             [=](int i)
+                             {
+                                 if (*live)
+                                     connectPorts(choice->itemData(i).toJsonObject(), to, {});
+                             });
         }
     }
     inspectReport = new QLabel;
@@ -243,14 +276,17 @@ void Editor::State::refreshInspector() {
     auto remove = new QPushButton("Remove node");
     remove->setEnabled(graph["nodes"].toArray().size() > 1);
     layout->addWidget(remove);
-    QObject::connect(remove, &QPushButton::clicked, ui, [=] {
-        if (*live)
-            erase(id);
-    });
+    QObject::connect(remove, &QPushButton::clicked, ui,
+                     [=]
+                     {
+                         if (*live)
+                             erase(id);
+                     });
     inspector->setWidget(body);
 }
 // The result and progress of the Use panel: the chosen output of the chosen tool in the shown run.
-void Editor::State::refreshUseRun() {
+void Editor::State::refreshUseRun()
+{
     if (!usePanel)
         return;
     const auto tool = useTool->currentData().toString(), output = useOutput->currentData().toString();
@@ -261,22 +297,27 @@ void Editor::State::refreshUseRun() {
     bool problem = false;
     if (values.contains(output))
         text = display(values.value(output));
-    else if (report.contains("reason")) {
+    else if (report.contains("reason"))
+    {
         text = report.value("reason").toString();
         problem = true;
-    } else if (running)
+    }
+    else if (running)
         // Instance previews use the exposed output IDs, just like their settled values.
         text = report.value("preview").toObject().contains(output)
                    ? "Preview " + display(report.value("preview").toObject().value(output))
                    : QString("Running…");
-    else if (phase == "cancelled" || phase == "failed" || phase == "complete") {
+    else if (phase == "cancelled" || phase == "failed" || phase == "complete")
+    {
         text = phase == "cancelled" ? "The run was cancelled before this output was ready."
                : phase == "failed"  ? "The run failed before this output was ready."
                                     : "The run produced no value for this output.";
         problem = true;
-    } else
+    }
+    else
         text = "Run the pipeline to view its output";
-    if (useResult->property("problem").toBool() != problem) {
+    if (useResult->property("problem").toBool() != problem)
+    {
         useResult->setProperty("problem", problem);
         useResult->style()->unpolish(useResult);
         useResult->style()->polish(useResult);
@@ -290,11 +331,13 @@ void Editor::State::refreshUseRun() {
                          : phase.isEmpty() ? QString("Not run yet")
                                            : count + " · " + phase);
 }
-void Editor::State::refreshRun() {
+void Editor::State::refreshRun()
+{
     const auto reports = run.value("nodes").toObject(), outputs = run.value("outputs").toObject(),
                scopes = run.value("scopes").toObject();
     // A step of a component instance is named after both, as the run's own messages name it.
-    auto named = [&](const QString& step) {
+    auto named = [&](const QString& step)
+    {
         const auto scope = scopes.value(step).toObject();
         return scope.isEmpty() ? step : scope["instance"].toString() + " / " + scope["node"].toString();
     };
@@ -305,8 +348,8 @@ void Editor::State::refreshRun() {
     int total = run.value("total").toInt();
     QString active = "Pipeline running…";
     if (total > 0)
-        active += QString(" %1/%2 %3").arg(run.value("completed").toInt()).arg(total).arg(
-            total == 1 ? "step" : "steps");
+        active +=
+            QString(" %1/%2 %3").arg(run.value("completed").toInt()).arg(total).arg(total == 1 ? "step" : "steps");
     status->setText(cancelling        ? "Cancelling…"
                     : running         ? active
                     : phase.isEmpty() ? "Ready"
@@ -314,7 +357,8 @@ void Editor::State::refreshRun() {
     status->setToolTip(status->text());
     auto id = doc["selection"].toString();
     auto report = reports.value(id).toObject();
-    if (inspectReport) {
+    if (inspectReport)
+    {
         QString text = report["status"].toString("Run to inspect this step.");
         const auto ports = run.value("values").toObject().value(id).toObject();
         if (ports.size() > 1)
@@ -328,14 +372,16 @@ void Editor::State::refreshRun() {
             text += "\n" + report["reason"].toString();
         inspectReport->setText(text);
     }
-    if (defaultViewer) {
+    if (defaultViewer)
+    {
         auto ns = ui->graph()["nodes"].toArray();
         auto key = ns.last().toObject()["id"].toString();
         QString text = outputs.contains(key) ? display(outputs[key]) : "Run the pipeline to view its output";
         defaultViewer->setTextFormat(Qt::PlainText);
         defaultViewer->setText(text);
     }
-    if (defaultResults) {
+    if (defaultResults)
+    {
         QStringList lines;
         for (auto k : outputs.keys())
             lines << named(k) + "   " + display(outputs[k]);

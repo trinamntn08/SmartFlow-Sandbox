@@ -1,22 +1,26 @@
 #include "project.h"
 #include <QSet>
 
-namespace smartflow {
+namespace smartflow
+{
 using detail::fail;
 using detail::identifier;
 
-QStringList graphIds(const Object& project) {
+QStringList graphIds(const Object& project)
+{
     QStringList ids;
     for (auto v : project["graphs"].toArray())
         ids << v.toObject()["id"].toString();
     return ids;
 }
-QString activeGraph(const Object& project) {
+QString activeGraph(const Object& project)
+{
     auto ids = graphIds(project);
     auto id = project["workspace"].toObject()["active"].toString();
     return ids.contains(id) ? id : ids.value(0);
 }
-Object withActiveGraph(Object project, QString graphId) {
+Object withActiveGraph(Object project, QString graphId)
+{
     if (!graphIds(project).contains(graphId))
         fail("The project has no graph " + graphId + ".");
     auto state = project["workspace"].toObject();
@@ -24,14 +28,16 @@ Object withActiveGraph(Object project, QString graphId) {
     project["workspace"] = state;
     return project;
 }
-QString projectIssue(const Object& p) {
+QString projectIssue(const Object& p)
+{
     if (p["projectVersion"] != 1 || !identifier(p["id"]))
         return "Expected a version-1 project with a valid ID.";
     auto graphs = p["graphs"].toArray();
     if (graphs.isEmpty() || graphs.size() > 64)
         return "A project needs 1–64 graphs.";
     QSet<QString> seen;
-    for (auto v : graphs) {
+    for (auto v : graphs)
+    {
         auto issue = structureIssue(v.toObject());
         if (!issue.isEmpty())
             return issue;
@@ -50,7 +56,8 @@ QString projectIssue(const Object& p) {
     return {};
 }
 // The version-1 workspace stored for one graph, before readWorkspace fills its defaults.
-static Object storedView(const Object& project, const QJsonValue& graph) {
+static Object storedView(const Object& project, const QJsonValue& graph)
+{
     auto state = project["workspace"].toObject();
     auto view = state["graphs"].toObject()[graph.toObject()["id"].toString()].toObject();
     Object w{{"workspaceVersion", 1}, {"graph", graph}};
@@ -65,7 +72,8 @@ static Object storedView(const Object& project, const QJsonValue& graph) {
             w[key] = state[key];
     return w;
 }
-Object workspaceOf(const Object& project, QString graphId) {
+Object workspaceOf(const Object& project, QString graphId)
+{
     if (graphId.isEmpty())
         graphId = activeGraph(project);
     for (auto v : project["graphs"].toArray())
@@ -74,7 +82,8 @@ Object workspaceOf(const Object& project, QString graphId) {
     fail("The project has no graph " + graphId + ".");
     return {};
 }
-Object withWorkspace(Object project, const Object& workspace) {
+Object withWorkspace(Object project, const Object& workspace)
+{
     auto graph = workspace["graph"].toObject();
     auto issue = structureIssue(graph);
     if (!issue.isEmpty())
@@ -103,14 +112,14 @@ Object withWorkspace(Object project, const Object& workspace) {
     project["workspace"] = state;
     return project;
 }
-Object readProject(Object input, bool imported) {
-    if (!input.contains("projectVersion")) {
+Object readProject(Object input, bool imported)
+{
+    if (!input.contains("projectVersion"))
+    {
         auto w = readWorkspace(input, imported);
-        return withWorkspace({{"projectVersion", 1},
-                              {"id", w["graph"].toObject()["id"]},
-                              {"graphs", Array{}},
-                              {"components", Array{}}},
-                             w);
+        return withWorkspace(
+            {{"projectVersion", 1}, {"id", w["graph"].toObject()["id"]}, {"graphs", Array{}}, {"components", Array{}}},
+            w);
     }
     if (input["projectVersion"] != 1)
         fail("Unsupported project version.");
@@ -119,7 +128,8 @@ Object readProject(Object input, bool imported) {
         fail(issue);
     auto state = input["workspace"].toObject(), views = state["graphs"].toObject();
     Object clean;
-    for (auto v : input["graphs"].toArray()) {
+    for (auto v : input["graphs"].toArray())
+    {
         auto id = v.toObject()["id"].toString();
         clean = readWorkspace(storedView(input, v), imported);
         auto view = views[id].toObject();
@@ -135,12 +145,14 @@ Object readProject(Object input, bool imported) {
     return input;
 }
 
-Object withComponent(Object project, const Object& component) {
+Object withComponent(Object project, const Object& component)
+{
     auto issue = componentIssue(component);
     if (!issue.isEmpty())
         fail(issue);
     auto list = project["components"].toArray();
-    for (auto v : list) {
+    for (auto v : list)
+    {
         auto e = v.toObject();
         if (e["id"] != component["id"] || e["version"] != component["version"])
             continue;
@@ -154,7 +166,8 @@ Object withComponent(Object project, const Object& component) {
     project["components"] = list;
     return project;
 }
-Object withoutComponent(Object project, QString id, int version) {
+Object withoutComponent(Object project, QString id, int version)
+{
     Array list;
     for (auto v : project["components"].toArray())
         if (v.toObject()["id"] != id || v.toObject()["version"] != version)
@@ -162,7 +175,8 @@ Object withoutComponent(Object project, QString id, int version) {
     project["components"] = list;
     return project;
 }
-Object withGraph(Object project, const Object& graph) {
+Object withGraph(Object project, const Object& graph)
+{
     auto issue = structureIssue(graph);
     if (!issue.isEmpty())
         fail(issue);
@@ -175,7 +189,8 @@ Object withGraph(Object project, const Object& graph) {
     project["graphs"] = graphs;
     return withActiveGraph(project, graph["id"].toString());
 }
-Object withoutGraph(Object project, QString graphId) {
+Object withoutGraph(Object project, QString graphId)
+{
     auto ids = graphIds(project);
     if (!ids.contains(graphId))
         fail("The project has no graph " + graphId + ".");
@@ -193,12 +208,14 @@ Object withoutGraph(Object project, QString graphId) {
     project["workspace"] = state;
     return project;
 }
-QJsonValue viewValue(const Object& project, QString key, QString graphId) {
+QJsonValue viewValue(const Object& project, QString key, QString graphId)
+{
     if (graphId.isEmpty())
         graphId = activeGraph(project);
     return project["workspace"].toObject()["graphs"].toObject()[graphId].toObject().value(key);
 }
-Object withViewValue(Object project, QString key, QJsonValue value, QString graphId) {
+Object withViewValue(Object project, QString key, QJsonValue value, QString graphId)
+{
     if (graphId.isEmpty())
         graphId = activeGraph(project);
     if (!graphIds(project).contains(graphId))

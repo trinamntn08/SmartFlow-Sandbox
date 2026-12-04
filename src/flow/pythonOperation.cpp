@@ -2,22 +2,26 @@
 #include <QJsonDocument>
 #include <QProcess>
 #include <stdexcept>
-namespace smartflow {
-Operation pythonOperation(QString interpreter, QString worker, QString moduleFile, QString function) {
-    return [=](const Invocation& call) -> QJsonValue {
+namespace smartflow
+{
+Operation pythonOperation(QString interpreter, QString worker, QString moduleFile, QString function)
+{
+    return [=](const Invocation& call) -> QJsonValue
+    {
         QProcess child;
         child.setProgram(interpreter);
         child.setArguments({"-I", "-X", "utf8", "-u", worker, moduleFile, function});
         child.start();
         if (!child.waitForStarted())
             throw std::runtime_error(child.errorString().toStdString());
-        child.write(
-            QJsonDocument(Object{{"inputs", call.inputs}, {"params", call.params}, {"context", call.context}})
-                .toJson(QJsonDocument::Compact));
+        child.write(QJsonDocument(Object{{"inputs", call.inputs}, {"params", call.params}, {"context", call.context}})
+                        .toJson(QJsonDocument::Compact));
         child.closeWriteChannel();
         QJsonValue terminal(QJsonValue::Undefined);
-        auto receive = [&] {
-            while (child.canReadLine()) {
+        auto receive = [&]
+        {
+            while (child.canReadLine())
+            {
                 auto line = child.readLine();
                 auto reply = QJsonDocument::fromJson(line).object();
                 if (reply.contains("preview"))
@@ -28,8 +32,10 @@ Operation pythonOperation(QString interpreter, QString worker, QString moduleFil
                     terminal = reply.value("value");
             }
         };
-        while (child.state() != QProcess::NotRunning && !child.waitForFinished(15)) {
-            if (call.cancelled()) {
+        while (child.state() != QProcess::NotRunning && !child.waitForFinished(15))
+        {
+            if (call.cancelled())
+            {
                 child.kill();
                 child.waitForFinished();
                 return {};

@@ -7,7 +7,8 @@
 #include <QMessageBox>
 #include <QStandardPaths>
 using namespace smartflow;
-int main(int argc, char** argv) {
+int main(int argc, char** argv)
+{
     QApplication app(argc, argv);
     app.setApplicationName("SmartFlow Sandbox");
     app.setOrganizationName("SmartFlow");
@@ -18,7 +19,8 @@ int main(int argc, char** argv) {
     args.addOption({"use", "Open in Use mode: one component of the graph as a tool."});
     args.addPositionalArgument("document", "Optional graph, workspace or project JSON.", "[document]");
     args.process(app);
-    try {
+    try
+    {
         EditorOptions o;
         o.registry = demo::registry();
         demo::addImageSteps(o.registry);
@@ -42,7 +44,9 @@ int main(int argc, char** argv) {
         editor.resize(1440, 940);
         editor.show();
         return app.exec();
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e)
+    {
         QMessageBox::critical(nullptr, "SmartFlow Sandbox", QString::fromUtf8(e.what()));
         return 1;
     }

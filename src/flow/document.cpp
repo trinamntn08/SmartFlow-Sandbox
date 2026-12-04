@@ -6,13 +6,27 @@
 #include <QSet>
 #include <cmath>
 #include <stdexcept>
-namespace smartflow {
-void detail::fail(const QString& s) { throw std::runtime_error(s.toStdString()); }
+namespace smartflow
+{
+void detail::fail(const QString& s)
+{
+    throw std::runtime_error(s.toStdString());
+}
 using detail::fail;
-Object ref(QString id, int version) { return {{"id", id}, {"version", version}}; }
-Object endpoint(QString node, QString port) { return {{"node", node}, {"port", port}}; }
-static QString key(Object r) { return r["id"].toString() + "@" + QString::number(r["version"].toInt()); }
-void Registry::add(Step s) {
+Object ref(QString id, int version)
+{
+    return {{"id", id}, {"version", version}};
+}
+Object endpoint(QString node, QString port)
+{
+    return {{"node", node}, {"port", port}};
+}
+static QString key(Object r)
+{
+    return r["id"].toString() + "@" + QString::number(r["version"].toInt());
+}
+void Registry::add(Step s)
+{
     auto k = key(s.descriptor);
     if (entries.contains(k))
         fail("Duplicate contract " + k);
@@ -20,39 +34,49 @@ void Registry::add(Step s) {
         fail("The contract ID smartflow.component is reserved for component instances.");
     entries.insert(k, std::move(s));
 }
-const Step* Registry::step(Object r) const {
+const Step* Registry::step(Object r) const
+{
     auto it = entries.constFind(key(r));
     return it == entries.cend() ? nullptr : &it.value();
 }
-const Implementation* Registry::algorithm(const Step* s, Object r) const {
+const Implementation* Registry::algorithm(const Step* s, Object r) const
+{
     if (s)
         for (auto& a : s->algorithms)
             if (key(a.descriptor) == key(r))
                 return &a;
     return nullptr;
 }
-Object defaults(const Object& algorithm) {
+Object defaults(const Object& algorithm)
+{
     Object d, fields = algorithm["parameters"].toObject();
     for (auto i = fields.begin(); i != fields.end(); ++i)
         d[i.key()] = i.value().toObject()["default"];
     return d;
 }
-Object findNode(const Object& graph, QString id) {
+Object findNode(const Object& graph, QString id)
+{
     for (auto v : graph["nodes"].toArray())
         if (v.toObject()["id"] == id)
             return v.toObject();
     return {};
 }
-bool detail::identifier(const QJsonValue& v) {
+bool detail::identifier(const QJsonValue& v)
+{
     static QRegularExpression pattern("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$");
     return v.isString() && pattern.match(v.toString()).hasMatch();
 }
 using detail::identifier;
-static bool versioned(Object r) { return identifier(r["id"]) && r["version"].toInteger() > 0; }
-static bool boundedJson(QJsonValue v, int depth = 0) {
+static bool versioned(Object r)
+{
+    return identifier(r["id"]) && r["version"].toInteger() > 0;
+}
+static bool boundedJson(QJsonValue v, int depth = 0)
+{
     if (depth > 8)
         return false;
-    if (v.isObject()) {
+    if (v.isObject())
+    {
         auto obj = v.toObject();
         if (obj.size() > 64)
             return false;
@@ -60,7 +84,8 @@ static bool boundedJson(QJsonValue v, int depth = 0) {
             if (!boundedJson(val, depth + 1))
                 return false;
     }
-    if (v.isArray()) {
+    if (v.isArray())
+    {
         auto arr = v.toArray();
         if (arr.size() > 64)
             return false;
@@ -70,35 +95,39 @@ static bool boundedJson(QJsonValue v, int depth = 0) {
     }
     return true;
 }
-QString structureIssue(const Object& g) {
+QString structureIssue(const Object& g)
+{
     if (g["schemaVersion"] != 1 || !identifier(g["id"]))
         return "Expected a version-1 graph with a valid ID.";
     auto ns = g["nodes"].toArray(), es = g["edges"].toArray();
     if (ns.isEmpty() || ns.size() > 64 || !g["edges"].isArray() || es.size() > 256)
         return "A graph needs 1–64 nodes and at most 256 edges.";
-    for (auto v : ns) {
+    for (auto v : ns)
+    {
         auto n = v.toObject();
-        if (!identifier(n["id"]) || !versioned(n["contract"].toObject()) ||
-            !versioned(n["algorithm"].toObject()) || !n["params"].isObject() || !boundedJson(n["params"]))
+        if (!identifier(n["id"]) || !versioned(n["contract"].toObject()) || !versioned(n["algorithm"].toObject()) ||
+            !n["params"].isObject() || !boundedJson(n["params"]))
             return "Invalid node identity, version or parameters.";
     }
     for (auto v : es)
-        for (auto k : {"from", "to"}) {
+        for (auto k : {"from", "to"})
+        {
             auto e = v.toObject()[k].toObject();
             if (!identifier(e["node"]) || !identifier(e["port"]))
                 return "Invalid connection endpoint.";
         }
     return {};
 }
-Object workspaceFor(Object graph) {
+Object workspaceFor(Object graph)
+{
     QString issue = structureIssue(graph);
     if (!issue.isEmpty())
         fail(issue);
     Object positions;
     int i = 0;
-    for (auto v : graph["nodes"].toArray()) {
-        positions[v.toObject()["id"].toString()] =
-            Object{{"x", 16 + (i % 4) * 226}, {"y", 20 + (i / 4) * 250}};
+    for (auto v : graph["nodes"].toArray())
+    {
+        positions[v.toObject()["id"].toString()] = Object{{"x", 16 + (i % 4) * 226}, {"y", 20 + (i / 4) * 250}};
         ++i;
     }
     return {{"workspaceVersion", 1},
@@ -110,17 +139,20 @@ Object workspaceFor(Object graph) {
             {"column", 56},
             {"row", 63}};
 }
-Object readWorkspace(Object w, bool imported) {
+Object readWorkspace(Object w, bool imported)
+{
     if (!w.contains("workspaceVersion"))
         return workspaceFor(w);
     if (w["workspaceVersion"] != 1)
         fail("Unsupported workspace version.");
     auto out = workspaceFor(w["graph"].toObject()), pos = out["positions"].toObject();
-    auto coordinate = [imported](QJsonValue v, int limit) {
+    auto coordinate = [imported](QJsonValue v, int limit)
+    {
         double x = v.toDouble();
         return imported ? qBound(-double(limit), x, double(limit)) : x;
     };
-    for (auto i = pos.begin(); i != pos.end(); ++i) {
+    for (auto i = pos.begin(); i != pos.end(); ++i)
+    {
         auto p = w["positions"].toObject()[i.key()].toObject();
         if (p["x"].isDouble() && p["y"].isDouble())
             i.value() = Object{{"x", coordinate(p["x"], 10000)}, {"y", coordinate(p["y"], 10000)}};
@@ -140,7 +172,8 @@ Object readWorkspace(Object w, bool imported) {
     if (!panels.isEmpty() && seen.size() == panels.size())
         out["panels"] = panels;
     panels = out["panels"].toArray();
-    if (w["layout"] == "results" && !panels.contains("results")) {
+    if (w["layout"] == "results" && !panels.contains("results"))
+    {
         panels.append("results");
         out["panels"] = panels;
     }
@@ -152,7 +185,8 @@ Object readWorkspace(Object w, bool imported) {
         out["selection"] = w["selection"];
     return out;
 }
-Object readFile(const QString& path) {
+Object readFile(const QString& path)
+{
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         fail(file.errorString());
@@ -164,7 +198,8 @@ Object readFile(const QString& path) {
         fail("Unreadable JSON document: " + err.errorString());
     return doc.object();
 }
-void writeFile(const QString& path, const Object& data) {
+void writeFile(const QString& path, const Object& data)
+{
     QSaveFile file(path);
     auto bytes = QJsonDocument(data).toJson();
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())

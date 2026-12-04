@@ -64,6 +64,18 @@ See the [system architecture](docs/architecture.md) for the application design a
 
 For source navigation, start with `src/flow/` for the workflow engine, `src/editor/` for the Qt editor, and `src/app/` for the desktop and command-line programs. Public headers for embedding are in `include/smartflow/`.
 
+## C++ formatting
+
+The repository's `.clang-format` defines the C++ style. The Visual Studio 2022 LLVM tools include clang-format; use that executable or another clang-format 16 installation. From PowerShell, check or format all tracked C++ files:
+
+```powershell
+$clangFormat = 'C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/Llvm/x64/bin/clang-format.exe'
+git ls-files '*.cpp' '*.h' | ForEach-Object { & $clangFormat --dry-run --Werror $_; if ($LASTEXITCODE -ne 0) { throw "Formatting needed: $_" } }
+git ls-files '*.cpp' '*.h' | ForEach-Object { & $clangFormat -i $_; if ($LASTEXITCODE -ne 0) { throw "Formatting failed: $_" } }
+```
+
+Adjust the path for another Visual Studio edition or a clang-format on `PATH`. The separate `python tools/check_cpp_headers.py` check enforces matching headers and C++ filename conventions.
+
 ## Coding agents
 
 In the source checkout, [AGENTS.md](AGENTS.md) shares repository guidance across Codex/GPT, Gemini and Claude Code. The SmartSmash roles and delivery/review skills are adapted to this native Qt/C++ and Python project. Setup: [Codex](docs/codex-setup.md), [Gemini/Antigravity](docs/gemini-setup.md), [Claude Code](docs/claude-setup.md). Use the [shared workflow](docs/agents/workflow.md) and run `python tools/check_agents.py` (Python 3.11+) when updating the agent setup. Agent configuration, skills and checker are development files and are not included in the application install.
