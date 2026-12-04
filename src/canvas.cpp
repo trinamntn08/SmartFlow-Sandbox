@@ -4,9 +4,13 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QtMath>
 #include <cmath>
 namespace smartflow {
 static QPointF point(Object o) { return {o["x"].toDouble(), o["y"].toDouble()}; }
+static bool samePort(const Object& a, const Object& b) {
+    return a["node"] == b["node"] && a["port"] == b["port"];
+}
 Canvas::Canvas(const Registry& r, const Object& w, QWidget* p) : QWidget(p), registry(r), workspace(w) {
     setFocusPolicy(Qt::StrongFocus);
     setAccessibleName("Graph canvas");
@@ -275,9 +279,10 @@ void Canvas::mousePressEvent(QMouseEvent* e) {
             }
             for (auto v : workspace["graph"].toObject()["edges"].toArray()) {
                 auto edge = v.toObject();
-                if (edge["to"] == in) {
+                auto to = edge["to"].toObject();
+                if (samePort(to, in)) {
                     source = edge["from"].toObject();
-                    previous = in;
+                    previous = to; // Keep any saved endpoint fields for the edit callback.
                     gesture = Wire;
                     return;
                 }
@@ -306,7 +311,7 @@ void Canvas::mouseMoveEvent(QMouseEvent* e) {
     update();
 }
 void Canvas::mouseReleaseEvent(QMouseEvent* e) {
-    if (gesture == Idle)
+    if (gesture == Idle || (gesture == Wire && e->button() != Qt::LeftButton))
         return;
     mouseMoveEvent(e);
     auto old = gesture;
@@ -316,14 +321,23 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
     if (old == Pan)
         commitView(offset, panScale);
     if (old == Wire) {
-        auto dst = hitPort(world(last), false);
+        const auto cursor = world(last);
+        const QPoint pixel(qFloor(last.x()), qFloor(last.y()));
+        const bool onCanvas = rect().contains(pixel) && !childAt(pixel);
+        const auto dst = onCanvas ? hitPort(cursor, false) : Object{};
+        const bool dragged = (last - start).manhattanLength() > 5;
         if (!dst.isEmpty()) {
-            wire(source, dst, previous);
-            source = previous = {};
-        } else if ((last - start).manhattanLength() > 5) {
-            message("Drop on a compatible input port.");
-            source = previous = {};
+            if (!samePort(dst, previous))
+                wire(source, dst, previous);
+        } else if (dragged) {
+            if (!previous.isEmpty() && onCanvas && hitNode(cursor).isEmpty() && hitPort(cursor, true).isEmpty())
+                wire({}, previous, {});
+            else
+                message("Drop on a compatible input port.");
         }
+        // Only a click on an output may leave a source armed for the next input click.
+        if (!dst.isEmpty() || dragged || !previous.isEmpty() || !onCanvas)
+            source = previous = {};
     }
     update();
 }

@@ -560,6 +560,62 @@ class EditorTests : public QObject {
         drag(c, {161, 71}, {191, 71});
         QCOMPARE(e.graph()["edges"], wires);
     }
+    void dragConnectedInputToDisconnect() {
+        auto o = opts();
+        auto firstEdge = wire("source", "number", "a");
+        auto savedInput = firstEdge["to"].toObject();
+        savedInput["future"] = "retained endpoint data";
+        firstEdge["to"] = savedInput;
+        const auto otherEdge = wire("source", "number", "b");
+        const auto graph = graphOf("fan-out",
+                                   {node("source", "number.source", "constant"),
+                                    node("a", "number.scale", "multiply-native"),
+                                    node("b", "number.scale", "multiply-native"),
+                                    node("spare", "number.scale", "multiply-native")},
+                                   {firstEdge, otherEdge});
+        o.initialDocument = {
+            {"workspaceVersion", 1},
+            {"graph", graph},
+            {"positions", Object{{"source", Object{{"x", 20}, {"y", 20}}},
+                                 {"a", Object{{"x", 260}, {"y", 20}}},
+                                 {"b", Object{{"x", 260}, {"y", 145}}},
+                                 {"spare", Object{{"x", 260}, {"y", 270}}}}},
+            {"viewport", Object{{"x", 0}, {"y", 0}, {"scale", 1}}}};
+        Editor e(o);
+        show(e);
+        auto c = canvas(e);
+        QSignalSpy changes(&e, &Editor::documentChanged);
+        const QPoint source(208, 79), input(260, 79), spare(260, 329), empty(130, 170);
+        const auto initialPositions = e.workspace()["positions"].toObject();
+
+        QTest::mouseClick(c, Qt::LeftButton, {}, input);
+        drag(c, input, input + QPoint(18, 0)); // Still on the original input.
+        drag(c, input, empty, true);
+        drag(c, input, {300, 160}); // Another card's header.
+        drag(c, input, source + QPoint(4, 0)); // Outside the card, but still on its output port.
+        drag(c, input, {-20, 200});
+        drag(c, source, empty); // An output drag has no incoming edge to remove.
+        QCOMPARE(e.graph(), graph); // Including the original edge order.
+        QCOMPARE(changes.size(), 0);
+
+        auto disconnected = graph;
+        disconnected["edges"] = Array{otherEdge};
+        drag(c, input, empty);
+        QCOMPARE(e.graph(), disconnected);
+        QCOMPARE(e.workspace()["positions"].toObject(), initialPositions);
+        QCOMPARE(changes.size(), 1);
+        e.undo();
+        QCOMPARE(e.graph(), graph);
+        e.redo();
+        QCOMPARE(e.graph(), disconnected);
+        e.undo();
+        QCOMPARE(e.graph(), graph);
+
+        auto rewired = graph;
+        rewired["edges"] = Array{otherEdge, wire("source", "number", "spare")};
+        drag(c, input, spare);
+        QCOMPARE(e.graph(), rewired);
+    }
     void restoreAndAutosave() {
         auto file = profile();
         Object saved;
