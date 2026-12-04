@@ -147,7 +147,7 @@ sequenceDiagram
     Editor->>Disk: Lock, check revision, atomic recovery write
     User->>Editor: Save project
     Editor->>Disk: Write project JSON
-    Note over Editor,Disk: Later startup reads recovery; invalid data is retained when possible
+    Note over Editor,Disk: Later startup reads recovery and retains invalid data when possible
 ```
 
 The editor validates the new document before replacing retained state. Committed changes update the project and, if configured, recovery. A stale revision prevents a recovery overwrite. Explicit save provides a way to keep a stale window's work elsewhere. [editor.cpp](../src/editor.cpp), [workspace.cpp](../src/workspace.cpp)
@@ -187,7 +187,7 @@ sequenceDiagram
     Host->>CLI: JSON request including trusted registrations
     CLI->>Runner: execute(graph, registry, context)
     Runner->>Bridge: Invocation
-    Bridge->>Worker: Start interpreter; JSON on stdin
+    Bridge->>Worker: Start interpreter and send JSON on stdin
     Worker->>Worker: Import registered module and call function
     Worker-->>Bridge: JSON lines: preview / progress / value
     Bridge-->>Runner: Publish events and return value
@@ -210,7 +210,7 @@ sequenceDiagram
     Components-->>Editor: Validated definition
     Editor->>Components: collapsed(graph, nodes, definition, instance ID)
     Components-->>Editor: Graph containing embedded instance
-    Editor->>Editor: Commit one graph edit; add definition to library
+    Editor->>Editor: Commit one graph edit and add definition to library
     User->>Editor: Run
     Editor->>Runner: Execute graph
     Runner->>Components: Validate and flatten instance
