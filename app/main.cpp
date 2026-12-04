@@ -2,6 +2,7 @@
 #include <smartflow/Editor.h>
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QIcon>
 #include <QMessageBox>
 #include <QStandardPaths>
 using namespace smartflow;
@@ -9,6 +10,7 @@ int main(int argc, char** argv) {
     QApplication app(argc, argv);
     app.setApplicationName("SmartFlow Sandbox");
     app.setOrganizationName("SmartFlow");
+    app.setWindowIcon(QIcon(":/icons/smartflow.png"));
     QCommandLineParser args;
     args.addHelpOption();
     args.addOption({"profile", "Directory for project recovery and named workflows.", "directory"});

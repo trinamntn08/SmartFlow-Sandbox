@@ -18,6 +18,8 @@ Omit `--verify` to interact with the host. A deployed host must provide a matchi
 
 In your project, call `find_package(SmartFlow CONFIG REQUIRED)` and link to `SmartFlow::Editor`. For headless use, link to `SmartFlow::Flow` and call `validate` and `execute`.
 
+The compact editor header groups graph switching, workflows and components under **Graph**. Scheduling, thread count and live updates are in **Run settings**; their public API and cancellation behavior are unchanged. The standalone app embeds its own window/executable icon. Embedded hosts may call `QApplication::setWindowIcon` before constructing the editor to use their icon in the header; otherwise the editor keeps its drawn mark.
+
 | Public API | Responsibility |
 | --- | --- |
 | `Registry::add(Step)` | Register a contract and its implementations before constructing the editor. Each contract has an ID, a positive version, a display title, named input schemas, and either one `output` with a `port` and `schema` or an `outputs` object mapping port names to schemas. The optional `optional` array lists inputs that can be unwired. `outputsOf(contract)` returns the ports of either form. The canvas draws one output port per entry and the inspector lists each value. |

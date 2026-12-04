@@ -57,6 +57,54 @@ static QPushButton* button(QHBoxLayout* l, QString title, std::function<void()> 
     QObject::connect(b, &QPushButton::clicked, b, action);
     return b;
 }
+// The active graph stays readable without giving a long saved ID the whole toolbar.
+class GraphMenuButton final : public QPushButton {
+  public:
+    QSize sizeHint() const override {
+        auto hint = QPushButton::sizeHint();
+        hint.setWidth(qBound(144, hint.width(), 280));
+        return hint;
+    }
+    QSize minimumSizeHint() const override { return {144, 32}; }
+    void paintEvent(QPaintEvent*) override {
+        QStyleOptionButton option;
+        initStyleOption(&option);
+        option.text = fontMetrics().elidedText(text(), Qt::ElideMiddle, qMax(0, width() - 36));
+        QStylePainter(this).drawControl(QStyle::CE_PushButton, option);
+    }
+};
+// A form in a native popup keeps ordinary field editing and Tab navigation. Escape and a click
+// outside close it; its button tracks that state without capturing the editor's shorter-lived State.
+class RunSettingsPopup final : public QFrame {
+    QPointer<QPushButton> owner;
+  public:
+    RunSettingsPopup(QWidget* parent, QPushButton* button) : QFrame(parent, Qt::Popup), owner(button) {
+        setObjectName("runSettingsPanel");
+        setAccessibleName("Run settings");
+        setWindowTitle("Run settings");
+        setAttribute(Qt::WA_NoMouseReplay); // dismissing on its own button must not reopen it
+    }
+    void keyPressEvent(QKeyEvent* event) override {
+        if (event->key() == Qt::Key_Escape) {
+            hide();
+            event->accept();
+        } else
+            QFrame::keyPressEvent(event);
+    }
+    void hideEvent(QHideEvent* event) override {
+        QFrame::hideEvent(event);
+        if (owner) {
+            owner->setChecked(false);
+            // Qt restores the previous window's focus after hideEvent; return to the opener once
+            // that restoration has completed. The context cancels this on widget destruction.
+            QTimer::singleShot(0, owner.data(), [button = owner] {
+                if (button && !QApplication::activePopupWidget()) {
+                    button->setFocus(Qt::PopupFocusReason);
+                }
+            });
+        }
+    }
+};
 void Editor::State::build() {
     ui->setObjectName("SmartFlowEditor");
     ui->setStyleSheet(R"(
@@ -90,10 +138,21 @@ void Editor::State::build() {
 #SmartFlowEditor QLabel#useResult[problem="true"] {font-size:13px;font-weight:400;color:#ffc49d;}
 #SmartFlowEditor QLabel#useProgress {color:#adbec9;}
 #SmartFlowEditor QLabel#useIssue {color:#ffc49d;}
+#SmartFlowEditor QWidget#editorHeader {background:transparent;}
+#SmartFlowEditor QWidget#editorHeader QPushButton,#SmartFlowEditor QWidget#editorHeader QComboBox {min-height:0;padding:0 12px;}
+#SmartFlowEditor QLabel#brand {font-size:16px;font-weight:600;background:transparent;}
+#SmartFlowEditor QLabel#status {background:transparent;color:#adbec9;}
+#SmartFlowEditor QFrame#runSettingsPanel {background:#141d25;border:1px solid #33434e;}
+#SmartFlowEditor QFrame#runSettingsPanel QSpinBox {background:#111a22;border:1px solid #33434e;border-radius:3px;padding:4px 8px;}
 )");
     auto root = column(ui, 8);
-    root->setSpacing(7);
-    auto header = bar(root);
+    root->setSpacing(8);
+    auto headerWidget = new QWidget;
+    headerWidget->setObjectName("editorHeader");
+    auto header = new QHBoxLayout(headerWidget);
+    header->setContentsMargins(8, 4, 8, 4);
+    header->setSpacing(4);
+    root->addWidget(headerWidget);
     auto mark = new QLabel;
     QPixmap tile(32, 32);
     tile.fill(Qt::transparent);
@@ -110,48 +169,42 @@ void Editor::State::build() {
         for (auto pt : {QPoint(9, 11), QPoint(9, 22), QPoint(22, 18)})
             p.drawEllipse(pt, 2, 2);
     }
-    mark->setPixmap(tile);
+    mark->setPixmap(QApplication::windowIcon().isNull()
+                        ? tile.scaled(24, 24, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                        : QApplication::windowIcon().pixmap(24, 24));
     header->addWidget(mark);
-    auto brand = new QLabel(
-        "<small>Pipeline sandbox</small><br><span style='font-size:18px;font-weight:650'>SmartFlow</span>");
+    auto brand = new QLabel("SmartFlow");
+    brand->setObjectName("brand");
     header->addWidget(brand);
+    header->addSpacing(8);
     modeSelector = new QComboBox;
     modeSelector->setObjectName("modeSelector");
     modeSelector->setAccessibleName("Mode");
     modeSelector->setToolTip("Build edits the graph. Use shows one component of it as a tool.");
     modeSelector->addItems({"Build", "Use"});
-    header->addWidget(modeSelector);
     // A choice made through the API or an assistive tool counts like one made by hand.
     QObject::connect(modeSelector, &QComboBox::currentIndexChanged, ui,
                      [this](int index) { ui->setUseMode(index == 1); });
     auto file = new QPushButton("&File");
+    file->setObjectName("fileButton");
+    file->setAccessibleName("File");
     files = new QMenu(file);
     file->setMenu(files);
     header->addWidget(file);
-    workflowButton = new QPushButton;
-    flows = new QMenu(workflowButton);
-    workflowButton->setMenu(flows);
-    header->addWidget(workflowButton);
-    buildComponents(header);
-    graphSelector = new QComboBox;
-    graphSelector->setObjectName("graphSelector");
-    graphSelector->setAccessibleName("Active graph");
-    graphSelector->setToolTip("Active graph");
-    graphSelector->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-    // A long graph ID neither widens the header without bound nor sets its smallest width.
-    graphSelector->setMinimumWidth(96);
-    graphSelector->setMaximumWidth(280);
-    header->addWidget(graphSelector);
-    QObject::connect(graphSelector, &QComboBox::activated, ui,
-                     [this](int index) { activate(graphSelector->itemText(index)); });
-    graphButton = new QPushButton("&Graph");
+    graphButton = new GraphMenuButton;
     graphButton->setObjectName("graphButton");
     graphButton->setAccessibleName("Graph");
-    graphButton->setToolTip("Add a graph to this project or remove the active one.");
-    auto graphs = new QMenu(graphButton);
+    graphButton->setMinimumWidth(144);
+    graphButton->setMaximumWidth(280);
+    graphs = new QMenu(graphButton);
+    graphs->setObjectName("graphMenu");
     graphButton->setMenu(graphs);
     header->addWidget(graphButton);
-    graphs->addAction("New graph…", ui, [this] { newGraph(); });
+    graphChoices = graphs->addMenu("Switch graph");
+    graphChoices->setObjectName("graphChoices");
+    graphGroup = new QActionGroup(graphChoices);
+    graphs->addSeparator();
+    newGraphAction = graphs->addAction("New graph…", ui, [this] { newGraph(); });
     removeGraphAction = graphs->addAction("Remove graph", ui, [this] {
         auto id = activeGraph(project);
         auto answer = QMessageBox::question(
@@ -160,6 +213,23 @@ void Editor::State::build() {
         if (answer == QMessageBox::Yes)
             removeGraph(id);
     });
+    graphs->addSeparator();
+    flows = graphs->addMenu("Workflows");
+    flows->setObjectName("workflowMenu");
+    workflowSeparator = flows->addSeparator();
+    flows->addAction("Import graph JSON…", ui, [this] { open(false); });
+    flows->addAction("Export graph JSON…", ui, [this] { save(false); });
+    buildComponents();
+    header->addSpacing(8);
+    header->addWidget(modeSelector);
+    header->addStretch(1);
+    status = new QLabel;
+    status->setObjectName("status");
+    status->setMaximumWidth(200);
+    status->setMinimumWidth(0);
+    status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    header->addWidget(status, 1);
+    header->addSpacing(8);
     runButton = button(header, "Run pipeline", [this] {
         if (running)
             ui->cancel();
@@ -167,16 +237,31 @@ void Editor::State::build() {
             ui->start();
     });
     runButton->setObjectName("run");
+    runButton->setAccessibleName("Run pipeline");
+    runSettingsButton = new QPushButton("Run &settings");
+    runSettingsButton->setObjectName("runSettingsButton");
+    runSettingsButton->setAccessibleName("Run settings");
+    runSettingsButton->setToolTip("Execution mode, thread budget and live updates");
+    runSettingsButton->setCheckable(true);
+    header->addWidget(runSettingsButton);
+    runSettings = new RunSettingsPopup(ui, runSettingsButton);
+    auto settings = new QFormLayout(runSettings);
+    settings->setContentsMargins(16, 16, 16, 16);
+    settings->setHorizontalSpacing(12);
+    settings->setVerticalSpacing(12);
+    settings->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     modeBox = new QComboBox;
     modeBox->setObjectName("executionMode");
     modeBox->setAccessibleName("Execution mode");
     modeBox->setToolTip("Sequential runs one step at a time. Parallel runs every ready step that fits "
                         "the thread budget. Changing this cancels the current run.");
     modeBox->addItems({"Sequential", "Parallel"});
-    header->addWidget(modeBox);
+    modeBox->setFixedHeight(32);
+    auto executionLabel = new QLabel("&Execution");
+    executionLabel->setBuddy(modeBox);
+    settings->addRow(executionLabel, modeBox);
     threadLabel = new QLabel("&Threads");
     threadLabel->setObjectName("threadLabel");
-    header->addWidget(threadLabel);
     threadBox = new QSpinBox;
     threadBox->setObjectName("threadCount");
     threadBox->setAccessibleName("Threads");
@@ -184,12 +269,32 @@ void Editor::State::build() {
                           "Changing this cancels the current run.");
     threadBox->setRange(1, 64);
     threadBox->setKeyboardTracking(false); // a typed number applies once, not per digit
+    threadBox->setFixedHeight(32);
     threadLabel->setBuddy(threadBox);
-    header->addWidget(threadBox);
+    settings->addRow(threadLabel, threadBox);
     liveBox = new QCheckBox("&Live updates");
     liveBox->setObjectName("liveUpdates");
     liveBox->setToolTip("Run the pipeline again after each change to the graph or its inputs.");
-    header->addWidget(liveBox);
+    liveBox->setAccessibleName("Live updates");
+    liveBox->setMinimumHeight(32);
+    settings->addRow(liveBox);
+    QWidget::setTabOrder(modeBox, threadBox);
+    QWidget::setTabOrder(threadBox, liveBox);
+    QObject::connect(runSettingsButton, &QPushButton::clicked, ui, [this] {
+        if (!runSettingsButton->isChecked()) {
+            runSettings->hide();
+            return;
+        }
+        runSettings->adjustSize();
+        auto point = runSettingsButton->mapToGlobal(QPoint(runSettingsButton->width() - runSettings->width(),
+                                                          runSettingsButton->height() + 4));
+        const auto available = runSettingsButton->screen()->availableGeometry();
+        point.setX(qBound(available.left(), point.x(), qMax(available.left(), available.right() - runSettings->width() + 1)));
+        point.setY(qBound(available.top(), point.y(), qMax(available.top(), available.bottom() - runSettings->height() + 1)));
+        runSettings->move(point);
+        runSettings->show();
+        modeBox->setFocus(Qt::PopupFocusReason);
+    });
     QObject::connect(modeBox, &QComboBox::currentIndexChanged, ui, [this](int index) {
         auto next = options.execution;
         next.mode = index == 1 ? ExecutionOptions::Parallel : ExecutionOptions::Sequential;
@@ -205,10 +310,9 @@ void Editor::State::build() {
     liveTimer->setSingleShot(true);
     QObject::connect(liveTimer, &QTimer::timeout, ui, [this] { runLive(); });
     syncScheduling();
-    header->addStretch();
-    status = new QLabel;
-    status->setObjectName("status");
-    header->addWidget(status);
+    for (auto control : headerWidget->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
+        if (qobject_cast<QPushButton*>(control) || qobject_cast<QComboBox*>(control))
+            control->setFixedHeight(32);
     banner = new QLabel;
     banner->setWordWrap(true);
     banner->setObjectName("banner");
@@ -483,31 +587,60 @@ void Editor::State::arrange() {
     layoutDock();
 }
 void Editor::State::refreshMenus() {
-    flows->clear();
-    QString active = "Custom graph";
+    const auto activeId = activeGraph(project);
+    const auto ids = graphIds(project);
+    QStringList listed;
+    for (auto action : graphChoices->actions())
+        listed << action->data().toString();
+    // Keep an activated action alive until QMenu finishes closing its menu chain.
+    if (listed != ids) {
+        graphChoices->clear();
+        for (const auto& id : ids) {
+            auto action = graphChoices->addAction(id, ui, [this, id] { activate(id); });
+            action->setData(id);
+            action->setCheckable(true);
+            graphGroup->addAction(action);
+        }
+    }
+    for (auto action : graphChoices->actions())
+        action->setChecked(action->data().toString() == activeId);
+    graphButton->setText("&Graph · " + activeId);
+    graphButton->setAccessibleDescription("Active graph: " + activeId);
+    graphButton->setToolTip("Active graph: " + activeId);
+    const bool build = !ui->useMode();
+    newGraphAction->setVisible(build);
+    removeGraphAction->setVisible(build);
+    flows->menuAction()->setVisible(build);
+    componentMenu->menuAction()->setVisible(build);
     auto entries = options.presets;
     for (auto i = library.begin(); i != library.end(); ++i)
         entries[i.key()] = i.value();
-    for (auto name : entries.keys()) {
-        auto graph = entries[name];
-        auto item = flows->addAction(name, ui, [=] {
-            if (graph == ui->graph())
-                return;
-            auto n = workspaceFor(graph);
-            for (auto key : {"panels", "row", "column"})
-                n[key] = doc[key];
-            apply(n, true);
-        });
-        if (graph == ui->graph()) {
-            active = name;
+    if (entries != workflowsShown) {
+        workflowsShown = entries;
+        for (auto action : workflowActions) {
+            flows->removeAction(action);
+            action->deleteLater(); // a saved/imported workflow may be refreshing its own menu
+        }
+        workflowActions.clear();
+        for (auto name : entries.keys()) {
+            const auto graph = entries[name];
+            auto item = new QAction(name, flows);
+            item->setData(name);
             item->setCheckable(true);
-            item->setChecked(true);
+            QObject::connect(item, &QAction::triggered, ui, [=] {
+                if (graph == ui->graph())
+                    return;
+                auto n = workspaceFor(graph);
+                for (auto key : {"panels", "row", "column"})
+                    n[key] = doc[key];
+                apply(n, true);
+            });
+            flows->insertAction(workflowSeparator, item);
+            workflowActions << item;
         }
     }
-    flows->addSeparator();
-    flows->addAction("Import graph JSON…", ui, [this] { open(false); });
-    flows->addAction("Export graph JSON…", ui, [this] { save(false); });
-    workflowButton->setText("&Workflow · " + active);
+    for (auto action : workflowActions)
+        action->setChecked(entries.value(action->data().toString()) == ui->graph());
 }
 void Editor::State::refresh() {
     arrange();
@@ -515,16 +648,7 @@ void Editor::State::refresh() {
     zoomLabel->setText(QString::number(qRound(doc["viewport"].toObject()["scale"].toDouble() * 100)) + "%");
     undoButton->setEnabled(!past.isEmpty());
     redoButton->setEnabled(!future.isEmpty());
-    auto ids = graphIds(project);
-    QStringList listed;
-    for (int i = 0; i < graphSelector->count(); ++i)
-        listed << graphSelector->itemText(i);
-    if (listed != ids) {
-        graphSelector->clear();
-        graphSelector->addItems(ids);
-    }
-    graphSelector->setCurrentIndex(ids.indexOf(activeGraph(project)));
-    removeGraphAction->setEnabled(ids.size() > 1);
+    removeGraphAction->setEnabled(graphIds(project).size() > 1);
     refreshMenus();
     refreshComponents();
     auto issues = validate(ui->graph(), options.registry);
@@ -532,18 +656,15 @@ void Editor::State::refresh() {
     refreshUse(issues);
     runButton->setEnabled(!cancelling && (running || issues.isEmpty()));
     runButton->setText(cancelling ? "Cancelling…" : running ? "Cancel pipeline" : "Run pipeline");
+    runButton->setAccessibleName(runButton->text());
     refreshInspector();
     refreshRun();
 }
-// The header's Components button. Its actions are fixed and its three submenus follow the library.
-void Editor::State::buildComponents(QHBoxLayout* header) {
-    componentsButton = new QPushButton("&Components");
-    componentsButton->setObjectName("componentsButton");
-    componentsButton->setAccessibleName("Components");
-    componentsButton->setToolTip("Package steps as one node and use the components of this project.");
-    auto menu = new QMenu(componentsButton);
-    componentsButton->setMenu(menu);
-    header->addWidget(componentsButton);
+// Components live with the graph's other editing actions; their submenus follow the library.
+void Editor::State::buildComponents() {
+    auto menu = componentMenu = graphs->addMenu("Components");
+    menu->setObjectName("componentsMenu");
+    menu->setAccessibleName("Components");
     menu->addAction("Create component…", ui, [this] { openComponentDialog(); });
     insertMenu = menu->addMenu("Insert");
     insertMenu->setObjectName("componentInsert");
@@ -947,10 +1068,6 @@ void Editor::State::refreshUse(const QStringList& issues) {
         QSignalBlocker quiet(modeSelector);
         modeSelector->setCurrentIndex(on ? 1 : 0);
     }
-    // Hiding a control can end an edit in it, which commits and refreshes. Everything after this
-    // reads the state as it is then.
-    for (QWidget* control : {workflowButton, componentsButton, graphButton})
-        control->setVisible(!on);
     usePanel->setVisible(on);
     useUndo->setEnabled(!past.isEmpty());
     useRedo->setEnabled(!future.isEmpty());

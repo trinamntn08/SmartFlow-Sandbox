@@ -353,6 +353,7 @@ void Editor::State::refreshRun() {
                     : running         ? active
                     : phase.isEmpty() ? "Ready"
                                       : QString("Pipeline %1.").arg(phase));
+    status->setToolTip(status->text());
     auto id = doc["selection"].toString();
     auto report = reports.value(id).toObject();
     if (inspectReport) {

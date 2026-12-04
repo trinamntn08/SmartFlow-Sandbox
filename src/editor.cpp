@@ -166,7 +166,8 @@ Editor::State::~State() {
         delete componentDialog.data();
     }
     for (QObject* object :
-         QList<QObject*>{modeBox, threadBox, liveBox, liveTimer, modeSelector, useTool, useOutput})
+         QList<QObject*>{modeBox, threadBox, liveBox, liveTimer, modeSelector, useTool, useOutput,
+                         runSettingsButton})
         if (object)
             object->blockSignals(true);
     if (liveTimer)

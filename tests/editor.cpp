@@ -252,7 +252,32 @@ class EditorTests : public QObject {
         return nullptr;
     }
     static QAction* componentAction(Editor& e, QString text) {
-        return entry(e.findChild<QPushButton*>("componentsButton")->menu(), text);
+        return entry(e.findChild<QMenu*>("componentsMenu"), text);
+    }
+    static QStringList listedGraphs(Editor& e) {
+        QStringList ids;
+        for (auto action : e.findChild<QMenu*>("graphChoices")->actions())
+            ids << action->data().toString();
+        return ids;
+    }
+    static QString checkedGraph(Editor& e) {
+        for (auto action : e.findChild<QMenu*>("graphChoices")->actions())
+            if (action->isChecked())
+                return action->data().toString();
+        return {};
+    }
+    static void chooseGraph(Editor& e, QString id) {
+        auto action = entry(e.findChild<QMenu*>("graphChoices"), id);
+        QVERIFY(action && action->isCheckable());
+        action->trigger();
+    }
+    static void openSettings(Editor& e) {
+        auto button = e.findChild<QPushButton*>("runSettingsButton");
+        QVERIFY(button && button->isVisible());
+        if (!e.findChild<QWidget*>("runSettingsPanel")->isVisible())
+            QTest::mouseClick(button, Qt::LeftButton);
+        QCoreApplication::processEvents();
+        QVERIFY(e.findChild<QWidget*>("runSettingsPanel")->isVisible());
     }
     static QAction* libraryAction(Editor& e, QString menu, QString text) {
         return entry(e.findChild<QMenu*>(menu), text);
@@ -602,15 +627,15 @@ class EditorTests : public QObject {
         QCOMPARE(workspaceOf(readProject(readFile(file), false)), rejected.workspace());
         QCOMPARE(readFile(file + ".unreadable"), future);
     }
-    void projectGraphsAndSelector() {
+    void projectGraphsAndMenu() {
         Editor e(opts());
         show(e);
-        auto selector = e.findChild<QComboBox*>("graphSelector");
-        QVERIFY(selector);
-        QCOMPARE(selector->accessibleName(), "Active graph");
-        QVERIFY(selector->focusPolicy() & Qt::TabFocus);
-        QVERIFY(selector->isVisible()); // also for one graph: another can be added next to it
-        QCOMPARE(selector->count(), 1);
+        auto graphMenu = e.findChild<QPushButton*>("graphButton");
+        QVERIFY(graphMenu);
+        QCOMPARE(graphMenu->accessibleName(), "Graph");
+        QVERIFY(graphMenu->focusPolicy() & Qt::TabFocus);
+        QVERIFY(graphMenu->isVisible()); // also for one graph: another can be added next to it
+        QCOMPARE(listedGraphs(e).size(), 1);
         QCOMPARE(graphIds(e.project()), QStringList{"number-scale"});
         QCOMPARE(workspaceOf(e.project()), e.workspace());
         QSignalSpy projects(&e, &Editor::projectChanged);
@@ -623,18 +648,16 @@ class EditorTests : public QObject {
         QCOMPARE(e.project()["id"].toString(), "pair");
         QCOMPARE(e.graph(), first);
         QCOMPARE(workspaceOf(e.project()), e.workspace());
-        QVERIFY(selector->isVisible());
-        QCOMPARE(selector->count(), 2);
-        QCOMPARE(selector->currentText(), "number-scale");
+        QVERIFY(graphMenu->isVisible());
+        QCOMPARE(listedGraphs(e).size(), 2);
+        QCOMPARE(checkedGraph(e), "number-scale");
         // Run the Python graph and leave it: its result must not arrive in the other graph.
         QSignalSpy done(&e, &Editor::finished);
         e.setInputContext({{"delay", .3}});
         e.start();
-        int index = selector->findText("second");
         documents.clear();
         selections.clear();
-        selector->setCurrentIndex(index);
-        emit selector->activated(index);
+        chooseGraph(e, "second");
         QCOMPARE(e.graph(), sourceGraph("second", 5));
         QCOMPARE(activeGraph(e.project()), "second");
         QCOMPARE(workspaceOf(e.project()), e.workspace());
@@ -652,7 +675,7 @@ class EditorTests : public QObject {
         QCOMPARE(e.lastRun()["outputs"].toObject()["source"].toInt(), 5);
         QVERIFY(e.setActiveGraph("number-scale"));
         QVERIFY(e.lastRun().isEmpty());
-        QCOMPARE(selector->currentText(), "number-scale");
+        QCOMPARE(checkedGraph(e), "number-scale");
         QCOMPARE(e.graph(), first);
         // The current graph and an unknown graph change nothing.
         auto before = e.project();
@@ -668,10 +691,10 @@ class EditorTests : public QObject {
         QCOMPARE(e.project(), before);
         QCOMPARE(projects.size(), 0);
         QCOMPARE(documents.size(), 0);
-        QCOMPARE(selector->currentText(), "number-scale");
+        QCOMPARE(checkedGraph(e), "number-scale");
         QVERIFY(e.loadDocument(readFile(QString(FIXTURES) + "/../../examples/number.project.json")));
-        QVERIFY(selector->isVisible());
-        QCOMPARE(selector->count(), 1);
+        QVERIFY(graphMenu->isVisible());
+        QCOMPARE(listedGraphs(e).size(), 1);
         QCOMPARE(graphIds(e.project()), QStringList{"number-scale"});
     }
     void undoStaysWithItsGraph() {
@@ -763,9 +786,9 @@ class EditorTests : public QObject {
         QCOMPARE(graphIds(reopened.project()), QStringList({"number-scale", "second"}));
         QCOMPARE(reopened.graph(), sourceGraph("second", 9));
         QCOMPARE(reopened.workspace(), workspaceOf(saved, "second"));
-        auto selector = reopened.findChild<QComboBox*>("graphSelector");
-        QVERIFY(selector->isVisible());
-        QCOMPARE(selector->currentText(), "second");
+        auto graphMenu = reopened.findChild<QPushButton*>("graphButton");
+        QVERIFY(graphMenu->isVisible());
+        QCOMPARE(checkedGraph(reopened), "second");
         QVERIFY(reopened.setActiveGraph("number-scale"));
         QCOMPARE(reopened.workspace(), workspaceOf(saved, "number-scale"));
         QCOMPARE(activeGraph(readProject(readFile(file), false)), "number-scale");
@@ -918,12 +941,150 @@ class EditorTests : public QObject {
             visible |= l->isVisible() && l->text().contains("deliberate test error");
         QVERIFY(visible);
     }
+    void compactHeaderMenusAndSettings() {
+        auto o = lab();
+        const QString longId = "graph-" + QString(74, 'x');
+        o.initialDocument = twoGraphs(sourceGraph(longId, 7));
+        o.presets.insert("Nine", sourceGraph("preset", 9));
+        Editor e(o);
+        show(e);
+        auto header = e.findChild<QWidget*>("editorHeader");
+        auto graph = e.findChild<QPushButton*>("graphButton");
+        auto settings = e.findChild<QPushButton*>("runSettingsButton");
+        auto popup = e.findChild<QWidget*>("runSettingsPanel");
+        auto run = e.findChild<QPushButton*>("run");
+        auto mode = e.findChild<QComboBox*>("executionMode");
+        auto threads = e.findChild<QSpinBox*>("threadCount");
+        auto live = e.findChild<QCheckBox*>("liveUpdates");
+        QVERIFY(header && graph && settings && popup && run && mode && threads && live);
+        QVERIFY(!e.findChild<QComboBox*>("graphSelector"));
+        QVERIFY(!e.findChild<QPushButton*>("componentsButton"));
+        QCOMPARE(e.findChildren<QComboBox*>("executionMode").size(), 1);
+        QCOMPARE(e.findChildren<QSpinBox*>("threadCount").size(), 1);
+        QCOMPARE(e.findChildren<QCheckBox*>("liveUpdates").size(), 1);
+        QVERIFY(!popup->isVisible() && !mode->isVisible());
+        QCOMPARE(graph->accessibleName(), "Graph");
+        QVERIFY(graph->toolTip().contains(longId));
+        QCOMPARE(checkedGraph(e), longId);
+        auto fits = [&] {
+            QCOMPARE(header->height(), 40);
+            for (auto control : header->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
+                if (!control->isVisible() || control->width() == 0)
+                    continue;
+                QVERIFY(header->rect().contains(control->geometry()));
+                if (qobject_cast<QPushButton*>(control) || qobject_cast<QComboBox*>(control))
+                    QCOMPARE(control->height(), 32);
+            }
+            QVERIFY(graph->width() <= 280);
+            QVERIFY(graph->geometry().right() < run->geometry().left());
+            QVERIFY(run->geometry().right() < settings->geometry().left());
+        };
+        for (int width : {1000, 1440}) {
+            e.resize(width, 940);
+            QCoreApplication::processEvents();
+            QCOMPARE(e.width(), width);
+            fits();
+        }
+        // Enter the visible Graph menu and its checked graph list entirely with the keyboard.
+        QTimer::singleShot(0, &e, [&] {
+            auto choices = e.findChild<QMenu*>("graphChoices");
+            auto menu = graph->menu();
+            QVERIFY(menu->isVisible());
+            menu->setActiveAction(choices->menuAction());
+            QTest::keyClick(menu, Qt::Key_Right);
+            QTRY_VERIFY(choices->isVisible());
+            choices->setActiveAction(entry(choices, "second"));
+            QTest::keyClick(choices, Qt::Key_Return);
+        });
+        graph->setFocus();
+        QTest::keyClick(graph, Qt::Key_Space);
+        QTRY_COMPARE(activeGraph(e.project()), "second");
+        QTRY_VERIFY(!graph->menu()->isVisible());
+        QCOMPARE(checkedGraph(e), "second");
+        QVERIFY(entry(graph->menu(), "Workflows"));
+        QVERIFY(entry(graph->menu(), "Components"));
+        QTimer::singleShot(0, &e, [&] {
+            auto workflows = e.findChild<QMenu*>("workflowMenu");
+            auto menu = graph->menu();
+            QVERIFY(menu->isVisible());
+            menu->setActiveAction(workflows->menuAction());
+            QTest::keyClick(menu, Qt::Key_Right);
+            QTRY_VERIFY(workflows->isVisible());
+            workflows->setActiveAction(entry(workflows, "Nine"));
+            QTest::keyClick(workflows, Qt::Key_Return);
+        });
+        graph->setFocus();
+        QTest::keyClick(graph, Qt::Key_Space);
+        QTRY_COMPARE(activeGraph(e.project()), "preset");
+        QTRY_VERIFY(!graph->menu()->isVisible());
+        QCOMPARE(findNode(e.graph(), "source")["params"].toObject()["value"].toInt(), 9);
+        QVERIFY(entry(e.findChild<QMenu*>("workflowMenu"), "Nine")->isChecked());
+        e.setUseMode(true);
+        QVERIFY(graph->isVisible());
+        QVERIFY(!entry(graph->menu(), "New graph…")->isVisible());
+        QVERIFY(!entry(graph->menu(), "Remove graph")->isVisible());
+        QVERIFY(!entry(graph->menu(), "Workflows")->isVisible());
+        QVERIFY(!entry(graph->menu(), "Components")->isVisible());
+        chooseGraph(e, longId);
+        QCOMPARE(activeGraph(e.project()), longId);
+        e.setUseMode(false);
+        QVERIFY(entry(graph->menu(), "Workflows")->isVisible());
+        // The popup contains the real controls; Enter commits the budget, Escape returns focus.
+        settings->setFocus();
+        QTest::keyClick(settings, Qt::Key_Space);
+        QTRY_VERIFY(popup->isVisible());
+        QCOMPARE(QApplication::focusWidget(), mode);
+        QTest::keyClick(mode, Qt::Key_End);
+        QVERIFY(e.executionOptions().mode == ExecutionOptions::Parallel);
+        QTest::keyClick(mode, Qt::Key_Tab);
+        QCOMPARE(QApplication::focusWidget(), threads);
+        threads->selectAll();
+        QTest::keyClicks(threads, "4");
+        QTest::keyClick(threads, Qt::Key_Return);
+        QCOMPARE(e.executionOptions().maxThreads, 4);
+        QTest::keyClick(threads, Qt::Key_Escape);
+        QVERIFY(!popup->isVisible() && !settings->isChecked());
+        QTRY_COMPARE(e.focusWidget(), settings);
+        // The offscreen plugin leaves the hidden popup active. Simulate the native window activation
+        // separately; returning focus must not activate another window in application code.
+        QApplication::setActiveWindow(&e);
+        QCOMPARE(QApplication::focusWidget(), settings);
+        openSettings(e);
+        threads->setFocus();
+        threads->selectAll();
+        QTest::keyClicks(threads, "5");
+        // A popup dismissal commits an unfinished spinbox edit exactly once.
+        popup->hide();
+        QTRY_COMPARE(e.executionOptions().maxThreads, 5);
+        QTRY_COMPARE(e.focusWidget(), settings);
+        QApplication::setActiveWindow(&e);
+        QCOMPARE(QApplication::focusWidget(), settings);
+        // The narrow header also retains the action and accessible name through cancellation.
+        const auto slow = graphOf(longId, {node("source", "number.source", "constant", {{"value", 7}}),
+                                             node("slow", "lab.slow", "only", {{"factor", 3}})},
+                                   {wire("source", "number", "slow")});
+        QVERIFY(e.loadDocument(slow));
+        e.resize(1000, 940);
+        held = true;
+        e.start();
+        QVERIFY(reaches(e, "slow", "running"));
+        fits();
+        QCOMPARE(run->accessibleName(), "Cancel pipeline");
+        QSignalSpy done(&e, &Editor::finished);
+        QTest::mouseClick(run, Qt::LeftButton);
+        QCOMPARE(run->accessibleName(), "Cancelling…");
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
+        held = false;
+        QCOMPARE(run->accessibleName(), "Run pipeline");
+        fits();
+    }
     void schedulingControls() {
         auto file = profile();
         auto o = opts(file);
         o.execution = {ExecutionOptions::Parallel, 200};
         Editor e(o);
         show(e);
+        openSettings(e);
         auto mode = e.findChild<QComboBox*>("executionMode");
         auto threads = e.findChild<QSpinBox*>("threadCount");
         auto live = e.findChild<QCheckBox*>("liveUpdates");
@@ -1418,6 +1579,7 @@ class EditorTests : public QObject {
             o.execution = {ExecutionOptions::Parallel, 4};
             auto e = new Editor(o);
             show(*e);
+            openSettings(*e);
             auto threads = e->findChild<QSpinBox*>("threadCount");
             threads->setFocus();
             threads->selectAll();
@@ -1656,10 +1818,9 @@ class EditorTests : public QObject {
         Editor e(o);
         show(e);
         const auto original = e.workspace();
-        auto launcher = e.findChild<QPushButton*>("componentsButton");
-        QVERIFY(launcher && launcher->isVisible() && launcher->menu());
+        auto launcher = e.findChild<QMenu*>("componentsMenu");
+        QVERIFY(launcher && launcher->menuAction()->isVisible());
         QCOMPARE(launcher->accessibleName(), "Components");
-        QVERIFY(launcher->focusPolicy() & Qt::TabFocus);
         QSignalSpy projects(&e, &Editor::projectChanged);
         QSignalSpy documents(&e, &Editor::documentChanged);
         QSignalSpy diagnostics(&e, &Editor::diagnostic);
@@ -2150,7 +2311,7 @@ class EditorTests : public QObject {
         QCOMPARE(activeGraph(e.project()), "scale-twice");
         QCOMPARE(e.graph()["nodes"], v2["graph"].toObject()["nodes"]);
         QCOMPARE(e.graph()["edges"], v2["graph"].toObject()["edges"]);
-        QCOMPARE(e.findChild<QComboBox*>("graphSelector")->currentText(), "scale-twice");
+        QCOMPARE(checkedGraph(e), "scale-twice");
         QVERIFY(!button(e, "Undo")->isEnabled());
         QVERIFY(!copy->isEnabled());
         QVERIFY(e.setActiveGraph("component-demo"));
@@ -2298,9 +2459,9 @@ class EditorTests : public QObject {
         QCOMPARE(e.graph(), graph);
         QCOMPARE(e.workspace()["panels"], layout);
         QVERIFY(!canvas(e)->isVisible());
-        QVERIFY(!e.findChild<QPushButton*>("componentsButton")->isVisible());
-        QVERIFY(!e.findChild<QPushButton*>("graphButton")->isVisible());
-        QVERIFY(e.findChild<QComboBox*>("graphSelector")->isVisible());
+        QVERIFY(!e.findChild<QMenu*>("componentsMenu")->menuAction()->isVisible());
+        QVERIFY(e.findChild<QPushButton*>("graphButton")->isVisible());
+        QVERIFY(!entry(e.findChild<QMenu*>("graphMenu"), "New graph…")->isVisible());
         QVERIFY(e.findChild<QLabel*>("resultValue")->isVisible());
         QCOMPARE(result->text(), "Run the pipeline to view its output");
         QCOMPARE(progress->text(), "Not run yet");
@@ -2535,9 +2696,9 @@ class EditorTests : public QObject {
         auto file = profile();
         Editor e(opts(file));
         show(e);
-        auto selector = e.findChild<QComboBox*>("graphSelector");
+        auto graphMenu = e.findChild<QPushButton*>("graphButton");
         auto menu = e.findChild<QPushButton*>("graphButton");
-        QVERIFY(selector && selector->isVisible());
+        QVERIFY(graphMenu && graphMenu->isVisible());
         QVERIFY(menu && menu->isVisible() && menu->menu());
         QVERIFY(!menu->accessibleName().isEmpty() && (menu->focusPolicy() & Qt::TabFocus));
         auto fresh = entry(menu->menu(), "New graph…"), drop = entry(menu->menu(), "Remove graph");
@@ -2559,8 +2720,8 @@ class EditorTests : public QObject {
         fresh->trigger();
         QCOMPARE(graphIds(e.project()), QStringList({"number-scale", "second"}));
         QCOMPARE(activeGraph(e.project()), "second");
-        QCOMPARE(items(selector), QStringList({"number-scale", "second"}));
-        QCOMPARE(selector->currentText(), "second");
+        QCOMPARE(listedGraphs(e), QStringList({"number-scale", "second"}));
+        QCOMPARE(checkedGraph(e), "second");
         QCOMPARE(nodeIds(e.graph()), QStringList{"number-source"});
         QCOMPARE(e.workspace()["selection"].toString(), "number-source");
         QCOMPARE(workspaceOf(e.project()), e.workspace());
@@ -2576,9 +2737,7 @@ class EditorTests : public QObject {
         QVERIFY(!undo->isEnabled());
         setParam(e, "value", "9");
         QVERIFY(undo->isEnabled());
-        int other = selector->findText("number-scale");
-        selector->setCurrentIndex(other);
-        emit selector->activated(other);
+        chooseGraph(e, "number-scale");
         QCOMPARE(e.graph(), first);
         QVERIFY(!undo->isEnabled());
         QTest::keyClick(canvas(e), Qt::Key_Delete);
@@ -2624,7 +2783,7 @@ class EditorTests : public QObject {
         drop->trigger();
         QCOMPARE(graphIds(e.project()), QStringList({"number-scale", "second", "third"}));
         QCOMPARE(activeGraph(e.project()), "number-scale");
-        QCOMPARE(selector->currentText(), "number-scale");
+        QCOMPARE(checkedGraph(e), "number-scale");
         QCOMPARE(e.graph(), edited);
         QVERIFY(e.lastRun().isEmpty());
         QVERIFY(undo->isEnabled());
@@ -2656,7 +2815,7 @@ class EditorTests : public QObject {
         QVERIFY(banner(e).contains("at least one graph"));
         QCOMPARE(e.project(), before);
         QVERIFY(!drop->isEnabled());
-        QCOMPARE(items(selector), QStringList{"number-scale"});
+        QCOMPARE(listedGraphs(e), QStringList{"number-scale"});
         Editor reopened(opts(file));
         show(reopened);
         QCOMPARE(reopened.project(), before);

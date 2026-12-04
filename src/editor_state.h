@@ -38,15 +38,20 @@ struct Editor::State {
     Canvas* canvas = nullptr;
     QLabel *banner, *status, *zoomLabel, *defaultViewer = nullptr, *defaultResults = nullptr,
                                          *inspectReport = nullptr;
-    QPushButton *runButton, *undoButton, *redoButton, *workflowButton, *componentsButton = nullptr,
-                                                               *graphButton = nullptr;
-    QMenu *files, *flows;
-    QComboBox *choices, *graphSelector;
+    QPushButton *runButton, *undoButton, *redoButton, *graphButton = nullptr,
+                                                   *runSettingsButton = nullptr;
+    QWidget* runSettings = nullptr;
+    QMenu *files, *flows, *graphs, *graphChoices, *componentMenu;
+    QActionGroup* graphGroup = nullptr;
+    QAction* workflowSeparator = nullptr;
+    QMap<QString, Object> workflowsShown;
+    QList<QAction*> workflowActions;
+    QComboBox* choices;
     // The Components menu. Its submenus list the library and are filled again when componentsShown,
     // the library and the selected step they were built for, no longer matches.
     QMenu *insertMenu = nullptr, *removeMenu = nullptr, *exportMenu = nullptr;
     QAction *expandAction = nullptr, *updateAction = nullptr, *copyAction = nullptr,
-            *removeGraphAction = nullptr;
+            *newGraphAction = nullptr, *removeGraphAction = nullptr;
     Object componentsShown;
     QPointer<QDialog> componentDialog;
     QWidget *dock, *graphPanel, *ganttPanel;
@@ -89,7 +94,7 @@ struct Editor::State {
     void build();
     void buildGraph();
     void buildGantt();
-    void buildComponents(QHBoxLayout* header);
+    void buildComponents();
     void arrange();
     void layoutDock();
     void refresh();

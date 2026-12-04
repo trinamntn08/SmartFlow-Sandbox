@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>SmartFlow</title>
+  <desc>A source node connected to two output nodes.</desc>
+  <rect x="1" y="1" width="62" height="62" rx="13" fill="#17252e" stroke="#34434d" stroke-width="2"/>
+  <path d="M23 32H33V19H43M33 32V45H43" fill="none" stroke="#e1eef0" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="9" y="24" width="16" height="16" rx="4" fill="#8ddde1"/>
+  <rect x="41" y="12" width="14" height="14" rx="3" fill="#8ddde1"/>
+  <rect x="41" y="38" width="14" height="14" rx="3" fill="#8ddde1"/>
+</svg>
