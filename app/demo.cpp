@@ -20,6 +20,8 @@ static Object algorithm(QString id, QString title, Object fields) {
     auto d = ref(id);
     d["title"] = title;
     d["parameters"] = fields;
+    // The demo steps keep no shared state, so several may run at once.
+    d["execution"] = Object{{"reentrant", true}};
     return d;
 }
 Registry registry() {

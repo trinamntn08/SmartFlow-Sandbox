@@ -11,8 +11,9 @@ int main(int argc, char** argv) {
     app.setOrganizationName("SmartFlow");
     QCommandLineParser args;
     args.addHelpOption();
-    args.addOption({"profile", "Directory for workspace recovery and named workflows.", "directory"});
-    args.addPositionalArgument("document", "Optional graph or workspace JSON.", "[document]");
+    args.addOption({"profile", "Directory for project recovery and named workflows.", "directory"});
+    args.addOption({"use", "Open in Use mode: one component of the graph as a tool."});
+    args.addPositionalArgument("document", "Optional graph, workspace or project JSON.", "[document]");
     args.process(app);
     try {
         EditorOptions o;
@@ -27,6 +28,8 @@ int main(int argc, char** argv) {
         Editor editor(std::move(o));
         if (!args.positionalArguments().isEmpty())
             editor.loadDocument(readFile(args.positionalArguments().first()));
+        if (args.isSet("use"))
+            editor.setUseMode(true); // for the graph that the document or the recovery made active
         editor.setWindowTitle("SmartFlow Sandbox");
         editor.resize(1440, 940);
         editor.show();

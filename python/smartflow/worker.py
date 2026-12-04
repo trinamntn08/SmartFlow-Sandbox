@@ -27,6 +27,7 @@ def load_module(filename):
 def main():
     filename, function = sys.argv[1:]
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from smartflow import Progress
     request = json.load(sys.stdin)
     protocol = sys.stdout
 
@@ -40,7 +41,8 @@ def main():
             generator = value
             while True:
                 try:
-                    send("preview", next(generator))
+                    item = next(generator)
+                    send("progress" if isinstance(item, Progress) else "preview", item)
                 except StopIteration as finished:
                     value = finished.value
                     break

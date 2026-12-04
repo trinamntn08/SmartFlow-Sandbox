@@ -41,6 +41,7 @@ class Canvas final : public QWidget {
     QPointF world(QPointF p) const;
     QPointF position(QString) const;
     QStringList ports(Object node, bool output) const;
+    QSizeF extent(Object node) const;
     QPointF anchor(Object, bool) const;
     Object hitPort(QPointF, bool) const;
     QString hitNode(QPointF) const;

@@ -19,7 +19,7 @@ cmake --install build --config Release --prefix "$PWD/out"
 
 Pass `-DPython3_EXECUTABLE=C:/path/to/python.exe` during configuration to select the interpreter to distribute. Installation stages Qt's runtime and Windows platform plugin, the MSVC runtime, a private CPython interpreter and standard library, the SDK, and the examples. Copy the complete install folder to relocate the application. No network service is involved in editing or running the demo.
 
-To use an isolated workspace profile or open a graph directly:
+To use an isolated workspace profile or open a graph, workspace or project ([numbers](examples/number.project.json), [with a component](examples/component.project.json)) directly:
 
 ```powershell
 & .\out\bin\smartflow-sandbox.exe --profile "$PWD/build/trial-profile" .\examples\number.workspace.json
@@ -31,8 +31,16 @@ To use an isolated workspace profile or open a graph directly:
 - Drag an output to an input, click the output then the input, or choose a source in the inspector. Drag a connected input to rewire it. Choose **Disconnected** in the inspector to remove a wire. Port types, existing connections, and cycles are checked before an edit is applied.
 - Select a node to edit its algorithm and parameters. **Delete** removes the selected node and its edges. Undo and redo retain node IDs, wiring, and positions. The editor keeps at least one node. The canvas also supports keyboard focus traversal and activation of headers and ports.
 - Use each panel's selector to swap displays or add a closed display alongside the others. Drag a divider or focus it and use the arrow keys. The Viewer and Results panels can contain application-supplied widgets.
-- Use **Workflow** to select a preset or import/export reusable graph JSON. **File** opens and saves full workspace JSON and exports transient run diagnostics. The sandbox stores named workflows and workspace recovery files in its local profile.
-- The Gantt shows actual ready-queue and execution spans. Select a row to inspect that step. Run again to see cache reuse. Changing a graph invalidates its displayed run. A Python exception is reported on its node.
+- Use **Workflow** to select a preset or import/export reusable graph JSON. **File** opens a project, workspace or graph, saves the project, exports the active graph as version-1 workspace JSON, and exports transient run diagnostics. A project file holds one or more graphs with their canvas state, a component library and the panel layout. Choose the active graph in the header, and add or remove graphs from **Graph**. Each graph has its own undo history. The sandbox stores named workflows and its recovery file in its local profile.
+- **Components** packages chosen steps as one reusable node. **Create component…** asks for a title, the steps to include, and which inputs, outputs and parameters to expose; connections to the rest of the graph must stay exposed. The steps are replaced by one instance, which one undo restores; the component stays in the project's library. **Insert** adds a library component as one node or as separate steps. **Expand selected component** turns an instance back into its steps, **Update selected from library** takes a newer definition when its wired ports still fit, and **Edit a copy of selected…** opens its steps as a new graph. Import and export a component as one JSON file. An instance carries its own copy of the definition, so removing a component from the library does not break the graphs using it. The inspector edits an instance's exposed controls; the Gantt shows one row per step inside it. A component cannot contain another one.
+- Choose **Sequential** or **Parallel** next to **Run**, and the number of **Threads** shared by the steps running at once. **Live updates** runs the graph again shortly after each change. A failed step skips the steps that depend on it and the other branches finish.
+- The Gantt shows actual ready-queue and execution spans, with a percentage for a running step that reports progress. Select a row to inspect that step. Run again to see cache reuse. Changing a graph invalidates its displayed run. A Python exception is reported on its node.
+
+Choose **Use** in the Build/Use selector to work with a component's exposed controls and outputs. Select a **Tool**, edit its controls, choose an **Output**, and run the pipeline; the whole active graph runs, including steps supplying the component. Undo and redo apply to control edits. Use mode keeps Viewer and Results panels visible when present. Its mode, tool and output choices are saved separately for each graph. Return to **Build** to change the graph or its components. A graph without a component displays guidance for creating one. Open the component example directly in Use mode:
+
+```powershell
+& .\out\bin\smartflow-sandbox.exe --profile "$PWD/build/use-trial-profile" --use .\examples\component.project.json
+```
 
 ## Embed the editor or run a Python graph
 

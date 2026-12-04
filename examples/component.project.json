@@ -1,0 +1,241 @@
+{
+  "projectVersion": 1,
+  "id": "component-demo",
+  "graphs": [
+    {
+      "schemaVersion": 1,
+      "id": "component-demo",
+      "nodes": [
+        {
+          "id": "source",
+          "contract": {
+            "id": "number.source",
+            "version": 1
+          },
+          "algorithm": {
+            "id": "constant",
+            "version": 1
+          },
+          "params": {
+            "value": 7
+          }
+        },
+        {
+          "id": "tool",
+          "contract": {
+            "id": "smartflow.component",
+            "version": 1
+          },
+          "algorithm": {
+            "id": "scale-twice",
+            "version": 1
+          },
+          "params": {
+            "second-factor": 2
+          },
+          "component": {
+            "componentVersion": 1,
+            "id": "scale-twice",
+            "version": 1,
+            "title": "Scale twice",
+            "graph": {
+              "schemaVersion": 1,
+              "id": "body",
+              "nodes": [
+                {
+                  "id": "first",
+                  "contract": {
+                    "id": "number.scale",
+                    "version": 1
+                  },
+                  "algorithm": {
+                    "id": "multiply-native",
+                    "version": 1
+                  },
+                  "params": {
+                    "factor": 3
+                  }
+                },
+                {
+                  "id": "second",
+                  "contract": {
+                    "id": "number.scale",
+                    "version": 1
+                  },
+                  "algorithm": {
+                    "id": "multiply-python",
+                    "version": 1
+                  },
+                  "params": {
+                    "factor": 2
+                  }
+                }
+              ],
+              "edges": [
+                {
+                  "from": {
+                    "node": "first",
+                    "port": "number"
+                  },
+                  "to": {
+                    "node": "second",
+                    "port": "number"
+                  }
+                }
+              ]
+            },
+            "inputs": [
+              {
+                "id": "number",
+                "node": "first",
+                "port": "number"
+              }
+            ],
+            "outputs": [
+              {
+                "id": "number",
+                "node": "second",
+                "port": "number"
+              }
+            ],
+            "controls": [
+              {
+                "id": "first-factor",
+                "node": "first",
+                "param": "factor"
+              },
+              {
+                "id": "second-factor",
+                "node": "second",
+                "param": "factor"
+              }
+            ]
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": {
+            "node": "source",
+            "port": "number"
+          },
+          "to": {
+            "node": "tool",
+            "port": "number"
+          }
+        }
+      ]
+    }
+  ],
+  "components": [
+    {
+      "componentVersion": 1,
+      "id": "scale-twice",
+      "version": 1,
+      "title": "Scale twice",
+      "graph": {
+        "schemaVersion": 1,
+        "id": "body",
+        "nodes": [
+          {
+            "id": "first",
+            "contract": {
+              "id": "number.scale",
+              "version": 1
+            },
+            "algorithm": {
+              "id": "multiply-native",
+              "version": 1
+            },
+            "params": {
+              "factor": 3
+            }
+          },
+          {
+            "id": "second",
+            "contract": {
+              "id": "number.scale",
+              "version": 1
+            },
+            "algorithm": {
+              "id": "multiply-python",
+              "version": 1
+            },
+            "params": {
+              "factor": 2
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": {
+              "node": "first",
+              "port": "number"
+            },
+            "to": {
+              "node": "second",
+              "port": "number"
+            }
+          }
+        ]
+      },
+      "inputs": [
+        {
+          "id": "number",
+          "node": "first",
+          "port": "number"
+        }
+      ],
+      "outputs": [
+        {
+          "id": "number",
+          "node": "second",
+          "port": "number"
+        }
+      ],
+      "controls": [
+        {
+          "id": "first-factor",
+          "node": "first",
+          "param": "factor"
+        },
+        {
+          "id": "second-factor",
+          "node": "second",
+          "param": "factor"
+        }
+      ]
+    }
+  ],
+  "workspace": {
+    "active": "component-demo",
+    "graphs": {
+      "component-demo": {
+        "positions": {
+          "source": {
+            "x": 16,
+            "y": 20
+          },
+          "tool": {
+            "x": 243,
+            "y": 20
+          }
+        },
+        "selection": "tool",
+        "viewport": {
+          "x": 8,
+          "y": 12,
+          "scale": 0.75
+        }
+      }
+    },
+    "panels": [
+      "graph",
+      "viewer",
+      "gantt",
+      "inspector"
+    ],
+    "column": 56,
+    "row": 63
+  }
+}

@@ -15,3 +15,11 @@ The coding-agent setup is adapted from SmartSmash at the same `6e4c32fe8407d1876
 2. `5f0a87f` — Embeddable Qt editor, reference fixtures, sandbox and installed integration examples. Core and Qt CTest passed, the reference browser re-read the edited native export, and the installed desktop ran the mixed graph, restored its edited arrangement and ran again. The external Qt host returned its greeting and all three installed Python checks passed.
 
 3. Added downstream inspection previews, Python generator output, UTF-8 transport, build-tree runtime staging, file-menu and wire-rendering regression tests, public integration instructions and the comparison report. Built and verified the independent source copy and the installed SDK.
+
+4. Added the version-1 project file around the version-1 graphs: headless project functions, editor graph selector with per-graph undo, project recovery with migration of version-1 recovery files, and project input for `smartflow-run` and the Python registry. The format is this repository's own; no SmartFlow project code or files are included.
+
+5. Added the execution engine: several outputs per step, Sequential and Parallel scheduling with a thread budget and per-algorithm policy, failure isolation, progress reporting from C++ and Python, and live updates in the editor. It is written against Qt and the standard library from the behavior described in the review; no SmartFlow scheduler code is included.
+
+6. Added components and Use mode: a component definition format of this repository's own, instances that embed their definition, creation from chosen steps, expansion, execution as the instance's steps with per-step caching and reports, a per-project library, graph add and remove, and a Use mode that presents one instance as a tool. Written from the behavior described in the review; no SmartFlow component code or file format is included, and the Sandbox does not read SmartFlow component files.
+
+Checkpoints 4–6 were recovered from the full diffs attached to [GitHub issue 1](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/1), recorded there as `3ad34a7` and `9361e2f` against baseline `0793222`. The [integration record](agents/issue-1-integration.md) identifies all three downloaded attachments, review corrections and verification performed in this checkout.

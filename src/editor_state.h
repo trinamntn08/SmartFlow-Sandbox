@@ -4,11 +4,21 @@
 #include <QtWidgets>
 #include <QFutureWatcher>
 namespace smartflow {
+// A free place for count cards in a row: the wanted point, moved down until nothing is in the way.
+QPointF freeSpot(const Object& positions, QPointF wanted, int count = 1);
+// An ID made from a title: lowercase, with a dash for every character an ID cannot hold.
+QString slug(QString text, QString fallback);
+QString unusedId(QString base, const std::function<bool(const QString&)>& used);
 struct Editor::State {
     Editor* ui;
     EditorOptions options;
-    Object doc, run;
-    QList<Object> past, future;
+    // doc is the active graph's version-1 workspace view of project; apply keeps the two composed.
+    Object project, doc, run;
+    struct History {
+        QList<Object> past, future;
+    };
+    QList<Object> past, future;     // the active graph
+    QMap<QString, History> parked;  // every other graph, by ID
     Cache cache;
     struct Job {
         std::shared_ptr<std::atomic_bool> stop;
@@ -17,14 +27,33 @@ struct Editor::State {
     QList<Job> jobs;
     quint64 generation = 0;
     bool running = false, cancelling = false;
+    // liveTimer debounces live updates. A run never starts beside a job that is still ending:
+    // livePending (a live run) and manualPending (Run) hold it back until jobs is empty.
+    QTimer* liveTimer = nullptr;
+    bool livePending = false, manualPending = false;
+    QComboBox* modeBox = nullptr;
+    QSpinBox* threadBox = nullptr;
+    QLabel* threadLabel = nullptr;
+    QCheckBox* liveBox = nullptr;
     Canvas* canvas = nullptr;
     QLabel *banner, *status, *zoomLabel, *defaultViewer = nullptr, *defaultResults = nullptr,
                                          *inspectReport = nullptr;
-    QPushButton *runButton, *undoButton, *redoButton, *workflowButton;
+    QPushButton *runButton, *undoButton, *redoButton, *workflowButton, *componentsButton = nullptr,
+                                                               *graphButton = nullptr;
     QMenu *files, *flows;
-    QComboBox* choices;
+    QComboBox *choices, *graphSelector;
+    // The Components menu. Its submenus list the library and are filled again when componentsShown,
+    // the library and the selected step they were built for, no longer matches.
+    QMenu *insertMenu = nullptr, *removeMenu = nullptr, *exportMenu = nullptr;
+    QAction *expandAction = nullptr, *updateAction = nullptr, *copyAction = nullptr,
+            *removeGraphAction = nullptr;
+    Object componentsShown;
+    QPointer<QDialog> componentDialog;
     QWidget *dock, *graphPanel, *ganttPanel;
-    QScrollArea* inspector;
+    QScrollArea* inspector = nullptr;
+    // True while the inspector body it was made for is shown and this state exists. A field of that
+    // body checks it before it touches the state: ending an edit can follow both.
+    std::shared_ptr<bool> inspectorLive;
     QTreeWidget* gantt;
     QLabel* ganttEmpty;
     QMap<QString, QWidget*> contents, frames;
@@ -36,20 +65,56 @@ struct Editor::State {
     double timelineZoom = 1;
     bool constructing = true;
     QString autosaveRevision;
+    QString refusal; // why the last refused change was refused
+    // Use mode: one instance of the active graph as a tool. What the graph's view saves under "use"
+    // decides what is shown; the widgets follow it in refreshUse.
+    QComboBox *modeSelector = nullptr, *useTool = nullptr, *useOutput = nullptr;
+    QWidget *usePanel = nullptr, *useBody = nullptr, *useControls = nullptr;
+    QLabel *useEmpty = nullptr, *useResult = nullptr, *useProgress = nullptr, *useIssue = nullptr;
+    QPushButton *useUndo = nullptr, *useRedo = nullptr;
+    // A value editor made by buildFields; show puts a value into it unless the person is changing it.
+    struct Field {
+        QString name;
+        QWidget* editor;
+        std::function<void(QJsonValue)> show;
+    };
+    QList<Field> useFields;
+    Object useShown;                // the tool and the controls useFields was built for
+    std::shared_ptr<bool> useLive;  // like inspectorLive, for the controls of the Use panel
+    Array arranged;                 // the panels the frames were set up for, and in which mode
+    bool arrangedUse = false, announcedUse = false;
     QMap<QString, Object> library;
     State(Editor*, EditorOptions);
     ~State();
     void build();
     void buildGraph();
     void buildGantt();
+    void buildComponents(QHBoxLayout* header);
     void arrange();
     void layoutDock();
     void refresh();
     void refreshInspector();
     void refreshRun();
     void refreshMenus();
-    void apply(Object next, bool history = false);
-    void editGraph(Object graph, Object positions, QString selection);
+    void refreshComponents();
+    void buildUse(QHBoxLayout* middle);
+    void refreshUse(const QStringList& issues);
+    void refreshUseRun();
+    // Changes one of mode, tool and output of the active graph. Not an undo step; the run stays.
+    void setUse(QString key, QJsonValue value);
+    void announceUse(); // emits useModeChanged when the mode is not the announced one
+    // Adds one editor per parameter of a node's algorithm to the layout. A committed value goes to
+    // commit while live is true. Object names are prefix + parameter name.
+    QList<Field> buildFields(QVBoxLayout* layout, const Object& algorithm, const Object& params,
+                             QString prefix, std::shared_ptr<bool> live,
+                             std::function<void(QString, QJsonValue)> commit);
+    // false: rejected, nothing changed. base is the project the edit also changes, such as its library.
+    bool apply(Object next, bool history = false, Object base = {});
+    bool load(Object document);
+    bool activate(QString graphId);
+    void present(Object nextProject, Object view);
+    void travel(bool back);
+    bool editGraph(Object graph, Object positions, QString selection);
     void select(QString);
     void add(Object, QPointF);
     void erase(QString);
@@ -57,12 +122,37 @@ struct Editor::State {
     void updateNode(Object);
     void setView(Object);
     void showIssue(QString);
+    bool refuse(QString); // reports why a change was not made; returns false
     void invalidate();
-    void begin();
+    void begin(bool automatic = false); // an automatic run stays silent when the graph is invalid
+    void setExecution(ExecutionOptions);
+    void setLive(bool);
+    void syncScheduling();
+    void scheduleLive();
+    void runLive();
     void store();
-    void open(bool workspace);
+    void open(bool any);
     void save(bool workspace);
+    void saveProject();
     void remember(QString, Object);
     QString libraryPath() const;
+    // Graphs and the component library. Each reports a refused change and leaves everything as it was.
+    Object stepNode(const Object& contract, const Object& graph) const; // empty without an algorithm
+    QList<Object> components() const;                 // the valid library entries
+    Object libraryUpdate(const Object& node) const;   // the library's other definition of an instance
+    void setProject(Object next);                     // a change outside the graphs; not an undo step
+    bool addGraph(Object graph);
+    bool removeGraph(QString graphId);
+    bool addComponent(Object component);
+    bool removeComponent(QString id, int version);
+    QString createComponent(QStringList nodes, QString title, Object choice);
+    QStringList insertComponent(Object component, bool asInstance);
+    bool expandInstance(QString nodeId);
+    bool updateInstance(QString nodeId);
+    bool editCopy(Object component);
+    void newGraph();
+    void openComponentDialog();
+    void importComponent();
+    void exportComponent(Object component);
 };
 } // namespace smartflow

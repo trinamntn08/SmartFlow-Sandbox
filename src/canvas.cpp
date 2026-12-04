@@ -24,13 +24,10 @@ QPointF Canvas::position(QString id) const {
     return gesture == Move && id == moving ? offset : point(workspace["positions"].toObject()[id].toObject());
 }
 QStringList Canvas::ports(Object node, bool output) const {
-    auto s = registry.step(node["contract"].toObject());
-    if (s) {
-        if (!output)
-            return s->descriptor["inputs"].toObject().keys();
-        QString name = s->descriptor["output"].toObject()["port"].toString();
-        return name.isEmpty() ? QStringList{} : QStringList{name};
-    }
+    // A registered step or a component instance: one port per declared input and output, by name.
+    const auto contract = contractOf(registry, node);
+    if (!contract.isEmpty())
+        return (output ? outputsOf(contract) : contract["inputs"].toObject()).keys();
     QStringList names;
     for (auto v : workspace["graph"].toObject()["edges"].toArray()) {
         auto e = v.toObject()[output ? "from" : "to"].toObject();
@@ -39,6 +36,17 @@ QStringList Canvas::ports(Object node, bool output) const {
     }
     names.removeDuplicates();
     return names;
+}
+QSizeF Canvas::extent(Object node) const {
+    return {188, 58. + 21 * std::max({qsizetype(1), ports(node, false).size(), ports(node, true).size()})};
+}
+// The line under a card: failures stand out, a skipped step is muted, every other state is as before.
+static QColor stateColor(QString status) {
+    if (status == "failed")
+        return "#f08e78";
+    if (status == "skipped")
+        return "#73818b";
+    return "#85d5ae"; // waiting, ready, running, reused, complete, cancelled
 }
 QPointF Canvas::anchor(Object e, bool output) const {
     auto n = findNode(workspace["graph"].toObject(), e["node"].toString());
@@ -62,8 +70,7 @@ QString Canvas::hitNode(QPointF p) const {
     for (auto i = nodes.size(); i > 0; --i) {
         auto n = nodes[i - 1].toObject();
         QString id = n["id"].toString();
-        if (QRectF(position(id), QSizeF(188, 58 + 21 * qMax(qsizetype(1), ports(n, false).size())))
-                .contains(p))
+        if (QRectF(position(id), extent(n)).contains(p))
             return id;
     }
     return {};
@@ -154,14 +161,21 @@ void Canvas::paintEvent(QPaintEvent*) {
     if (gesture == Wire && !source.isEmpty())
         curve(p, anchor(source, true), world(last), "#a3edf1");
     for (auto v : g["nodes"].toArray()) {
-        auto n = v.toObject(), contract = n["contract"].toObject(), alg = n["algorithm"].toObject();
+        const auto n = v.toObject();
         QString id = n["id"].toString();
-        auto s = registry.step(contract);
-        auto a = registry.algorithm(s, alg);
+        // The card names the step and its algorithm, or the component and that it is one. A step this
+        // registry does not know keeps the IDs it was saved with.
+        const auto contract = contractOf(registry, n), algorithm = algorithmOf(registry, n);
+        auto title = contract["title"].toString(), subtitle = algorithm["title"].toString();
+        if (title.isEmpty())
+            title = isInstance(n) ? n["component"].toObject().value("title").toString("Component")
+                                  : n["contract"].toObject().value("id").toString();
+        if (subtitle.isEmpty())
+            subtitle = isInstance(n) ? QString("Component") : n["algorithm"].toObject().value("id").toString();
         auto ins = ports(n, false), outs = ports(n, true);
         p.save();
         p.translate(position(id));
-        QRectF box(0, 0, 188, 58 + 21 * std::max({qsizetype(1), ins.size(), outs.size()}));
+        QRectF box(QPointF(), extent(n));
         p.setPen(QPen(QColor(id == selected ? "#8be1e6" : "#455664"), id == selected ? 2 : 1));
         p.setBrush(QColor("#172631"));
         p.drawRoundedRect(box, 4, 4);
@@ -172,16 +186,13 @@ void Canvas::paintEvent(QPaintEvent*) {
         font.setBold(true);
         p.setFont(font);
         p.setPen(QColor("#edf3f7"));
-        p.drawText(
-            QRectF(10, 4, 168, 21), Qt::AlignVCenter,
-            p.fontMetrics().elidedText(s ? s->descriptor["title"].toString() : contract["id"].toString(),
-                                       Qt::ElideRight, 168));
+        p.drawText(QRectF(10, 4, 168, 21), Qt::AlignVCenter,
+                   p.fontMetrics().elidedText(title, Qt::ElideRight, 168));
         font.setPixelSize(12);
         font.setBold(false);
         p.setFont(font);
         p.setPen(QColor("#adbec9"));
-        p.drawText(QRectF(10, 25, 168, 18), Qt::AlignLeft,
-                   a ? a->descriptor["title"].toString() : alg["id"].toString());
+        p.drawText(QRectF(10, 25, 168, 18), Qt::AlignLeft, subtitle);
         p.drawLine(QPointF(0, 47), QPointF(188, 47));
         for (bool out : {false, true}) {
             auto names = out ? outs : ins;
@@ -197,8 +208,7 @@ void Canvas::paintEvent(QPaintEvent*) {
             }
         }
         if (reports.contains(id)) {
-            auto state = reports[id].toObject()["status"].toString();
-            p.setPen(QPen(state == "failed" ? QColor("#f08e78") : QColor("#85d5ae"), 3));
+            p.setPen(QPen(stateColor(reports[id].toObject()["status"].toString()), 3));
             p.drawLine(box.bottomLeft() + QPointF(3, -1), box.bottomRight() - QPointF(3, 1));
         }
         p.restore();
@@ -233,8 +243,7 @@ void Canvas::fit() {
     QRectF bounds;
     for (auto v : workspace["graph"].toObject()["nodes"].toArray()) {
         auto n = v.toObject();
-        bounds |= QRectF(position(n["id"].toString()),
-                         QSizeF(188, 58 + 21 * qMax(qsizetype(1), ports(n, false).size())));
+        bounds |= QRectF(position(n["id"].toString()), extent(n));
     }
     if (bounds.isEmpty())
         return;

@@ -22,6 +22,8 @@ Operation pythonOperation(QString interpreter, QString worker, QString moduleFil
                 auto reply = QJsonDocument::fromJson(line).object();
                 if (reply.contains("preview"))
                     call.publish(reply.value("preview"));
+                if (reply.contains("progress"))
+                    call.progress(reply.value("progress").toDouble());
                 if (reply.contains("value"))
                     terminal = reply.value("value");
             }

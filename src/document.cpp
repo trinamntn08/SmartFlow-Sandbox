@@ -1,4 +1,4 @@
-#include <smartflow/Flow.h>
+#include "internal.h"
 #include <QFile>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -7,7 +7,8 @@
 #include <cmath>
 #include <stdexcept>
 namespace smartflow {
-static void fail(QString s) { throw std::runtime_error(s.toStdString()); }
+void detail::fail(const QString& s) { throw std::runtime_error(s.toStdString()); }
+using detail::fail;
 Object ref(QString id, int version) { return {{"id", id}, {"version", version}}; }
 Object endpoint(QString node, QString port) { return {{"node", node}, {"port", port}}; }
 static QString key(Object r) { return r["id"].toString() + "@" + QString::number(r["version"].toInt()); }
@@ -15,6 +16,8 @@ void Registry::add(Step s) {
     auto k = key(s.descriptor);
     if (entries.contains(k))
         fail("Duplicate contract " + k);
+    if (s.descriptor["id"] == "smartflow.component")
+        fail("The contract ID smartflow.component is reserved for component instances.");
     entries.insert(k, std::move(s));
 }
 const Step* Registry::step(Object r) const {
@@ -40,10 +43,11 @@ Object findNode(const Object& graph, QString id) {
             return v.toObject();
     return {};
 }
-static bool identifier(QJsonValue v) {
+bool detail::identifier(const QJsonValue& v) {
     static QRegularExpression pattern("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$");
     return v.isString() && pattern.match(v.toString()).hasMatch();
 }
+using detail::identifier;
 static bool versioned(Object r) { return identifier(r["id"]) && r["version"].toInteger() > 0; }
 static bool boundedJson(QJsonValue v, int depth = 0) {
     if (depth > 8)
@@ -148,12 +152,141 @@ Object readWorkspace(Object w, bool imported) {
         out["selection"] = w["selection"];
     return out;
 }
+QStringList graphIds(const Object& project) {
+    QStringList ids;
+    for (auto v : project["graphs"].toArray())
+        ids << v.toObject()["id"].toString();
+    return ids;
+}
+QString activeGraph(const Object& project) {
+    auto ids = graphIds(project);
+    auto id = project["workspace"].toObject()["active"].toString();
+    return ids.contains(id) ? id : ids.value(0);
+}
+Object withActiveGraph(Object project, QString graphId) {
+    if (!graphIds(project).contains(graphId))
+        fail("The project has no graph " + graphId + ".");
+    auto state = project["workspace"].toObject();
+    state["active"] = graphId;
+    project["workspace"] = state;
+    return project;
+}
+QString projectIssue(const Object& p) {
+    if (p["projectVersion"] != 1 || !identifier(p["id"]))
+        return "Expected a version-1 project with a valid ID.";
+    auto graphs = p["graphs"].toArray();
+    if (graphs.isEmpty() || graphs.size() > 64)
+        return "A project needs 1–64 graphs.";
+    QSet<QString> seen;
+    for (auto v : graphs) {
+        auto issue = structureIssue(v.toObject());
+        if (!issue.isEmpty())
+            return issue;
+        auto id = v.toObject()["id"].toString();
+        if (seen.contains(id))
+            return "Duplicate graph ID " + id + ".";
+        seen.insert(id);
+    }
+    auto state = p["workspace"].toObject();
+    bool views = !state.contains("graphs") || state["graphs"].isObject();
+    for (auto view : state["graphs"].toObject())
+        views &= view.isObject();
+    if ((p.contains("components") && !p["components"].isArray()) ||
+        (p.contains("workspace") && !p["workspace"].isObject()) || !views)
+        return "Invalid project components or workspace.";
+    return {};
+}
+// The version-1 workspace stored for one graph, before readWorkspace fills its defaults.
+static Object storedView(const Object& project, const QJsonValue& graph) {
+    auto state = project["workspace"].toObject();
+    auto view = state["graphs"].toObject()[graph.toObject()["id"].toString()].toObject();
+    Object w{{"workspaceVersion", 1}, {"graph", graph}};
+    for (auto key : {"positions", "selection", "viewport"})
+        if (view.contains(key))
+            w[key] = view[key];
+    // A graph without stored view state opens like a bare graph, with its first node selected.
+    if (!view.contains("selection"))
+        w["selection"] = graph.toObject()["nodes"].toArray().first().toObject()["id"];
+    for (auto key : {"panels", "column", "row"})
+        if (state.contains(key))
+            w[key] = state[key];
+    return w;
+}
+Object workspaceOf(const Object& project, QString graphId) {
+    if (graphId.isEmpty())
+        graphId = activeGraph(project);
+    for (auto v : project["graphs"].toArray())
+        if (v.toObject()["id"] == graphId)
+            return readWorkspace(storedView(project, v), false);
+    fail("The project has no graph " + graphId + ".");
+    return {};
+}
+Object withWorkspace(Object project, const Object& workspace) {
+    auto graph = workspace["graph"].toObject();
+    auto issue = structureIssue(graph);
+    if (!issue.isEmpty())
+        fail(issue);
+    auto ids = graphIds(project);
+    auto id = graph["id"].toString(), active = activeGraph(project);
+    if (id != active && ids.contains(id))
+        fail("The project already has a graph with the ID " + id + ".");
+    auto graphs = project["graphs"].toArray();
+    if (ids.isEmpty())
+        graphs.append(graph);
+    else
+        graphs[ids.indexOf(active)] = graph;
+    project["graphs"] = graphs;
+    auto state = project["workspace"].toObject(), views = state["graphs"].toObject();
+    // A replacement graph with another ID takes over the slot, including its unknown view keys.
+    auto view = views[active].toObject();
+    views.remove(active);
+    for (auto key : {"positions", "selection", "viewport"})
+        view[key] = workspace[key];
+    views[id] = view;
+    state["graphs"] = views;
+    state["active"] = id;
+    for (auto key : {"panels", "column", "row"})
+        state[key] = workspace[key];
+    project["workspace"] = state;
+    return project;
+}
+Object readProject(Object input, bool imported) {
+    if (!input.contains("projectVersion")) {
+        auto w = readWorkspace(input, imported);
+        return withWorkspace({{"projectVersion", 1},
+                              {"id", w["graph"].toObject()["id"]},
+                              {"graphs", Array{}},
+                              {"components", Array{}}},
+                             w);
+    }
+    if (input["projectVersion"] != 1)
+        fail("Unsupported project version.");
+    auto issue = projectIssue(input);
+    if (!issue.isEmpty())
+        fail(issue);
+    auto state = input["workspace"].toObject(), views = state["graphs"].toObject();
+    Object clean;
+    for (auto v : input["graphs"].toArray()) {
+        auto id = v.toObject()["id"].toString();
+        clean = readWorkspace(storedView(input, v), imported);
+        auto view = views[id].toObject();
+        for (auto key : {"positions", "selection", "viewport"})
+            view[key] = clean[key];
+        views[id] = view;
+    }
+    state["graphs"] = views;
+    state["active"] = activeGraph(input);
+    for (auto key : {"panels", "column", "row"})
+        state[key] = clean[key];
+    input["workspace"] = state;
+    return input;
+}
 Object readFile(const QString& path) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         fail(file.errorString());
-    if (file.size() > 2000000)
-        fail("Choose a JSON file under 2 MB.");
+    if (file.size() > 16 * 1024 * 1024) // a project holds up to 64 graphs
+        fail("Choose a JSON file under 16 MB.");
     QJsonParseError err;
     auto doc = QJsonDocument::fromJson(file.readAll(), &err);
     if (!doc.isObject())

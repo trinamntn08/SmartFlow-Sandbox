@@ -46,8 +46,14 @@ def exercise(exe, images):
             return proc, window
 
         def saved():
+            # The recovery file is a project: view state per graph, panel layout shared.
             path = Path(profile, "workspace.json")
-            return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+            if not path.exists():
+                return {}
+            state = json.loads(path.read_text(encoding="utf-8")).get("workspace", {})
+            view = state.get("graphs", {}).get(state.get("active"), {})
+            return {"viewport": view.get("viewport", {}), "column": state.get("column"),
+                    "row": state.get("row"), "panels": state.get("panels", [None]*4)}
 
         proc, window = launch()
         try:

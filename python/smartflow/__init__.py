@@ -1,8 +1,20 @@
 """Register trusted Python steps and execute version-1 graphs with the native engine."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+
+
+class Progress(float):
+    """Yield Progress(fraction) from a generator step to report its completed fraction, 0 to 1."""
+
+
+def instance(component, node_id, params=None):
+    """A graph node that runs a component definition; params holds values for its exposed controls."""
+    return {"id": node_id, "contract": {"id": "smartflow.component", "version": 1},
+            "algorithm": {"id": component["id"], "version": component["version"]},
+            "params": dict(params or {}), "component": component}
 
 
 class Registry:
@@ -22,8 +34,31 @@ class Registry:
                             "function": function.__name__})
         self.steps.append({"contract": contract, "algorithms": entries})
 
-    def run(self, graph, context=None):
-        request = {"graph": graph, "context": context or {}, "steps": self.steps, "interpreter": sys.executable}
+    def run(self, graph, context=None, graph_id=None, parallel=False, threads=None):
+        """graph is a version-1 graph, or a project whose active graph or graph_id is run.
+
+        A component instance runs as its steps: the report lists each under "instance.step" and sums them
+        up under the instance's own ID.
+
+        parallel runs independent steps at once within a budget of 1 to 64 threads: by default one per
+        processor when parallel, otherwise 1. Steps overlap when their algorithm descriptor declares
+        "execution": {"reentrant": True}.
+        """
+        document = graph
+        if threads is None:
+            threads = min(64, os.cpu_count() or 1) if parallel else 1
+        if isinstance(threads, bool) or not isinstance(threads, int) or not 1 <= threads <= 64:
+            raise ValueError("threads must be an integer from 1 to 64.")
+        request = {"context": context or {}, "steps": self.steps, "interpreter": sys.executable,
+                   "options": {"mode": "parallel" if parallel else "sequential", "threads": threads}}
+        if "projectVersion" in document:
+            request["project"] = document
+            if graph_id is not None:
+                request["graphId"] = graph_id
+        elif graph_id is not None:
+            raise ValueError("graph_id selects a graph inside a project.")
+        else:
+            request["graph"] = document
         process = subprocess.run([self.executable], input=json.dumps(request, allow_nan=False).encode(),
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if process.returncode:

@@ -13,7 +13,7 @@ Codex/GPT, Gemini and Claude Code share these rules. Setup: [Codex](docs/codex-s
 | Paths | Responsibility | Role |
 | --- | --- | --- |
 | `src/canvas.*`, `src/editor*`, `src/workspace.cpp`, `src/inspection.cpp`, `include/smartflow/Editor.h`, `app/main.cpp` | Native editor, panels, interactions, workspace UI | `ui-builder` |
-| `include/smartflow/Flow.h`, `include/smartflow/Python.h`, `src/document.cpp`, `src/runner.cpp`, `src/python_operation.cpp` | Portable contracts, validation, execution, Python process bridge | `domain-builder` |
+| `include/smartflow/Flow.h`, `include/smartflow/Python.h`, `src/component.cpp`, `src/document.cpp`, `src/runner.cpp`, `src/python_operation.cpp` | Portable contracts, components, validation, execution, Python process bridge | `domain-builder` |
 | `python/smartflow/`, `app/cli.cpp`, `app/demo.*`, `examples/` | Python SDK, runner, registry and host examples | `domain-builder` |
 | `tests/core.cpp`, `tests/editor.cpp`, `tests/test_python_host.py`, `tests/desktop.py` | Core, offscreen Qt, Python boundary, installed desktop checks | Owner of changed behavior |
 | `CMakeLists.txt`, `cmake/`, `docs/`, agent configuration | Build, packaging, public documentation and shared setup | Primary agent |
@@ -22,7 +22,7 @@ The primary agent coordinates public headers, graph schemas, shared editor state
 
 ## Contracts to preserve
 
-- Keep version-1 graphs/workspaces compatible with the committed reference fixtures. Retain unknown contracts and algorithms when loading/saving; execution must report unavailable registrations. See [provenance](docs/PROVENANCE.md).
+- Keep version-1 graphs/workspaces compatible with the committed reference fixtures. Version-1 project files wrap those graphs; keep them loadable and retain their unknown keys. Retain unknown contracts and algorithms when loading/saving; execution must report unavailable registrations. A component instance is a version-1 node that embeds its definition; keep it runnable without the project library, keep its step IDs (`instance.node`) stable, and do not nest components. See [provenance](docs/PROVENANCE.md).
 - Preserve node IDs, wiring, positions and undo/redo behavior. Rejected edits must leave the retained document intact. Preserve atomic recovery writes and stale-writer protection.
 - Keep execution work off the UI thread, signal delivery on the UI thread, cancellation cooperative for native operations, and preview values distinct from settled outputs. Context affecting results belongs in cache identity.
 - Python operations use trusted registry module paths and named module-level functions in a child process. Keep transport JSON-compatible and UTF-8. Imported documents must not choose arbitrary executable code.
