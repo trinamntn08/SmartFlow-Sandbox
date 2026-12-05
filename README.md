@@ -28,15 +28,17 @@ $env:QTDIR = 'C:/Qt/6.11.1/msvc2022_64'
 code .
 ```
 
-In CMake Tools, select configure preset **Windows x64 MSVC (QTDIR)**. Select the **Release**, **RelWithDebInfo**, or **Debug** build preset; corresponding test presets use the same names. All three share `build-vscode`, a Visual Studio multi-configuration build tree. Select `smartflow-sandbox` as the launch target and use **SmartFlow (CMake target)** in Run and Debug. It supplies the Qt runtime path from the configured kit and uses an isolated profile under `build-vscode/vscode-profile`.
+In CMake Tools, select configure preset **Windows x64 MSVC (QTDIR)**. Select the **Release**, **RelWithDebInfo**, or **Debug** build preset; corresponding test presets use the same names. All three share `build-vscode`, a Visual Studio multi-configuration build tree. Select `smartflow-sandbox` as the launch target and use **SmartFlow (CMake target)** in Run and Debug. It supplies the Qt runtime path from the configured kit.
 
 For a machine-specific Qt path without setting an environment variable for every VS Code session, copy `cmake/CMakeUserPresets.example.json` to `CMakeUserPresets.json`, edit its `QTDIR` to match your kit, and select **Windows x64 MSVC (local Qt)** and one of its matching build/test presets. The user preset is ignored by Git. The project still supports the command-line build above.
 
-To use an isolated workspace profile or open a graph, workspace or project ([numbers](examples/number.project.json), [with a component](examples/component.project.json)) directly:
+To open a graph, workspace or project ([numbers](examples/number.project.json), [with a component](examples/component.project.json)) directly:
 
 ```powershell
-& .\out\bin\smartflow-sandbox.exe --profile "$PWD/build/trial-profile" .\examples\number.workspace.json
+& .\out\bin\smartflow-sandbox.exe .\examples\number.workspace.json
 ```
+
+The optional `file` argument opens a graph, workspace, or project. Add `--use` to open the active graph in Use mode. The app saves recovery data in the local application data folder. For an isolated test run, set `SMARTFLOW_TEST_DATA_DIR` to a separate directory before launching.
 
 ## Try image contour detection
 
@@ -49,7 +51,7 @@ Open **Graph → Workflows → Image contours** and choose **Run pipeline**. The
 The image steps also appear in **Add node**. You can open the demo graph directly. [Image contours graph](examples/image-contours.graph.json)
 
 ```powershell
-& .\out\bin\smartflow-sandbox.exe --profile "$PWD/build/image-trial-profile" .\examples\image-contours.graph.json
+& .\out\bin\smartflow-sandbox.exe .\examples\image-contours.graph.json
 ```
 
 ## Edit a workflow
@@ -58,7 +60,7 @@ The image steps also appear in **Add node**. You can open the demo graph directl
 - Drag an output to an input, click the output then the input, or choose a source in the inspector. Drag from a connected input to another compatible input to rewire it. Drop it on empty canvas to disconnect it, or press **Escape** during the drag to cancel. You can also choose **Disconnected** in the inspector. Undo restores the wire. The editor checks port types and cycles when wiring.
 - Select a node to edit its algorithm and parameters. **Delete** removes the selected node and its edges. Undo and redo retain node IDs, wiring, and positions. The editor keeps at least one node. The canvas also supports keyboard focus traversal and activation of headers and ports.
 - Use each panel's selector to swap displays or add a closed display alongside the others. Drag a divider or focus it and use the arrow keys. The Viewer and Results panels can contain application-supplied widgets.
-- **File** opens a project, workspace or graph, saves the project, exports the active graph as version-1 workspace JSON, and exports transient run diagnostics. **Graph** shows the active graph and lets you switch, add or remove graphs. **Graph > Workflows** selects a preset or imports/exports reusable graph JSON. A project file holds one or more graphs with their canvas state, a component library and the panel layout. Each graph has its own undo history. The sandbox stores named workflows and its recovery file in its local profile.
+- **File** opens a project, workspace or graph, saves the project, exports the active graph as version-1 workspace JSON, and exports transient run diagnostics. **Graph** shows the active graph and lets you switch, add or remove graphs. **Graph > Workflows** selects a preset or imports/exports reusable graph JSON. A project file holds one or more graphs with their canvas state, a component library and the panel layout. Each graph has its own undo history. The sandbox stores named workflows and its recovery file in the local application data folder.
 - **Graph > Components** packages chosen steps as one reusable node. **Create component…** asks for a title, the steps to include, and which inputs, outputs and parameters to expose; connections to the rest of the graph must stay exposed. The steps are replaced by one instance, which one undo restores; the component stays in the project's library. **Insert** adds a library component as one node or as separate steps. **Expand selected component** turns an instance back into its steps, **Update selected from library** takes a newer definition when its wired ports still fit, and **Edit a copy of selected…** opens its steps as a new graph. Import and export a component as one JSON file. An instance carries its own copy of the definition, so removing a component from the library does not break the graphs using it. The inspector edits an instance's exposed controls; the Gantt shows one row per step inside it. A component cannot contain another one.
 - Open **Run settings** to choose **Sequential** or **Parallel**, set the number of **Threads** shared by steps running at once, or enable **Live updates** to rerun shortly after each change. **Run pipeline** stays in the header. A failed step skips the steps that depend on it and the other branches finish.
 - The Gantt shows actual ready-queue and execution spans, with a percentage for a running step that reports progress. Select a row to inspect that step. Run again to see cache reuse. Changing a graph invalidates its displayed run. A Python exception is reported on its node.
@@ -66,18 +68,20 @@ The image steps also appear in **Add node**. You can open the demo graph directl
 Choose **Use** in the Build/Use selector to work with a component's exposed controls and outputs. Select a **Tool**, edit its controls, choose an **Output**, and run the pipeline; the whole active graph runs, including steps supplying the component. Undo and redo apply to control edits. Use mode keeps Viewer and Results panels visible when present. Its mode, tool and output choices are saved separately for each graph. Return to **Build** to change the graph or its components. A graph without a component displays guidance for creating one. Open the component example directly in Use mode:
 
 ```powershell
-& .\out\bin\smartflow-sandbox.exe --profile "$PWD/build/use-trial-profile" --use .\examples\component.project.json
+& .\out\bin\smartflow-sandbox.exe --use .\examples\component.project.json
 ```
 
 ## Embed the editor or run a Python graph
 
-C++ hosts use the installed CMake package and a `smartflow::Editor` widget. Python hosts register module-level functions and execute version-1 graphs through the same C++ runner. The [integration guide](docs/integration.md) documents the public API, widget ownership, callback contracts, interpreter behavior and both working examples.
+C++ hosts use the installed CMake package and a `smartflow::WorkflowWorkspaceWidget` widget. Python hosts register module-level functions and execute version-1 graphs through the same C++ runner. The [integration guide](docs/integration.md) documents the public API, widget ownership, callback contracts, interpreter behavior and both working examples.
 
 See the [system architecture](docs/architecture.md) for the application design and implementation flows, and [reference comparison and verification](docs/verification.md) for paired screenshots, compatibility coverage, exact test commands, and differences. [Source provenance](docs/provenance.md) records both reference revisions.
 
-For source navigation, start with `src/flow/` for the workflow engine, `src/editor/` for the Qt editor, and `src/app/` for the desktop and command-line programs. Public headers for embedding are in `include/smartflow/`.
+For source navigation, start with `src/flow/` for the workflow engine, `src/workspace/` for workspace state and coordination, `src/workspace/ui/` for the main workspace widget, canvas and panels, and `src/app/` for the desktop and command-line programs. Public headers for embedding are in `include/smartflow/`.
 
 ## C++ formatting
+
+See the [C++ coding style](docs/coding-style.md) for naming, header layout and declaration conventions.
 
 The repository's `.clang-format` defines the C++ style, including braces on their own lines and blank lines between definitions. The Visual Studio 2022 LLVM tools include clang-format; use that executable or another clang-format 16 installation. From PowerShell, check or format all tracked C++ files:
 
@@ -87,7 +91,7 @@ git ls-files '*.cpp' '*.h' | ForEach-Object { & $clangFormat --dry-run --Werror 
 git ls-files '*.cpp' '*.h' | ForEach-Object { & $clangFormat -i $_; if ($LASTEXITCODE -ne 0) { throw "Formatting failed: $_" } }
 ```
 
-Adjust the path for another Visual Studio edition or a clang-format on `PATH`. The separate `python tools/check_cpp_headers.py` check enforces matching headers and C++ filename conventions.
+Adjust the path for another Visual Studio edition or a clang-format on `PATH`. Run `python tools/check_cpp_headers.py` to check C++ filenames, matching source headers, first includes, and include-only stubs.
 
 ## Coding agents
 

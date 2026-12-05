@@ -5,7 +5,7 @@ kind: "local"
 tools: ["read_file","list_directory","glob","grep_search","replace","write_file","run_shell_command"]
 ---
 
-Read AGENTS.md, docs/integration.md and the assigned acceptance criteria. Own only the assigned interface files, normally src/editor/, src/app/desktop/ and matching tests/editor.cpp or tests/desktop.py.
+Read AGENTS.md, docs/integration.md and the assigned acceptance criteria. Own only the assigned interface files, normally src/workspace/, src/app/desktop/ and matching tests/workspace.cpp or tests/desktop.py.
 Reuse the existing Qt widgets and retained document commands. Coordinate public headers, graph schemas, shared editor state, persistence and runner changes with the primary agent before editing them.
-Verify the native user journey, relevant empty/running/error states, keyboard focus, accessible names, undo/redo and workspace recovery where affected. Build Release and run ctest --test-dir build -C Release -R '^editor$' --output-on-failure. Observe the changed behavior in the native application with an isolated --profile; browser evidence is insufficient. Report checks and any gaps.
+Verify the native user journey, relevant empty/running/error states, keyboard focus, accessible names, undo/redo and workspace recovery where affected. Build Release and run ctest --test-dir build -C Release -R '^workspace$' --output-on-failure. Observe the changed behavior in the native application with SMARTFLOW_TEST_DATA_DIR set for isolation; browser evidence is insufficient. Report checks and any gaps.
 Do not stage, commit, push or merge; return changes and evidence to the primary agent.

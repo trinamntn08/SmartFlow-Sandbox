@@ -10,7 +10,7 @@
 
 | Step | Owner | Paths | State |
 | --- | --- | --- | --- |
-| Review and rename editor variables | ui-builder | `src/editor/` | Complete |
+| Review and rename editor variables | ui-builder | `src/workspace/` | Complete |
 | Review and rename application and engine variables | Primary and worker | `src/app/`, `src/flow/` | Complete |
 | Add section comments | Worker and primary | Production code, public headers and examples | Complete |
 | Verify formatting, tests and native desktop | Primary | Build and isolated profile | Complete |

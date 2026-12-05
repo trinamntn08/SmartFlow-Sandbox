@@ -1,6 +1,8 @@
 #include "validation.h"
-#include <smartflow/component.h>
-#include <smartflow/registry.h>
+#include "component.h"
+#include "graphData.h"
+#include "internal.h"
+#include "stepRegistry.h"
 #include <QSet>
 
 namespace smartflow
@@ -18,15 +20,6 @@ static QString port(Object entry)
 static QString label(Object reference)
 {
     return reference["id"].toString() + "@" + QString::number(reference["version"].toInt());
-}
-
-Object outputsOf(const Object& contract)
-{
-    auto ports{contract["outputs"].toObject()};
-    auto single{contract["output"].toObject()};
-    if (single["port"].isString())
-        ports[single["port"].toString()] = single["schema"];
-    return ports;
 }
 
 QString wireIssue(const Object& graph, const Registry& registry, Object from, Object to)

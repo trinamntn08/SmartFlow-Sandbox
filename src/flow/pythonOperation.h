@@ -1,3 +1,9 @@
 #pragma once
-// Python operation process bridge. Shared declarations are kept in smartflow/python.h.
-#include <smartflow/python.h>
+#include "stepRegistry.h"
+#include <QtCore/QString>
+
+namespace smartflow
+{
+// Entry paths come from the trusted host registry, never from graph data.
+Operation pythonOperation(QString interpreter, QString worker, QString moduleFile, QString function);
+} // namespace smartflow

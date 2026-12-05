@@ -45,7 +45,7 @@ class Registry:
         processor when parallel, otherwise 1. Steps overlap when their algorithm descriptor declares
         "execution": {"reentrant": True}.
         """
-        document = graph
+        workflow_data = graph
         if threads is None:
             threads = min(64, os.cpu_count() or 1) if parallel else 1
         if isinstance(threads, bool) or not isinstance(threads, int) or not 1 <= threads <= 64:
@@ -53,14 +53,14 @@ class Registry:
         request = {"context": context or {}, "steps": self.steps, "interpreter": sys.executable,
                    "options": {"mode": "parallel" if parallel else "sequential", "threads": threads}}
         # The runner accepts either a graph or a project with an optional graph selection.
-        if "projectVersion" in document:
-            request["project"] = document
+        if "projectVersion" in workflow_data:
+            request["project"] = workflow_data
             if graph_id is not None:
                 request["graphId"] = graph_id
         elif graph_id is not None:
             raise ValueError("graph_id selects a graph inside a project.")
         else:
-            request["graph"] = document
+            request["graph"] = workflow_data
         # Keep the host and native runner boundary JSON-compatible and reject non-finite numbers.
         process = subprocess.run([self.executable], input=json.dumps(request, allow_nan=False).encode(),
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)

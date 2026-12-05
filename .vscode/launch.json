@@ -6,7 +6,6 @@
       "type": "cppvsdbg",
       "request": "launch",
       "program": "${command:cmake.launchTargetPath}",
-      "args": ["--profile", "${workspaceFolder}/build-vscode/vscode-profile"],
       "cwd": "${workspaceFolder}",
       "environment": [
         { "name": "PATH", "value": "${input:qtKit}/bin;${env:PATH}" },

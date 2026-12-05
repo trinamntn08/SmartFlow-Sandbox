@@ -10,7 +10,7 @@
 
 | Step | Owner | Paths | State |
 | --- | --- | --- | --- |
-| Update editor and desktop initializers | ui-builder | `src/editor/`, `src/app/desktop/` | Complete |
+| Update editor and desktop initializers | ui-builder | `src/workspace/`, `src/app/desktop/` | Complete |
 | Update Flow, demo, runner, public, test and host initializers | Primary | `src/flow/`, `src/app/`, `include/`, `tests/`, `examples/qt-host/` | Complete |
 | Verify build, tests and native desktop | Primary | Build and isolated profile | Complete |
 

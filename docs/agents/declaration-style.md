@@ -10,7 +10,7 @@
 
 | Step | Owner | Paths | State |
 | --- | --- | --- | --- |
-| Update editor and desktop declarations | ui-builder | `src/editor/`, `src/app/desktop/` | Complete |
+| Update editor and desktop declarations | ui-builder | `src/workspace/`, `src/app/desktop/` | Complete |
 | Update Flow, demo, runner and public declarations | Primary | `src/flow/`, `src/app/demo/`, `src/app/runner/`, `include/smartflow/` | Complete |
 | Verify build, tests and native desktop | Primary | Build and isolated profile | Complete |
 

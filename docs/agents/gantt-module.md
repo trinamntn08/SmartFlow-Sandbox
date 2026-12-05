@@ -3,14 +3,14 @@
 ## Baseline and acceptance
 
 - Baseline: `main` at `41a1ff4`.
-- Move the Gantt panel, timeline painting, and row updates into `src/editor/gantt/` while preserving selection, zoom, state, timing and component rows.
+- Give the Gantt panel, timeline painting, and row updates their own module, now [gantt.cpp](../../src/workspace/ui/gantt.cpp), while preserving selection, zoom, state, timing and component rows.
 - Keep the Qt UI separate from the Flow core; timing still comes from existing runner reports. Preserve public APIs and document formats.
 
 ## Ownership and steps
 
 | Step | Owner | Paths | State |
 | --- | --- | --- | --- |
-| Extract Gantt UI and update source navigation | Primary, following ui-builder instructions | `src/editor/`, `CMakeLists.txt`, `docs/` | Complete |
+| Extract Gantt UI and update source navigation | Primary, following ui-builder instructions | `src/workspace/`, `CMakeLists.txt`, `docs/` | Complete |
 | Verify tests and native Gantt journey | Primary | Build and isolated profile | Complete |
 
 ## Verification

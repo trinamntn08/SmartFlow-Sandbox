@@ -4,7 +4,7 @@
 
 - Baseline: `main` at `31597d9`.
 - Every production `.cpp` has a same-name internal header and includes it first, except the desktop and runner entry points.
-- Production C++ filenames use lower camel case, for example `editorFiles.cpp` and `editorFiles.h`.
+- Production C++ filenames use lower camel case, for example `workspaceFiles.cpp` and `workspaceFiles.h`.
 - Preserve the public API, graph formats, and runtime behavior. Shared editor declarations stay in one class definition.
 
 ## Ownership and steps

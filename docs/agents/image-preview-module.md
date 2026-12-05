@@ -3,14 +3,14 @@
 ## Baseline and acceptance
 
 - Baseline: `main` at `55806bc`, with a clean working tree.
-- Move `ImagePreview` into its own header and source; remove its declaration and definition from the Viewer files.
+- Move `ImagePreviewWidget` into its own header and source; remove its declaration and definition from the Viewer files.
 - Preserve image painting, accessibility, widget ownership, public API and application behavior.
 
 ## Ownership and steps
 
 | Step | Owner | Paths | State |
 | --- | --- | --- | --- |
-| Extract image preview widget | ui-builder | `src/app/desktop/imagePreview.*`, `imageViewer.*` | Complete |
+| Extract image preview widget | ui-builder | `src/app/desktop/imagePreviewWidget.*`, `imageViewerWidget.*` | Complete |
 | Integrate and verify native image journey | Primary | `CMakeLists.txt`, documentation, build | Complete |
 
 ## Verification

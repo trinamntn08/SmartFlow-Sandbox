@@ -48,9 +48,15 @@ The installed six-test Python suite, installed Python host example, and external
 
 Installed native observation confirmed the compact header, long-name elision, titlebar/header icons, Graph menu grouping and selection of the Number scale workflow. Run settings retained its form while the execution dropdown opened and closed with Escape; Parallel selection, committing Threads 4, and outside-click dismissal were observed. Captures are under `build/compact-toolbar/native-{main,settings,graph-menu}.png`. The automation helper made native owner-button dismissal and focus-return edge checks inconclusive; these are covered by offscreen regressions and are not claimed as passed natively. The experimental app was closed. Original comparison screenshots and clean-machine/other-platform checks were not repeated.
 
+## Workspace refactor WIP (2026-12-05)
+
+The Release build and all four CTest suites passed on Windows with MSVC 19.37 and Qt 6.11.1. The source checks passed for the C++ header pairs, agent setup and documentation links. The [workspace refactor handoff](agents/workspace-refactor-wip.md) has the current source map and walkthrough starting point.
+
+The installed app produced `21` in the Number scale demo. The desktop test verified 53% canvas zoom, divider changes, an inspector panel swap, recovery after reopening, and a successful rerun. The external Qt host built against the installed SDK and passed `--verify`. All nine installed Python host tests passed, and the installed Python example returned `{"offset": 12, "source": 7}`.
+
 ## Reproduce the checks
 
-Run the Release configure, build, CTest and install commands in the [README](../README.md). CTest runs `core`, `editor`, and `python-host`. The Qt suite uses the offscreen platform so it can also run unattended. The following commands exercise the installed package:
+Run the Release configure, build, CTest and install commands in the [README](../README.md). CTest runs `core`, `workspace`, `python-host`, and `cpp-headers`. The Qt suite uses the offscreen platform so it can also run unattended. The following commands exercise the installed package:
 
 ```powershell
 python tests/test_python_host.py out -v
@@ -66,7 +72,7 @@ python -m venv build/desktop-tools
 & .\build\desktop-tools\Scripts\python.exe tests/desktop.py out/bin/smartflow-sandbox.exe build/desktop-images
 ```
 
-For an optional live comparison with the original web editor, set `SMARTFLOW_ROUNDTRIP_FILE` to an absolute output filename and rerun `ctest --test-dir build -C Release -R editor --output-on-failure`. Open the resulting workspace through the SmartSmash File menu, save it again, and compare the parsed JSON objects. The normal build and test suites use the committed fixtures.
+For an optional live comparison with the original web editor, set `SMARTFLOW_ROUNDTRIP_FILE` to an absolute output filename and rerun `ctest --test-dir build -C Release -R workspace --output-on-failure`. Open the resulting workspace through the SmartSmash File menu, save it again, and compare the parsed JSON objects. The normal build and test suites use the committed fixtures.
 
 ## Behavior differences
 

@@ -10,15 +10,34 @@ find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 include(CTest)
 include(CMakePackageConfigHelpers)
 
+# SDK entry headers share the source declaration during a build. The install is self-contained.
+set(smartflow_sdk_headers "${CMAKE_CURRENT_BINARY_DIR}/sdk-headers")
+function(smartflow_sdk_declaration source_header)
+  get_filename_component(header_name "${source_header}" NAME)
+  file(GENERATE OUTPUT "${smartflow_sdk_headers}/smartflow/detail/${header_name}"
+    CONTENT "#pragma once\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/${source_header}\"\n")
+  install(FILES "${source_header}" DESTINATION include/smartflow/detail)
+endfunction()
+
+foreach(flow_header IN ITEMS component graphData project pythonOperation runner stepRegistry validation workspaceData)
+  smartflow_sdk_declaration(src/flow/${flow_header}.h)
+endforeach()
+
 add_library(Flow STATIC
   src/flow/component.cpp
-  src/flow/document.cpp
+  src/flow/graphData.cpp
+  src/flow/internal.cpp
+  src/flow/stepRegistry.cpp
+  src/flow/workspaceData.cpp
   src/flow/project.cpp
   src/flow/validation.cpp
   src/flow/runner.cpp
   src/flow/runnerReport.cpp
   src/flow/pythonOperation.cpp)
-target_include_directories(Flow PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
+target_include_directories(Flow PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<BUILD_INTERFACE:${smartflow_sdk_headers}>
+  $<INSTALL_INTERFACE:include>)
 target_compile_features(Flow PUBLIC cxx_std_17)
 target_link_libraries(Flow PUBLIC Qt6::Core)
 install(TARGETS Flow EXPORT SmartFlowTargets ARCHIVE DESTINATION lib)
@@ -33,27 +52,30 @@ if(BUILD_TESTING)
   add_test(NAME core COMMAND core-test)
 endif()
 
-add_library(Editor STATIC
-  include/smartflow/editor.h
-  src/editor/editor.cpp
-  src/editor/editorDocument.cpp
-  src/editor/editorComponents.cpp
-  src/editor/editorFiles.cpp
-  src/editor/editorExecution.cpp
-  src/editor/workspace.cpp
-  src/editor/workspaceComponents.cpp
-  src/editor/workspaceUse.cpp
-  src/editor/gantt/gantt.cpp
-  src/editor/inspection.cpp
-  src/editor/canvas.cpp)
-set_target_properties(Editor PROPERTIES AUTOMOC ON)
-target_link_libraries(Editor PUBLIC Flow Qt6::Widgets PRIVATE Qt6::Concurrent)
-install(TARGETS Editor EXPORT SmartFlowTargets ARCHIVE DESTINATION lib)
+smartflow_sdk_declaration(src/workspace/ui/workspaceWidget.h)
+add_library(WorkflowWorkspaceWidget STATIC
+  src/workspace/ui/workspaceWidget.h
+  src/workspace/ui/workspaceWidget.cpp
+  src/workspace/workspaceState.cpp
+  src/workspace/workspaceEditing.cpp
+  src/workspace/workspaceComponentCommands.cpp
+  src/workspace/workspaceFiles.cpp
+  src/workspace/workspaceExecution.cpp
+  src/workspace/ui/workspaceLayout.cpp
+  src/workspace/ui/workspaceComponents.cpp
+  src/workspace/ui/workspaceUse.cpp
+  src/workspace/ui/gantt.cpp
+  src/workspace/ui/inspection.cpp
+  src/workspace/ui/canvasWidget.cpp)
+set_target_properties(WorkflowWorkspaceWidget PROPERTIES AUTOMOC ON)
+target_link_libraries(WorkflowWorkspaceWidget PUBLIC Flow Qt6::Widgets PRIVATE Qt6::Concurrent)
+install(TARGETS WorkflowWorkspaceWidget EXPORT SmartFlowTargets ARCHIVE DESTINATION lib)
 add_library(Demo STATIC src/app/demo/demo.cpp src/app/demo/imageDemo.cpp)
 target_include_directories(Demo PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/app/demo")
 target_link_libraries(Demo PUBLIC Flow PRIVATE Qt6::Gui)
-qt_add_executable(smartflow-sandbox src/app/desktop/main.cpp src/app/desktop/imageViewer.cpp
-  src/app/desktop/imagePreview.cpp)
+qt_add_executable(smartflow-sandbox src/app/desktop/main.cpp src/app/desktop/imageViewerWidget.cpp
+  src/app/desktop/imagePreviewWidget.cpp)
+target_include_directories(smartflow-sandbox PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/workspace/ui")
 set_target_properties(smartflow-sandbox PROPERTIES WIN32_EXECUTABLE TRUE)
 qt_add_resources(smartflow-sandbox app_icons
   PREFIX "/icons" BASE "resources/icons" FILES resources/icons/smartflow.png)
@@ -61,7 +83,7 @@ if(WIN32)
   target_sources(smartflow-sandbox PRIVATE resources/smartflow.rc)
   target_include_directories(smartflow-sandbox PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/resources")
 endif()
-target_link_libraries(smartflow-sandbox PRIVATE Demo Editor Qt6::Concurrent)
+target_link_libraries(smartflow-sandbox PRIVATE Demo WorkflowWorkspaceWidget Qt6::Concurrent)
 add_executable(smartflow-run src/app/runner/main.cpp)
 target_link_libraries(smartflow-run PRIVATE Demo)
 install(TARGETS smartflow-sandbox smartflow-run RUNTIME DESTINATION bin)
@@ -96,12 +118,12 @@ find_program(deployqt windeployqt HINTS "${qt_bin}" REQUIRED)
 install(CODE "execute_process(COMMAND \"${deployqt}\" --release --no-translations --no-opengl-sw --no-system-d3d-compiler \"\${CMAKE_INSTALL_PREFIX}/bin/smartflow-sandbox.exe\" COMMAND_ERROR_IS_FATAL ANY)")
 if(BUILD_TESTING)
   find_package(Qt6 REQUIRED COMPONENTS Test)
-  add_executable(editor-test tests/editor.cpp)
-  set_target_properties(editor-test PROPERTIES AUTOMOC ON)
-  target_link_libraries(editor-test PRIVATE Editor Qt6::Test)
-  target_compile_definitions(editor-test PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures" PYTHON="${Python3_EXECUTABLE}")
-  add_test(NAME editor COMMAND editor-test -platform offscreen -o -,txt)
+  add_executable(workspace-test tests/workspace.cpp)
+  set_target_properties(workspace-test PROPERTIES AUTOMOC ON)
+  target_link_libraries(workspace-test PRIVATE WorkflowWorkspaceWidget Qt6::Test)
+  target_compile_definitions(workspace-test PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures" PYTHON="${Python3_EXECUTABLE}")
+  add_test(NAME workspace COMMAND workspace-test -platform offscreen -o -,txt)
   add_test(NAME python-host COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_python_host.py" "${CMAKE_CURRENT_BINARY_DIR}" --runner $<TARGET_FILE:smartflow-run>)
   add_test(NAME cpp-headers COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_cpp_headers.py")
-  set_tests_properties(core editor python-host PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${qt_bin}" TIMEOUT 180)
+  set_tests_properties(core workspace python-host PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${qt_bin}" TIMEOUT 180)
 endif()

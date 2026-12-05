@@ -1,4 +1,13 @@
 #pragma once
-// Registry-aware graph validation. Public declarations are in smartflow/graph.h.
-#include "internal.h"
-#include <smartflow/graph.h>
+#include <smartflow/types.h>
+#include <QtCore/QString>
+#include <QtCore/QStringList>
+
+namespace smartflow
+{
+class Registry;
+
+// Validate registered graph wiring before running or accepting an edit.
+QString wireIssue(const Object& graph, const Registry&, Object from, Object to);
+QStringList validate(const Object& graph, const Registry&);
+} // namespace smartflow

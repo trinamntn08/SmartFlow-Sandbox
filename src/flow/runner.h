@@ -1,3 +1,35 @@
 #pragma once
-// Workflow scheduling and execution. Shared declarations are kept in smartflow/execution.h.
-#include <smartflow/execution.h>
+#include <smartflow/types.h>
+#include <QtCore/QByteArray>
+#include <QtCore/QMap>
+#include <atomic>
+#include <functional>
+
+namespace smartflow
+{
+class Registry;
+
+using Observer = std::function<void(const Object&)>;
+using Cache = QMap<QByteArray, QJsonValue>;
+
+struct ExecutionOptions
+{
+    enum Mode
+    {
+        Sequential,
+        Parallel
+    } mode{Sequential};
+
+    int maxThreads{1}; // 1..64, shared by every step running at once in Parallel mode
+};
+
+// The run has id, graph, phase, nodes {id:{status,readyMs,startedMs,finishedMs,fraction,reason,preview}},
+// outputs {id:value of the primary output}, values {id:{port:value}}, completed, total, elapsedMs,
+// scopes and diagnostics. An instance runs as its steps: each has its own entry under its step ID (see
+// flattened), the instance has a summary entry, and completed and total count steps. Status is waiting, ready, running,
+// reused, complete, failed, skipped or cancelled. A failed step skips its consumers and other branches finish; the
+// phase is failed once they have. Updates arrive on the calling thread. Sequential mode invokes operations on the
+// calling thread, Parallel mode on one scheduler thread per running step.
+Object execute(const Object& graph, const Registry&, const Object& context, const std::atomic_bool& stop,
+               Observer updates = {}, Cache* cache = nullptr, ExecutionOptions options = {});
+} // namespace smartflow

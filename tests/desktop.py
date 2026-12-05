@@ -1,6 +1,7 @@
 """Exercise the installed Windows app with UI Automation. Requires pywinauto and Pillow."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -35,9 +36,12 @@ def capture(window, path):
 
 def exercise(exe, images):
     images.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as profile:
+    with tempfile.TemporaryDirectory() as local_app_data:
+        environment = os.environ.copy()
+        environment["SMARTFLOW_TEST_DATA_DIR"] = local_app_data
+
         def launch():
-            proc = subprocess.Popen([exe, "--profile", profile])
+            proc = subprocess.Popen([exe], env=environment)
             app = Application(backend="uia").connect(process=proc.pid, timeout=10)
             window = app.window(title="SmartFlow Sandbox")
             window.wait("visible", timeout=12)
@@ -47,9 +51,10 @@ def exercise(exe, images):
 
         def saved():
             # The recovery file is a project: view state per graph, panel layout shared.
-            path = Path(profile, "workspace.json")
-            if not path.exists():
+            paths = list(Path(local_app_data).rglob("workspace.json"))
+            if not paths:
                 return {}
+            path = paths[0]
             state = json.loads(path.read_text(encoding="utf-8")).get("workspace", {})
             view = state.get("graphs", {}).get(state.get("active"), {})
             return {"viewport": view.get("viewport", {}), "column": state.get("column"),

@@ -1,8 +1,8 @@
-#include <smartflow/component.h>
-#include <smartflow/document.h>
+#include <smartflow/workflowComponent.h>
+#include <smartflow/workflowData.h>
 #include <smartflow/execution.h>
 #include <smartflow/graph.h>
-#include <smartflow/project.h>
+#include <smartflow/workflowProject.h>
 #include <smartflow/registry.h>
 #include <algorithm>
 #include <atomic>
@@ -41,12 +41,12 @@ static void statefulModels()
 {
     auto graph{readFile(QString(FIXTURES) + "/../../examples/number.graph.json")};
     graph["futureGraphKey"] = "preserved";
-    Document document{graph};
-    check(document.graph() == graph && document.workspace() == readWorkspace(graph));
-    check(!document.issues(Registry{}).isEmpty()); // unavailable registrations remain loadable
-    auto beforeDocument{document.workspace()};
-    check(throws([&] { document.replace(Object{{"schemaVersion", 2}}); }));
-    check(document.workspace() == beforeDocument);
+    WorkspaceData savedWorkspace{graph};
+    check(savedWorkspace.graph() == graph && savedWorkspace.workspace() == readWorkspace(graph));
+    check(!savedWorkspace.issues(Registry{}).isEmpty()); // unavailable registrations remain loadable
+    auto beforeWorkspace{savedWorkspace.workspace()};
+    check(throws([&] { savedWorkspace.replace(Object{{"schemaVersion", 2}}); }));
+    check(savedWorkspace.workspace() == beforeWorkspace);
 
     auto definition{readFile(QString(FIXTURES) + "/../../examples/scale-twice.component.json")};
     definition["futureComponentKey"] = "preserved";
@@ -68,7 +68,7 @@ static void statefulModels()
                                       {"futureWorkspaceKey", "preserved"},
                                       {"graphs", Object{{graph["id"].toString(), Object{{"futureViewKey", 42}}}}}}}};
     Project project{input};
-    check(project.data()["futureProjectKey"] == "preserved" && project.document().graph() == graph);
+    check(project.data()["futureProjectKey"] == "preserved" && project.workspaceData().graph() == graph);
     auto beforeProject{project.data()};
     check(throws([&] { project.setActiveGraph("missing"); }));
     check(throws([&] { project.addComponent(unavailable); }));
@@ -81,13 +81,13 @@ static void statefulModels()
     auto secondGraph{graph};
     secondGraph["id"] = "second";
     project.addGraph(secondGraph);
-    check(project.activeGraph() == "second" && project.document().graph() == secondGraph);
+    check(project.activeGraph() == "second" && project.workspaceData().graph() == secondGraph);
     project.setActiveGraph(graph["id"].toString());
     auto beforeCollision{project.data()};
-    check(throws([&] { project.setDocument(Document{secondGraph}); }));
+    check(throws([&] { project.setWorkspaceData(WorkspaceData{secondGraph}); }));
     check(project.data() == beforeCollision);
-    project.setDocument(document);
-    check(project.document().graph()["futureGraphKey"] == "preserved");
+    project.setWorkspaceData(savedWorkspace);
+    check(project.workspaceData().graph()["futureGraphKey"] == "preserved");
     check(project.data()["workspace"].toObject()["futureWorkspaceKey"] == "preserved");
     check(project.data()["workspace"]
               .toObject()["graphs"]
@@ -883,7 +883,7 @@ static void components()
     check(wireIssue(packed, r, endpoint("sink", "out"), endpoint("tool", "b")).contains("cycle"));
     check(wireIssue(packed, r, endpoint("src", "n"), endpoint("tool", "b")).isEmpty());
     check(!wireIssue(packed, r, endpoint("tool", "out"), endpoint("sink", "b")).isEmpty());
-    // A step that is not registered here is named with its instance; the document itself stays loadable.
+    // A step that is not registered here is named with its instance; the graph stays loadable.
     auto foreign{tool};
     auto foreignBody{tool["graph"].toObject()};
     foreignBody["nodes"] = Array{node("a1", "add", "sum"), node("p", "gone", "calc")};

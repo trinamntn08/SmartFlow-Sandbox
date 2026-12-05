@@ -1,0 +1,132 @@
+#include "workspaceData.h"
+#include "graphData.h"
+#include "internal.h"
+#include "validation.h"
+#include <QFile>
+#include <QJsonDocument>
+#include <QSaveFile>
+#include <QSet>
+#include <utility>
+
+namespace smartflow
+{
+using detail::fail;
+
+Object workspaceFor(Object graph)
+{
+    QString issue{structureIssue(graph)};
+    if (!issue.isEmpty())
+        fail(issue);
+    Object positions;
+    int i{0};
+    for (auto nodeValue : graph["nodes"].toArray())
+    {
+        positions[nodeValue.toObject()["id"].toString()] = Object{{"x", 16 + (i % 4) * 226}, {"y", 20 + (i / 4) * 250}};
+        ++i;
+    }
+    return {{"workspaceVersion", 1},
+            {"graph", graph},
+            {"positions", positions},
+            {"selection", graph["nodes"].toArray().first().toObject()["id"]},
+            {"viewport", Object{{"x", 8}, {"y", 12}, {"scale", .75}}},
+            {"panels", Array{"graph", "viewer", "gantt", "inspector"}},
+            {"column", 56},
+            {"row", 63}};
+}
+
+Object readWorkspace(Object workspace, bool imported)
+{
+    if (!workspace.contains("workspaceVersion"))
+        return workspaceFor(workspace);
+    if (workspace["workspaceVersion"] != 1)
+        fail("Unsupported workspace version.");
+    // Start from graph defaults, then restore valid view state and bound imported coordinates.
+    auto normalized{workspaceFor(workspace["graph"].toObject())};
+    auto positions{normalized["positions"].toObject()};
+    auto coordinate{[imported](QJsonValue value, int limit)
+                    {
+                        double coordinateValue{value.toDouble()};
+                        return imported ? qBound(-double(limit), coordinateValue, double(limit)) : coordinateValue;
+                    }};
+    for (auto positionIt{positions.begin()}; positionIt != positions.end(); ++positionIt)
+    {
+        auto position{workspace["positions"].toObject()[positionIt.key()].toObject()};
+        if (position["x"].isDouble() && position["y"].isDouble())
+            positionIt.value() =
+                Object{{"x", coordinate(position["x"], 10000)}, {"y", coordinate(position["y"], 10000)}};
+    }
+    normalized["positions"] = positions;
+    auto view{workspace["viewport"].toObject()};
+    if (view["x"].isDouble() && view["y"].isDouble() && view["scale"].isDouble())
+        normalized["viewport"] = Object{{"x", coordinate(view["x"], 20000)},
+                                        {"y", coordinate(view["y"], 20000)},
+                                        {"scale", qBound(.25, view["scale"].toDouble(), 2.)}};
+    auto panels{workspace["panels"].toArray()};
+    QSet<QString> seen;
+    QStringList allowed{"graph", "viewer", "gantt", "inspector", "results"};
+    for (auto panel : panels)
+        if (allowed.contains(panel.toString()))
+            seen.insert(panel.toString());
+    if (!panels.isEmpty() && seen.size() == panels.size())
+        normalized["panels"] = panels;
+    panels = normalized["panels"].toArray();
+    if (workspace["layout"] == "results" && !panels.contains("results"))
+    {
+        panels.append("results");
+        normalized["panels"] = panels;
+    }
+    if (workspace["column"].isDouble())
+        normalized["column"] = qBound(27., workspace["column"].toDouble(), 73.);
+    if (workspace["row"].isDouble())
+        normalized["row"] = qBound(30., workspace["row"].toDouble(), 75.);
+    if (workspace["selection"].isNull() || positions.contains(workspace["selection"].toString()))
+        normalized["selection"] = workspace["selection"];
+    return normalized;
+}
+
+Object readFile(const QString& path)
+{
+    QFile file{path};
+    if (!file.open(QIODevice::ReadOnly))
+        fail(file.errorString());
+    if (file.size() > 16 * 1024 * 1024) // a project holds up to 64 graphs
+        fail("Choose a JSON file under 16 MB.");
+    QJsonParseError err;
+    QJsonDocument parsedJson{QJsonDocument::fromJson(file.readAll(), &err)};
+    if (!parsedJson.isObject())
+        fail("Unreadable JSON file: " + err.errorString());
+    return parsedJson.object();
+}
+
+void writeFile(const QString& path, const Object& data)
+{
+    // Commit the replacement only after the complete JSON object has been written.
+    QSaveFile file{path};
+    auto bytes{QJsonDocument(data).toJson()};
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+        fail(file.errorString());
+}
+
+WorkspaceData::WorkspaceData(Object input, bool imported) : workspaceData{readWorkspace(std::move(input), imported)} {}
+
+Object WorkspaceData::workspace() const
+{
+    return workspaceData;
+}
+
+Object WorkspaceData::graph() const
+{
+    return workspaceData.value("graph").toObject();
+}
+
+QStringList WorkspaceData::issues(const Registry& registry) const
+{
+    return validate(graph(), registry);
+}
+
+void WorkspaceData::replace(Object input, bool imported)
+{
+    auto next{readWorkspace(std::move(input), imported)};
+    workspaceData = std::move(next);
+}
+} // namespace smartflow

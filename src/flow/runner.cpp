@@ -1,8 +1,8 @@
 #include "runner.h"
 #include "runnerReport.h"
-#include <smartflow/component.h>
-#include <smartflow/graph.h>
-#include <smartflow/registry.h>
+#include "component.h"
+#include "stepRegistry.h"
+#include "validation.h"
 #include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QHash>

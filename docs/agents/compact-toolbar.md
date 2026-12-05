@@ -21,7 +21,7 @@ Audit: the header gives document menus and execution settings equal visual weigh
 
 | Step | Owner/role | Exclusive paths | Dependencies | State |
 | --- | --- | --- | --- | --- |
-| Compact menus, settings and editor verification | ui-builder | `src/editor/workspace.cpp`, `src/editor/editor.cpp`, `src/editor/editorState.h`, relevant editor/desktop tests | Agreed grouping | Verified |
+| Compact menus, settings and editor verification | ui-builder | `src/workspace/ui/workspaceLayout.cpp`, `src/workspace/ui/workspaceWidget.cpp`, `src/workspace/workspaceState.h`, relevant editor/desktop tests | Agreed grouping | Verified |
 | Design and render the app icon | Second ui-builder | `resources/icons/`, `resources/smartflow.rc` | Existing cyan and graph motif | Assets verified |
 | Integrate icon, documentation and final checks | Primary | `CMakeLists.txt`, `src/app/desktop/main.cpp`, documentation | Assets and UI implementation | Verified |
 | Review menu lifetime, focus and resource boundaries | change-reviewer | Read-only diff | Implementation | Verified after corrections |

@@ -1,4 +1,49 @@
 #pragma once
-// Project document operations. Shared declarations are kept in internal.h.
-#include "internal.h"
-#include <smartflow/project.h>
+#include "component.h"
+#include "workspaceData.h"
+
+namespace smartflow
+{
+// Owns a project or a graph/workspace wrapped as a project. Mutations use the version-1 checks and
+// leave the current value intact on failure. Accessors return copies.
+class Project
+{
+  public:
+    explicit Project(Object input, bool imported = true);
+
+    Object data() const;
+    QStringList graphIds() const;
+    QString activeGraph() const;
+    WorkspaceData workspaceData(QString graphId = {}) const;
+    void replace(Object input, bool imported = true);
+    void setActiveGraph(QString graphId);
+    void setWorkspaceData(const WorkspaceData& savedWorkspace);
+    void addComponent(const Component& component);
+    void removeComponent(QString id, int version);
+    void addGraph(const Object& graph);
+    void removeGraph(QString graphId);
+
+  private:
+    Object projectData;
+};
+
+// A project has projectVersion 1, an id, graphs [version-1 graph], optional components [] and a
+// workspace {active, graphs {graphId:{positions,selection,viewport,…}}, panels, column, row}.
+// Unknown keys are retained. The active graph is edited through its version-1 workspace view.
+QString projectIssue(const Object& project);
+Object readProject(Object input, bool imported = true); // project, workspace or graph; throws like readWorkspace
+QStringList graphIds(const Object& project);
+QString activeGraph(const Object& project);
+Object withActiveGraph(Object project, QString graphId);         // throws for an unknown graph
+Object workspaceOf(const Object& project, QString graphId = {}); // throws for an unknown graph
+// Stores a workspace view in the active graph's slot. Throws when its graph ID belongs to another graph.
+Object withWorkspace(Object project, const Object& workspace);
+
+Object withComponent(Object project, const Object& component); // throws when it differs from a stored one
+Object withoutComponent(Object project, QString id, int version);
+Object withGraph(Object project, const Object& graph); // appended and made active; throws on a used ID
+Object withoutGraph(Object project, QString graphId);  // throws for the last graph
+// One more value of a graph's saved view, next to positions, selection and viewport. Undefined removes it.
+QJsonValue viewValue(const Object& project, QString key, QString graphId = {});
+Object withViewValue(Object project, QString key, QJsonValue value, QString graphId = {});
+} // namespace smartflow

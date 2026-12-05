@@ -1,5 +1,6 @@
 #include "project.h"
-#include <smartflow/graph.h>
+#include "graphData.h"
+#include "internal.h"
 #include <QSet>
 #include <utility>
 
@@ -128,7 +129,7 @@ Object readProject(Object input, bool imported)
     // Wrap legacy graph or workspace input in a project before normalizing its view state.
     if (!input.contains("projectVersion"))
     {
-        auto workspace{Document{input, imported}.workspace()};
+        auto workspace{WorkspaceData{input, imported}.workspace()};
         return withWorkspace({{"projectVersion", 1},
                               {"id", workspace["graph"].toObject()["id"]},
                               {"graphs", Array{}},
@@ -274,9 +275,9 @@ QString Project::activeGraph() const
     return smartflow::activeGraph(projectData);
 }
 
-Document Project::document(QString graphId) const
+WorkspaceData Project::workspaceData(QString graphId) const
 {
-    return Document{workspaceOf(projectData, std::move(graphId)), false};
+    return WorkspaceData{workspaceOf(projectData, std::move(graphId)), false};
 }
 
 void Project::replace(Object input, bool imported)
@@ -291,9 +292,9 @@ void Project::setActiveGraph(QString graphId)
     projectData = std::move(next);
 }
 
-void Project::setDocument(const Document& document)
+void Project::setWorkspaceData(const WorkspaceData& savedWorkspace)
 {
-    auto next{withWorkspace(projectData, document.workspace())};
+    auto next{withWorkspace(projectData, savedWorkspace.workspace())};
     projectData = std::move(next);
 }
 
