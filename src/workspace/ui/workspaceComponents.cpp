@@ -1,8 +1,10 @@
 #include "workspaceComponents.h"
 #include "../workspaceState.h"
-#include <smartflow/workflowComponent.h>
-#include <smartflow/workflowData.h>
-#include <smartflow/graph.h>
+#include "workspaceUi.h"
+#include <smartflow/component.h>
+#include <smartflow/workspaceData.h>
+#include <smartflow/graphData.h>
+#include <smartflow/validation.h>
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QHeaderView>
@@ -19,31 +21,34 @@
 namespace smartflow
 {
 // Components live with the graph's other editing actions; their submenus follow the library.
-WorkspaceComponents::WorkspaceComponents(WorkspaceState& workspaceState) : workspaceState(workspaceState) {}
+WorkspaceComponents::WorkspaceComponents(WorkspaceState& workspaceState, WorkspaceUi& workspaceUi)
+    : workspaceState(workspaceState), workspaceUi(workspaceUi)
+{
+}
 
 void WorkspaceComponents::buildComponents()
 {
-    auto menu{workspaceState.widgets.componentMenu = workspaceState.widgets.graphs->addMenu("Components")};
+    QMenu* menu{workspaceUi.widgets.componentMenu = workspaceUi.widgets.graphs->addMenu("Components")};
     menu->setObjectName("componentsMenu");
     menu->setAccessibleName("Components");
     menu->addAction("Create component…", workspaceState.ui, [this] { openComponentDialog(); });
-    workspaceState.widgets.insertMenu = menu->addMenu("Insert");
-    workspaceState.widgets.insertMenu->setObjectName("componentInsert");
-    workspaceState.widgets.expandAction =
+    workspaceUi.widgets.insertMenu = menu->addMenu("Insert");
+    workspaceUi.widgets.insertMenu->setObjectName("componentInsert");
+    workspaceUi.widgets.expandAction =
         menu->addAction("Expand selected component", workspaceState.ui,
                         [this]
                         {
                             workspaceState.componentCommands.expandInstance(
                                 workspaceState.projectState.activeWorkspace.value("selection").toString());
                         });
-    workspaceState.widgets.updateAction =
+    workspaceUi.widgets.updateAction =
         menu->addAction("Update selected from library", workspaceState.ui,
                         [this]
                         {
                             workspaceState.componentCommands.updateInstance(
                                 workspaceState.projectState.activeWorkspace.value("selection").toString());
                         });
-    workspaceState.widgets.copyAction = menu->addAction(
+    workspaceUi.widgets.copyAction = menu->addAction(
         "Edit a copy of selected…", workspaceState.ui,
         [this]
         {
@@ -52,31 +57,29 @@ void WorkspaceComponents::buildComponents()
                 findNode(workspaceState.ui->graph(), selection).value("component").toObject());
         });
     menu->addSeparator();
-    workspaceState.widgets.removeMenu = menu->addMenu("Remove from library");
-    workspaceState.widgets.removeMenu->setObjectName("componentRemove");
+    workspaceUi.widgets.removeMenu = menu->addMenu("Remove from library");
+    workspaceUi.widgets.removeMenu->setObjectName("componentRemove");
     menu->addAction("Import component…", workspaceState.ui, [this] { importComponent(); });
-    workspaceState.widgets.exportMenu = menu->addMenu("Export component…");
-    workspaceState.widgets.exportMenu->setObjectName("componentExport");
+    workspaceUi.widgets.exportMenu = menu->addMenu("Export component…");
+    workspaceUi.widgets.exportMenu->setObjectName("componentExport");
 }
 
 void WorkspaceComponents::refreshComponents()
 {
-    const auto selected{findNode(workspaceState.ui->graph(),
-                                 workspaceState.projectState.activeWorkspace.value("selection").toString())};
+    const Object selected{findNode(workspaceState.ui->graph(),
+                                   workspaceState.projectState.activeWorkspace.value("selection").toString())};
     const Object state{{"components", workspaceState.projectState.project.value("components")}, {"selected", selected}};
-    if (state == workspaceState.widgets.componentsShown)
+    if (state == componentsShown)
         return;
-    workspaceState.widgets.componentsShown = state;
+    componentsShown = state;
     const bool instance{isInstance(selected) && componentIssue(selected["component"].toObject()).isEmpty()};
-    workspaceState.widgets.expandAction->setEnabled(instance);
-    workspaceState.widgets.copyAction->setEnabled(instance);
-    workspaceState.widgets.updateAction->setEnabled(
-        !workspaceState.componentCommands.libraryUpdate(selected).isEmpty());
+    workspaceUi.widgets.expandAction->setEnabled(instance);
+    workspaceUi.widgets.copyAction->setEnabled(instance);
+    workspaceUi.widgets.updateAction->setEnabled(!workspaceState.componentCommands.libraryUpdate(selected).isEmpty());
     // A submenu that is replaced may be the one whose action is running, so it is deleted later.
-    for (auto menu :
-         {workspaceState.widgets.insertMenu, workspaceState.widgets.removeMenu, workspaceState.widgets.exportMenu})
+    for (QMenu* menu : {workspaceUi.widgets.insertMenu, workspaceUi.widgets.removeMenu, workspaceUi.widgets.exportMenu})
     {
-        for (auto old : menu->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly))
+        for (QMenu* old : menu->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly))
             old->deleteLater();
         menu->clear();
     }
@@ -87,8 +90,8 @@ void WorkspaceComponents::refreshComponents()
                        .arg(component["version"].toInt())
                        .replace("&", "&&");
                }};
-    const auto entries{workspaceState.componentCommands.components()};
-    auto held{workspaceState.widgets.exportMenu->addAction(
+    const QList<Object> entries{workspaceState.componentCommands.components()};
+    QAction* held{workspaceUi.widgets.exportMenu->addAction(
         "Selected instance", workspaceState.ui,
         [this]
         {
@@ -96,20 +99,19 @@ void WorkspaceComponents::refreshComponents()
             exportComponent(findNode(workspaceState.ui->graph(), selection).value("component").toObject());
         })};
     held->setEnabled(instance);
-    for (const auto& component : entries)
+    for (const Object& component : entries)
     {
-        auto choice{workspaceState.widgets.insertMenu->addMenu(label(component))};
-        auto whole{choice->addAction("As one node", workspaceState.ui,
-                                     [this, component]
-                                     { workspaceState.componentCommands.insertComponent(component, true); })};
+        QMenu* choice{workspaceUi.widgets.insertMenu->addMenu(label(component))};
+        QAction* whole{choice->addAction("As one node", workspaceState.ui, [this, component]
+                                         { workspaceState.componentCommands.insertComponent(component, true); })};
         choice->addAction("As separate steps", workspaceState.ui,
                           [this, component] { workspaceState.componentCommands.insertComponent(component, false); });
         choice->setDefaultAction(whole);
-        workspaceState.widgets.removeMenu->addAction(
+        workspaceUi.widgets.removeMenu->addAction(
             label(component), workspaceState.ui,
             [this, component]
             {
-                auto answer{QMessageBox::question(
+                QMessageBox::StandardButton answer{QMessageBox::question(
                     workspaceState.ui, "Remove from library",
                     QString("Remove %1 version %2 from the library? This cannot be undone. Nodes that use it keep "
                             "their own copy and keep working.")
@@ -120,17 +122,17 @@ void WorkspaceComponents::refreshComponents()
                     workspaceState.componentCommands.removeComponent(component["id"].toString(),
                                                                      component["version"].toInt());
             });
-        workspaceState.widgets.exportMenu->addAction(label(component), workspaceState.ui,
-                                                     [this, component] { exportComponent(component); });
+        workspaceUi.widgets.exportMenu->addAction(label(component), workspaceState.ui,
+                                                  [this, component] { exportComponent(component); });
     }
     if (entries.isEmpty())
-        for (auto menu : {workspaceState.widgets.insertMenu, workspaceState.widgets.removeMenu})
+        for (QMenu* menu : {workspaceUi.widgets.insertMenu, workspaceUi.widgets.removeMenu})
             menu->addAction("No components in this project")->setEnabled(false);
 }
 
 void WorkspaceComponents::importComponent()
 {
-    auto path{QFileDialog::getOpenFileName(workspaceState.ui, "Import component", {}, "JSON (*.json)")};
+    QString path{QFileDialog::getOpenFileName(workspaceState.ui, "Import component", {}, "JSON (*.json)")};
     if (path.isEmpty())
         return;
     try
@@ -145,8 +147,8 @@ void WorkspaceComponents::importComponent()
 
 void WorkspaceComponents::exportComponent(Object component)
 {
-    auto path{QFileDialog::getSaveFileName(workspaceState.ui, "Export component",
-                                           component.value("id").toString() + ".component.json", "JSON (*.json)")};
+    QString path{QFileDialog::getSaveFileName(workspaceState.ui, "Export component",
+                                              component.value("id").toString() + ".component.json", "JSON (*.json)")};
     if (path.isEmpty())
         return;
     try
@@ -163,14 +165,14 @@ void WorkspaceComponents::exportComponent(Object component)
 // reason shown in it, while the choice is refused.
 void WorkspaceComponents::openComponentDialog()
 {
-    if (workspaceState.widgets.componentDialog)
+    if (workspaceUi.widgets.componentDialog)
     {
-        workspaceState.widgets.componentDialog->raise();
-        workspaceState.widgets.componentDialog->activateWindow();
+        workspaceUi.widgets.componentDialog->raise();
+        workspaceUi.widgets.componentDialog->activateWindow();
         return;
     }
     auto dialog{new QDialog(workspaceState.ui)};
-    workspaceState.widgets.componentDialog = dialog;
+    workspaceUi.widgets.componentDialog = dialog;
     dialog->setObjectName("componentDialog");
     dialog->setWindowTitle("Create component");
     dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -193,9 +195,9 @@ void WorkspaceComponents::openComponentDialog()
     steps->setObjectName("componentNodes");
     steps->setAccessibleName("Steps to package");
     labelled("&Steps to package", steps, 1);
-    const auto graph{workspaceState.ui->graph()};
+    const Object graph{workspaceState.ui->graph()};
     auto selection{workspaceState.projectState.activeWorkspace.value("selection").toString()};
-    for (auto nodeValue : graph["nodes"].toArray())
+    for (const QJsonValue& nodeValue : graph["nodes"].toArray())
     {
         const auto node{nodeValue.toObject()};
         auto id{node["id"].toString()};
@@ -272,8 +274,8 @@ void WorkspaceComponents::openComponentDialog()
                 {
                     const auto row{offered[r].toObject()};
                     auto member{row[s == 2 ? "param" : "port"].toString()};
-                    auto key{QString("%1/%2/%3").arg(s).arg(row["node"].toString(), member)};
-                    const auto edit{edits->value(key)};
+                    QString key{QString("%1/%2/%3").arg(s).arg(row["node"].toString(), member)};
+                    const Object edit{edits->value(key)};
                     // A row that is wired to a step outside the choice is always exposed.
                     bool required{row["required"].toBool()};
                     auto expose{new QTableWidgetItem};
@@ -297,7 +299,7 @@ void WorkspaceComponents::openComponentDialog()
             }
             *filling = false;
         }};
-    for (auto table : tables)
+    for (QTableWidget* table : tables)
         QObject::connect(table, &QTableWidget::itemChanged, dialog,
                          [=](QTableWidgetItem* item)
                          {
@@ -305,7 +307,7 @@ void WorkspaceComponents::openComponentDialog()
                                  return;
                              issue->hide(); // the reason was about the choice before this change
                              auto key{table->item(item->row(), 0)->data(Qt::UserRole).toString()};
-                             auto edit{edits->value(key)};
+                             Object edit{edits->value(key)};
                              if (item->column() == 0)
                                  edit["exposed"] = item->checkState() == Qt::Checked;
                              if (item->column() == 3)
@@ -336,7 +338,7 @@ void WorkspaceComponents::openComponentDialog()
                          if (workspaceState.ui->graph() != graph)
                              reason = "The graph changed while this dialog was open. Close it and start again.";
                          else if (workspaceState.ui->createComponent(chosen(), title->text(), choice).isEmpty())
-                             reason = workspaceState.refusal;
+                             reason = workspaceState.projectState.refusal;
                          if (reason.isEmpty())
                          {
                              dialog->accept();
@@ -352,7 +354,7 @@ void WorkspaceComponents::openComponentDialog()
                      [this, refused]
                      {
                          if (*refused)
-                             workspaceState.layout.refresh();
+                             workspaceUi.layout.refresh();
                      });
     fill();
     title->setFocus();

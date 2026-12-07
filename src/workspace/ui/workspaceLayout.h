@@ -1,5 +1,7 @@
 #pragma once
-#include <QtCore/qglobal.h>
+#include <smartflow/types.h>
+#include <QMap>
+#include <QString>
 
 QT_BEGIN_NAMESPACE
 class QHBoxLayout;
@@ -9,12 +11,13 @@ QT_END_NAMESPACE
 namespace smartflow
 {
 struct WorkspaceState;
+class WorkspaceUi;
 
 /// @brief Builds and refreshes the workspace shell, menus, and panels.
 class WorkspaceLayout
 {
   public:
-    explicit WorkspaceLayout(WorkspaceState& workspaceState);
+    WorkspaceLayout(WorkspaceState& workspaceState, WorkspaceUi& workspaceUi, QString viewerTitle);
 
     void build();
     void refresh();
@@ -29,7 +32,17 @@ class WorkspaceLayout
     void layoutDock();
     void arrange();
     void newGraph();
+    void openFile(bool any);
+    void exportFile(bool workspace);
+    void saveProject();
 
     WorkspaceState& workspaceState;
+    WorkspaceUi& workspaceUi;
+    QString viewerTitle;
+    QMap<QString, QString> titles; // panel titles by panel ID
+    Array shown;                   // the panels on screen, in their order
+    Array arranged;                // the panel arrangement already applied to the dock
+    bool arrangedUse{false};
+    QMap<QString, Object> workflowsShown; // the presets and named workflows in the Workflows menu
 };
 } // namespace smartflow

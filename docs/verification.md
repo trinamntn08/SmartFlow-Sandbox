@@ -2,7 +2,7 @@
 
 ## Visual comparison
 
-Both pairs use a 1440 × 940 client area. The reference shows its bundled near-side players workflow. The native application shows a number source and scale operation. The default layouts use the same 56/63 divider settings and 75% zoom. Both edited layouts show the inspector in the upper-right, the viewer in the lower-right, 59/60 dividers and 53% zoom.
+The SmartFlow Sandbox window opens with a 1080 × 720 client area, and [tests/desktop.py](../tests/desktop.py) captures native screenshots at that size. The SmartSmash references use a 1440 × 940 client area. The native screenshots below were captured at 1440 × 940 before the default size changed; run `tests/desktop.py` to regenerate them at 1080 × 720. The reference shows its bundled near-side players workflow. The native application shows a number source and scale operation. The default layouts use the same 56/63 divider settings and 75% zoom. Both edited layouts show the inspector in the upper-right, the viewer in the lower-right, 59/60 dividers and 53% zoom.
 
 | Workspace | SmartSmash in Chrome | Installed Qt desktop |
 | --- | --- | --- |
@@ -53,6 +53,14 @@ Installed native observation confirmed the compact header, long-name elision, ti
 The Release build and all four CTest suites passed on Windows with MSVC 19.37 and Qt 6.11.1. The source checks passed for the C++ header pairs, agent setup and documentation links. The [workspace refactor handoff](agents/workspace-refactor-wip.md) has the current source map and walkthrough starting point.
 
 The installed app produced `21` in the Number scale demo. The desktop test verified 53% canvas zoom, divider changes, an inspector panel swap, recovery after reopening, and a successful rerun. The external Qt host built against the installed SDK and passed `--verify`. All nine installed Python host tests passed, and the installed Python example returned `{"offset": 12, "source": 7}`.
+
+## Refactor review follow-up (2026-12-07)
+
+The Windows x64 Release build passed all four CTest suites with MSVC 19.37 and Qt 6.11.1. Targeted workspace tests covered interrupted wire drags, image decoding and painting, desktop options, and version-1 fixture round-tripping. The C++ header and agent setup checkers passed. A fresh install contained eleven public headers and nine declaration headers. Each public header compiled independently against the installed CMake package. All nine installed Python tests passed with both system CPython 3.13 and bundled CPython 3.10, and the Python host example returned `{"offset": 12, "source": 7}`. [Issue #2](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/2)
+
+Native canvas checks used an isolated data directory. Wiring, disconnecting, undo, and keyboard traversal worked. A second mouse button left the active drag intact. Opening a context menu or activating another window during a wire drag left the next click on an input free of a stale connection. In Use mode, editing the component factor from 3 to 4 changed the result from 42 to 56. Undo and redo restored each factor, and reopening recovered factor 4 and reran to 56.
+
+The installed image demo showed three contours and the expected pixels after five rapid output changes. The workspace test checks that the Viewer displays its decoding status and hides the previous image and summary until the selected output is ready. The installed desktop script passed the Number scale result of 21, 53% zoom, divider edits, inspector swap, recovery, and rerun. Its captures use the 1080 × 720 client area. The external Qt host built against the fresh install and exited successfully with `--verify`.
 
 ## Reproduce the checks
 

@@ -1,11 +1,5 @@
 #include "workspaceState.h"
-#include <smartflow/workflowProject.h>
-#include <QCheckBox>
-#include <QComboBox>
-#include <QDialog>
-#include <QLabel>
-#include <QPushButton>
-#include <QSpinBox>
+#include <smartflow/project.h>
 #include <QTimer>
 #include <utility>
 
@@ -16,51 +10,37 @@ WorkspaceState::ProjectState::ProjectState(Object workflowData)
 {
 }
 
-WorkspaceState::WorkspaceState(WorkspaceWidget* workspace, WorkspaceWidgetOptions startupOptions)
+WorkspaceState::WorkspaceState(WorkflowWorkspaceWidget* workspace, WorkflowWorkspaceWidgetOptions startupOptions)
     : ui(workspace), registry(std::move(startupOptions.registry)), presets(std::move(startupOptions.presets)),
-      autosaveFile(std::move(startupOptions.autosaveFile)), projectState{std::move(startupOptions.initialWorkflowData)},
+      projectState{std::move(startupOptions.initialWorkflowData)}, fileState{std::move(startupOptions.autosaveFile)},
       runState{std::move(startupOptions.context), WorkspaceExecution::boundedExecution(startupOptions.execution),
                startupOptions.liveUpdates},
-      widgets{std::move(startupOptions.viewerTitle), startupOptions.viewer, startupOptions.results}, editing(*this),
-      execution(*this), files(*this), layout(*this), componentsMenu(*this), componentCommands(*this), use(*this),
-      inspection(*this), gantt(*this)
+      editing(*this), execution(*this), files(*this), componentCommands(*this)
 {
 }
 
 WorkspaceState::~WorkspaceState()
 {
     // The widgets outlive this state until QWidget's destructor. Hiding the window can still commit a
-    // typed thread count or end the edit of an inspector field, so the scheduling controls, the timer
-    // the inspector and the Use panel are silenced first. The dialog goes while its callbacks can
-    // still run.
-    if (widgets.inspectorLive)
-        *widgets.inspectorLive = false;
-    if (widgets.useLive)
-        *widgets.useLive = false;
-    if (widgets.componentDialog)
-    {
-        widgets.componentDialog->disconnect();
-        delete widgets.componentDialog.data();
-    }
-    for (QObject* object :
-         QList<QObject*>{widgets.modeBox, widgets.threadBox, widgets.liveBox, runState.liveTimer, widgets.modeSelector,
-                         widgets.useTool, widgets.useOutput, widgets.runSettingsButton})
-        if (object)
-            object->blockSignals(true);
+    // typed thread count or end the edit of an inspector field, so the widgets and the timer are
+    // silenced first.
+    if (view)
+        view->detach();
+    if (runState.liveTimer)
+        runState.liveTimer->blockSignals(true);
     execution.stopRuns();
 }
 
 void WorkspaceState::showIssue(QString message)
 {
-    widgets.banner->setText(message);
-    widgets.banner->setVisible(!message.isEmpty());
+    view->showIssue(message);
     if (!message.isEmpty())
         emit ui->diagnostic(message);
 }
 
 bool WorkspaceState::refuse(QString message)
 {
-    refusal = message;
+    projectState.refusal = message;
     showIssue(message);
     return false;
 }

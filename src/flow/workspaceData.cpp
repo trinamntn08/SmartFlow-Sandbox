@@ -41,7 +41,7 @@ Object readWorkspace(Object workspace, bool imported)
     if (workspace["workspaceVersion"] != 1)
         fail("Unsupported workspace version.");
     // Start from graph defaults, then restore valid view state and bound imported coordinates.
-    auto normalized{workspaceFor(workspace["graph"].toObject())};
+    Object normalized{workspaceFor(workspace["graph"].toObject())};
     auto positions{normalized["positions"].toObject()};
     auto coordinate{[imported](QJsonValue value, int limit)
                     {
@@ -102,7 +102,7 @@ void writeFile(const QString& path, const Object& data)
 {
     // Commit the replacement only after the complete JSON object has been written.
     QSaveFile file{path};
-    auto bytes{QJsonDocument(data).toJson()};
+    QByteArray bytes{QJsonDocument(data).toJson()};
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
         fail(file.errorString());
 }
@@ -126,7 +126,7 @@ QStringList WorkspaceData::issues(const Registry& registry) const
 
 void WorkspaceData::replace(Object input, bool imported)
 {
-    auto next{readWorkspace(std::move(input), imported)};
+    Object next{readWorkspace(std::move(input), imported)};
     workspaceData = std::move(next);
 }
 } // namespace smartflow

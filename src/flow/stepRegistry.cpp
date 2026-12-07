@@ -5,20 +5,16 @@
 namespace smartflow
 {
 using detail::fail;
+using detail::referenceKey;
 
 Object ref(QString id, int version)
 {
     return {{"id", id}, {"version", version}};
 }
 
-static QString key(Object reference)
-{
-    return reference["id"].toString() + "@" + QString::number(reference["version"].toInt());
-}
-
 void Registry::add(Step step)
 {
-    auto contractKey{key(step.descriptor)};
+    QString contractKey{referenceKey(step.descriptor)};
     if (entries.contains(contractKey))
         fail("Duplicate contract " + contractKey);
     if (step.descriptor["id"] == "smartflow.component")
@@ -28,7 +24,7 @@ void Registry::add(Step step)
 
 const Step* Registry::step(Object reference) const
 {
-    auto entry{entries.constFind(key(reference))};
+    auto entry{entries.constFind(referenceKey(reference))};
     return entry == entries.cend() ? nullptr : &entry.value();
 }
 
@@ -36,7 +32,7 @@ const Implementation* Registry::algorithm(const Step* step, Object reference) co
 {
     if (step)
         for (auto& algorithm : step->algorithms)
-            if (key(algorithm.descriptor) == key(reference))
+            if (referenceKey(algorithm.descriptor) == referenceKey(reference))
                 return &algorithm;
     return nullptr;
 }

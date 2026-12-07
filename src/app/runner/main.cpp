@@ -1,6 +1,6 @@
 #include "demo.h"
-#include <smartflow/execution.h>
-#include <smartflow/workflowProject.h>
+#include <smartflow/runner.h>
+#include <smartflow/project.h>
 #include <QCoreApplication>
 #include <QJsonDocument>
 #include <cstdio>
@@ -15,11 +15,11 @@ int main(int argc, char** argv)
         // Read one JSON request from the Python host through standard input.
         QByteArray bytes;
         char chunk[4096];
-        while (auto bytesRead = fread(chunk, 1, sizeof(chunk), stdin))
+        while (size_t bytesRead = fread(chunk, 1, sizeof(chunk), stdin))
             bytes.append(chunk, bytesRead);
-        const auto request{QJsonDocument::fromJson(bytes).object()}; // const: operator[] must not insert
+        const Object request{QJsonDocument::fromJson(bytes).object()}; // const: operator[] must not insert
         // The host's registered Python functions augment the built-in demo operations.
-        auto registry{demo::registry()};
+        Registry registry{demo::registry()};
         for (auto stepValue : request["steps"].toArray())
         {
             auto step{stepValue.toObject()};
@@ -50,8 +50,8 @@ int main(int argc, char** argv)
             options.mode = ExecutionOptions::Parallel;
         options.maxThreads = int(threads);
         // Return the run report as JSON; errors use stderr and a nonzero exit code.
-        auto result{execute(graph, registry, request["context"].toObject(), stop, {}, nullptr, options)};
-        auto output{QJsonDocument(result).toJson(QJsonDocument::Compact)};
+        Object result{execute(graph, registry, request["context"].toObject(), stop, {}, nullptr, options)};
+        QByteArray output{QJsonDocument(result).toJson(QJsonDocument::Compact)};
         fwrite(output.data(), 1, output.size(), stdout);
         return 0;
     }

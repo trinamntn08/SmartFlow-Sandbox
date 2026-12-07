@@ -1,6 +1,6 @@
-#include <smartflow/workflowData.h>
+#include <smartflow/workspaceData.h>
 #include <smartflow/workflowWorkspaceWidget.h>
-#include <smartflow/registry.h>
+#include <smartflow/stepRegistry.h>
 #include <QApplication>
 #include <QLabel>
 #include <QMainWindow>

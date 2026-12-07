@@ -1,5 +1,5 @@
 #pragma once
-#include <smartflow/registry.h>
+#include <smartflow/stepRegistry.h>
 
 namespace demo
 {

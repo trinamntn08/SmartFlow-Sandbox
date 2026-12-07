@@ -1,6 +1,6 @@
 #pragma once
 #include "imagePreviewWidget.h"
-#include <smartflow/registry.h>
+#include <smartflow/stepRegistry.h>
 #include <QPointer>
 #include <QWidget>
 
@@ -10,7 +10,7 @@ class QPushButton;
 
 namespace smartflow
 {
-class WorkspaceWidget;
+class WorkflowWorkspaceWidget;
 }
 
 namespace demo
@@ -19,7 +19,7 @@ class ImageViewerWidget final : public QWidget
 {
   public:
     explicit ImageViewerWidget(smartflow::Registry registry, QWidget* parent = nullptr);
-    void attach(smartflow::WorkspaceWidget& editor);
+    void attach(smartflow::WorkflowWorkspaceWidget& editor);
 
   private:
     struct Output
@@ -35,9 +35,11 @@ class ImageViewerWidget final : public QWidget
     void applyInput();
     void openImage();
     void showStatus(const QString& text);
+    void decode(const QJsonValue& image);
+    void discardDecode();
 
     smartflow::Registry registry;
-    QPointer<smartflow::WorkspaceWidget> editor;
+    QPointer<smartflow::WorkflowWorkspaceWidget> editor;
     smartflow::Object graph;
     smartflow::Object inputContext;
     QList<Output> outputs;
@@ -46,14 +48,18 @@ class ImageViewerWidget final : public QWidget
     QJsonValue shownImage{QJsonValue::Undefined};
     bool loading{false};
     bool usesDemoInput{false};
-    QLabel* value;
-    QLabel* inputName;
-    QLabel* details;
-    QWidget* imagePage;
-    QWidget* inputBar;
-    QComboBox* steps;
-    QPushButton* openButton;
-    QPushButton* sampleButton;
-    ImagePreviewWidget* preview;
+    // An image value is decoded on a worker thread. A result arrives on the UI thread and is shown
+    // only when no newer image or status replaced it in the meantime.
+    QJsonValue decodingImage{QJsonValue::Undefined};
+    quint64 decodeGeneration{0};
+    QLabel* value{nullptr};
+    QLabel* inputName{nullptr};
+    QLabel* details{nullptr};
+    QWidget* imagePage{nullptr};
+    QWidget* inputBar{nullptr};
+    QComboBox* steps{nullptr};
+    QPushButton* openButton{nullptr};
+    QPushButton* sampleButton{nullptr};
+    ImagePreviewWidget* preview{nullptr};
 };
 } // namespace demo

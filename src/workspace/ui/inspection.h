@@ -13,12 +13,13 @@ QT_END_NAMESPACE
 namespace smartflow
 {
 struct WorkspaceState;
+class WorkspaceUi;
 
 /// @brief Builds parameter fields and displays step and run details.
 class WorkspaceInspection
 {
   public:
-    explicit WorkspaceInspection(WorkspaceState& workspaceState);
+    WorkspaceInspection(WorkspaceState& workspaceState, WorkspaceUi& workspaceUi);
 
     // A value editor made by buildFields; show puts a value into it unless the person is changing it.
     struct Field
@@ -33,8 +34,15 @@ class WorkspaceInspection
     void refreshInspector();
     void refreshUseRun();
     void refreshRun();
+    void discardDrafts(); // the next refresh builds the inspector again
+    void silence();       // the inspector's controls stop committing
 
   private:
     WorkspaceState& workspaceState;
+    WorkspaceUi& workspaceUi;
+    // What the inspector shows. Its callbacks are turned off when its body or the workspace state goes away.
+    Object inspectorGraph;
+    QString inspectorId;
+    std::shared_ptr<bool> inspectorLive;
 };
 } // namespace smartflow

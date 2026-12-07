@@ -19,7 +19,7 @@ QStringList graphIds(const Object& project)
 
 QString activeGraph(const Object& project)
 {
-    auto ids{graphIds(project)};
+    QStringList ids{graphIds(project)};
     auto id{project["workspace"].toObject()["active"].toString()};
     return ids.contains(id) ? id : ids.value(0);
 }
@@ -44,7 +44,7 @@ QString projectIssue(const Object& project)
     QSet<QString> seen;
     for (auto graph : graphs)
     {
-        auto issue{structureIssue(graph.toObject())};
+        QString issue{structureIssue(graph.toObject())};
         if (!issue.isEmpty())
             return issue;
         auto id{graph.toObject()["id"].toString()};
@@ -80,26 +80,32 @@ static Object storedView(const Object& project, const QJsonValue& graph)
     return workspace;
 }
 
-Object workspaceOf(const Object& project, QString graphId)
+// The stored view of a graph, the active one when graphId is empty. Throws for an unknown graph.
+static Object storedView(const Object& project, QString graphId)
 {
     if (graphId.isEmpty())
         graphId = activeGraph(project);
     for (auto graph : project["graphs"].toArray())
         if (graph.toObject()["id"] == graphId)
-            return readWorkspace(storedView(project, graph), false);
+            return storedView(project, graph);
     fail("The project has no graph " + graphId + ".");
     return {};
+}
+
+Object workspaceOf(const Object& project, QString graphId)
+{
+    return readWorkspace(storedView(project, std::move(graphId)), false);
 }
 
 Object withWorkspace(Object project, const Object& workspace)
 {
     auto graph{workspace["graph"].toObject()};
-    auto issue{structureIssue(graph)};
+    QString issue{structureIssue(graph)};
     if (!issue.isEmpty())
         fail(issue);
-    auto ids{graphIds(project)};
+    QStringList ids{graphIds(project)};
     auto id{graph["id"].toString()};
-    auto active{activeGraph(project)};
+    QString active{activeGraph(project)};
     if (id != active && ids.contains(id))
         fail("The project already has a graph with the ID " + id + ".");
     auto graphs{project["graphs"].toArray()};
@@ -129,7 +135,7 @@ Object readProject(Object input, bool imported)
     // Wrap legacy graph or workspace input in a project before normalizing its view state.
     if (!input.contains("projectVersion"))
     {
-        auto workspace{WorkspaceData{input, imported}.workspace()};
+        Object workspace{readWorkspace(input, imported)};
         return withWorkspace({{"projectVersion", 1},
                               {"id", workspace["graph"].toObject()["id"]},
                               {"graphs", Array{}},
@@ -138,7 +144,7 @@ Object readProject(Object input, bool imported)
     }
     if (input["projectVersion"] != 1)
         fail("Unsupported project version.");
-    auto issue{projectIssue(input)};
+    QString issue{projectIssue(input)};
     if (!issue.isEmpty())
         fail(issue);
     // Update known workspace fields while retaining other keys in the project and graph views.
@@ -164,7 +170,7 @@ Object readProject(Object input, bool imported)
 
 Object withComponent(Object project, const Object& component)
 {
-    auto issue{componentIssue(component)};
+    QString issue{componentIssue(component)};
     if (!issue.isEmpty())
         fail(issue);
     auto list{project["components"].toArray()};
@@ -196,7 +202,7 @@ Object withoutComponent(Object project, QString id, int version)
 
 Object withGraph(Object project, const Object& graph)
 {
-    auto issue{structureIssue(graph)};
+    QString issue{structureIssue(graph)};
     if (!issue.isEmpty())
         fail(issue);
     auto graphs{project["graphs"].toArray()};
@@ -211,12 +217,12 @@ Object withGraph(Object project, const Object& graph)
 
 Object withoutGraph(Object project, QString graphId)
 {
-    auto ids{graphIds(project)};
+    QStringList ids{graphIds(project)};
     if (!ids.contains(graphId))
         fail("The project has no graph " + graphId + ".");
     if (ids.size() == 1)
         fail("A project keeps at least one graph.");
-    auto active{activeGraph(project)};
+    QString active{activeGraph(project)};
     auto graphs{project["graphs"].toArray()};
     graphs.removeAt(ids.indexOf(graphId));
     ids.removeAll(graphId);
@@ -277,48 +283,49 @@ QString Project::activeGraph() const
 
 WorkspaceData Project::workspaceData(QString graphId) const
 {
-    return WorkspaceData{workspaceOf(projectData, std::move(graphId)), false};
+    // WorkspaceData normalizes the stored view once, as workspaceOf does.
+    return WorkspaceData{storedView(projectData, std::move(graphId)), false};
 }
 
 void Project::replace(Object input, bool imported)
 {
-    auto next{readProject(std::move(input), imported)};
+    Object next{readProject(std::move(input), imported)};
     projectData = std::move(next);
 }
 
 void Project::setActiveGraph(QString graphId)
 {
-    auto next{withActiveGraph(projectData, std::move(graphId))};
+    Object next{withActiveGraph(projectData, std::move(graphId))};
     projectData = std::move(next);
 }
 
 void Project::setWorkspaceData(const WorkspaceData& savedWorkspace)
 {
-    auto next{withWorkspace(projectData, savedWorkspace.workspace())};
+    Object next{withWorkspace(projectData, savedWorkspace.workspace())};
     projectData = std::move(next);
 }
 
 void Project::addComponent(const Component& component)
 {
-    auto next{withComponent(projectData, component.definition())};
+    Object next{withComponent(projectData, component.definition())};
     projectData = std::move(next);
 }
 
 void Project::removeComponent(QString id, int version)
 {
-    auto next{withoutComponent(projectData, std::move(id), version)};
+    Object next{withoutComponent(projectData, std::move(id), version)};
     projectData = std::move(next);
 }
 
 void Project::addGraph(const Object& graph)
 {
-    auto next{withGraph(projectData, graph)};
+    Object next{withGraph(projectData, graph)};
     projectData = std::move(next);
 }
 
 void Project::removeGraph(QString graphId)
 {
-    auto next{withoutGraph(projectData, std::move(graphId))};
+    Object next{withoutGraph(projectData, std::move(graphId))};
     projectData = std::move(next);
 }
 } // namespace smartflow

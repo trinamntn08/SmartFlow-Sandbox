@@ -1,8 +1,9 @@
 #include "imageViewerWidget.h"
 #include "imageDemo.h"
-#include <smartflow/workflowComponent.h>
-#include "workspaceWidget.h"
-#include <smartflow/graph.h>
+#include <smartflow/component.h>
+#include <smartflow/workflowWorkspaceWidget.h>
+#include <smartflow/graphData.h>
+#include <smartflow/validation.h>
 #include <QComboBox>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -44,13 +45,19 @@ QString valueText(const QJsonValue& value)
 {
     if (value.isUndefined())
         return runHint;
-    const auto json{QJsonDocument(Array{value}).toJson(QJsonDocument::Compact)};
+    const QByteArray json{QJsonDocument(Array{value}).toJson(QJsonDocument::Compact)};
     return QString::fromUtf8(json.mid(1, json.size() - 2));
 }
 
 struct LoadedInput
 {
     Object value;
+    QString error;
+};
+
+struct DecodedImage
+{
+    QImage image;
     QString error;
 };
 } // namespace
@@ -126,23 +133,23 @@ ImageViewerWidget::ImageViewerWidget(Registry registry, QWidget* parent) : QWidg
     refreshInput();
 }
 
-void ImageViewerWidget::attach(WorkspaceWidget& host)
+void ImageViewerWidget::attach(WorkflowWorkspaceWidget& host)
 {
     editor = &host;
-    connect(&host, &WorkspaceWidget::workspaceChanged, this, &ImageViewerWidget::refreshGraph);
-    connect(&host, &WorkspaceWidget::projectChanged, this, &ImageViewerWidget::refreshGraph);
-    connect(&host, &WorkspaceWidget::progress, this, &ImageViewerWidget::refreshRun);
-    connect(&host, &WorkspaceWidget::finished, this, &ImageViewerWidget::refreshRun);
+    connect(&host, &WorkflowWorkspaceWidget::workspaceChanged, this, &ImageViewerWidget::refreshGraph);
+    connect(&host, &WorkflowWorkspaceWidget::projectChanged, this, &ImageViewerWidget::refreshGraph);
+    connect(&host, &WorkflowWorkspaceWidget::progress, this, &ImageViewerWidget::refreshRun);
+    connect(&host, &WorkflowWorkspaceWidget::finished, this, &ImageViewerWidget::refreshRun);
     refreshGraph();
 }
 
 void ImageViewerWidget::refreshGraph()
 {
-    const auto next{editor->graph()};
+    const Object next{editor->graph()};
     if (next != graph)
     {
         // Rebuild selectable image outputs when the graph changes, preserving a valid prior choice.
-        const auto previous{outputs.value(steps->currentIndex())};
+        const Output previous{outputs.value(steps->currentIndex())};
         const bool sameGraph{next.value("id") == graph.value("id")};
         graph = next;
         const auto nodes{graph.value("nodes").toArray()};
@@ -151,11 +158,11 @@ void ImageViewerWidget::refreshGraph()
         usesDemoInput = false;
         int contours{-1};
         bool primaryIsImage{false};
-        for (auto nodeValue : nodes)
+        for (const QJsonValue& nodeValue : nodes)
         {
             const auto node{nodeValue.toObject()};
-            const auto contract{contractOf(registry, node)};
-            const auto ports{outputsOf(contract)};
+            const Object contract{contractOf(registry, node)};
+            const Object ports{outputsOf(contract)};
             const auto id{node.value("id").toString()};
             usesDemoInput |= usesImageSource(node);
             if (id == finalNode && !ports.isEmpty())
@@ -178,15 +185,16 @@ void ImageViewerWidget::refreshGraph()
             outputs.append({finalNode, {}, "Pipeline output"});
         }
         QMap<QString, int> labels;
-        for (const auto& output : outputs)
+        for (const Output& output : outputs)
             ++labels[output.label];
         {
             QSignalBlocker quiet{steps};
             steps->clear();
-            for (const auto& output : outputs)
+            for (const Output& output : outputs)
             {
-                const auto title{labels[output.label] > 1 ? output.label + " (" + output.node + "." + output.port + ")"
-                                                          : output.label};
+                const QString title{labels[output.label] > 1
+                                        ? output.label + " (" + output.node + "." + output.port + ")"
+                                        : output.label};
                 if (sameGraph && output.node == previous.node && output.port == previous.port)
                     selected = steps->count();
                 steps->addItem(title);
@@ -206,21 +214,22 @@ void ImageViewerWidget::refreshRun()
 {
     if (!editor)
         return;
-    const auto run{editor->lastRun()};
+    const Object run{editor->lastRun()};
     const auto primary{run.value("outputs").toObject()};
     if (outputs.isEmpty())
     {
+        discardDecode();
         value->setText(valueText(primary.value(finalNode)));
         return;
     }
-    const auto output{outputs.value(steps->currentIndex())};
+    const Output output{outputs.value(steps->currentIndex())};
     if (output.port.isEmpty())
     {
         showStatus(valueText(primary.value(output.node)));
         return;
     }
     const auto values{run.value("values").toObject().value(output.node).toObject()};
-    const auto image{values.value(output.port)};
+    const QJsonValue image{values.value(output.port)};
     // A selected image may not be ready yet, or the producing step may have failed.
     if (image.isUndefined())
     {
@@ -235,22 +244,18 @@ void ImageViewerWidget::refreshRun()
     }
     if (image != shownImage)
     {
-        try
-        {
-            preview->setImage(imageFromValue(image));
-            preview->clear();
-        }
-        catch (const std::exception& e)
-        {
-            showStatus(QString::fromUtf8(e.what()));
-        }
-        shownImage = image;
+        // The summary follows once the image is decoded.
+        if (image != decodingImage)
+            decode(image);
+        return;
     }
+    // The selected image is already shown: a decode started for another selection is no longer wanted.
+    discardDecode();
     const QSize size{preview->imageSize()};
     if (size.isEmpty())
         return;
-    auto summary{QString("%1 × %2 pixels").arg(size.width()).arg(size.height())};
-    const auto count{values.value("objects")};
+    QString summary{QString("%1 × %2 pixels").arg(size.width()).arg(size.height())};
+    const QJsonValue count{values.value("objects")};
     if (count.isDouble())
         summary += QString(" · %1 %2").arg(count.toInteger()).arg(count == 1 ? "object" : "objects");
     preview->setAccessibleDescription(summary);
@@ -258,8 +263,55 @@ void ImageViewerWidget::refreshRun()
     details->show();
 }
 
+// Decodes a PNG value of up to 1024 x 1024 pixels off the UI thread. A progress snapshot can carry a
+// new image several times a second; only the result for the latest request is shown.
+void ImageViewerWidget::decode(const QJsonValue& image)
+{
+    showStatus("Decoding image…");
+    decodingImage = image;
+    const quint64 token{decodeGeneration};
+    QFutureWatcher<DecodedImage>* watcher{new QFutureWatcher<DecodedImage>(this)};
+    connect(watcher, &QFutureWatcher<DecodedImage>::finished, this,
+            [this, watcher, token, image]
+            {
+                const DecodedImage decoded{watcher->result()};
+                watcher->deleteLater();
+                if (token != decodeGeneration)
+                    return;
+                decodingImage = QJsonValue::Undefined;
+                if (decoded.error.isEmpty())
+                {
+                    preview->setImage(decoded.image);
+                    preview->clear();
+                }
+                else
+                    showStatus(decoded.error);
+                shownImage = image; // a value that failed to decode is not tried again
+                refreshRun();
+            });
+    watcher->setFuture(QtConcurrent::run(
+        [image]
+        {
+            try
+            {
+                return DecodedImage{imageFromValue(image), {}};
+            }
+            catch (const std::exception& e)
+            {
+                return DecodedImage{{}, QString::fromUtf8(e.what())};
+            }
+        }));
+}
+
+void ImageViewerWidget::discardDecode()
+{
+    ++decodeGeneration;
+    decodingImage = QJsonValue::Undefined;
+}
+
 void ImageViewerWidget::showStatus(const QString& text)
 {
+    discardDecode();
     shownImage = QJsonValue::Undefined;
     preview->setImage({});
     preview->setText(text);
@@ -285,7 +337,7 @@ void ImageViewerWidget::applyInput()
 
 void ImageViewerWidget::openImage()
 {
-    const auto path{
+    const QString path{
         QFileDialog::getOpenFileName(this, "Open image", {}, "Images (*.png *.jpg *.jpeg *.bmp);;All files (*)")};
     if (path.isEmpty())
         return;
@@ -296,7 +348,7 @@ void ImageViewerWidget::openImage()
     connect(watcher, &QFutureWatcher<LoadedInput>::finished, this,
             [this, watcher, path]
             {
-                const auto input{watcher->result()};
+                const LoadedInput input{watcher->result()};
                 watcher->deleteLater();
                 loading = false;
                 if (!input.error.isEmpty())

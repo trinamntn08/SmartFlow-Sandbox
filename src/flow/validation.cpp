@@ -7,27 +7,16 @@
 
 namespace smartflow
 {
-static QString nodeId(Object entry)
-{
-    return entry["node"].toString();
-}
-
-static QString port(Object entry)
-{
-    return entry["port"].toString();
-}
-
-static QString label(Object reference)
-{
-    return reference["id"].toString() + "@" + QString::number(reference["version"].toInt());
-}
+using detail::nodeId;
+using detail::port;
+using detail::referenceKey;
 
 QString wireIssue(const Object& graph, const Registry& registry, Object from, Object to)
 {
-    const auto src{contractOf(registry, findNode(graph, nodeId(from)))};
-    const auto dst{contractOf(registry, findNode(graph, nodeId(to)))};
-    auto output{outputsOf(src).value(port(from))};
-    auto input{dst["inputs"].toObject().value(port(to))};
+    const Object src{contractOf(registry, findNode(graph, nodeId(from)))};
+    const Object dst{contractOf(registry, findNode(graph, nodeId(to)))};
+    QJsonValue output{outputsOf(src).value(port(from))};
+    QJsonValue input{dst["inputs"].toObject().value(port(to))};
     if (!input.isString() || output != input)
         return QString("%1.%2 is incompatible with %3.%4. Choose matching port types.")
             .arg(nodeId(from), port(from), nodeId(to), port(to));
@@ -36,7 +25,7 @@ QString wireIssue(const Object& graph, const Registry& registry, Object from, Ob
     QSet<QString> seen;
     while (!pending.isEmpty())
     {
-        auto id{pending.takeLast()};
+        QString id{pending.takeLast()};
         if (id == nodeId(from))
             return "This connection would form a cycle through " + id + ".";
         if (seen.contains(id))
@@ -67,7 +56,7 @@ static QStringList levelIssues(const Object& graph, const Registry& registry, co
         if (connected.contains(dest))
             errors << "Multiple connections into " + scope + dest;
         connected.insert(dest);
-        auto error{wireIssue(graph, registry, edge["from"].toObject(), to)};
+        QString error{wireIssue(graph, registry, edge["from"].toObject(), to)};
         if (!error.isEmpty())
             errors << scope + error;
     }
@@ -83,7 +72,7 @@ static QStringList levelIssues(const Object& graph, const Registry& registry, co
         if (isInstance(node))
         {
             const auto component{node["component"].toObject()};
-            auto issue{componentIssue(component)};
+            QString issue{componentIssue(component)};
             if (!issue.isEmpty())
             {
                 errors.prepend(scope + id + ": " + issue);
@@ -91,7 +80,7 @@ static QStringList levelIssues(const Object& graph, const Registry& registry, co
             }
             if (contract["version"] != 1)
             {
-                errors.prepend(scope + id + ": missing contract " + label(contract));
+                errors.prepend(scope + id + ": missing contract " + referenceKey(contract));
                 continue;
             }
             if (algorithmRef["id"] != component["id"] || algorithmRef["version"] != component["version"])
@@ -103,15 +92,15 @@ static QStringList levelIssues(const Object& graph, const Registry& registry, co
                 for (auto interfaceValue : component[section].toArray())
                 {
                     const auto entry{interfaceValue.toObject()};
-                    const auto inner{findNode(component["graph"].toObject(), entry["node"].toString())};
-                    const auto descriptor{section == "controls" ? algorithmOf(registry, inner)
-                                                                : contractOf(registry, inner)};
+                    const Object inner{findNode(component["graph"].toObject(), entry["node"].toString())};
+                    const Object descriptor{section == "controls" ? algorithmOf(registry, inner)
+                                                                  : contractOf(registry, inner)};
                     if (descriptor.isEmpty())
                         continue; // the body check reports the missing registration
-                    const auto fields{section == "controls" ? descriptor["parameters"].toObject()
-                                      : section == "inputs" ? descriptor["inputs"].toObject()
-                                                            : outputsOf(descriptor)};
-                    const auto member{section == "controls" ? "param" : "port"};
+                    const Object fields{section == "controls" ? descriptor["parameters"].toObject()
+                                        : section == "inputs" ? descriptor["inputs"].toObject()
+                                                              : outputsOf(descriptor)};
+                    const char* member{section == "controls" ? "param" : "port"};
                     if (!fields.contains(entry[member].toString()))
                         errors << scope + id + ": component " + section + " " + entry["id"].toString() +
                                       " refers to missing " + entry["node"].toString() + "." +
@@ -120,21 +109,21 @@ static QStringList levelIssues(const Object& graph, const Registry& registry, co
         }
         else
         {
-            auto* registeredStep{registry.step(contract)};
-            auto* registeredAlgorithm{registry.algorithm(registeredStep, algorithmRef)};
+            const Step* registeredStep{registry.step(contract)};
+            const Implementation* registeredAlgorithm{registry.algorithm(registeredStep, algorithmRef)};
             if (!registeredStep)
             {
-                errors.prepend(scope + id + ": missing contract " + label(contract));
+                errors.prepend(scope + id + ": missing contract " + referenceKey(contract));
                 continue;
             }
             if (!registeredAlgorithm || !registeredAlgorithm->invoke)
             {
-                errors.prepend(scope + id + ": missing algorithm " + label(algorithmRef));
+                errors.prepend(scope + id + ": missing algorithm " + referenceKey(algorithmRef));
                 continue;
             }
         }
         // Check required inputs and parameter values against the resolved implementation.
-        const auto descriptor{contractOf(registry, node)};
+        const Object descriptor{contractOf(registry, node)};
         for (auto name : descriptor["inputs"].toObject().keys())
             if (!connected.contains(id + "/" + name) && !open.contains(id + "/" + name) &&
                 !descriptor["optional"].toArray().contains(name))
@@ -144,7 +133,7 @@ static QStringList levelIssues(const Object& graph, const Registry& registry, co
         for (auto name : fields.keys())
         {
             auto field{fields[name].toObject()};
-            auto defaultValue{field["default"]};
+            QJsonValue defaultValue{field["default"]};
             QJsonValue value{params.contains(name) ? params.value(name) : QJsonValue(defaultValue)};
             if (value.type() != defaultValue.type() ||
                 (value.isDouble() && ((field.contains("min") && value.toDouble() < field["min"].toDouble()) ||
@@ -159,10 +148,10 @@ static QStringList levelIssues(const Object& graph, const Registry& registry, co
 // checked like a graph of its own, and the steps of all instances share the run with the graph's own.
 QStringList validate(const Object& graph, const Registry& registry)
 {
-    auto issue{structureIssue(graph)};
+    QString issue{structureIssue(graph)};
     if (!issue.isEmpty())
         return {issue};
-    auto errors{levelIssues(graph, registry, {}, {})};
+    QStringList errors{levelIssues(graph, registry, {}, {})};
     int steps{0};
     for (auto nodeValue : graph["nodes"].toArray())
     {

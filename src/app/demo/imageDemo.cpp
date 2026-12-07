@@ -111,31 +111,31 @@ QImage blurRows(const QImage& image, int radius, const Invocation& call, double 
 
 QJsonValue grayscale(const Invocation& call)
 {
-    const auto image{imageFromValue(call.inputs.value("image"))};
+    const QImage image{imageFromValue(call.inputs.value("image"))};
     return imageValue(opaque(image).convertToFormat(QImage::Format_Grayscale8));
 }
 
 QJsonValue blur(const Invocation& call)
 {
-    const auto image{opaque(imageFromValue(call.inputs.value("image")))};
-    const auto radius{qRound(call.params.value("radius").toDouble())};
-    auto horizontal{blurRows(image, radius, call, 0)};
+    const QImage image{opaque(imageFromValue(call.inputs.value("image")))};
+    const int radius{qRound(call.params.value("radius").toDouble())};
+    QImage horizontal{blurRows(image, radius, call, 0)};
     if (horizontal.isNull())
         return {};
-    auto result{blurRows(horizontal, radius, call, 0.5)};
+    QImage result{blurRows(horizontal, radius, call, 0.5)};
     return result.isNull() ? QJsonValue() : QJsonValue(imageValue(result));
 }
 
 QJsonValue threshold(const Invocation& call)
 {
-    auto image{opaque(imageFromValue(call.inputs.value("image"))).convertToFormat(QImage::Format_Grayscale8)};
+    QImage image{opaque(imageFromValue(call.inputs.value("image"))).convertToFormat(QImage::Format_Grayscale8)};
     const int level{qRound(call.params.value("level").toDouble())};
     const bool invert{call.params.value("invert").toBool()};
     for (int y{0}; y < image.height(); ++y)
     {
         if (call.cancelled())
             return {};
-        auto* row{image.scanLine(y)};
+        uchar* row{image.scanLine(y)};
         for (int x{0}; x < image.width(); ++x)
             row[x] = ((row[x] >= level) != invert) ? 255 : 0;
         if (y % 16 == 0)
@@ -146,11 +146,11 @@ QJsonValue threshold(const Invocation& call)
 
 QJsonValue contours(const Invocation& call)
 {
-    const auto mask{imageFromValue(call.inputs.value("mask")).convertToFormat(QImage::Format_Grayscale8)};
+    const QImage mask{imageFromValue(call.inputs.value("mask")).convertToFormat(QImage::Format_Grayscale8)};
     const int width{mask.width()};
     const int height{mask.height()};
-    auto background{call.inputs.value("background")};
-    auto overlay{opaque(background.isUndefined() ? mask : imageFromValue(background))};
+    QJsonValue background{call.inputs.value("background")};
+    QImage overlay{opaque(background.isUndefined() ? mask : imageFromValue(background))};
     if (overlay.size() != mask.size())
         throw std::runtime_error("The mask and original image must have the same size.");
 
@@ -173,7 +173,7 @@ QJsonValue contours(const Invocation& call)
             visited.setBit(start);
             region.clear();
             region.append(start);
-            const auto firstBorder{border.size()};
+            const qsizetype firstBorder{border.size()};
             for (qsizetype i{0}; i < region.size(); ++i)
             {
                 if (i % 4096 == 0 && call.cancelled())
@@ -220,7 +220,7 @@ Object numeric(QString label, int value, int min, int max)
 void addStep(Registry& registry, QString id, QString title, Object inputs, QString method, QString methodTitle,
              Object parameters, Operation operation, bool findsContours = false)
 {
-    auto contract{ref(id)};
+    Object contract{ref(id)};
     // The headless host can already own this contract ID and version.
     if (registry.step(contract))
         return;
@@ -233,7 +233,7 @@ void addStep(Registry& registry, QString id, QString title, Object inputs, QStri
     }
     else
         contract["output"] = Object{{"port", "image"}, {"schema", "image@1"}};
-    auto algorithm{ref(method)};
+    Object algorithm{ref(method)};
     algorithm["title"] = methodTitle;
     algorithm["parameters"] = parameters;
     algorithm["execution"] = Object{{"reentrant", true}};
@@ -263,14 +263,14 @@ QImage imageFromValue(const QJsonValue& value)
     const auto text{payload.value("data").toString()};
     if (payload.value("format") != "png" || !supportedSize(size) || text.isEmpty() || text.size() > 6 * 1024 * 1024)
         throw std::runtime_error("Expected a PNG image payload of at most 1024 pixels per side.");
-    auto bytes{QByteArray::fromBase64(text.toLatin1(), QByteArray::AbortOnBase64DecodingErrors)};
+    QByteArray bytes{QByteArray::fromBase64(text.toLatin1(), QByteArray::AbortOnBase64DecodingErrors)};
     QBuffer buffer{&bytes};
     buffer.open(QIODevice::ReadOnly);
     QImageReader reader{&buffer, "png"};
     reader.setAutoDetectImageFormat(false);
     if (reader.size() == size)
     {
-        auto image{reader.read()};
+        QImage image{reader.read()};
         if (!image.isNull() && image.size() == size)
             return image;
     }
@@ -283,14 +283,14 @@ QImage loadImage(const QString& path)
         throw std::runtime_error("Choose an image file under 32 MB.");
     QImageReader reader{path};
     reader.setAutoTransform(true);
-    const auto size{reader.size()};
+    const QSize size{reader.size()};
     if (size.isEmpty())
         throw std::runtime_error(("Could not read the image: " + reader.errorString()).toStdString());
     if (qint64(size.width()) * size.height() > 24'000'000)
         throw std::runtime_error("Choose an image under 24 megapixels.");
     if (!supportedSize(size))
         reader.setScaledSize(size.scaled(imageLimit, imageLimit, Qt::KeepAspectRatio).expandedTo({1, 1}));
-    const auto image{reader.read()};
+    const QImage image{reader.read()};
     if (image.isNull())
         throw std::runtime_error(("Could not read the image: " + reader.errorString()).toStdString());
     return opaque(image);
@@ -302,7 +302,7 @@ void addImageSteps(Registry& registry)
     addStep(registry, "image.source", "Image source", {}, "sample", "Sample or loaded image", {},
             [](const Invocation& call) -> QJsonValue
             {
-                const auto input{call.context.value("image")};
+                const QJsonValue input{call.context.value("image")};
                 if (input.isUndefined())
                     return imageValue(sampleImage());
                 imageFromValue(input);

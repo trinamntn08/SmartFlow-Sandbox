@@ -1,7 +1,8 @@
 #include "workspaceExecution.h"
 #include "workspaceState.h"
-#include <smartflow/execution.h>
-#include <smartflow/graph.h>
+#include <smartflow/runner.h>
+#include <smartflow/graphData.h>
+#include <smartflow/validation.h>
 #include <QFutureWatcher>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
@@ -55,7 +56,7 @@ void WorkspaceExecution::setExecution(ExecutionOptions next)
     bool changed{next.mode != workspaceState.runState.execution.mode ||
                  next.maxThreads != workspaceState.runState.execution.maxThreads};
     workspaceState.runState.execution = next;
-    workspaceState.layout.syncScheduling();
+    workspaceState.view->syncScheduling();
     if (!changed || !workspaceState.runState.running || workspaceState.runState.cancelling)
         return;
     workspaceState.ui->cancel();
@@ -67,7 +68,7 @@ void WorkspaceExecution::setLive(bool on)
 {
     bool changed{on != workspaceState.runState.liveUpdates};
     workspaceState.runState.liveUpdates = on;
-    workspaceState.layout.syncScheduling();
+    workspaceState.view->syncScheduling();
     if (!on)
     {
         workspaceState.runState.livePending = false;
@@ -134,7 +135,7 @@ void WorkspaceExecution::begin(bool automatic)
     workspaceState.runState.jobs.append({stop, watcher});
     workspaceState.runState.running = true;
     workspaceState.runState.report = {};
-    workspaceState.layout.refresh();
+    workspaceState.view->refresh();
     std::shared_ptr<Cache> localCache{std::make_shared<Cache>(workspaceState.runState.cache)};
     QObject::connect(
         watcher, &QFutureWatcher<Object>::finished, workspaceState.ui,
@@ -165,7 +166,7 @@ void WorkspaceExecution::begin(bool automatic)
             workspaceState.runState.report = result;
             workspaceState.runState.running = false;
             workspaceState.runState.cancelling = false;
-            workspaceState.layout.refresh();
+            workspaceState.view->refresh();
             if (!workspaceState.runState.report["diagnostics"].toArray().isEmpty())
                 workspaceState.showIssue(workspaceState.runState.report["diagnostics"].toArray().first().toString());
             resume();
@@ -174,7 +175,7 @@ void WorkspaceExecution::begin(bool automatic)
     const Registry registrySnapshot{workspaceState.registry};
     const Object context{workspaceState.runState.context};
     const ExecutionOptions execution{workspaceState.runState.execution};
-    WorkspaceWidget* receiver{workspaceState.ui};
+    WorkflowWorkspaceWidget* receiver{workspaceState.ui};
     // Execute outside the UI thread and queue progress delivery back to the editor.
     watcher->setFuture(QtConcurrent::run(
         [this, receiver, graph, registrySnapshot, context, stop, token, localCache, execution]
@@ -190,7 +191,7 @@ void WorkspaceExecution::begin(bool automatic)
                             if (token == workspaceState.runState.generation && workspaceState.runState.running)
                             {
                                 workspaceState.runState.report = snapshot;
-                                workspaceState.inspection.refreshRun();
+                                workspaceState.view->refreshRun();
                                 emit workspaceState.ui->progress(snapshot);
                             }
                         },
@@ -208,7 +209,7 @@ void WorkspaceExecution::cancelRun()
     if (workspaceState.runState.running)
     {
         workspaceState.runState.cancelling = true;
-        workspaceState.layout.refresh();
+        workspaceState.view->refresh();
     }
 }
 } // namespace smartflow

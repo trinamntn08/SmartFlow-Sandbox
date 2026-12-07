@@ -1,6 +1,7 @@
 #include "canvasWidget.h"
-#include <smartflow/workflowComponent.h>
-#include <smartflow/graph.h>
+#include <smartflow/component.h>
+#include <smartflow/graphData.h>
+#include <smartflow/validation.h>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>
@@ -53,11 +54,11 @@ QPointF CanvasWidget::position(QString id) const
 QStringList CanvasWidget::ports(Object node, bool output) const
 {
     // A registered step or a component instance: one port per declared input and output, by name.
-    const auto contract{contractOf(registry, node)};
+    const Object contract{contractOf(registry, node)};
     if (!contract.isEmpty())
         return (output ? outputsOf(contract) : contract["inputs"].toObject()).keys();
     QStringList names;
-    for (auto edgeValue : workspace["graph"].toObject()["edges"].toArray())
+    for (const QJsonValue& edgeValue : workspace["graph"].toObject()["edges"].toArray())
     {
         auto connection{edgeValue.toObject()[output ? "from" : "to"].toObject()};
         if (connection["node"] == node["id"])
@@ -84,21 +85,21 @@ static QColor stateColor(QString status)
 
 QPointF CanvasWidget::anchor(Object portEndpoint, bool output) const
 {
-    auto node{findNode(workspace["graph"].toObject(), portEndpoint["node"].toString())};
-    auto portIndex{ports(node, output).indexOf(portEndpoint["port"].toString())};
+    Object node{findNode(workspace["graph"].toObject(), portEndpoint["node"].toString())};
+    qsizetype portIndex{ports(node, output).indexOf(portEndpoint["port"].toString())};
     return position(portEndpoint["node"].toString()) +
            QPointF(output ? 188 : 0, 48 + 21 * (qMax(0, int(portIndex)) + .5));
 }
 
 Object CanvasWidget::hitPort(QPointF graphPoint, bool out) const
 {
-    for (auto nodeValue : workspace["graph"].toObject()["nodes"].toArray())
+    for (const QJsonValue& nodeValue : workspace["graph"].toObject()["nodes"].toArray())
     {
         auto node{nodeValue.toObject()};
-        for (auto name : ports(node, out))
+        for (const QString& name : ports(node, out))
         {
-            auto portEndpoint{endpoint(node["id"].toString(), name)};
-            auto portAnchor{anchor(portEndpoint, out)};
+            Object portEndpoint{endpoint(node["id"].toString(), name)};
+            QPointF portAnchor{anchor(portEndpoint, out)};
             if (QRectF(portAnchor + QPointF(out ? -47 : -7, -10), QSizeF(54, 21)).contains(graphPoint))
                 return portEndpoint;
         }
@@ -109,7 +110,7 @@ Object CanvasWidget::hitPort(QPointF graphPoint, bool out) const
 QString CanvasWidget::hitNode(QPointF graphPoint) const
 {
     auto nodes{workspace["graph"].toObject()["nodes"].toArray()};
-    for (auto i{nodes.size()}; i > 0; --i)
+    for (qsizetype i{nodes.size()}; i > 0; --i)
     {
         auto node{nodes[i - 1].toObject()};
         QString id{node["id"].toString()};
@@ -141,15 +142,15 @@ void CanvasWidget::resizeEvent(QResizeEvent*)
 QList<Object> CanvasWidget::keyboardParts() const
 {
     QList<Object> parts;
-    for (auto val : workspace.value("graph").toObject().value("nodes").toArray())
+    for (const QJsonValue& val : workspace.value("graph").toObject().value("nodes").toArray())
     {
         auto node{val.toObject()};
         auto id{node.value("id").toString()};
         parts.append(Object{{"node", id}});
         for (bool out : {false, true})
-            for (auto name : ports(node, out))
+            for (const QString& name : ports(node, out))
             {
-                auto portEndpoint{endpoint(id, name)};
+                Object portEndpoint{endpoint(id, name)};
                 portEndpoint["output"] = out;
                 parts.append(portEndpoint);
             }
@@ -164,10 +165,18 @@ bool CanvasWidget::event(QEvent* event)
         focusedPart = -1;
         update();
     }
+    // A popup or a window switch during a drag takes the mouse, so its release never arrives here. Cancel
+    // the drag as Escape does, so a wire being dragged does not stay armed for a later click.
+    if ((event->type() == QEvent::FocusOut || event->type() == QEvent::UngrabMouse) && gesture != Idle)
+    {
+        gesture = Idle;
+        source = previous = {};
+        update();
+    }
     if (event->type() == QEvent::KeyPress)
     {
         auto key{static_cast<QKeyEvent*>(event)->key()};
-        auto parts{keyboardParts()};
+        QList<Object> parts{keyboardParts()};
         if (key == Qt::Key_Tab || key == Qt::Key_Backtab)
         {
             const int next{focusedPart + (key == Qt::Key_Tab ? 1 : -1)};
@@ -180,7 +189,7 @@ bool CanvasWidget::event(QEvent* event)
         }
         if ((key == Qt::Key_Space || key == Qt::Key_Return) && focusedPart >= 0 && focusedPart < parts.size())
         {
-            auto part{parts[focusedPart]};
+            Object part{parts[focusedPart]};
             bool out{part.take("output").toBool()};
             if (!part.contains("port"))
                 select(part["node"].toString());
@@ -216,8 +225,8 @@ void CanvasWidget::paintEvent(QPaintEvent*)
     painter.translate(translation());
     painter.scale(scale(), scale());
     auto graph{workspace["graph"].toObject()};
-    auto selected{workspace["selection"]};
-    for (auto value : graph["edges"].toArray())
+    QJsonValue selected{workspace["selection"]};
+    for (const QJsonValue& value : graph["edges"].toArray())
     {
         auto edge{value.toObject()};
         auto sourceEndpoint{edge["from"].toObject()};
@@ -227,14 +236,14 @@ void CanvasWidget::paintEvent(QPaintEvent*)
     }
     if (gesture == Wire && !source.isEmpty())
         curve(painter, anchor(source, true), world(last), "#a3edf1");
-    for (auto value : graph["nodes"].toArray())
+    for (const QJsonValue& value : graph["nodes"].toArray())
     {
         const auto node{value.toObject()};
         QString id{node["id"].toString()};
         // The card names the step and its algorithm, or the component and that it is one. A step this
         // registry does not know keeps the IDs it was saved with.
-        const auto contract{contractOf(registry, node)};
-        const auto algorithm{algorithmOf(registry, node)};
+        const Object contract{contractOf(registry, node)};
+        const Object algorithm{algorithmOf(registry, node)};
         auto title{contract["title"].toString()};
         auto subtitle{algorithm["title"].toString()};
         if (title.isEmpty())
@@ -242,8 +251,8 @@ void CanvasWidget::paintEvent(QPaintEvent*)
                                      : node["contract"].toObject().value("id").toString();
         if (subtitle.isEmpty())
             subtitle = isInstance(node) ? QString("Component") : node["algorithm"].toObject().value("id").toString();
-        auto ins{ports(node, false)};
-        auto outs{ports(node, true)};
+        QStringList ins{ports(node, false)};
+        QStringList outs{ports(node, true)};
         painter.save();
         painter.translate(position(id));
         QRectF box{QPointF(), extent(node)};
@@ -267,11 +276,11 @@ void CanvasWidget::paintEvent(QPaintEvent*)
         painter.drawLine(QPointF(0, 47), QPointF(188, 47));
         for (bool out : {false, true})
         {
-            auto names{out ? outs : ins};
+            QStringList names{out ? outs : ins};
             for (int i{0}; i < names.size(); ++i)
             {
-                auto portEndpoint{endpoint(id, names[i])};
-                auto pt{anchor(portEndpoint, out) - position(id)};
+                Object portEndpoint{endpoint(id, names[i])};
+                QPointF pt{anchor(portEndpoint, out) - position(id)};
                 painter.setPen(QColor("#dce8ee"));
                 painter.drawText(QRectF(10, pt.y() - 10, 168, 20),
                                  (out ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter, names[i]);
@@ -289,10 +298,10 @@ void CanvasWidget::paintEvent(QPaintEvent*)
     }
     if (hasFocus() && focusedPart >= 0)
     {
-        auto parts{keyboardParts()};
+        QList<Object> parts{keyboardParts()};
         if (focusedPart < parts.size())
         {
-            auto part{parts[focusedPart]};
+            Object part{parts[focusedPart]};
             painter.setBrush(Qt::NoBrush);
             painter.setPen(QPen(QColor("#ddfbff"), 2, Qt::DashLine));
             if (part.contains("port"))
@@ -311,7 +320,7 @@ void CanvasWidget::commitView(QPointF viewOffset, double zoomLevel)
 void CanvasWidget::zoom(double factor, QPointF center)
 {
     double zoomLevel{qBound(.25, scale() * factor, 2.)};
-    auto viewOffset{center - world(center) * zoomLevel};
+    QPointF viewOffset{center - world(center) * zoomLevel};
     if (gesture == Pan)
     {
         origin = offset = viewOffset;
@@ -326,7 +335,7 @@ void CanvasWidget::zoom(double factor, QPointF center)
 void CanvasWidget::fit()
 {
     QRectF bounds;
-    for (auto nodeValue : workspace["graph"].toObject()["nodes"].toArray())
+    for (const QJsonValue& nodeValue : workspace["graph"].toObject()["nodes"].toArray())
     {
         auto node{nodeValue.toObject()};
         bounds |= QRectF(position(node["id"].toString()), extent(node));
@@ -341,12 +350,17 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event)
 {
     if (event->button() != Qt::LeftButton && event->button() != Qt::MiddleButton)
         return;
+    // One gesture at a time: another button pressed during a drag is ignored, so a wire being dragged
+    // keeps its source and is resolved when its own button is released.
+    if (gesture != Idle && (event->buttons() & ~event->button()))
+        return;
     focusedPart = -1;
     setFocus();
     last = start = event->position();
-    auto graphPoint{world(start)};
-    auto in{hitPort(graphPoint, false)};
-    auto out{hitPort(graphPoint, true)};
+    gestureButton = event->button();
+    QPointF graphPoint{world(start)};
+    Object in{hitPort(graphPoint, false)};
+    Object out{hitPort(graphPoint, true)};
     if (event->button() == Qt::LeftButton)
     {
         if (!out.isEmpty())
@@ -366,7 +380,7 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event)
                 update();
                 return;
             }
-            for (auto edgeValue : workspace["graph"].toObject()["edges"].toArray())
+            for (const QJsonValue& edgeValue : workspace["graph"].toObject()["edges"].toArray())
             {
                 auto edge{edgeValue.toObject()};
                 auto to{edge["to"].toObject()};
@@ -407,10 +421,10 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* event)
 
 void CanvasWidget::mouseReleaseEvent(QMouseEvent* event)
 {
-    if (gesture == Idle || (gesture == Wire && event->button() != Qt::LeftButton))
+    if (gesture == Idle || event->button() != gestureButton)
         return;
     mouseMoveEvent(event);
-    auto old{gesture};
+    Gesture old{gesture};
     gesture = Idle;
     if (old == Move && offset != origin)
         moveNode(moving, offset);
@@ -418,10 +432,10 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event)
         commitView(offset, panScale);
     if (old == Wire)
     {
-        const auto cursor{world(last)};
+        const QPointF cursor{world(last)};
         const QPoint pixel{qFloor(last.x()), qFloor(last.y())};
         const bool onCanvas{rect().contains(pixel) && !childAt(pixel)};
-        const auto dst{onCanvas ? hitPort(cursor, false) : Object{}};
+        const Object dst{onCanvas ? hitPort(cursor, false) : Object{}};
         const bool dragged{(last - start).manhattanLength() > 5};
         if (!dst.isEmpty())
         {
@@ -489,15 +503,15 @@ void CanvasWidget::keyPressEvent(QKeyEvent* event)
 
 void CanvasWidget::contextMenuEvent(QContextMenuEvent* event)
 {
-    auto local{event->reason() == QContextMenuEvent::Keyboard ? rect().center() : event->pos()};
-    auto pt{world(local)};
+    QPoint local{event->reason() == QContextMenuEvent::Keyboard ? rect().center() : event->pos()};
+    QPointF pt{world(local)};
     QMenu menu{this};
-    for (auto step : registry.steps())
+    for (const Step& step : registry.steps())
     {
-        auto descriptor{step.descriptor};
+        Object descriptor{step.descriptor};
         menu.addAction(descriptor["title"].toString(), [=] { add(descriptor, pt); });
     }
-    auto target{hitNode(pt)};
+    QString target{hitNode(pt)};
     if (!target.isEmpty())
     {
         menu.addSeparator();

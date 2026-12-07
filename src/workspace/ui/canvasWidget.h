@@ -1,5 +1,5 @@
 #pragma once
-#include <smartflow/registry.h>
+#include <smartflow/stepRegistry.h>
 #include <QWidget>
 
 namespace smartflow
@@ -42,6 +42,8 @@ class CanvasWidget final : public QWidget
         Move,
         Wire
     } gesture{Idle};
+
+    Qt::MouseButton gestureButton{Qt::NoButton}; // the button whose release ends the gesture
 
     QPointF start;
     QPointF last;

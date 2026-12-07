@@ -31,7 +31,8 @@ def capture(window, path):
     _, _, w, h = win32gui.GetClientRect(window.handle)
     if image.size != (w, h):
         image = image.crop((x-left, y-top, x-left+w, y-top+h))
-    image.resize((1440, 940)).save(path)
+    # Keep the native client area as it is: 1080 x 720 by default.
+    image.save(path)
 
 
 def exercise(exe, images):
@@ -51,10 +52,9 @@ def exercise(exe, images):
 
         def saved():
             # The recovery file is a project: view state per graph, panel layout shared.
-            paths = list(Path(local_app_data).rglob("workspace.json"))
-            if not paths:
+            path = Path(local_app_data, "workspace.json")
+            if not path.is_file():
                 return {}
-            path = paths[0]
             state = json.loads(path.read_text(encoding="utf-8")).get("workspace", {})
             view = state.get("graphs", {}).get(state.get("active"), {})
             return {"viewport": view.get("viewport", {}), "column": state.get("column"),

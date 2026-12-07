@@ -1,8 +1,9 @@
 #include "workspaceEditing.h"
 #include "workspaceState.h"
-#include <smartflow/workflowData.h>
-#include <smartflow/graph.h>
-#include <smartflow/workflowProject.h>
+#include <smartflow/workspaceData.h>
+#include <smartflow/graphData.h>
+#include <smartflow/validation.h>
+#include <smartflow/project.h>
 
 namespace smartflow
 {
@@ -30,7 +31,7 @@ void WorkspaceEditing::travel(bool back)
     QList<Object>& to{back ? history.redoEntries : history.undoEntries};
     if (from.isEmpty())
         return;
-    auto entry{from.takeLast()};
+    Object entry{from.takeLast()};
     to.append(historyEntry(workspaceState.projectState.activeWorkspace));
     if (!apply(restoreEntry(workspaceState.projectState.activeWorkspace, entry)))
     {
@@ -46,21 +47,19 @@ bool WorkspaceEditing::load(Object workflowData)
         // A graph or workspace replaces only the active graph; a project replaces all graphs.
         if (!workflowData.contains("projectVersion"))
         {
-            auto next{readWorkspace(workflowData)};
+            Object next{readWorkspace(workflowData)};
             withWorkspace(workspaceState.projectState.project,
                           next); // throws before anything changes when another graph has this ID
-            if (workspaceState.widgets.useLive)
-                *workspaceState.widgets.useLive = false;
-            workspaceState.widgets.useShown = {};
+            workspaceState.view->discardUseDrafts();
             workspaceState.execution.invalidate();
-            workspaceState.widgets.inspectorGraph = {};
+            workspaceState.view->discardInspectorDrafts();
             apply(next, true);
-            workspaceState.layout.refresh();
+            workspaceState.view->refresh();
             return true;
         }
         workflowData.remove("autosaveRevision");
-        auto next{readProject(workflowData)};
-        auto view{workspaceOf(next)};
+        Object next{readProject(workflowData)};
+        Object view{workspaceOf(next)};
         workspaceState.execution.invalidate();
         workspaceState.projectState.activeHistory = {};
         workspaceState.projectState.inactiveHistories.clear();
@@ -88,7 +87,7 @@ bool WorkspaceEditing::activate(QString id)
         workspaceState.showIssue(QString::fromUtf8(e.what()));
         return false;
     }
-    auto current{activeGraph(workspaceState.projectState.project)};
+    QString current{activeGraph(workspaceState.projectState.project)};
     if (id == current)
         return true;
     // Each graph keeps its own undo history when the active graph changes.
@@ -104,15 +103,13 @@ void WorkspaceEditing::present(Object nextProject, Object view)
 {
     // A replacement workspace can use the same graph/tool IDs. Drafts in its predecessor's controls
     // must not survive the transition or commit when those controls lose focus.
-    if (workspaceState.widgets.useLive)
-        *workspaceState.widgets.useLive = false;
-    workspaceState.widgets.useShown = {};
-    auto old{workspaceState.projectState.activeWorkspace};
+    workspaceState.view->discardUseDrafts();
+    Object old{workspaceState.projectState.activeWorkspace};
     bool changed{workspaceState.projectState.project != nextProject};
     workspaceState.projectState.project = nextProject;
     workspaceState.projectState.activeWorkspace = view;
-    workspaceState.widgets.inspectorGraph = {};
-    workspaceState.layout.refresh();
+    workspaceState.view->discardInspectorDrafts();
+    workspaceState.view->refresh();
     if (changed)
     {
         workspaceState.files.store();
@@ -151,10 +148,10 @@ bool WorkspaceEditing::apply(Object next, bool history, Object base)
     if (workspaceState.projectState.activeWorkspace["graph"] != next["graph"])
         workspaceState.execution.invalidate();
     // Publish the accepted workspace to views, recovery, and host listeners together.
-    auto old{workspaceState.projectState.activeWorkspace};
+    Object old{workspaceState.projectState.activeWorkspace};
     workspaceState.projectState.activeWorkspace = next;
     workspaceState.projectState.project = composed;
-    workspaceState.layout.refresh();
+    workspaceState.view->refresh();
     workspaceState.files.store();
     emit workspaceState.ui->workspaceChanged(workspaceState.projectState.activeWorkspace);
     emit workspaceState.ui->projectChanged(workspaceState.projectState.project);
@@ -166,21 +163,21 @@ bool WorkspaceEditing::apply(Object next, bool history, Object base)
 
 void WorkspaceEditing::select(QString id)
 {
-    auto next{workspaceState.projectState.activeWorkspace};
+    Object next{workspaceState.projectState.activeWorkspace};
     next["selection"] = id;
     apply(next);
 }
 
 void WorkspaceEditing::setView(Object view)
 {
-    auto next{workspaceState.projectState.activeWorkspace};
+    Object next{workspaceState.projectState.activeWorkspace};
     next["viewport"] = view;
     apply(next);
 }
 
 bool WorkspaceEditing::editGraph(Object graph, Object positions, QString selection)
 {
-    auto nextWorkspace{workspaceState.projectState.activeWorkspace};
+    Object nextWorkspace{workspaceState.projectState.activeWorkspace};
     nextWorkspace["graph"] = graph;
     nextWorkspace["positions"] = positions;
     nextWorkspace["selection"] = selection;
@@ -189,9 +186,9 @@ bool WorkspaceEditing::editGraph(Object graph, Object positions, QString selecti
 
 void WorkspaceEditing::updateNode(Object node)
 {
-    auto graph{workspaceState.ui->graph()};
+    Object graph{workspaceState.ui->graph()};
     auto nodes{graph["nodes"].toArray()};
-    for (auto i{0}; i < nodes.size(); ++i)
+    for (int i{0}; i < nodes.size(); ++i)
         if (nodes[i].toObject()["id"] == node["id"])
             nodes[i] = node;
     graph["nodes"] = nodes;
@@ -201,12 +198,12 @@ void WorkspaceEditing::updateNode(Object node)
 // A new node of a registered step with its first algorithm and an ID the graph does not use yet.
 Object WorkspaceEditing::stepNode(const Object& contract, const Object& graph) const
 {
-    auto* step{workspaceState.registry.step(contract)};
+    const Step* step{workspaceState.registry.step(contract)};
     if (!step || step->algorithms.isEmpty())
         return {};
-    const auto algorithm{step->algorithms.first().descriptor};
-    auto base{contract.value("id").toString().replace('.', '-')};
-    auto id{base};
+    const Object algorithm{step->algorithms.first().descriptor};
+    QString base{contract.value("id").toString().replace('.', '-')};
+    QString id{base};
     for (int i{2}; !findNode(graph, id).isEmpty(); ++i)
         id = base + "-" + QString::number(i);
     return {{"id", id},
@@ -217,14 +214,14 @@ Object WorkspaceEditing::stepNode(const Object& contract, const Object& graph) c
 
 void WorkspaceEditing::add(Object contract, QPointF position)
 {
-    auto graph{workspaceState.ui->graph()};
+    Object graph{workspaceState.ui->graph()};
     auto nodes{graph["nodes"].toArray()};
     if (nodes.size() >= 64)
     {
         workspaceState.showIssue("The graph already has 64 steps.");
         return;
     }
-    const auto node{stepNode(contract, graph)};
+    const Object node{stepNode(contract, graph)};
     if (node.isEmpty())
         return;
     auto id{node.value("id").toString()};
@@ -237,16 +234,16 @@ void WorkspaceEditing::add(Object contract, QPointF position)
 
 void WorkspaceEditing::erase(QString id)
 {
-    auto graph{workspaceState.ui->graph()};
+    Object graph{workspaceState.ui->graph()};
     auto existingNodes{graph["nodes"].toArray()};
     if (existingNodes.size() <= 1 || findNode(graph, id).isEmpty())
         return;
     Array nodes;
     Array edges;
-    for (auto value : existingNodes)
+    for (const QJsonValue& value : existingNodes)
         if (value.toObject()["id"] != id)
             nodes.append(value);
-    for (auto value : graph["edges"].toArray())
+    for (const QJsonValue& value : graph["edges"].toArray())
     {
         auto edge{value.toObject()};
         if (edge["from"].toObject()["node"] != id && edge["to"].toObject()["node"] != id)
@@ -262,9 +259,9 @@ void WorkspaceEditing::erase(QString id)
 
 void WorkspaceEditing::connectPorts(Object from, Object to, Object previous)
 {
-    auto graph{workspaceState.ui->graph()};
+    Object graph{workspaceState.ui->graph()};
     Array edges;
-    for (auto edgeValue : graph["edges"].toArray())
+    for (const QJsonValue& edgeValue : graph["edges"].toArray())
     {
         auto destination{edgeValue.toObject()["to"].toObject()};
         if (destination != to && destination != previous)
@@ -273,7 +270,7 @@ void WorkspaceEditing::connectPorts(Object from, Object to, Object previous)
     graph["edges"] = edges;
     if (!from.isEmpty())
     {
-        auto issue{wireIssue(graph, workspaceState.registry, from, to)};
+        QString issue{wireIssue(graph, workspaceState.registry, from, to)};
         if (!issue.isEmpty())
         {
             workspaceState.showIssue(issue);
@@ -295,7 +292,7 @@ void WorkspaceEditing::setProject(Object next)
     if (next == workspaceState.projectState.project)
         return;
     workspaceState.projectState.project = next;
-    workspaceState.layout.refresh();
+    workspaceState.view->refresh();
     workspaceState.files.store();
     emit workspaceState.ui->projectChanged(workspaceState.projectState.project);
     announceUse();
@@ -307,7 +304,7 @@ void WorkspaceEditing::setUse(QString key, QJsonValue value)
     const auto saved{viewValue(workspaceState.projectState.project, "use").toObject()};
     if (saved.value(key) == value)
         return;
-    auto next{saved};
+    Object next{saved};
     next[key] = value;
     try
     {
@@ -322,9 +319,9 @@ void WorkspaceEditing::setUse(QString key, QJsonValue value)
 void WorkspaceEditing::announceUse()
 {
     bool on{workspaceState.ui->useMode()};
-    if (on == workspaceState.widgets.announcedUse)
+    if (on == workspaceState.projectState.announcedUse)
         return;
-    workspaceState.widgets.announcedUse = on;
+    workspaceState.projectState.announcedUse = on;
     emit workspaceState.ui->useModeChanged(on);
 }
 

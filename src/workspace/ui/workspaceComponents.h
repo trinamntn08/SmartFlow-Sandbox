@@ -4,12 +4,13 @@
 namespace smartflow
 {
 struct WorkspaceState;
+class WorkspaceUi;
 
 /// @brief Builds component menus and dialogs.
 class WorkspaceComponents
 {
   public:
-    explicit WorkspaceComponents(WorkspaceState& workspaceState);
+    WorkspaceComponents(WorkspaceState& workspaceState, WorkspaceUi& workspaceUi);
 
     void buildComponents();
     void refreshComponents();
@@ -20,5 +21,7 @@ class WorkspaceComponents
     void openComponentDialog();
 
     WorkspaceState& workspaceState;
+    WorkspaceUi& workspaceUi;
+    Object componentsShown; // the library and selection the menus were made for
 };
 } // namespace smartflow

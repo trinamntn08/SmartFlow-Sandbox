@@ -1,12 +1,18 @@
-#include <smartflow/workflowComponent.h>
-#include <smartflow/workflowData.h>
+#include <smartflow/component.h>
+#include <smartflow/workspaceData.h>
 #include <smartflow/workflowWorkspaceWidget.h>
-#include <smartflow/graph.h>
-#include <smartflow/workflowProject.h>
-#include <smartflow/python.h>
+#include <smartflow/graphData.h>
+#include <smartflow/validation.h>
+#include <smartflow/project.h>
+#include <smartflow/pythonOperation.h>
+#include "desktopOptions.h"
+#include "imageDemo.h"
+#include "imagePreviewWidget.h"
+#include "imageViewerWidget.h"
 #include <QtTest>
 #include <QtWidgets>
 #include <chrono>
+#include <memory>
 #include <thread>
 using namespace smartflow;
 
@@ -27,22 +33,22 @@ class WorkspaceTests : public QObject
         o.initialWorkflowData = readFile(QString(FIXTURES) + "/../../examples/number.workspace.json");
         auto def{[](QString id, QString title, Object inputs)
                  {
-                     auto s{ref(id)};
+                     Object s{ref(id)};
                      s["title"] = title;
                      s["inputs"] = inputs;
                      s["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
                      return s;
                  }};
-        auto src{ref("constant")};
+        Object src{ref("constant")};
         src["title"] = "Constant value";
         src["parameters"] = Object{{"value", Object{{"default", 7}}}};
         o.registry.add({def("number.source", "Number source", {}),
                         {{src, [](const Invocation& c) { return c.params.value("value"); }}}});
-        auto py{ref("multiply-python")};
+        Object py{ref("multiply-python")};
         py["title"] = "Python";
         py["parameters"] = Object{{"factor", Object{{"default", 3}, {"label", "Factor"}}}};
         py["execution"] = Object{{"reentrant", true}};
-        auto cpp{py};
+        Object cpp{py};
         cpp["id"] = "multiply-native";
         cpp["title"] = "Native";
         QString root{QString(FIXTURES) + "/../.."};
@@ -73,7 +79,7 @@ class WorkspaceTests : public QObject
 
     static QPushButton* button(WorkflowWorkspaceWidget& e, QString text)
     {
-        for (auto b : e.findChildren<QPushButton*>())
+        for (QPushButton* b : e.findChildren<QPushButton*>())
             if (b->text() == text)
                 return b;
         return nullptr;
@@ -120,10 +126,10 @@ class WorkspaceTests : public QObject
     // checking for cancellation, counting its calls and how many of them overlap.
     WorkflowWorkspaceWidgetOptions lab()
     {
-        auto o{opts()};
+        WorkflowWorkspaceWidgetOptions o{opts()};
         auto step{[](QString id, QString title, Object inputs)
                   {
-                      auto s{ref(id)};
+                      Object s{ref(id)};
                       s["title"] = title;
                       s["inputs"] = inputs;
                       s["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
@@ -131,7 +137,7 @@ class WorkspaceTests : public QObject
                   }};
         auto only{[](QString title, Object fields = {})
                   {
-                      auto a{ref("only")};
+                      Object a{ref("only")};
                       a["title"] = title;
                       a["parameters"] = fields;
                       a["execution"] = Object{{"reentrant", true}};
@@ -141,7 +147,7 @@ class WorkspaceTests : public QObject
                                                                        throw std::runtime_error(
                                                                            "deliberate native failure");
                                                                    }}}});
-        auto split{step("lab.split", "Split number", {{"number", "number@1"}})};
+        Object split{step("lab.split", "Split number", {{"number", "number@1"}})};
         split.remove("output");
         split["outputs"] = Object{{"low", "number@1"}, {"high", "number@1"}};
         o.registry.add({split,
@@ -230,7 +236,7 @@ class WorkspaceTests : public QObject
     // Commits a parameter of the selected step through its inspector field.
     static void setParam(WorkflowWorkspaceWidget& e, QString name, QString text)
     {
-        auto field{e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-" + name)};
+        QLineEdit* field{e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-" + name)};
         QVERIFY(field);
         field->setFocus();
         field->selectAll();
@@ -248,7 +254,7 @@ class WorkspaceTests : public QObject
 
     static QComboBox* combo(WorkflowWorkspaceWidget& e, QString label)
     {
-        for (auto box : e.findChildren<QComboBox*>())
+        for (QComboBox* box : e.findChildren<QComboBox*>())
             if (box->isVisible() && box->accessibleName() == label)
                 return box;
         return nullptr;
@@ -256,7 +262,7 @@ class WorkspaceTests : public QObject
 
     static bool shows(WorkflowWorkspaceWidget& e, QString text)
     {
-        for (auto l : e.findChildren<QLabel*>())
+        for (QLabel* l : e.findChildren<QLabel*>())
             if (l->isVisible() && l->text().contains(text))
                 return true;
         return false;
@@ -266,7 +272,7 @@ class WorkspaceTests : public QObject
     static bool painted(QWidget* c, QPoint at, std::function<bool(QColor)> test)
     {
         auto image{c->grab().toImage()};
-        auto ratio{image.devicePixelRatio()};
+        qreal ratio{image.devicePixelRatio()};
         auto center{QPoint(qRound(at.x() * ratio), qRound(at.y() * ratio))};
         for (int y{-2}; y <= 2; ++y)
             for (int x{-2}; x <= 2; ++x)
@@ -302,7 +308,7 @@ class WorkspaceTests : public QObject
     static QStringList nodeIds(const Object& graph)
     {
         QStringList ids;
-        for (auto v : graph["nodes"].toArray())
+        for (const QJsonValue& v : graph["nodes"].toArray())
             ids << v.toObject()["id"].toString();
         return ids;
     }
@@ -310,22 +316,22 @@ class WorkspaceTests : public QObject
     static QStringList library(WorkflowWorkspaceWidget& e)
     {
         QStringList ids;
-        for (auto v : e.project()["components"].toArray())
+        for (const QJsonValue& v : e.project()["components"].toArray())
             ids << QString("%1@%2").arg(v.toObject()["id"].toString()).arg(v.toObject()["version"].toInt());
         return ids;
     }
 
     static QLineEdit* useField(WorkflowWorkspaceWidget& e, QString name)
     {
-        auto controls{e.findChild<QWidget*>("useControls")};
-        auto fields{controls->findChild<QWidget*>("useFields", Qt::FindDirectChildrenOnly)};
+        QWidget* controls{e.findChild<QWidget*>("useControls")};
+        QWidget* fields{controls->findChild<QWidget*>("useFields", Qt::FindDirectChildrenOnly)};
         return fields ? fields->findChild<QLineEdit*>("use-" + name) : nullptr;
     }
 
     static QAction* entry(QMenu* menu, QString text)
     {
         if (menu)
-            for (auto a : menu->actions())
+            for (QAction* a : menu->actions())
                 if (a->text() == text)
                     return a;
         return nullptr;
@@ -339,14 +345,14 @@ class WorkspaceTests : public QObject
     static QStringList listedGraphs(WorkflowWorkspaceWidget& e)
     {
         QStringList ids;
-        for (auto action : e.findChild<QMenu*>("graphChoices")->actions())
+        for (QAction* action : e.findChild<QMenu*>("graphChoices")->actions())
             ids << action->data().toString();
         return ids;
     }
 
     static QString checkedGraph(WorkflowWorkspaceWidget& e)
     {
-        for (auto action : e.findChild<QMenu*>("graphChoices")->actions())
+        for (QAction* action : e.findChild<QMenu*>("graphChoices")->actions())
             if (action->isChecked())
                 return action->data().toString();
         return {};
@@ -354,14 +360,14 @@ class WorkspaceTests : public QObject
 
     static void chooseGraph(WorkflowWorkspaceWidget& e, QString id)
     {
-        auto action{entry(e.findChild<QMenu*>("graphChoices"), id)};
+        QAction* action{entry(e.findChild<QMenu*>("graphChoices"), id)};
         QVERIFY(action && action->isCheckable());
         action->trigger();
     }
 
     static void openSettings(WorkflowWorkspaceWidget& e)
     {
-        auto button{e.findChild<QPushButton*>("runSettingsButton")};
+        QPushButton* button{e.findChild<QPushButton*>("runSettingsButton")};
         QVERIFY(button && button->isVisible());
         if (!e.findChild<QWidget*>("runSettingsPanel")->isVisible())
             QTest::mouseClick(button, Qt::LeftButton);
@@ -405,7 +411,7 @@ class WorkspaceTests : public QObject
                                    QFAIL("Expected file chooser");
                                    return;
                                }
-                               auto field{dialog->findChild<QLineEdit*>("fileNameEdit")};
+                               QLineEdit* field{dialog->findChild<QLineEdit*>("fileNameEdit")};
                                QVERIFY(field);
                                dialog->setDirectory(QFileInfo(path).absolutePath());
                                field->setText(QFileInfo(path).fileName());
@@ -456,13 +462,13 @@ class WorkspaceTests : public QObject
 
     void fileAndWorkflowMenus()
     {
-        auto o{opts(tmp.filePath("fresh/profile.json"))};
+        WorkflowWorkspaceWidgetOptions o{opts(tmp.filePath("fresh/profile.json"))};
         WorkflowWorkspaceWidget e{o};
         show(e);
         auto action{[&](QString label) -> QAction*
                     {
-                        for (auto m : e.findChildren<QMenu*>())
-                            for (auto a : m->actions())
+                        for (QMenu* m : e.findChildren<QMenu*>())
+                            for (QAction* a : m->actions())
                                 if (a->text() == label)
                                     return a;
                         return nullptr;
@@ -479,7 +485,7 @@ class WorkspaceTests : public QObject
                                     QFAIL("Expected file chooser");
                                     return;
                                 }
-                                auto field{dialog->findChild<QLineEdit*>("fileNameEdit")};
+                                QLineEdit* field{dialog->findChild<QLineEdit*>("fileNameEdit")};
                                 QVERIFY(field);
                                 if (!suggested.isEmpty())
                                     QCOMPARE(field->text(), suggested);
@@ -488,8 +494,8 @@ class WorkspaceTests : public QObject
                                 QTimer::singleShot(0, dialog, [dialog] { static_cast<QDialog*>(dialog)->accept(); });
                             });
                     }};
-        auto original{e.graph()};
-        auto imported{original};
+        Object original{e.graph()};
+        Object imported{original};
         auto nodes{imported["nodes"].toArray()};
         auto source{nodes[0].toObject()};
         source["params"] = Object{{"value", 11}};
@@ -498,7 +504,7 @@ class WorkspaceTests : public QObject
         QString input{tmp.filePath("Eleven.json")};
         writeFile(input, imported);
         choose(input);
-        auto import{action("Import graph JSON…")};
+        QAction* import{action("Import graph JSON…")};
         QVERIFY(import);
         import->trigger();
         QCOMPARE(e.graph(), imported);
@@ -507,15 +513,15 @@ class WorkspaceTests : public QObject
         QCOMPARE(e.graph(), original);
         e.redo();
         QCOMPARE(e.graph(), imported);
-        auto graphPath{tmp.filePath("exported.json")};
+        QString graphPath{tmp.filePath("exported.json")};
         choose(graphPath);
         action("Export graph JSON…")->trigger();
         QCOMPARE(readFile(graphPath), imported);
-        auto ws{tmp.filePath("saved.workspace.json")};
+        QString ws{tmp.filePath("saved.workspace.json")};
         QVERIFY(!action("Save workspace…") && !action("Open workspace…"));
-        auto exportWorkspace{action("Export workspace JSON (v1)…")};
-        auto open{action("Open…")};
-        auto saveProject{action("Save project…")};
+        QAction* exportWorkspace{action("Export workspace JSON (v1)…")};
+        QAction* open{action("Open…")};
+        QAction* saveProject{action("Save project…")};
         QVERIFY(exportWorkspace && open && saveProject && action("Export diagnostics…"));
         choose(ws, "number-scale.workspace.json");
         exportWorkspace->trigger();
@@ -527,10 +533,10 @@ class WorkspaceTests : public QObject
         e.undo();
         QCOMPARE(e.graph(), original);
         // A saved project reopens as it was and starts a new history.
-        auto projectPath{tmp.filePath("saved.project.json")};
+        QString projectPath{tmp.filePath("saved.project.json")};
         choose(projectPath, "number-scale.project.json");
         saveProject->trigger();
-        auto saved{e.project()};
+        Object saved{e.project()};
         QCOMPARE(readFile(projectPath), saved);
         QCOMPARE(saved["projectVersion"].toInt(), 1);
         e.redo();
@@ -549,7 +555,7 @@ class WorkspaceTests : public QObject
         e.undo();
         QCOMPARE(e.graph(), original);
         // An unreadable choice leaves the project as it was.
-        auto broken{tmp.filePath("broken.json")};
+        QString broken{tmp.filePath("broken.json")};
         writeFile(broken, Object{{"projectVersion", 1}, {"id", "broken"}, {"graphs", Array{}}});
         choose(broken);
         open->trigger();
@@ -557,8 +563,8 @@ class WorkspaceTests : public QObject
         QVERIFY(banner(e).contains("1–64 graphs"));
         // Importing a graph whose ID another graph of the project uses changes nothing, the library included.
         QVERIFY(e.loadDocument(twoGraphs(original)));
-        auto pair{e.project()};
-        auto taken{tmp.filePath("Taken.json")};
+        Object pair{e.project()};
+        QString taken{tmp.filePath("Taken.json")};
         writeFile(taken, sourceGraph("second", 9));
         choose(taken);
         action("Import graph JSON…")->trigger();
@@ -569,8 +575,8 @@ class WorkspaceTests : public QObject
         WorkflowWorkspaceWidget reopened{o};
         show(reopened);
         bool named{false};
-        for (auto m : reopened.findChildren<QMenu*>())
-            for (auto a : m->actions())
+        for (QMenu* m : reopened.findChildren<QMenu*>())
+            for (QAction* a : m->actions())
                 named |= a->text() == "Eleven";
         QVERIFY(named);
     }
@@ -579,7 +585,7 @@ class WorkspaceTests : public QObject
     {
         WorkflowWorkspaceWidget e{opts()};
         show(e);
-        auto c{canvas(e)};
+        QWidget* c{canvas(e)};
         QPoint click{280, 185};
         QTest::keyClick(c, Qt::Key_Left);
         wheel(c, click);
@@ -607,7 +613,7 @@ class WorkspaceTests : public QObject
         // Drag the original connected source and check both its stable edge and position.
         auto edges{e.graph()["edges"].toArray()};
         drag(c, point(45, 34), point(105, 74));
-        auto before{e.workspace()};
+        Object before{e.workspace()};
         QCOMPARE(before["selection"].toString(), "source");
         QCOMPARE(e.graph()["edges"].toArray(), edges);
         QVERIFY(before["positions"].toObject()["source"].toObject()["x"].toDouble() > 70);
@@ -627,18 +633,18 @@ class WorkspaceTests : public QObject
     {
         WorkflowWorkspaceWidget e{opts()};
         show(e);
-        auto c{canvas(e)};
+        QWidget* c{canvas(e)};
         // The cubic is symmetric at t=0.5. Moving one endpoint down 60 screen pixels
         // moves its midpoint down 30 pixels, including during the uncommitted drag.
         auto hasWire{[&](QPoint midpoint)
                      {
                          auto image{c->grab().toImage()};
-                         auto ratio{image.devicePixelRatio()};
+                         qreal ratio{image.devicePixelRatio()};
                          auto center{QPoint(qRound(midpoint.x() * ratio), qRound(midpoint.y() * ratio))};
                          for (int y{-2}; y <= 2; ++y)
                              for (int x{-2}; x <= 2; ++x)
                              {
-                                 auto color{image.pixelColor(center + QPoint(x, y))};
+                                 QColor color{image.pixelColor(center + QPoint(x, y))};
                                  if (color.red() > 75 && color.green() - color.red() > 24)
                                      return true;
                              }
@@ -659,9 +665,9 @@ class WorkspaceTests : public QObject
     {
         WorkflowWorkspaceWidget e{opts()};
         show(e);
-        auto c{canvas(e)};
-        auto initial{e.graph()};
-        auto wires{initial["edges"]};
+        QWidget* c{canvas(e)};
+        Object initial{e.graph()};
+        QJsonValue wires{initial["edges"]};
         // Existing connected input -> its own input from the scale output would form a cycle.
         QTest::mouseClick(c, Qt::LeftButton, {}, QPoint(331, 71));
         QTest::mouseClick(c, Qt::LeftButton, {}, QPoint(191, 71));
@@ -669,18 +675,18 @@ class WorkspaceTests : public QObject
         QVERIFY(e.findChild<QLabel*>("banner")->text().contains("cycle"));
         auto combo{[&](QString label)
                    {
-                       for (auto box : e.findChildren<QComboBox*>())
+                       for (QComboBox* box : e.findChildren<QComboBox*>())
                            if (box->isVisible() && box->accessibleName() == label)
                                return box;
                        return static_cast<QComboBox*>(nullptr);
                    }};
-        auto algorithm{combo("Algorithm")};
+        QComboBox* algorithm{combo("Algorithm")};
         QVERIFY(algorithm);
         algorithm->setCurrentIndex(1);
         emit algorithm->activated(1);
         QCOMPARE(findNode(e.graph(), "scale")["algorithm"].toObject()["id"].toString(), "multiply-native");
         QCOMPARE(e.graph()["edges"], wires);
-        auto field{e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-factor")};
+        QLineEdit* field{e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-factor")};
         QVERIFY(field);
         field->setFocus();
         field->selectAll();
@@ -688,10 +694,10 @@ class WorkspaceTests : public QObject
         QTest::keyClick(field, Qt::Key_Return);
         QCOMPARE(findNode(e.graph(), "scale")["params"].toObject()["factor"].toInt(), 3);
         bool hasError{false};
-        for (auto l : e.findChildren<QLabel*>())
+        for (QLabel* l : e.findChildren<QLabel*>())
             hasError |= l->isVisible() && l->text() == "Enter a number.";
         QVERIFY(hasError);
-        auto input{combo("number input")};
+        QComboBox* input{combo("number input")};
         QVERIFY(input);
         input->setCurrentIndex(0);
         emit input->activated(0);
@@ -702,13 +708,13 @@ class WorkspaceTests : public QObject
 
     void dragConnectedInputToDisconnect()
     {
-        auto o{opts()};
-        auto firstEdge{wire("source", "number", "a")};
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        Object firstEdge{wire("source", "number", "a")};
         auto savedInput{firstEdge["to"].toObject()};
         savedInput["future"] = "retained endpoint data";
         firstEdge["to"] = savedInput;
-        const auto otherEdge{wire("source", "number", "b")};
-        const auto graph{
+        const Object otherEdge{wire("source", "number", "b")};
+        const Object graph{
             graphOf("fan-out",
                     {node("source", "number.source", "constant"), node("a", "number.scale", "multiply-native"),
                      node("b", "number.scale", "multiply-native"), node("spare", "number.scale", "multiply-native")},
@@ -722,7 +728,7 @@ class WorkspaceTests : public QObject
                              {"viewport", Object{{"x", 0}, {"y", 0}, {"scale", 1}}}};
         WorkflowWorkspaceWidget e{o};
         show(e);
-        auto c{canvas(e)};
+        QWidget* c{canvas(e)};
         QSignalSpy changes{&e, &WorkflowWorkspaceWidget::workspaceChanged};
         const QPoint source{208, 79};
         const QPoint input{260, 79};
@@ -740,7 +746,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(e.graph(), graph); // Including the original edge order.
         QCOMPARE(changes.size(), 0);
 
-        auto disconnected{graph};
+        Object disconnected{graph};
         disconnected["edges"] = Array{otherEdge};
         drag(c, input, empty);
         QCOMPARE(e.graph(), disconnected);
@@ -753,20 +759,97 @@ class WorkspaceTests : public QObject
         e.undo();
         QCOMPARE(e.graph(), graph);
 
-        auto rewired{graph};
+        Object rewired{graph};
         rewired["edges"] = Array{otherEdge, wire("source", "number", "spare")};
         drag(c, input, spare);
         QCOMPARE(e.graph(), rewired);
     }
 
+    // The middle button does nothing while a left-button wire drag is in progress, so the drag keeps
+    // its own outcome and leaves no wire armed for a later click on an input.
+    void middleButtonDuringWireDrag()
+    {
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        const Object graph{
+            graphOf("fan-out",
+                    {node("source", "number.source", "constant"), node("a", "number.scale", "multiply-native"),
+                     node("spare", "number.scale", "multiply-native")},
+                    {wire("source", "number", "a")})};
+        o.initialWorkflowData = {{"workspaceVersion", 1},
+                                 {"graph", graph},
+                                 {"positions", Object{{"source", Object{{"x", 20}, {"y", 20}}},
+                                                      {"a", Object{{"x", 260}, {"y", 20}}},
+                                                      {"spare", Object{{"x", 260}, {"y", 270}}}}},
+                                 {"viewport", Object{{"x", 0}, {"y", 0}, {"scale", 1}}}};
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        QWidget* c{canvas(e)};
+        const Object viewport{e.workspace()["viewport"].toObject()};
+        QSignalSpy changes{&e, &WorkflowWorkspaceWidget::workspaceChanged};
+        const QPoint source{208, 79};
+        const QPoint input{260, 79};
+        const QPoint spare{260, 329};
+        const QPoint empty{130, 170};
+        QTest::mousePress(c, Qt::LeftButton, {}, source);
+        QTest::mouseMove(c, empty);
+        QTest::mousePress(c, Qt::MiddleButton, {}, empty);
+        QTest::mouseMove(c, empty + QPoint(40, 30));
+        QTest::mouseRelease(c, Qt::MiddleButton, {}, empty + QPoint(40, 30));
+        QTest::mouseRelease(c, Qt::LeftButton, {}, empty);
+        const QString dropped{banner(e)};
+        // A click on the free input selects its step. Before the fix it connected the source to it.
+        const Object shown{e.workspace()["viewport"].toObject()};
+        QTest::mouseClick(c, Qt::LeftButton, {}, spare + QPoint(shown["x"].toInt(), shown["y"].toInt()));
+        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.workspace()["selection"].toString(), "spare");
+        QCOMPARE(shown, viewport);   // the middle button did not pan
+        QCOMPARE(changes.size(), 1); // only the selection
+        QVERIFY(dropped.contains("Drop on a compatible input port."));
+        // Dragging a connected input off still disconnects it when the middle button is pressed on the way.
+        QTest::mousePress(c, Qt::LeftButton, {}, input);
+        QTest::mouseMove(c, empty);
+        QTest::mousePress(c, Qt::MiddleButton, {}, empty);
+        QTest::mouseRelease(c, Qt::MiddleButton, {}, empty);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, empty);
+        QVERIFY(e.graph()["edges"].toArray().isEmpty());
+        QCOMPARE(e.workspace()["viewport"].toObject(), viewport);
+        e.undo();
+        QCOMPARE(e.graph(), graph);
+        // A middle-button pan alone still moves the view.
+        QTest::mousePress(c, Qt::MiddleButton, {}, empty);
+        QTest::mouseMove(c, empty + QPoint(40, 30));
+        QTest::mouseRelease(c, Qt::MiddleButton, {}, empty + QPoint(40, 30));
+        QCOMPARE(e.workspace()["viewport"].toObject()["x"].toDouble(), viewport["x"].toDouble() + 40);
+        // A popup that takes the mouse during a wire drag cancels it. The canvas loses the mouse and the
+        // release goes to the popup, so a later middle-button pan and click on a free input connect nothing.
+        const Object panned{e.workspace()["viewport"].toObject()};
+        const QPoint offset{qRound(panned["x"].toDouble()), qRound(panned["y"].toDouble())};
+        const Object before{e.graph()};
+        QTest::mousePress(c, Qt::LeftButton, {}, source + offset);
+        QTest::mouseMove(c, empty + offset);
+        QEvent ungrab{QEvent::UngrabMouse};
+        QCoreApplication::sendEvent(c, &ungrab);
+        QWidget* popup{e.findChild<QLabel*>("banner")};
+        QTest::mouseRelease(popup, Qt::LeftButton, {}, QPoint(1, 1));
+        QTest::mousePress(c, Qt::MiddleButton, {}, empty + offset);
+        QTest::mouseMove(c, empty + offset + QPoint(10, 10));
+        QTest::mouseRelease(c, Qt::MiddleButton, {}, empty + offset + QPoint(10, 10));
+        const Object afterPan{e.workspace()["viewport"].toObject()};
+        QCOMPARE(afterPan["x"].toDouble(), panned["x"].toDouble() + 10);
+        QTest::mouseClick(c, Qt::LeftButton, {},
+                          spare + QPoint(qRound(afterPan["x"].toDouble()), qRound(afterPan["y"].toDouble())));
+        QCOMPARE(e.graph(), before);
+        QCOMPARE(e.workspace()["selection"].toString(), "spare");
+    }
+
     void restoreAndAutosave()
     {
-        auto file{profile()};
+        QString file{profile()};
         Object saved;
         {
             WorkflowWorkspaceWidget e{opts(file)};
             show(e);
-            auto c{canvas(e)};
+            QWidget* c{canvas(e)};
             QSignalSpy changes{&e, &WorkflowWorkspaceWidget::workspaceChanged};
             QTest::mousePress(c, Qt::LeftButton, {}, QPoint(60, 175));
             QTest::mouseMove(c, {140, 215});
@@ -780,17 +863,17 @@ class WorkspaceTests : public QObject
             for (int i{0}; i < 3; i++)
                 wheel(c, {250, 140});
             QCOMPARE(qRound(e.workspace()["viewport"].toObject()["scale"].toDouble() * 100), 53);
-            for (auto w : e.findChildren<QWidget*>())
+            for (QWidget* w : e.findChildren<QWidget*>())
             {
                 if (w->accessibleName() == "Resize columns")
                     QTest::keyClick(w, Qt::Key_Right);
                 if (w->accessibleName() == "Resize rows")
                     QTest::keyClick(w, Qt::Key_Up);
             }
-            for (auto box : e.findChildren<QComboBox*>())
+            for (QComboBox* box : e.findChildren<QComboBox*>())
                 if (box->accessibleName() == "Viewer display")
                 {
-                    auto i{box->findData("inspector")};
+                    int i{box->findData("inspector")};
                     box->setCurrentIndex(i);
                     emit box->activated(i);
                     break;
@@ -806,7 +889,7 @@ class WorkspaceTests : public QObject
         WorkflowWorkspaceWidget newer{opts(file)};
         show(newer);
         QTest::keyClick(canvas(newer), Qt::Key_Left);
-        auto latest{newer.workspace()};
+        Object latest{newer.workspace()};
         QTest::keyClick(canvas(first), Qt::Key_Right);
         QCOMPARE(workspaceOf(readProject(readFile(file), false)), latest);
         QVERIFY(banner(first).contains("Save project"));
@@ -834,7 +917,7 @@ class WorkspaceTests : public QObject
     {
         WorkflowWorkspaceWidget e{opts()};
         show(e);
-        auto graphMenu{e.findChild<QPushButton*>("graphButton")};
+        QPushButton* graphMenu{e.findChild<QPushButton*>("graphButton")};
         QVERIFY(graphMenu);
         QCOMPARE(graphMenu->accessibleName(), "Graph");
         QVERIFY(graphMenu->focusPolicy() & Qt::TabFocus);
@@ -845,7 +928,7 @@ class WorkspaceTests : public QObject
         QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
         QSignalSpy workspaceChanges{&e, &WorkflowWorkspaceWidget::workspaceChanged};
         QSignalSpy selections{&e, &WorkflowWorkspaceWidget::selectionChanged};
-        auto first{e.graph()};
+        Object first{e.graph()};
         QVERIFY(e.loadDocument(twoGraphs(first)));
         QCOMPARE(projects.size(), 1);
         QCOMPARE(projects.last()[0].toJsonObject(), e.project());
@@ -882,7 +965,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(checkedGraph(e), "number-scale");
         QCOMPARE(e.graph(), first);
         // The current graph and an unknown graph change nothing.
-        auto before{e.project()};
+        Object before{e.project()};
         projects.clear();
         workspaceChanges.clear();
         QVERIFY(e.setActiveGraph("number-scale"));
@@ -906,27 +989,27 @@ class WorkspaceTests : public QObject
     {
         WorkflowWorkspaceWidget e{opts()};
         show(e);
-        auto first{e.graph()};
-        auto undo{button(e, "Undo")};
-        auto redo{button(e, "Redo")};
+        Object first{e.graph()};
+        QPushButton* undo{button(e, "Undo")};
+        QPushButton* redo{button(e, "Redo")};
         QVERIFY(undo && redo);
         QVERIFY(e.loadDocument(sourceGraph("number-scale", 1)));
         QVERIFY(undo->isEnabled());
         QVERIFY(e.loadDocument(twoGraphs(first)));
         QVERIFY(!undo->isEnabled()); // A loaded project starts a new history.
         QCOMPARE(e.workspace()["selection"].toString(), "scale");
-        auto before{e.workspace()};
+        Object before{e.workspace()};
         QTest::keyClick(canvas(e), Qt::Key_Delete);
-        auto edited{e.graph()};
+        Object edited{e.graph()};
         QCOMPARE(edited["nodes"].toArray().size(), 1);
         QVERIFY(undo->isEnabled());
         QVERIFY(e.setActiveGraph("second"));
-        auto second{e.graph()};
+        Object second{e.graph()};
         QVERIFY(!undo->isEnabled() && !redo->isEnabled());
         e.undo();
         QCOMPARE(e.graph(), second);
         QCOMPARE(workspaceOf(e.project(), "number-scale")["graph"].toObject(), edited);
-        auto changed{sourceGraph("second", 9)};
+        Object changed{sourceGraph("second", 9)};
         QVERIFY(e.loadDocument(changed));
         QVERIFY(e.setActiveGraph("number-scale"));
         QVERIFY(undo->isEnabled() && !redo->isEnabled());
@@ -938,7 +1021,7 @@ class WorkspaceTests : public QObject
         e.redo();
         QCOMPARE(e.graph(), edited);
         // A replacement with another ID keeps the slot, its place in the project and its history.
-        auto renamed{first};
+        Object renamed{first};
         renamed["id"] = "renamed";
         QVERIFY(e.loadDocument(renamed));
         QCOMPARE(graphIds(e.project()), QStringList({"renamed", "second"}));
@@ -957,12 +1040,12 @@ class WorkspaceTests : public QObject
 
     void projectRecovery()
     {
-        auto file{profile()};
+        QString file{profile()};
         Object saved;
         {
             WorkflowWorkspaceWidget e{opts(file)};
             show(e);
-            auto p{twoGraphs(e.graph())};
+            Object p{twoGraphs(e.graph())};
             p["components"] = Array{Object{{"id", "later"}, {"kind", "subgraph"}}};
             p["extension"] = Object{{"keep", true}};
             auto state{p["workspace"].toObject()};
@@ -983,7 +1066,7 @@ class WorkspaceTests : public QObject
             state = saved["workspace"].toObject();
             QCOMPARE(state["later"].toInt(), 3);
             QCOMPARE(state["graphs"].toObject()["second"].toObject()["note"].toString(), "kept");
-            auto disk{readFile(file)};
+            Object disk{readFile(file)};
             QVERIFY(!disk["autosaveRevision"].toString().isEmpty());
             QVERIFY(disk["autosaveRevision"].toString() != "foreign");
             disk.remove("autosaveRevision");
@@ -996,7 +1079,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(graphIds(reopened.project()), QStringList({"number-scale", "second"}));
         QCOMPARE(reopened.graph(), sourceGraph("second", 9));
         QCOMPARE(reopened.workspace(), workspaceOf(saved, "second"));
-        auto graphMenu{reopened.findChild<QPushButton*>("graphButton")};
+        QPushButton* graphMenu{reopened.findChild<QPushButton*>("graphButton")};
         QVERIFY(graphMenu->isVisible());
         QCOMPARE(checkedGraph(reopened), "second");
         QVERIFY(reopened.setActiveGraph("number-scale"));
@@ -1006,9 +1089,9 @@ class WorkspaceTests : public QObject
 
     void legacyAutosaveMigrates()
     {
-        auto file{profile()};
-        auto legacy{readFile(QString(FIXTURES) + "/reference-edited.json")};
-        auto expected{readWorkspace(legacy, false)};
+        QString file{profile()};
+        Object legacy{readFile(QString(FIXTURES) + "/reference-edited.json")};
+        Object expected{readWorkspace(legacy, false)};
         legacy["autosaveRevision"] = "legacy";
         writeFile(file, legacy);
         WorkflowWorkspaceWidget e{opts(file)};
@@ -1019,12 +1102,12 @@ class WorkspaceTests : public QObject
         QVERIFY(!e.project().contains("autosaveRevision"));
         QTest::keyClick(canvas(e), Qt::Key_Left);
         QVERIFY(!banner(e).contains("Another window"));
-        auto disk{readFile(file)};
+        Object disk{readFile(file)};
         QCOMPARE(disk["projectVersion"].toInt(), 1);
         QVERIFY(!disk.contains("workspaceVersion"));
         QVERIFY(disk["autosaveRevision"].toString() != "legacy");
         QCOMPARE(workspaceOf(readProject(disk, false)), e.workspace());
-        auto moved{expected};
+        Object moved{expected};
         auto view{moved["viewport"].toObject()};
         view["x"] = view["x"].toDouble() + 45;
         moved["viewport"] = view;
@@ -1033,23 +1116,23 @@ class WorkspaceTests : public QObject
 
     void graphIdCollisionIsRejected()
     {
-        auto o{opts(profile())};
-        auto taken{sourceGraph("second", 9)};
+        WorkflowWorkspaceWidgetOptions o{opts(profile())};
+        Object taken{sourceGraph("second", 9)};
         o.presets.insert("Taken", taken);
         WorkflowWorkspaceWidget e{o};
         show(e);
-        auto first{e.graph()};
+        Object first{e.graph()};
         QVERIFY(e.loadDocument(twoGraphs(first)));
         auto preset{[&]() -> QAction*
                     {
-                        for (auto m : e.findChildren<QMenu*>())
-                            for (auto a : m->actions())
+                        for (QMenu* m : e.findChildren<QMenu*>())
+                            for (QAction* a : m->actions())
                                 if (a->text() == "Taken")
                                     return a;
                         return nullptr;
                     }};
-        auto before{e.project()};
-        auto disk{readFile(o.autosaveFile)};
+        Object before{e.project()};
+        Object disk{readFile(o.autosaveFile)};
         QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
         QSignalSpy workspaceChanges{&e, &WorkflowWorkspaceWidget::workspaceChanged};
         QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
@@ -1075,7 +1158,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(e.graph(), taken);
         QCOMPARE(graphIds(e.project()), QStringList({"number-scale", "second"}));
         // Undo cannot bring back an ID that another graph took in the meantime.
-        auto renamed{taken};
+        Object renamed{taken};
         renamed["id"] = "renamed";
         QVERIFY(e.loadDocument(renamed));
         QVERIFY(e.setActiveGraph("number-scale"));
@@ -1092,8 +1175,8 @@ class WorkspaceTests : public QObject
     {
         WorkflowWorkspaceWidget e{opts()};
         show(e);
-        auto original{e.workspace()};
-        auto w{readFile(QString(FIXTURES) + "/reference-edited.json")};
+        Object original{e.workspace()};
+        Object w{readFile(QString(FIXTURES) + "/reference-edited.json")};
         QVERIFY(e.loadDocument(w));
         QCOMPARE(e.workspace(), w);
         QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
@@ -1101,12 +1184,12 @@ class WorkspaceTests : public QObject
         QVERIFY(diagnostics.size() > 0);
         QVERIFY(diagnostics.last()[0].toString().contains("missing contract"));
         QTest::keyClick(canvas(e), Qt::Key_Left);
-        auto expected{w};
+        Object expected{w};
         auto v{w["viewport"].toObject()};
         v["x"] = v["x"].toDouble() + 45;
         expected["viewport"] = v;
         QCOMPARE(e.workspace(), expected);
-        auto output{qEnvironmentVariable("SMARTFLOW_ROUNDTRIP_FILE", tmp.filePath("roundtrip.json"))};
+        QString output{qEnvironmentVariable("SMARTFLOW_ROUNDTRIP_FILE", tmp.filePath("roundtrip.json"))};
         writeFile(output, e.workspace());
         QCOMPARE(readWorkspace(readFile(output)), expected);
         e.undo();
@@ -1143,13 +1226,13 @@ class WorkspaceTests : public QObject
         QVERIFY(partial);
         QTest::qWait(380);
         QCOMPARE(done.size(), 2);
-        auto tree{e.findChild<QTreeWidget*>("ganttRows")};
+        QTreeWidget* tree{e.findChild<QTreeWidget*>("ganttRows")};
         QVERIFY(tree->topLevelItemCount() == 2);
-        auto tools{e.findChild<QWidget*>("timelineTools")};
+        QWidget* tools{e.findChild<QWidget*>("timelineTools")};
         QVERIFY(tools);
         QPushButton* zoomIn{nullptr};
         QPushButton* fit{nullptr};
-        for (auto button : tools->findChildren<QPushButton*>())
+        for (QPushButton* button : tools->findChildren<QPushButton*>())
         {
             if (button->text() == "+")
                 zoomIn = button;
@@ -1157,7 +1240,7 @@ class WorkspaceTests : public QObject
                 fit = button;
         }
         QVERIFY(zoomIn && fit);
-        const auto initialWidth{tree->columnWidth(2)};
+        const int initialWidth{tree->columnWidth(2)};
         zoomIn->click();
         QCOMPARE(tree->columnWidth(2), initialWidth * 2);
         QCOMPARE(tree->topLevelItemCount(), 2);
@@ -1172,27 +1255,27 @@ class WorkspaceTests : public QObject
         QVERIFY(reason.contains("deliberate test error"));
         QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(tree->topLevelItem(1)).center());
         bool visible{false};
-        for (auto l : e.findChildren<QLabel*>())
+        for (QLabel* l : e.findChildren<QLabel*>())
             visible |= l->isVisible() && l->text().contains("deliberate test error");
         QVERIFY(visible);
     }
 
     void compactHeaderMenusAndSettings()
     {
-        auto o{lab()};
+        WorkflowWorkspaceWidgetOptions o{lab()};
         const QString longId{"graph-" + QString(74, 'x')};
         o.initialWorkflowData = twoGraphs(sourceGraph(longId, 7));
         o.presets.insert("Nine", sourceGraph("preset", 9));
         WorkflowWorkspaceWidget e{o};
         show(e);
-        auto header{e.findChild<QWidget*>("editorHeader")};
-        auto graph{e.findChild<QPushButton*>("graphButton")};
-        auto settings{e.findChild<QPushButton*>("runSettingsButton")};
-        auto popup{e.findChild<QWidget*>("runSettingsPanel")};
-        auto run{e.findChild<QPushButton*>("run")};
-        auto mode{e.findChild<QComboBox*>("executionMode")};
-        auto threads{e.findChild<QSpinBox*>("threadCount")};
-        auto live{e.findChild<QCheckBox*>("liveUpdates")};
+        QWidget* header{e.findChild<QWidget*>("editorHeader")};
+        QPushButton* graph{e.findChild<QPushButton*>("graphButton")};
+        QPushButton* settings{e.findChild<QPushButton*>("runSettingsButton")};
+        QWidget* popup{e.findChild<QWidget*>("runSettingsPanel")};
+        QPushButton* run{e.findChild<QPushButton*>("run")};
+        QComboBox* mode{e.findChild<QComboBox*>("executionMode")};
+        QSpinBox* threads{e.findChild<QSpinBox*>("threadCount")};
+        QCheckBox* live{e.findChild<QCheckBox*>("liveUpdates")};
         QVERIFY(header && graph && settings && popup && run && mode && threads && live);
         QVERIFY(!e.findChild<QComboBox*>("graphSelector"));
         QVERIFY(!e.findChild<QPushButton*>("componentsButton"));
@@ -1206,7 +1289,7 @@ class WorkspaceTests : public QObject
         auto fits{[&]
                   {
                       QCOMPARE(header->height(), 40);
-                      for (auto control : header->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
+                      for (QWidget* control : header->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
                       {
                           if (!control->isVisible() || control->width() == 0)
                               continue;
@@ -1229,8 +1312,8 @@ class WorkspaceTests : public QObject
         QTimer::singleShot(0, &e,
                            [&]
                            {
-                               auto choices{e.findChild<QMenu*>("graphChoices")};
-                               auto menu{graph->menu()};
+                               QMenu* choices{e.findChild<QMenu*>("graphChoices")};
+                               QMenu* menu{graph->menu()};
                                QVERIFY(menu->isVisible());
                                menu->setActiveAction(choices->menuAction());
                                QTest::keyClick(menu, Qt::Key_Right);
@@ -1248,8 +1331,8 @@ class WorkspaceTests : public QObject
         QTimer::singleShot(0, &e,
                            [&]
                            {
-                               auto workflows{e.findChild<QMenu*>("workflowMenu")};
-                               auto menu{graph->menu()};
+                               QMenu* workflows{e.findChild<QMenu*>("workflowMenu")};
+                               QMenu* menu{graph->menu()};
                                QVERIFY(menu->isVisible());
                                menu->setActiveAction(workflows->menuAction());
                                QTest::keyClick(menu, Qt::Key_Right);
@@ -1304,10 +1387,10 @@ class WorkspaceTests : public QObject
         QApplication::setActiveWindow(&e);
         QCOMPARE(QApplication::focusWidget(), settings);
         // The narrow header also retains the action and accessible name through cancellation.
-        const auto slow{graphOf(longId,
-                                {node("source", "number.source", "constant", {{"value", 7}}),
-                                 node("slow", "lab.slow", "only", {{"factor", 3}})},
-                                {wire("source", "number", "slow")})};
+        const Object slow{graphOf(longId,
+                                  {node("source", "number.source", "constant", {{"value", 7}}),
+                                   node("slow", "lab.slow", "only", {{"factor", 3}})},
+                                  {wire("source", "number", "slow")})};
         QVERIFY(e.loadDocument(slow));
         e.resize(1000, 940);
         held = true;
@@ -1326,16 +1409,16 @@ class WorkspaceTests : public QObject
 
     void schedulingControls()
     {
-        auto file{profile()};
-        auto o{opts(file)};
+        QString file{profile()};
+        WorkflowWorkspaceWidgetOptions o{opts(file)};
         o.execution = {ExecutionOptions::Parallel, 200};
         WorkflowWorkspaceWidget e{o};
         show(e);
         openSettings(e);
-        auto mode{e.findChild<QComboBox*>("executionMode")};
-        auto threads{e.findChild<QSpinBox*>("threadCount")};
-        auto live{e.findChild<QCheckBox*>("liveUpdates")};
-        auto run{e.findChild<QPushButton*>("run")};
+        QComboBox* mode{e.findChild<QComboBox*>("executionMode")};
+        QSpinBox* threads{e.findChild<QSpinBox*>("threadCount")};
+        QCheckBox* live{e.findChild<QCheckBox*>("liveUpdates")};
+        QPushButton* run{e.findChild<QPushButton*>("run")};
         QVERIFY(mode && threads && live && run);
         QCOMPARE(mode->accessibleName(), "Execution mode");
         QCOMPARE(threads->accessibleName(), "Threads");
@@ -1445,7 +1528,7 @@ class WorkspaceTests : public QObject
 
     void parallelPythonSteps()
     {
-        auto o{opts()};
+        WorkflowWorkspaceWidgetOptions o{opts()};
         o.initialWorkflowData = graphOf("pair",
                                     {node("source", "number.source", "constant", {{"value", 7}}),
                                      node("a", "number.scale", "multiply-python", {{"factor", 3}}),
@@ -1456,7 +1539,7 @@ class WorkspaceTests : public QObject
         WorkflowWorkspaceWidget e{o};
         show(e);
         QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
-        auto label{e.findChild<QLabel*>("status")};
+        QLabel* label{e.findChild<QLabel*>("status")};
         QVERIFY(label);
         QCOMPARE(label->text(), "Ready");
         bool together{false};
@@ -1471,7 +1554,7 @@ class WorkspaceTests : public QObject
         e.start();
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 10000);
         QVERIFY(together);
-        const auto run{e.lastRun()};
+        const Object run{e.lastRun()};
         QCOMPARE(run["phase"].toString(), "complete");
         QCOMPARE(run["completed"].toInt(), 3);
         QCOMPARE(run["total"].toInt(), 3);
@@ -1488,8 +1571,8 @@ class WorkspaceTests : public QObject
         WorkflowWorkspaceWidget e{opts()};
         show(e);
         QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
-        auto tree{e.findChild<QTreeWidget*>("ganttRows")};
-        auto label{e.findChild<QLabel*>("status")};
+        QTreeWidget* tree{e.findChild<QTreeWidget*>("ganttRows")};
+        QLabel* label{e.findChild<QLabel*>("status")};
         bool half{false};
         bool preview{false};
         QStringList states;
@@ -1497,7 +1580,7 @@ class WorkspaceTests : public QObject
         connect(&e, &WorkflowWorkspaceWidget::progress, &e,
                 [&](Object snap)
                 {
-                    auto scale{report(snap, "scale")};
+                    Object scale{report(snap, "scale")};
                     half |= scale.value("status") == "running" && scale.value("fraction").toDouble() == .5;
                     preview |= scale.value("preview") == 7;
                     if (tree->topLevelItemCount() == 2)
@@ -1522,16 +1605,16 @@ class WorkspaceTests : public QObject
 
     void liveUpdates()
     {
-        auto o{opts()};
+        WorkflowWorkspaceWidgetOptions o{opts()};
         o.initialWorkflowData = graphOf("live",
                                     {node("source", "number.source", "constant", {{"value", 7}}),
                                      node("scale", "number.scale", "multiply-native", {{"factor", 3}})},
                                     {wire("source", "number", "scale")});
         WorkflowWorkspaceWidget e{o};
         show(e);
-        auto c{canvas(e)};
-        auto live{e.findChild<QCheckBox*>("liveUpdates")};
-        auto run{e.findChild<QPushButton*>("run")};
+        QWidget* c{canvas(e)};
+        QCheckBox* live{e.findChild<QCheckBox*>("liveUpdates")};
+        QPushButton* run{e.findChild<QPushButton*>("run")};
         QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
         QSignalSpy progress{&e, &WorkflowWorkspaceWidget::progress};
         QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
@@ -1584,14 +1667,14 @@ class WorkspaceTests : public QObject
         QTest::qWait(pause);
         QCOMPARE(done.size(), 2);
         // Three quick edits, one run for the last of them.
-        for (auto factor : {"6", "7", "8"})
+        for (const char* factor : {"6", "7", "8"})
             setParam(e, "factor", factor);
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 3, 5000);
         QCOMPARE(output(e, "scale").toInt(), 56);
         QTest::qWait(pause);
         QCOMPARE(done.size(), 3);
         // Panning, zooming, selecting and moving a step keep the displayed run.
-        auto shown{e.lastRun()};
+        Object shown{e.lastRun()};
         QTest::keyClick(c, Qt::Key_Left);
         wheel(c, {250, 140});
         QTest::mouseClick(c, Qt::LeftButton, {}, at(sourceCard));
@@ -1621,7 +1704,7 @@ class WorkspaceTests : public QObject
         QTest::qWait(pause);
         QCOMPARE(done.size(), 6);
         // A graph that does not validate waits, without a run and without a message of its own.
-        auto input{combo(e, "number input")};
+        QComboBox* input{combo(e, "number input")};
         QVERIFY(input);
         input->setCurrentIndex(0);
         emit input->activated(0);
@@ -1660,15 +1743,15 @@ class WorkspaceTests : public QObject
 
     void liveRunFollowsLatestChange()
     {
-        auto o{lab()};
+        WorkflowWorkspaceWidgetOptions o{lab()};
         o.initialWorkflowData = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
         o.liveUpdates = true;
         active = peak = calls = 0;
         held = true;
         WorkflowWorkspaceWidget e{o};
         show(e);
-        auto live{e.findChild<QCheckBox*>("liveUpdates")};
-        auto mode{e.findChild<QComboBox*>("executionMode")};
+        QCheckBox* live{e.findChild<QCheckBox*>("liveUpdates")};
+        QComboBox* mode{e.findChild<QComboBox*>("executionMode")};
         QVERIFY(live->isChecked() && e.liveUpdates());
         QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
         const int pause{200}; // well past the 80 ms a live run waits
@@ -1729,7 +1812,7 @@ class WorkspaceTests : public QObject
 
     void manualRunWaitsForEndingJob()
     {
-        auto o{lab()};
+        WorkflowWorkspaceWidgetOptions o{lab()};
         o.initialWorkflowData = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
         active = peak = calls = 0;
         held = true;
@@ -1787,7 +1870,7 @@ class WorkspaceTests : public QObject
 
     void cancelStaysCancelledWithLiveUpdates()
     {
-        auto o{lab()};
+        WorkflowWorkspaceWidgetOptions o{lab()};
         o.initialWorkflowData = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
         o.liveUpdates = true;
         active = peak = calls = 0;
@@ -1795,7 +1878,7 @@ class WorkspaceTests : public QObject
         WorkflowWorkspaceWidget e{o};
         show(e);
         QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
-        auto run{e.findChild<QPushButton*>("run")};
+        QPushButton* run{e.findChild<QPushButton*>("run")};
         QVERIFY(reaches(e, "hold", "running"));
         QCOMPARE(run->text(), "Cancel pipeline");
         run->click();
@@ -1819,7 +1902,7 @@ class WorkspaceTests : public QObject
 
     void supersededRunKeepsItsCache()
     {
-        auto o{lab()};
+        WorkflowWorkspaceWidgetOptions o{lab()};
         // The slow consumer comes first so that it is the selected step.
         o.initialWorkflowData = graphOf(
             "kept",
@@ -1847,12 +1930,12 @@ class WorkspaceTests : public QObject
     {
         // A thread count that was typed but not entered is committed when the window hides.
         {
-            auto o{opts()};
+            WorkflowWorkspaceWidgetOptions o{opts()};
             o.execution = {ExecutionOptions::Parallel, 4};
             auto e{new WorkflowWorkspaceWidget(o)};
             show(*e);
             openSettings(*e);
-            auto threads{e->findChild<QSpinBox*>("threadCount")};
+            QSpinBox* threads{e->findChild<QSpinBox*>("threadCount")};
             threads->setFocus();
             threads->selectAll();
             QTest::keyClicks(threads, "12");
@@ -1862,7 +1945,7 @@ class WorkspaceTests : public QObject
         }
         // A live run that was still waiting for its pause never starts.
         {
-            auto o{lab()};
+            WorkflowWorkspaceWidgetOptions o{lab()};
             o.initialWorkflowData = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
             o.liveUpdates = true;
             active = peak = calls = 0;
@@ -1875,7 +1958,7 @@ class WorkspaceTests : public QObject
         }
         // A run in flight, a replaced run and a pending live run all end with the editor.
         {
-            auto o{lab()};
+            WorkflowWorkspaceWidgetOptions o{lab()};
             o.initialWorkflowData = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
             o.liveUpdates = true;
             active = peak = calls = 0;
@@ -1902,7 +1985,7 @@ class WorkspaceTests : public QObject
     {
         // Typed text that was not entered is dropped with the editor: hiding the window ends the edit,
         // and by then the editor's state is gone.
-        auto file{profile()};
+        QString file{profile()};
         int changes{0};
         QObject receiver;
         {
@@ -1911,7 +1994,7 @@ class WorkspaceTests : public QObject
             connect(e, &WorkflowWorkspaceWidget::workspaceChanged, &receiver, [&] { ++changes; });
             connect(e, &WorkflowWorkspaceWidget::projectChanged, &receiver, [&] { ++changes; });
             connect(e, &WorkflowWorkspaceWidget::diagnostic, &receiver, [&] { ++changes; });
-            auto field{e->findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-factor")};
+            QLineEdit* field{e->findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-factor")};
             QVERIFY(field);
             field->setFocus();
             field->selectAll();
@@ -1927,13 +2010,13 @@ class WorkspaceTests : public QObject
         {
             WorkflowWorkspaceWidget e{opts()};
             show(e);
-            auto field{e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-factor")};
+            QLineEdit* field{e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-factor")};
             QVERIFY(field);
             QPointer<QLineEdit> watched(field);
             field->setFocus();
             field->selectAll();
             QTest::keyClicks(field, "9");
-            auto next{sourceGraph("number-scale", 4)};
+            Object next{sourceGraph("number-scale", 4)};
             QVERIFY(e.loadDocument(next));
             QCOMPARE(e.graph(), next);
             QTest::qWait(1);
@@ -1945,7 +2028,7 @@ class WorkspaceTests : public QObject
 
     void failureSkipsConsumer()
     {
-        auto o{lab()};
+        WorkflowWorkspaceWidgetOptions o{lab()};
         o.initialWorkflowData = graphOf("branches",
                                     {node("source", "number.source", "constant", {{"value", 7}}),
                                      node("other", "number.scale", "multiply-native", {{"factor", 3}}),
@@ -1955,14 +2038,14 @@ class WorkspaceTests : public QObject
         WorkflowWorkspaceWidget e{o};
         show(e);
         QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
-        auto tree{e.findChild<QTreeWidget*>("ganttRows")};
-        for (auto options : {ExecutionOptions{}, ExecutionOptions{ExecutionOptions::Parallel, 4}})
+        QTreeWidget* tree{e.findChild<QTreeWidget*>("ganttRows")};
+        for (const ExecutionOptions& options : {ExecutionOptions{}, ExecutionOptions{ExecutionOptions::Parallel, 4}})
         {
             e.setExecutionOptions(options);
             e.setInputContext({{"mode", int(options.mode)}}); // a new context, so nothing is reused
             e.start();
             QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1 + int(options.mode), 5000);
-            const auto run{e.lastRun()};
+            const Object run{e.lastRun()};
             QCOMPARE(run["phase"].toString(), "failed");
             QCOMPARE(report(run, "bad").value("status").toString(), "failed");
             QCOMPARE(report(run, "after").value("status").toString(), "skipped");
@@ -1989,7 +2072,7 @@ class WorkspaceTests : public QObject
                    c.blue() - c.red() < 45;
         }};
         auto settled{[](QColor c) { return c.green() > 180 && c.green() - c.red() > 50 && c.blue() < 200; }};
-        auto c{canvas(e)};
+        QWidget* c{canvas(e)};
         QVERIFY(painted(c, line(1), settled) && !painted(c, line(1), failed) && !painted(c, line(1), muted));
         QVERIFY(painted(c, line(2), failed) && !painted(c, line(2), muted));
         QVERIFY(painted(c, line(3), muted) && !painted(c, line(3), failed) && !painted(c, line(3), settled));
@@ -2001,12 +2084,12 @@ class WorkspaceTests : public QObject
 
     void severalOutputs()
     {
-        auto o{lab()};
+        WorkflowWorkspaceWidgetOptions o{lab()};
         Object positions{{"source", Object{{"x", 20}, {"y", 20}}},
                          {"split", Object{{"x", 240}, {"y", 20}}},
                          {"lo", Object{{"x", 480}, {"y", 20}}},
                          {"hi", Object{{"x", 480}, {"y", 160}}}};
-        auto graph{
+        Object graph{
             graphOf("fan",
                     {node("source", "number.source", "constant", {{"value", 7}}), node("split", "lab.split", "only"),
                      node("lo", "number.scale", "multiply-native", {{"factor", 3}}),
@@ -2019,9 +2102,9 @@ class WorkspaceTests : public QObject
                                    {"viewport", Object{{"x", 0}, {"y", 0}, {"scale", 1}}}};
         WorkflowWorkspaceWidget e{o};
         show(e);
-        auto c{canvas(e)};
+        QWidget* c{canvas(e)};
         QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
-        auto run{e.findChild<QPushButton*>("run")};
+        QPushButton* run{e.findChild<QPushButton*>("run")};
         QVERIFY(!run->isEnabled()); // two inputs are still open
         // At 100% zoom a card is 188 wide. Its first port row is 58.5 below its top, the next 21 lower.
         // The split card lists its outputs by name: high, then low.
@@ -2052,7 +2135,7 @@ class WorkspaceTests : public QObject
         QVERIFY(painted(c, lowWire, wireColor)); // the wire leaves the lower port
         QVERIFY(run->isEnabled());
         // Each wire is one undoable edit. Clicking the lower port and then the input connects them again.
-        auto complete{e.graph()};
+        Object complete{e.graph()};
         e.undo();
         QVERIFY(!wired("low", "lo") && wired("high", "hi"));
         QVERIFY(!painted(c, lowWire, wireColor));
@@ -2076,7 +2159,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(e.workspace()["selection"].toString(), "lo");
         QVERIFY(shows(e, "complete · 18"));
         // Its source chooser offers both ports of the split step by name.
-        auto input{combo(e, "number input")};
+        QComboBox* input{combo(e, "number input")};
         QVERIFY(input);
         QCOMPARE(items(input),
                  QStringList({"Disconnected", "source.number", "split · high", "split · low", "hi.number"}));
@@ -2095,32 +2178,32 @@ class WorkspaceTests : public QObject
 
     void componentFromDialog()
     {
-        auto file{profile()};
-        auto o{opts(file)};
+        QString file{profile()};
+        WorkflowWorkspaceWidgetOptions o{opts(file)};
         o.initialWorkflowData = Object{{"workspaceVersion", 1}, {"graph", chain()}, {"selection", "a"}};
         WorkflowWorkspaceWidget e{o};
         show(e);
-        const auto original{e.workspace()};
-        auto launcher{e.findChild<QMenu*>("componentsMenu")};
+        const Object original{e.workspace()};
+        QMenu* launcher{e.findChild<QMenu*>("componentsMenu")};
         QVERIFY(launcher && launcher->menuAction()->isVisible());
         QCOMPARE(launcher->accessibleName(), "Components");
         QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
         QSignalSpy workspaceChanges{&e, &WorkflowWorkspaceWidget::workspaceChanged};
         QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
-        auto create{componentAction(e, "Create component…")};
+        QAction* create{componentAction(e, "Create component…")};
         QVERIFY(create);
         create->trigger();
-        auto dialog{componentDialog(e)};
+        QDialog* dialog{componentDialog(e)};
         QVERIFY(dialog && dialog->isVisible());
-        auto title{dialog->findChild<QLineEdit*>("componentTitle")};
-        auto steps{dialog->findChild<QListWidget*>("componentNodes")};
-        auto inputs{dialog->findChild<QTableWidget*>("componentInputs")};
-        auto outputs{dialog->findChild<QTableWidget*>("componentOutputs")};
-        auto controls{dialog->findChild<QTableWidget*>("componentControls")};
-        auto issue{dialog->findChild<QLabel*>("componentIssue")};
-        auto note{dialog->findChild<QLabel*>("componentNote")};
-        auto tabs{dialog->findChild<QTabWidget*>("componentTabs")};
-        auto ok{dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)};
+        QLineEdit* title{dialog->findChild<QLineEdit*>("componentTitle")};
+        QListWidget* steps{dialog->findChild<QListWidget*>("componentNodes")};
+        QTableWidget* inputs{dialog->findChild<QTableWidget*>("componentInputs")};
+        QTableWidget* outputs{dialog->findChild<QTableWidget*>("componentOutputs")};
+        QTableWidget* controls{dialog->findChild<QTableWidget*>("componentControls")};
+        QLabel* issue{dialog->findChild<QLabel*>("componentIssue")};
+        QLabel* note{dialog->findChild<QLabel*>("componentNote")};
+        QTabWidget* tabs{dialog->findChild<QTabWidget*>("componentTabs")};
+        QPushButton* ok{dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)};
         QVERIFY(title && steps && inputs && outputs && controls && issue && note && tabs && ok);
         QCOMPARE(dialog->focusWidget(), title);
         QCOMPARE(title->accessibleName(), "Title");
@@ -2200,10 +2283,10 @@ class WorkspaceTests : public QObject
         QTest::qWait(1);
         QVERIFY(!componentDialog(e));
         // One instance stands where the first step stood, wired as the steps were, and is selected.
-        const auto packed{e.workspace()};
-        const auto g{e.graph()};
+        const Object packed{e.workspace()};
+        const Object g{e.graph()};
         QCOMPARE(nodeIds(g), QStringList({"source", "scale-twice", "sink"}));
-        const auto instance{findNode(g, "scale-twice")};
+        const Object instance{findNode(g, "scale-twice")};
         const auto component{instance["component"].toObject()};
         QVERIFY(isInstance(instance));
         QCOMPARE(component["id"].toString(), "scale-twice");
@@ -2225,7 +2308,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(workspaceChanges.size(), 1);
         QCOMPARE(projects.size(), 1);
         QCOMPARE(projects.last()[0].toJsonObject(), e.project());
-        auto disk{readFile(file)};
+        Object disk{readFile(file)};
         QCOMPARE(disk["components"].toArray(), Array{component});
         QCOMPARE(workspaceOf(readProject(disk, false)), packed);
         QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
@@ -2265,7 +2348,7 @@ class WorkspaceTests : public QObject
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 5000);
         QCOMPARE(output(e, "scale-twice-2").toInt(), 42);
         // Cancel after a refusal changes nothing and takes the refusal off the banner.
-        auto kept{e.project()};
+        Object kept{e.project()};
         create->trigger();
         dialog = componentDialog(e);
         QVERIFY(dialog);
@@ -2308,32 +2391,32 @@ class WorkspaceTests : public QObject
 
     void instanceOnCanvasAndInspector()
     {
-        auto o{opts()};
+        WorkflowWorkspaceWidgetOptions o{opts()};
         o.initialWorkflowData = readFile(example("component.project.json"));
         WorkflowWorkspaceWidget e{o};
         show(e);
-        auto c{canvas(e)};
-        const auto initial{e.workspace()};
-        const auto graph{e.graph()};
-        const auto definition{findNode(graph, "tool")["component"].toObject()};
+        QWidget* c{canvas(e)};
+        const Object initial{e.workspace()};
+        const Object graph{e.graph()};
+        const Object definition{findNode(graph, "tool")["component"].toObject()};
         QVERIFY(isInstance(findNode(graph, "tool")));
         QCOMPARE(initial["selection"].toString(), "tool");
         QVERIFY(banner(e).isEmpty());
         // The inspector names the component, has no algorithm to choose, and lists the exposed
         // controls with the values the instance uses.
-        auto heading{e.findChild<QLabel*>("inspectorTitle")};
+        QLabel* heading{e.findChild<QLabel*>("inspectorTitle")};
         QVERIFY(heading && heading->isVisible());
         QCOMPARE(heading->text(), QString::fromUtf8("Scale twice – Component"));
         QVERIFY(!combo(e, "Algorithm"));
-        auto body{e.findChild<QScrollArea*>()->widget()};
-        auto first{body->findChild<QLineEdit*>("param-first-factor")};
-        auto second{body->findChild<QLineEdit*>("param-second-factor")};
+        QWidget* body{e.findChild<QScrollArea*>()->widget()};
+        QLineEdit* first{body->findChild<QLineEdit*>("param-first-factor")};
+        QLineEdit* second{body->findChild<QLineEdit*>("param-second-factor")};
         QVERIFY(first && second);
         QCOMPARE(first->text(), "3");
         QCOMPARE(second->text(), "2");
         QCOMPARE(first->accessibleName(), "Factor (first-factor)");
         QCOMPARE(second->accessibleName(), "Factor (second-factor)");
-        auto input{combo(e, "number input")};
+        QComboBox* input{combo(e, "number input")};
         QVERIFY(input);
         QCOMPARE(items(input), QStringList({"Disconnected", "source.number"}));
         QCOMPARE(input->currentText(), "source.number");
@@ -2378,7 +2461,7 @@ class WorkspaceTests : public QObject
         QVERIFY(shows(e, QString::fromUtf8("complete · 42")));
         QCOMPARE(e.findChild<QLabel*>("status")->text(), "Pipeline complete.");
         // The Gantt has a row for each step of the instance and none for the instance itself.
-        auto tree{e.findChild<QTreeWidget*>("ganttRows")};
+        QTreeWidget* tree{e.findChild<QTreeWidget*>("ganttRows")};
         QCOMPARE(tree->topLevelItemCount(), 3);
         QCOMPARE(tree->topLevelItem(0)->text(0), "source");
         QCOMPARE(tree->topLevelItem(1)->text(0), "tool / first");
@@ -2399,7 +2482,7 @@ class WorkspaceTests : public QObject
         QVERIFY(shows(e, "Enter a number."));
         QCOMPARE(e.graph(), graph);
         setParam(e, "first-factor", "5");
-        auto tuned{findNode(e.graph(), "tool")};
+        Object tuned{findNode(e.graph(), "tool")};
         QCOMPARE(tuned["params"].toObject(), Object({{"first-factor", 5}, {"second-factor", 2}}));
         QCOMPARE(tuned["component"].toObject(), definition);
         QVERIFY(e.lastRun().isEmpty());
@@ -2436,7 +2519,7 @@ class WorkspaceTests : public QObject
         QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(tree->topLevelItem(4)).center());
         QCOMPARE(e.workspace()["selection"].toString(), "scale-twice");
         // Delete removes an instance with its wires, and undo brings both back.
-        auto both{e.graph()};
+        Object both{e.graph()};
         c->setFocus();
         QTest::keyClick(c, Qt::Key_Delete);
         QCOMPARE(nodeIds(e.graph()), QStringList({"source", "tool"}));
@@ -2447,18 +2530,18 @@ class WorkspaceTests : public QObject
 
     void insertExpandUpdateComponents()
     {
-        auto o{opts()};
+        WorkflowWorkspaceWidgetOptions o{opts()};
         o.initialWorkflowData = readFile(example("component.project.json"));
         WorkflowWorkspaceWidget e{o};
         show(e);
-        const auto initial{e.workspace()};
-        const auto graph{e.graph()};
-        const auto v1{readFile(example("scale-twice.component.json"))};
+        const Object initial{e.workspace()};
+        const Object graph{e.graph()};
+        const Object v1{readFile(example("scale-twice.component.json"))};
         QCOMPARE(e.project()["components"].toArray(), Array{v1});
         QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
-        auto expand{componentAction(e, "Expand selected component")};
-        auto update{componentAction(e, "Update selected from library")};
-        auto copy{componentAction(e, "Edit a copy of selected…")};
+        QAction* expand{componentAction(e, "Expand selected component")};
+        QAction* update{componentAction(e, "Update selected from library")};
+        QAction* copy{componentAction(e, "Edit a copy of selected…")};
         QVERIFY(expand && update && copy);
         QVERIFY(expand->isEnabled() && copy->isEnabled());
         QVERIFY(!update->isEnabled()); // the instance holds what the library holds
@@ -2470,15 +2553,15 @@ class WorkspaceTests : public QObject
                       }};
         // Insert lists the library, with one node as the default of two ways.
         const QString name{"Scale twice (scale-twice v1)"};
-        auto listed{libraryAction(e, "componentInsert", name)};
+        QAction* listed{libraryAction(e, "componentInsert", name)};
         QVERIFY(listed && listed->menu());
-        auto whole{entry(listed->menu(), "As one node")};
-        auto steps{entry(listed->menu(), "As separate steps")};
+        QAction* whole{entry(listed->menu(), "As one node")};
+        QAction* steps{entry(listed->menu(), "As separate steps")};
         QVERIFY(whole && steps);
         QCOMPARE(listed->menu()->defaultAction(), whole);
         whole->trigger();
         QCOMPARE(nodeIds(e.graph()), QStringList({"source", "tool", "scale-twice"}));
-        auto added{findNode(e.graph(), "scale-twice")};
+        Object added{findNode(e.graph(), "scale-twice")};
         QCOMPARE(added["component"].toObject(), v1);
         QCOMPARE(e.graph()["edges"], graph["edges"]);
         QCOMPARE(e.workspace()["selection"].toString(), "scale-twice");
@@ -2545,16 +2628,16 @@ class WorkspaceTests : public QObject
         // A newer definition in the library can replace the one the instance holds. A control that is
         // gone loses its value; the wires stay.
         pickTool();
-        auto v2{v1};
+        Object v2{v1};
         v2["version"] = 2;
         v2["title"] = "Scale twice more";
         v2["controls"] = Array{v1["controls"].toArray().first()};
         QVERIFY(e.addComponent(v2));
         QVERIFY(update->isEnabled());
         setParam(e, "first-factor", "5");
-        auto tuned{e.graph()};
+        Object tuned{e.graph()};
         update->trigger();
-        auto updated{findNode(e.graph(), "tool")};
+        Object updated{findNode(e.graph(), "tool")};
         QCOMPARE(updated["component"].toObject(), v2);
         QCOMPARE(updated["algorithm"].toObject(), ref("scale-twice", 2));
         QCOMPARE(updated["params"].toObject(), Object({{"first-factor", 5}}));
@@ -2570,20 +2653,20 @@ class WorkspaceTests : public QObject
         e.redo();
         QCOMPARE(findNode(e.graph(), "tool")["component"].toObject(), v2);
         // A definition without the input that is wired here is refused, until the wire is gone.
-        auto v3{v2};
+        Object v3{v2};
         v3["version"] = 3;
         auto renamed{v2["inputs"].toArray().first().toObject()};
         renamed["id"] = "value";
         v3["inputs"] = Array{renamed};
         QVERIFY(e.addComponent(v3));
         QVERIFY(update->isEnabled());
-        auto before{e.project()};
+        Object before{e.project()};
         messages = diagnostics.size();
         update->trigger();
         QVERIFY(banner(e).contains("no matching input number"));
         QCOMPARE(diagnostics.size(), messages + 1);
         QCOMPARE(e.project(), before);
-        auto input{combo(e, "number input")};
+        QComboBox* input{combo(e, "number input")};
         QVERIFY(input);
         input->setCurrentIndex(0);
         emit input->activated(0);
@@ -2609,7 +2692,7 @@ class WorkspaceTests : public QObject
         QVERIFY(e.setActiveGraph("component-demo"));
         // Removing a component from the library is confirmed. Instances keep their own copy.
         QCOMPARE(library(e), QStringList({"scale-twice@1", "scale-twice@2", "scale-twice@3"}));
-        auto gone{libraryAction(e, "componentRemove", "Scale twice more (scale-twice v2)")};
+        QAction* gone{libraryAction(e, "componentRemove", "Scale twice more (scale-twice v2)")};
         QVERIFY(gone);
         before = e.project();
         answer(QMessageBox::Cancel);
@@ -2638,15 +2721,15 @@ class WorkspaceTests : public QObject
 
     void componentImportExport()
     {
-        auto file{profile()};
+        QString file{profile()};
         WorkflowWorkspaceWidget e{opts(file)};
         show(e);
-        const auto component{readFile(example("scale-twice.component.json"))};
-        const auto workspace{e.workspace()};
+        const Object component{readFile(example("scale-twice.component.json"))};
+        const Object workspace{e.workspace()};
         QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
         QSignalSpy workspaceChanges{&e, &WorkflowWorkspaceWidget::workspaceChanged};
         QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
-        auto import{componentAction(e, "Import component…")};
+        QAction* import{componentAction(e, "Import component…")};
         QVERIFY(import);
         QVERIFY(e.findChild<QMenu*>("componentExport"));
         QVERIFY(!libraryAction(e, "componentExport", "Selected instance")->isEnabled());
@@ -2665,12 +2748,12 @@ class WorkspaceTests : public QObject
         QCOMPARE(projects.size(), 1);
         QCOMPARE(diagnostics.size(), 0);
         // Another definition under the same ID and version is refused, and so is another kind of file.
-        auto other{component};
+        Object other{component};
         other["title"] = "Something else";
-        auto changed{tmp.filePath("changed.component.json")};
+        QString changed{tmp.filePath("changed.component.json")};
         writeFile(changed, other);
-        auto before{e.project()};
-        auto disk{readFile(file)};
+        Object before{e.project()};
+        Object disk{readFile(file)};
         chooseFile(changed);
         import->trigger();
         QVERIFY(banner(e).contains("already has a different component scale-twice version 1"));
@@ -2684,22 +2767,22 @@ class WorkspaceTests : public QObject
         QCOMPARE(readFile(file), disk);
         QCOMPARE(projects.size(), 1);
         // The library entry is exported as the bare definition, unknown keys included.
-        auto extended{component};
+        Object extended{component};
         extended["id"] = "kept";
         extended["note"] = Object{{"keep", true}};
         QVERIFY(e.addComponent(extended));
-        auto listed{libraryAction(e, "componentExport", "Scale twice (kept v1)")};
+        QAction* listed{libraryAction(e, "componentExport", "Scale twice (kept v1)")};
         QVERIFY(listed);
-        auto out{tmp.filePath("kept.component.json")};
+        QString out{tmp.filePath("kept.component.json")};
         chooseFile(out);
         listed->trigger();
         QCOMPARE(readFile(out), extended);
         // So is the definition the selected instance holds, which need not be in the library.
         QCOMPARE(e.insertComponent(extended), QStringList{"kept"});
         QVERIFY(e.removeComponent("kept", 1));
-        auto held{libraryAction(e, "componentExport", "Selected instance")};
+        QAction* held{libraryAction(e, "componentExport", "Selected instance")};
         QVERIFY(held && held->isEnabled());
-        auto embedded{tmp.filePath("embedded.component.json")};
+        QString embedded{tmp.filePath("embedded.component.json")};
         chooseFile(embedded);
         held->trigger();
         QCOMPARE(readFile(embedded), extended);
@@ -2707,8 +2790,8 @@ class WorkspaceTests : public QObject
         chooseFile(embedded);
         import->trigger();
         QCOMPARE(library(e), QStringList({"scale-twice@1", "kept@1"}));
-        auto saved{e.project()};
-        auto path{tmp.filePath("library.project.json")};
+        Object saved{e.project()};
+        QString path{tmp.filePath("library.project.json")};
         writeFile(path, saved);
         disk = readFile(file);
         disk.remove("autosaveRevision");
@@ -2723,22 +2806,22 @@ class WorkspaceTests : public QObject
 
     void useModeControlsAndRecovery()
     {
-        const auto file{profile()};
-        auto o{opts(file)};
+        const QString file{profile()};
+        WorkflowWorkspaceWidgetOptions o{opts(file)};
         o.initialWorkflowData = readFile(example("component.project.json"));
         o.initialWorkflowData = withViewValue(o.initialWorkflowData, "use", Object{{"future", "retained"}});
         WorkflowWorkspaceWidget e{o};
         show(e);
-        auto mode{e.findChild<QComboBox*>("modeSelector")};
-        auto panel{e.findChild<QWidget*>("usePanel")};
-        auto result{e.findChild<QLabel*>("useResult")};
-        auto progress{e.findChild<QLabel*>("useProgress")};
-        auto run{e.findChild<QPushButton*>("run")};
-        auto undo{e.findChild<QPushButton*>("useUndo")};
-        auto redo{e.findChild<QPushButton*>("useRedo")};
+        QComboBox* mode{e.findChild<QComboBox*>("modeSelector")};
+        QWidget* panel{e.findChild<QWidget*>("usePanel")};
+        QLabel* result{e.findChild<QLabel*>("useResult")};
+        QLabel* progress{e.findChild<QLabel*>("useProgress")};
+        QPushButton* run{e.findChild<QPushButton*>("run")};
+        QPushButton* undo{e.findChild<QPushButton*>("useUndo")};
+        QPushButton* redo{e.findChild<QPushButton*>("useRedo")};
         QVERIFY(mode && panel && result && progress && run && undo && redo);
         QVERIFY(!e.useMode() && !panel->isVisible());
-        const auto graph{e.graph()};
+        const Object graph{e.graph()};
         const QJsonValue layout{e.workspace()["panels"]};
         QSignalSpy modes{&e, &WorkflowWorkspaceWidget::useModeChanged};
         QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
@@ -2759,11 +2842,11 @@ class WorkspaceTests : public QObject
         QVERIFY(e.findChild<QLabel*>("resultValue")->isVisible());
         QCOMPARE(result->text(), "Run the pipeline to view its output");
         QCOMPARE(progress->text(), "Not run yet");
-        auto tool{e.findChild<QComboBox*>("useTool")};
-        auto output{e.findChild<QComboBox*>("useOutput")};
+        QComboBox* tool{e.findChild<QComboBox*>("useTool")};
+        QComboBox* output{e.findChild<QComboBox*>("useOutput")};
         QCOMPARE(tool->currentData().toString(), "tool");
         QCOMPARE(output->currentData().toString(), "number");
-        auto field{useField(e, "first-factor")};
+        QLineEdit* field{useField(e, "first-factor")};
         QVERIFY(field);
         QTRY_VERIFY(field->isVisible());
         QVERIFY(field->accessibleName().contains("first-factor"));
@@ -2792,14 +2875,14 @@ class WorkspaceTests : public QObject
         QVERIFY(redo->isEnabled());
         redo->click();
         QCOMPARE(useField(e, "first-factor")->text(), "4");
-        const auto edited{e.graph()};
+        const Object edited{e.graph()};
         e.setUseMode(false);
         QVERIFY(canvas(e)->isVisible());
         QCOMPARE(e.workspace()["panels"], layout);
         e.setUseMode(true);
         QCOMPARE(e.graph(), edited);
         QCOMPARE(viewValue(e.project(), "use").toObject().value("future").toString(), "retained");
-        auto saved{e.project()};
+        Object saved{e.project()};
         WorkflowWorkspaceWidget reopened{opts(file)};
         show(reopened);
         QVERIFY(reopened.useMode());
@@ -2816,8 +2899,8 @@ class WorkspaceTests : public QObject
 
     void useModeToolsAndOutputs()
     {
-        auto o{lab()};
-        const auto body{graphOf(
+        WorkflowWorkspaceWidgetOptions o{lab()};
+        const Object body{graphOf(
             "body", {node("source", "number.source", "constant", {{"value", 7}}), node("split", "lab.split", "only")},
             {wire("source", "number", "split")})};
         const Object definition{{"componentVersion", 1},
@@ -2834,9 +2917,9 @@ class WorkspaceTests : public QObject
         WorkflowWorkspaceWidget e{o};
         show(e);
         e.setUseMode(true);
-        auto tools{e.findChild<QComboBox*>("useTool")};
-        auto outputs{e.findChild<QComboBox*>("useOutput")};
-        auto result{e.findChild<QLabel*>("useResult")};
+        QComboBox* tools{e.findChild<QComboBox*>("useTool")};
+        QComboBox* outputs{e.findChild<QComboBox*>("useOutput")};
+        QLabel* result{e.findChild<QLabel*>("useResult")};
         QCOMPARE(tools->count(), 2);
         QCOMPARE(outputs->count(), 2);
         QCOMPARE(outputs->currentData().toString(), "low");
@@ -2845,7 +2928,7 @@ class WorkspaceTests : public QObject
         e.start();
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
         QCOMPARE(result->text(), "6");
-        const auto run{e.lastRun()};
+        const Object run{e.lastRun()};
         outputs->setCurrentIndex(1);
         QCOMPARE(result->text(), "8");
         tools->setCurrentIndex(1);
@@ -2866,12 +2949,12 @@ class WorkspaceTests : public QObject
 
     void useModePreviews()
     {
-        auto o{opts()};
-        auto contract{ref("lab.stream-split")};
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        Object contract{ref("lab.stream-split")};
         contract["title"] = "Streaming pair";
         contract["inputs"] = Object{};
         contract["outputs"] = Object{{"low", "number@1"}, {"high", "number@1"}};
-        auto algorithm{ref("only")};
+        Object algorithm{ref("only")};
         algorithm["parameters"] = Object{};
         o.registry.add({contract,
                         {{algorithm,
@@ -2896,8 +2979,8 @@ class WorkspaceTests : public QObject
         WorkflowWorkspaceWidget e{o};
         show(e);
         e.setUseMode(true);
-        auto outputs{e.findChild<QComboBox*>("useOutput")};
-        auto result{e.findChild<QLabel*>("useResult")};
+        QComboBox* outputs{e.findChild<QComboBox*>("useOutput")};
+        QLabel* result{e.findChild<QLabel*>("useResult")};
         outputs->setCurrentIndex(1);
         QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
         held = true;
@@ -2914,8 +2997,8 @@ class WorkspaceTests : public QObject
 
     void useModeDraftLifetime()
     {
-        auto o{opts()};
-        const auto first{readProject(readFile(example("component.project.json")))};
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        const Object first{readProject(readFile(example("component.project.json")))};
         auto second{workspaceOf(first).value("graph").toObject()};
         second["id"] = "second";
         auto nodes{second["nodes"].toArray()};
@@ -2923,14 +3006,14 @@ class WorkspaceTests : public QObject
         tool["params"] = Object{{"first-factor", 5}, {"second-factor", 2}};
         nodes[1] = tool;
         second["nodes"] = nodes;
-        auto project{withGraph(first, second)};
+        Object project{withGraph(first, second)};
         project = withViewValue(project, "use", Object{{"mode", "use"}}, "component-demo");
         project = withViewValue(project, "use", Object{{"mode", "use"}}, "second");
         o.initialWorkflowData = withActiveGraph(project, "component-demo");
         WorkflowWorkspaceWidget e{o};
         show(e);
         QVERIFY(e.useMode());
-        auto draft{useField(e, "first-factor")};
+        QLineEdit* draft{useField(e, "first-factor")};
         draft->setFocus();
         draft->selectAll();
         QTest::keyClicks(draft, "99");
@@ -2969,11 +3052,11 @@ class WorkspaceTests : public QObject
 
     void useModeFailuresAndCancellation()
     {
-        auto o{lab()};
-        const auto body{graphOf("body",
-                                {node("source", "number.source", "constant", {{"value", 7}}),
-                                 node("slow", "lab.slow", "only", {{"factor", 3}})},
-                                {wire("source", "number", "slow")})};
+        WorkflowWorkspaceWidgetOptions o{lab()};
+        const Object body{graphOf("body",
+                                  {node("source", "number.source", "constant", {{"value", 7}}),
+                                   node("slow", "lab.slow", "only", {{"factor", 3}})},
+                                  {wire("source", "number", "slow")})};
         Object definition{{"componentVersion", 1},
                           {"id", "slow-tool"},
                           {"version", 1},
@@ -2986,8 +3069,8 @@ class WorkspaceTests : public QObject
         WorkflowWorkspaceWidget e{o};
         show(e);
         e.setUseMode(true);
-        auto result{e.findChild<QLabel*>("useResult")};
-        auto progress{e.findChild<QLabel*>("useProgress")};
+        QLabel* result{e.findChild<QLabel*>("useResult")};
+        QLabel* progress{e.findChild<QLabel*>("useProgress")};
         QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
         held = true;
         e.start();
@@ -3015,20 +3098,20 @@ class WorkspaceTests : public QObject
 
     void graphsAddedAndRemoved()
     {
-        auto file{profile()};
+        QString file{profile()};
         WorkflowWorkspaceWidget e{opts(file)};
         show(e);
-        auto graphMenu{e.findChild<QPushButton*>("graphButton")};
-        auto menu{e.findChild<QPushButton*>("graphButton")};
+        QPushButton* graphMenu{e.findChild<QPushButton*>("graphButton")};
+        QPushButton* menu{e.findChild<QPushButton*>("graphButton")};
         QVERIFY(graphMenu && graphMenu->isVisible());
         QVERIFY(menu && menu->isVisible() && menu->menu());
         QVERIFY(!menu->accessibleName().isEmpty() && (menu->focusPolicy() & Qt::TabFocus));
-        auto fresh{entry(menu->menu(), "New graph…")};
-        auto drop{entry(menu->menu(), "Remove graph")};
+        QAction* fresh{entry(menu->menu(), "New graph…")};
+        QAction* drop{entry(menu->menu(), "Remove graph")};
         QVERIFY(fresh && drop);
         QVERIFY(!drop->isEnabled()); // a project keeps at least one graph
-        auto undo{button(e, "Undo")};
-        const auto first{e.graph()};
+        QPushButton* undo{button(e, "Undo")};
+        const Object first{e.graph()};
         QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
         QSignalSpy workspaceChanges{&e, &WorkflowWorkspaceWidget::workspaceChanged};
         QSignalSpy selections{&e, &WorkflowWorkspaceWidget::selectionChanged};
@@ -3064,7 +3147,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(e.graph(), first);
         QVERIFY(!undo->isEnabled());
         QTest::keyClick(canvas(e), Qt::Key_Delete);
-        auto edited{e.graph()};
+        Object edited{e.graph()};
         QCOMPARE(edited["nodes"].toArray().size(), 1);
         QVERIFY(e.setActiveGraph("second"));
         e.undo();
@@ -3075,7 +3158,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(activeGraph(e.project()), "third");
         QCOMPARE(e.graph(), sourceGraph("third", 3));
         QVERIFY(!undo->isEnabled());
-        auto before{e.project()};
+        Object before{e.project()};
         int messages{static_cast<int>(diagnostics.size())};
         int changes{static_cast<int>(projects.size())};
         QVERIFY(!e.addGraph(sourceGraph("second", 1)));
@@ -3143,6 +3226,147 @@ class WorkspaceTests : public QObject
         WorkflowWorkspaceWidget reopened{opts(file)};
         show(reopened);
         QCOMPARE(reopened.project(), before);
+    }
+
+    // The desktop Viewer shows a pending status, the decoded output, or the reason decoding failed.
+    void imageViewerShowsRunImage()
+    {
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        Object contract{ref("test.image")};
+        contract["title"] = "Test image";
+        contract["inputs"] = Object{};
+        contract["outputs"] = Object{{"alternate", "image@1"}, {"image", "image@1"}};
+        Object algorithm{ref("fill")};
+        algorithm["title"] = "Fill";
+        algorithm["parameters"] = Object{{"broken", Object{{"default", false}}}};
+        QImage pixels{6, 4, QImage::Format_RGB32};
+        pixels.fill(QColor(255, 128, 0));
+        const Object png{demo::imageValue(pixels)};
+        QImage alternatePixels{3, 2, QImage::Format_RGB32};
+        alternatePixels.fill(Qt::blue);
+        const Object alternate{demo::imageValue(alternatePixels)};
+        Object broken{png};
+        broken["data"] = "AAAA";
+        auto fill{[png, alternate, broken](const Invocation& call) -> QJsonValue {
+            return Object{{"alternate", alternate}, {"image", call.params.value("broken").toBool() ? broken : png}};
+        }};
+        o.registry.add({contract, {{algorithm, fill}}});
+        Object workspace{o.initialWorkflowData};
+        workspace["graph"] = graphOf("picture", {node("picture", "test.image", "fill")}, {});
+        workspace["positions"] = Object{{"picture", Object{{"x", 16}, {"y", 20}}}};
+        workspace["selection"] = "picture";
+        o.initialWorkflowData = workspace;
+        demo::ImageViewerWidget* viewer{new demo::ImageViewerWidget(o.registry)};
+        o.viewer = viewer;
+        WorkflowWorkspaceWidget e{o};
+        viewer->attach(e);
+        show(e);
+        QCOMPARE(viewer->parentWidget() != nullptr, true); // the editor owns the Viewer
+        demo::ImagePreviewWidget* preview{
+            dynamic_cast<demo::ImagePreviewWidget*>(viewer->findChild<QLabel*>("imagePreview"))};
+        QVERIFY(preview && preview->isVisible());
+        QCOMPARE(preview->accessibleName(), "Image preview");
+        QCOMPARE(preview->text(), "Run the pipeline to view its output");
+        QVERIFY(preview->imageSize().isEmpty());
+
+        QSignalSpy finished{&e, &WorkflowWorkspaceWidget::finished};
+        e.start();
+        QTRY_COMPARE(finished.size(), 1);
+        QTRY_COMPARE(preview->imageSize(), QSize(6, 4));
+        QVERIFY(preview->text().isEmpty());
+        QLabel* details{viewer->findChild<QLabel*>("imageDetails")};
+        QCOMPARE(details->text(), QString("6 %1 4 pixels").arg(QChar(0x00D7)));
+        QCOMPARE(preview->accessibleDescription(), details->text());
+        QVERIFY(painted(preview, preview->rect().center(),
+                        [](QColor color) { return color.red() > 240 && qAbs(color.green() - 128) < 8; }));
+
+        QComboBox* outputs{viewer->findChild<QComboBox*>("imageStep")};
+        QVERIFY(outputs);
+        const int mainOutput{outputs->currentIndex()};
+        const int alternateOutput{outputs->findText("Test image (picture.alternate)")};
+        QVERIFY(alternateOutput >= 0 && alternateOutput != mainOutput);
+        outputs->setCurrentIndex(alternateOutput);
+        // The watcher delivers its result once the event loop runs. Until then the prior image must be hidden.
+        QCOMPARE(preview->text(), "Decoding image…");
+        QCOMPARE(preview->accessibleDescription(), preview->text());
+        QVERIFY(preview->imageSize().isEmpty());
+        QVERIFY(!details->isVisible());
+        QTRY_COMPARE(preview->imageSize(), QSize(3, 2));
+        outputs->setCurrentIndex(mainOutput);
+        QTRY_COMPARE(preview->imageSize(), QSize(6, 4));
+
+        // A new run of the same graph reuses the decoded image.
+        e.start();
+        QTRY_COMPARE(finished.size(), 2);
+        QCOMPARE(preview->imageSize(), QSize(6, 4));
+
+        Object failing{findNode(e.graph(), "picture")};
+        failing["params"] = Object{{"broken", true}};
+        Object graph{e.graph()};
+        graph["nodes"] = Array{failing};
+        QVERIFY(e.loadDocument(graph));
+        QVERIFY(preview->imageSize().isEmpty()); // the edit invalidated the shown run
+        e.start();
+        QTRY_COMPARE(finished.size(), 3);
+        QTRY_COMPARE(preview->text(), "Invalid PNG data or image dimensions.");
+        QVERIFY(preview->imageSize().isEmpty());
+        QVERIFY(!details->isVisible());
+    }
+
+    // The preview fits its image into the label, keeping its shape, and falls back to the label's text without one.
+    void imagePreviewPaintsImage()
+    {
+        demo::ImagePreviewWidget preview{"No image"};
+        preview.resize(120, 60);
+        QImage pixels{2, 2, QImage::Format_RGB32};
+        pixels.fill(QColor(0, 200, 255));
+        preview.setImage(pixels);
+        QCOMPARE(preview.imageSize(), QSize(2, 2));
+        QVERIFY(painted(&preview, {60, 30}, [](QColor color) { return color.blue() > 240 && color.red() < 16; }));
+        QVERIFY(!painted(&preview, {8, 30}, [](QColor color) { return color.blue() > 240 && color.red() < 16; }));
+        preview.setImage({});
+        QVERIFY(preview.imageSize().isEmpty());
+        QCOMPARE(preview.text(), "No image");
+    }
+
+    // The standalone app reads --use and an optional file. Recovery data goes to SMARTFLOW_TEST_DATA_DIR
+    // when it is set and to the app data folder otherwise; there is no --profile option.
+    void desktopCommandLine()
+    {
+        const QByteArray savedDirectory{qgetenv("SMARTFLOW_TEST_DATA_DIR")};
+        const bool hadDirectory{qEnvironmentVariableIsSet("SMARTFLOW_TEST_DATA_DIR")};
+        // Restore the variable even when a check below fails and returns early.
+        const std::shared_ptr<void> restore{nullptr, [&](void*)
+                                            {
+                                                if (hadDirectory)
+                                                    qputenv("SMARTFLOW_TEST_DATA_DIR", savedDirectory);
+                                                else
+                                                    qunsetenv("SMARTFLOW_TEST_DATA_DIR");
+                                            }};
+        QCommandLineParser parser;
+        demo::addDesktopOptions(parser);
+        QVERIFY(parser.parse({"smartflow-sandbox", "--use", "flow.project.json"}));
+        qputenv("SMARTFLOW_TEST_DATA_DIR", tmp.path().toUtf8());
+        demo::DesktopOptions options{demo::desktopOptions(parser)};
+        QCOMPARE(options.file, "flow.project.json");
+        QVERIFY(options.useMode);
+        QCOMPARE(options.autosaveFile, tmp.path() + "/workspace.json");
+        QCOMPARE(options.windowSize, QSize(1080, 720));
+
+        qunsetenv("SMARTFLOW_TEST_DATA_DIR");
+        QCommandLineParser plain;
+        demo::addDesktopOptions(plain);
+        QVERIFY(plain.parse({"smartflow-sandbox"}));
+        options = demo::desktopOptions(plain);
+        QVERIFY(options.file.isEmpty());
+        QVERIFY(!options.useMode);
+        QCOMPARE(options.autosaveFile,
+                 QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/workspace.json");
+
+        QCommandLineParser removed;
+        demo::addDesktopOptions(removed);
+        QVERIFY(!removed.parse({"smartflow-sandbox", "--profile", "elsewhere"}));
+        QVERIFY(removed.errorText().contains("profile"));
     }
 };
 QTEST_MAIN(WorkspaceTests)

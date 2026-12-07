@@ -1,7 +1,7 @@
 #pragma once
 
-#include <smartflow/execution.h>
-#include <smartflow/registry.h>
+#include <smartflow/runner.h>
+#include <smartflow/stepRegistry.h>
 
 #include <QtCore/QMap>
 #include <QtCore/QString>
@@ -13,7 +13,7 @@ namespace smartflow
 struct WorkspaceState;
 
 /// @brief Lets the host configure workspace operations, initial workflow data, and optional output widgets.
-struct WorkspaceWidgetOptions
+struct WorkflowWorkspaceWidgetOptions
 {
     Registry registry;
     QMap<QString, Object> presets;
@@ -28,12 +28,12 @@ struct WorkspaceWidgetOptions
 };
 
 /// @brief This class orchestrates workflow editing, execution, and result display.
-class WorkspaceWidget final : public QWidget
+class WorkflowWorkspaceWidget final : public QWidget
 {
     Q_OBJECT
   public:
-    explicit WorkspaceWidget(WorkspaceWidgetOptions options, QWidget* parent = nullptr);
-    ~WorkspaceWidget() override;
+    explicit WorkflowWorkspaceWidget(WorkflowWorkspaceWidgetOptions options, QWidget* parent = nullptr);
+    ~WorkflowWorkspaceWidget() override;
     Object graph() const;
     Object workspace() const;
     Object project() const;
@@ -70,7 +70,7 @@ class WorkspaceWidget final : public QWidget
     void cancel();
     void undo();
     void redo();
-    // WorkspaceWidget notifications are delivered on the UI thread.
+    // WorkflowWorkspaceWidget notifications are delivered on the UI thread.
   signals:
     void workspaceChanged(QJsonObject workspace);
     void projectChanged(QJsonObject project);

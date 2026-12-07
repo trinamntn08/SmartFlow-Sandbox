@@ -1,23 +1,11 @@
 #include "runnerReport.h"
+#include "internal.h"
 #include "component.h"
 #include "graphData.h"
 #include <QHash>
 
 namespace smartflow::detail
 {
-
-// A provisional value as {port:value}, holding the declared ports it provides.
-Object partialPorts(const Object& contract, const QJsonValue& value)
-{
-    auto declared{outputsOf(contract)};
-    if (!contract["outputs"].isObject())
-        return declared.isEmpty() ? Object{} : Object{{declared.begin().key(), value}};
-    Object ports;
-    for (auto name : declared.keys())
-        if (value.toObject().contains(name))
-            ports[name] = value.toObject().value(name);
-    return ports;
-}
 
 ComponentReports::ComponentReports(const Object& graph, const Object& steps, const Object& scopes,
                                    const Registry& registry)
@@ -49,7 +37,7 @@ ComponentReports::ComponentReports(const Object& graph, const Object& steps, con
 }
 
 // Project each instance's inner reports onto its exposed outputs and its aggregate status.
-ReportEntries ComponentReports::snapshot(Object& reports, const Object& outputs, Object& values) const
+ReportEntries ComponentReports::snapshot(const Object& reports, const Object& outputs, const Object& values) const
 {
     ReportEntries entries{reports, outputs, values};
     for (const auto& group : groups)
@@ -113,14 +101,14 @@ ReportEntries ComponentReports::snapshot(Object& reports, const Object& outputs,
         Object previews;
         for (const auto& out : group.outputs)
         {
-            // Keep the existing run's null entries for exposed producers before they settle.
             const auto produced{values[out.step].toObject()};
             if (produced.contains(out.port))
                 ports[out.id] = produced[out.port];
             const auto inner{reports[out.step].toObject()};
             if (inner.contains("preview"))
             {
-                const auto partial{partialPorts(contractOf(registry, findNode(steps, out.step)), inner["preview"])};
+                const Object partial{outputPorts(contractOf(registry, findNode(steps, out.step)), inner["preview"],
+                                                 OutputValue::Provisional)};
                 if (partial.contains(out.port))
                     previews[out.id] = partial[out.port];
             }
@@ -139,6 +127,15 @@ ReportEntries ComponentReports::snapshot(Object& reports, const Object& outputs,
         entries.nodes[group.id] = summary;
     }
     return entries;
+}
+
+QStringList ComponentReports::exposedSteps() const
+{
+    QStringList exposed;
+    for (const auto& group : groups)
+        for (const auto& out : group.outputs)
+            exposed << out.step;
+    return exposed;
 }
 
 } // namespace smartflow::detail

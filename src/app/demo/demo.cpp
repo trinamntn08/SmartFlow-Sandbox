@@ -1,5 +1,5 @@
 #include "demo.h"
-#include <smartflow/python.h>
+#include <smartflow/pythonOperation.h>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -29,7 +29,7 @@ static Object number(QString label, double value)
 
 static Object descriptor(QString id, QString title, Object inputs)
 {
-    auto contract{ref(id)};
+    Object contract{ref(id)};
     contract["title"] = title;
     contract["inputs"] = inputs;
     contract["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
@@ -38,7 +38,7 @@ static Object descriptor(QString id, QString title, Object inputs)
 
 static Object algorithm(QString id, QString title, Object fields)
 {
-    auto implementation{ref(id)};
+    Object implementation{ref(id)};
     implementation["title"] = title;
     implementation["parameters"] = fields;
     // The demo steps keep no shared state, so several may run at once.

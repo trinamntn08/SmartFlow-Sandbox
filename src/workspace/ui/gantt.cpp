@@ -1,5 +1,6 @@
 #include "gantt.h"
 #include "../workspaceState.h"
+#include "workspaceUi.h"
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -22,7 +23,7 @@ class TimelineDelegate final : public QStyledItemDelegate
         auto timing{index.data(Qt::UserRole).toJsonObject()};
         if (timing.isEmpty())
             return;
-        auto rect{option.rect.adjusted(4, 6, -4, -6)};
+        QRect rect{option.rect.adjusted(4, 6, -4, -6)};
         auto duration{timing["duration"].toDouble(1)};
         auto x{[&](QString key) { return rect.left() + rect.width() * timing[key].toDouble() / duration; }};
         // A step still waiting for a thread has queued from readyMs until now.
@@ -37,14 +38,17 @@ class TimelineDelegate final : public QStyledItemDelegate
     }
 };
 
-WorkspaceGantt::WorkspaceGantt(WorkspaceState& workspaceState) : workspaceState(workspaceState) {}
+WorkspaceGantt::WorkspaceGantt(WorkspaceState& workspaceState, WorkspaceUi& workspaceUi)
+    : workspaceState(workspaceState), workspaceUi(workspaceUi)
+{
+}
 
 void WorkspaceGantt::buildGantt()
 {
-    workspaceState.widgets.ganttPanel = new QWidget;
-    auto layout{new QVBoxLayout(workspaceState.widgets.ganttPanel)};
-    workspaceState.widgets.ganttEmpty = new QLabel("Run the graph to measure queue and execution time.");
-    layout->addWidget(workspaceState.widgets.ganttEmpty);
+    workspaceUi.widgets.ganttPanel = new QWidget;
+    auto layout{new QVBoxLayout(workspaceUi.widgets.ganttPanel)};
+    workspaceUi.widgets.ganttEmpty = new QLabel("Run the graph to measure queue and execution time.");
+    layout->addWidget(workspaceUi.widgets.ganttEmpty);
     auto tools{new QWidget};
     tools->setObjectName("timelineTools");
     auto row{new QHBoxLayout(tools)};
@@ -59,29 +63,28 @@ void WorkspaceGantt::buildGantt()
             QObject::connect(button, &QPushButton::clicked, workspaceState.ui,
                              [=]
                              {
-                                 workspaceState.widgets.timelineZoom =
-                                     factor == 0 ? 1 : qBound(1., workspaceState.widgets.timelineZoom * factor, 8.);
-                                 workspaceState.inspection.refreshRun();
+                                 timelineZoom = factor == 0 ? 1 : qBound(1., timelineZoom * factor, 8.);
+                                 workspaceUi.inspection.refreshRun();
                              });
         }};
     control("−", .5);
     control("+", 2);
     control("Fit run", 0);
     layout->addWidget(tools);
-    workspaceState.widgets.gantt = new QTreeWidget;
-    workspaceState.widgets.gantt->setObjectName("ganttRows");
-    workspaceState.widgets.gantt->setRootIsDecorated(false);
-    workspaceState.widgets.gantt->setHeaderLabels({"Step", "State", "Timeline", "Queue", "Run"});
-    workspaceState.widgets.gantt->header()->setStretchLastSection(false);
-    workspaceState.widgets.gantt->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
-    workspaceState.widgets.gantt->setItemDelegateForColumn(2, new TimelineDelegate(workspaceState.widgets.gantt));
-    layout->addWidget(workspaceState.widgets.gantt, 1);
-    workspaceState.widgets.contents["gantt"] = workspaceState.widgets.ganttPanel;
+    workspaceUi.widgets.gantt = new QTreeWidget;
+    workspaceUi.widgets.gantt->setObjectName("ganttRows");
+    workspaceUi.widgets.gantt->setRootIsDecorated(false);
+    workspaceUi.widgets.gantt->setHeaderLabels({"Step", "State", "Timeline", "Queue", "Run"});
+    workspaceUi.widgets.gantt->header()->setStretchLastSection(false);
+    workspaceUi.widgets.gantt->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    workspaceUi.widgets.gantt->setItemDelegateForColumn(2, new TimelineDelegate(workspaceUi.widgets.gantt));
+    layout->addWidget(workspaceUi.widgets.gantt, 1);
+    workspaceUi.widgets.contents["gantt"] = workspaceUi.widgets.ganttPanel;
     // A row carries the node it selects: its own step, or the instance a component's step belongs to.
-    QObject::connect(workspaceState.widgets.gantt, &QTreeWidget::itemClicked, workspaceState.ui,
+    QObject::connect(workspaceUi.widgets.gantt, &QTreeWidget::itemClicked, workspaceState.ui,
                      [this](QTreeWidgetItem* item, int)
                      { workspaceState.editing.select(item->data(0, Qt::UserRole).toString()); });
-    QObject::connect(workspaceState.widgets.gantt, &QTreeWidget::itemActivated, workspaceState.ui,
+    QObject::connect(workspaceUi.widgets.gantt, &QTreeWidget::itemActivated, workspaceState.ui,
                      [this](QTreeWidgetItem* item, int)
                      { workspaceState.editing.select(item->data(0, Qt::UserRole).toString()); });
 }
@@ -92,11 +95,11 @@ void WorkspaceGantt::refreshGantt()
     const auto scopes{workspaceState.runState.report.value("scopes").toObject()};
     const auto id{workspaceState.projectState.activeWorkspace["selection"].toString()};
     // Show the empty state until a run has produced step reports.
-    workspaceState.widgets.gantt->setVisible(!reports.isEmpty());
-    workspaceState.widgets.ganttPanel->findChild<QWidget*>("timelineTools")->setVisible(!reports.isEmpty());
-    workspaceState.widgets.ganttEmpty->setAlignment(Qt::AlignTop);
-    workspaceState.widgets.ganttEmpty->setVisible(reports.isEmpty());
-    workspaceState.widgets.gantt->clear();
+    workspaceUi.widgets.gantt->setVisible(!reports.isEmpty());
+    workspaceUi.widgets.ganttPanel->findChild<QWidget*>("timelineTools")->setVisible(!reports.isEmpty());
+    workspaceUi.widgets.ganttEmpty->setAlignment(Qt::AlignTop);
+    workspaceUi.widgets.ganttEmpty->setVisible(reports.isEmpty());
+    workspaceUi.widgets.gantt->clear();
     if (reports.isEmpty())
         return;
 
@@ -110,7 +113,7 @@ void WorkspaceGantt::refreshGantt()
     };
 
     QList<Row> rows;
-    for (auto nodeValue : workspaceState.ui->graph()["nodes"].toArray())
+    for (const QJsonValue& nodeValue : workspaceState.ui->graph()["nodes"].toArray())
     {
         const auto node{nodeValue.toObject()};
         auto name{node["id"].toString()};
@@ -123,7 +126,8 @@ void WorkspaceGantt::refreshGantt()
             rows << Row{name, name, name};
             continue;
         }
-        for (auto bodyNode : node["component"].toObject().value("graph").toObject().value("nodes").toArray())
+        for (const QJsonValue& bodyNode :
+             node["component"].toObject().value("graph").toObject().value("nodes").toArray())
         {
             auto local{bodyNode.toObject().value("id").toString()};
             if (inner.contains(local))
@@ -131,16 +135,15 @@ void WorkspaceGantt::refreshGantt()
         }
     }
     const int first{scopes.isEmpty() ? 100 : 160}; // room for "instance / step"
-    workspaceState.widgets.gantt->setColumnWidth(0, first);
-    workspaceState.widgets.gantt->setColumnWidth(1, 96);
-    workspaceState.widgets.gantt->setColumnWidth(
-        2, qMax(110, workspaceState.widgets.gantt->viewport()->width() - 266 - first) *
-               workspaceState.widgets.timelineZoom);
-    workspaceState.widgets.gantt->setColumnWidth(3, 78);
-    workspaceState.widgets.gantt->setColumnWidth(4, 82);
-    for (const auto& row : rows)
+    workspaceUi.widgets.gantt->setColumnWidth(0, first);
+    workspaceUi.widgets.gantt->setColumnWidth(1, 96);
+    workspaceUi.widgets.gantt->setColumnWidth(
+        2, qMax(110, workspaceUi.widgets.gantt->viewport()->width() - 266 - first) * timelineZoom);
+    workspaceUi.widgets.gantt->setColumnWidth(3, 78);
+    workspaceUi.widgets.gantt->setColumnWidth(4, 82);
+    for (const Row& row : rows)
     {
-        auto name{row.label};
+        QString name{row.label};
         auto report{reports[row.step].toObject()};
         auto elapsed{[&](QString end, QString begin)
                      {
@@ -153,12 +156,12 @@ void WorkspaceGantt::refreshGantt()
         if (state == "running" && fraction > 0)
             state += QString(" %1%").arg(qRound(fraction * 100));
         auto item{new QTreeWidgetItem(
-            workspaceState.widgets.gantt,
+            workspaceUi.widgets.gantt,
             {name, state, {}, elapsed("startedMs", "readyMs"), elapsed("finishedMs", "startedMs")})};
         // Why a step failed or was skipped: the last line of the reason. The inspector shows all of it.
-        auto lines{report.value("reason").toString().split('\n', Qt::SkipEmptyParts)};
+        QStringList lines{report.value("reason").toString().split('\n', Qt::SkipEmptyParts)};
         if (!lines.isEmpty())
-            for (int column{0}; column < workspaceState.widgets.gantt->columnCount(); ++column)
+            for (int column{0}; column < workspaceUi.widgets.gantt->columnCount(); ++column)
                 item->setToolTip(column, Qt::convertFromPlainText(lines.last().trimmed(), Qt::WhiteSpaceNormal));
         report["duration"] = qMax(.001, workspaceState.runState.report["elapsedMs"].toDouble());
         if (!report.contains("finishedMs") && report.contains("startedMs"))

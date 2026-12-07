@@ -6,11 +6,11 @@ This file is the source of truth for SmartFlow Sandbox C++ style. Add or refine 
 
 - Start C++ headers with `#pragma once`.
 - Put a module's class or function declarations in its matching source `.h` and their out-of-line definitions in the adjacent `.cpp`. Include the matching header first. The desktop and runner `main.cpp` entry points are exempt. Small header-only helpers can keep their definitions in the header.
-- Keep public SDK entry headers distinct from source headers. Workspace implementation files use [workspaceWidget.h](../src/workspace/ui/workspaceWidget.h), which declares `WorkspaceWidget`. Hosts use [workflowWorkspaceWidget.h](../include/smartflow/workflowWorkspaceWidget.h), which exposes `WorkflowWorkspaceWidget` using the declaration shipped with the SDK.
+- Every `.cpp` under `src/` has its declarations in the `.h` next to it, public or not. Public headers in `include/smartflow/` only forward: `include/smartflow/<module>.h` contains `#pragma once` and `#include <smartflow/detail/<module>.h>`, and CMake's `smartflow_public_header()` maps that detail header to the `src/` header and installs it. A public module has one name everywhere, named after what it declares, for example `src/flow/component.h` for `Component` and `src/workspace/ui/workflowWorkspaceWidget.h` for `WorkflowWorkspaceWidget`. `types.h` and `flow.h` are the only real headers in `include/smartflow/`. `tools/check_cpp_headers.py` checks this layout.
 
 ## Names and declarations
 
-- Use descriptive identifiers and explicit types for ordinary variable declarations. Named lambda variables can use `auto`.
+- Use descriptive identifiers. Use `auto` only when the initializer states the type, such as `toObject()`, `toArray()`, `toString()`, a cast, `std::make_unique`, `new`, a constructor call or an iterator, and for named lambdas. Write the type explicitly otherwise, for example for results of project functions, numeric values and references to shared state.
 - Declare one variable per statement. Use brace initialization when it preserves the intended type, overload and conversion. Keep loop-local scope and function parameter defaults intact.
 - Use lower camel case for production C++ filenames and the `Widget` suffix for dedicated widget modules and their main classes. Use short, descriptive names for shared helpers, such as [widgetHelpers.h](../src/workspace/ui/widgetHelpers.h) and its `widget_helpers` namespace.
 
@@ -21,7 +21,9 @@ This file is the source of truth for SmartFlow Sandbox C++ style. Add or refine 
 
 ## Workspace state
 
-- Keep project data and history in `ProjectState`, execution state in `RunState`, and widget references in `WorkspaceWidgets`. These groups are declared in [workspaceState.h](../src/workspace/workspaceState.h).
+- [workspaceState.h](../src/workspace/workspaceState.h) holds what does not depend on widgets: project data, history and the last refusal in `ProjectState`, the recovery file, its revision and the named workflow library in `FileState`, and execution state in `RunState`. Editing, execution, file and component commands live next to it and include no `ui/` header or Qt dialog.
+- Those commands reach the widgets only through the `WorkspaceView` interface in [workspaceView.h](../src/workspace/workspaceView.h): refreshes, the banner, scheduling controls, discarding drafts and detaching. Add a method there rather than including a widget. The UI chooses file paths and names and passes them to `WorkspaceFiles`.
+- `WorkspaceUi` in [workspaceUi.h](../src/workspace/ui/workspaceUi.h) implements `WorkspaceView`. It owns `WorkspaceWidgets`, which holds widget pointers only, and the UI collaborators. Each collaborator keeps what it last displayed, such as the inspector's graph or the panel arrangement, as its own private members.
 
 ## Renames
 

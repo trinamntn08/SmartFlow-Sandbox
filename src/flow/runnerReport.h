@@ -1,10 +1,9 @@
 #pragma once
 #include "stepRegistry.h"
+#include <QtCore/QStringList>
 
 namespace smartflow::detail
 {
-
-Object partialPorts(const Object& contract, const QJsonValue& value);
 
 struct ReportEntries
 {
@@ -17,7 +16,9 @@ class ComponentReports
 {
   public:
     ComponentReports(const Object& graph, const Object& steps, const Object& scopes, const Registry& registry);
-    ReportEntries snapshot(Object& reports, const Object& outputs, Object& values) const;
+    ReportEntries snapshot(const Object& reports, const Object& outputs, const Object& values) const;
+    // The flattened step of every exposed component output, in instance order.
+    QStringList exposedSteps() const;
 
   private:
     struct StepEntry

@@ -10,17 +10,18 @@ find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 include(CTest)
 include(CMakePackageConfigHelpers)
 
-# SDK entry headers share the source declaration during a build. The install is self-contained.
+# Each source file's declarations live in the header next to it in src/. A public header in include/smartflow
+# only includes <smartflow/detail/NAME.h>: in the build tree that forwards to the src/ header, and the install
+# copies the src/ header there, so the installed SDK is self-contained.
 set(smartflow_sdk_headers "${CMAKE_CURRENT_BINARY_DIR}/sdk-headers")
-function(smartflow_sdk_declaration source_header)
+function(smartflow_public_header source_header)
   get_filename_component(header_name "${source_header}" NAME)
   file(GENERATE OUTPUT "${smartflow_sdk_headers}/smartflow/detail/${header_name}"
     CONTENT "#pragma once\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/${source_header}\"\n")
   install(FILES "${source_header}" DESTINATION include/smartflow/detail)
 endfunction()
-
 foreach(flow_header IN ITEMS component graphData project pythonOperation runner stepRegistry validation workspaceData)
-  smartflow_sdk_declaration(src/flow/${flow_header}.h)
+  smartflow_public_header(src/flow/${flow_header}.h)
 endforeach()
 
 add_library(Flow STATIC
@@ -52,16 +53,18 @@ if(BUILD_TESTING)
   add_test(NAME core COMMAND core-test)
 endif()
 
-smartflow_sdk_declaration(src/workspace/ui/workspaceWidget.h)
+smartflow_public_header(src/workspace/ui/workflowWorkspaceWidget.h)
 add_library(WorkflowWorkspaceWidget STATIC
-  src/workspace/ui/workspaceWidget.h
-  src/workspace/ui/workspaceWidget.cpp
+  src/workspace/ui/workflowWorkspaceWidget.h
+  src/workspace/ui/workflowWorkspaceWidget.cpp
   src/workspace/workspaceState.cpp
   src/workspace/workspaceEditing.cpp
   src/workspace/workspaceComponentCommands.cpp
   src/workspace/workspaceFiles.cpp
   src/workspace/workspaceExecution.cpp
+  src/workspace/workspaceHelpers.cpp
   src/workspace/ui/workspaceLayout.cpp
+  src/workspace/ui/workspaceUi.cpp
   src/workspace/ui/workspaceComponents.cpp
   src/workspace/ui/workspaceUse.cpp
   src/workspace/ui/gantt.cpp
@@ -73,9 +76,12 @@ install(TARGETS WorkflowWorkspaceWidget EXPORT SmartFlowTargets ARCHIVE DESTINAT
 add_library(Demo STATIC src/app/demo/demo.cpp src/app/demo/imageDemo.cpp)
 target_include_directories(Demo PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/app/demo")
 target_link_libraries(Demo PUBLIC Flow PRIVATE Qt6::Gui)
-qt_add_executable(smartflow-sandbox src/app/desktop/main.cpp src/app/desktop/imageViewerWidget.cpp
+# The desktop app's widgets and options, shared by smartflow-sandbox and the workspace test.
+add_library(DesktopWidgets STATIC src/app/desktop/desktopOptions.cpp src/app/desktop/imageViewerWidget.cpp
   src/app/desktop/imagePreviewWidget.cpp)
-target_include_directories(smartflow-sandbox PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/workspace/ui")
+target_include_directories(DesktopWidgets PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/app/desktop")
+target_link_libraries(DesktopWidgets PUBLIC Demo WorkflowWorkspaceWidget PRIVATE Qt6::Concurrent)
+qt_add_executable(smartflow-sandbox src/app/desktop/main.cpp)
 set_target_properties(smartflow-sandbox PROPERTIES WIN32_EXECUTABLE TRUE)
 qt_add_resources(smartflow-sandbox app_icons
   PREFIX "/icons" BASE "resources/icons" FILES resources/icons/smartflow.png)
@@ -83,7 +89,7 @@ if(WIN32)
   target_sources(smartflow-sandbox PRIVATE resources/smartflow.rc)
   target_include_directories(smartflow-sandbox PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/resources")
 endif()
-target_link_libraries(smartflow-sandbox PRIVATE Demo WorkflowWorkspaceWidget Qt6::Concurrent)
+target_link_libraries(smartflow-sandbox PRIVATE DesktopWidgets)
 add_executable(smartflow-run src/app/runner/main.cpp)
 target_link_libraries(smartflow-run PRIVATE Demo)
 install(TARGETS smartflow-sandbox smartflow-run RUNTIME DESTINATION bin)
@@ -120,7 +126,7 @@ if(BUILD_TESTING)
   find_package(Qt6 REQUIRED COMPONENTS Test)
   add_executable(workspace-test tests/workspace.cpp)
   set_target_properties(workspace-test PROPERTIES AUTOMOC ON)
-  target_link_libraries(workspace-test PRIVATE WorkflowWorkspaceWidget Qt6::Test)
+  target_link_libraries(workspace-test PRIVATE DesktopWidgets Qt6::Test)
   target_compile_definitions(workspace-test PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures" PYTHON="${Python3_EXECUTABLE}")
   add_test(NAME workspace COMMAND workspace-test -platform offscreen -o -,txt)
   add_test(NAME python-host COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_python_host.py" "${CMAKE_CURRENT_BINARY_DIR}" --runner $<TARGET_FILE:smartflow-run>)

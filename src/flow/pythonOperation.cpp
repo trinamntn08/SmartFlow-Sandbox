@@ -25,8 +25,8 @@ Operation pythonOperation(QString interpreter, QString worker, QString moduleFil
                      {
                          while (child.canReadLine())
                          {
-                             auto line{child.readLine()};
-                             auto reply{QJsonDocument::fromJson(line).object()};
+                             QByteArray line{child.readLine()};
+                             Object reply{QJsonDocument::fromJson(line).object()};
                              if (reply.contains("preview"))
                                  call.publish(reply.value("preview"));
                              if (reply.contains("progress"))
