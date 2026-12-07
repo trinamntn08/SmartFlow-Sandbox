@@ -578,13 +578,16 @@ static void components()
     Object sum{ref("sum")};
     sum["parameters"] = Object{{"extra", Object{{"default", 0}, {"min", 0}, {"max", 50}}}};
     sum["execution"] = Object{{"reentrant", true}};
+    auto sumInputs{[](const Invocation& c) -> QJsonValue
+                   { return c.inputs["a"].toDouble() + c.inputs["b"].toDouble() + c.params["extra"].toDouble(); }};
     r.add({add,
            {{sum,
              [&](const Invocation& c) -> QJsonValue
              {
                  ++sums;
-                 return c.inputs["a"].toDouble() + c.inputs["b"].toDouble() + c.params["extra"].toDouble();
-             }}}});
+                 return sumInputs(c);
+             },
+             sumInputs}}});
     Object pair{ref("pair")};
     pair["inputs"] = Object{{"x", "number"}};
     pair["outputs"] = Object{{"double", "number"}, {"half", "number"}};
@@ -695,23 +698,30 @@ static void components()
                       [](const Object& s) {
                           return status(s, "tool")["preview"] == Object{{"double", 4}, {"half", 1}};
                       }));
-    // Exposed aliases, including a non-primary inner port, determine the preview interface.
+    // A non-primary inner port feeds both the component preview alias and its downstream preview.
     Object aliased{tool};
     aliased["outputs"] = Array{Object{{"id", "result"}, {"node", "p"}, {"port", "half"}}};
     Object previewGraph{packed};
-    previewGraph["nodes"] = Array{findNode(packed, "src"), instanceNode(aliased, "tool")};
-    previewGraph["edges"] = Array{wire("src", "n", "tool", "a")};
+    previewGraph["nodes"] = Array{findNode(packed, "src"), instanceNode(aliased, "tool"), findNode(packed, "sink")};
+    previewGraph["edges"] = Array{wire("src", "n", "tool", "a"), wire("tool", "result", "sink", "a")};
     for (auto mode : {ExecutionOptions::Sequential, ExecutionOptions::Parallel})
     {
         bool previewSeen{false};
         const Object previewRun{execute(previewGraph, r, {}, stop,
-                                        [&](const Object& s) {
-                                            previewSeen |= status(s, "tool")["preview"] == Object{{"result", 1}};
+                                        [&](const Object& s)
+                                        {
+                                            const auto stepValues{s["values"].toObject()};
+                                            previewSeen |= status(s, "tool")["preview"] == Object{{"result", 1}} &&
+                                                           status(s, "sink")["preview"] == 1 &&
+                                                           stepValues.value("tool.p").isNull() &&
+                                                           !stepValues.contains("sink");
                                         },
                                         nullptr, {mode, 4})};
-        check(previewSeen && previewRun["values"].toObject()["tool"] == Object{{"result", 2}} &&
-              !status(previewRun, "tool").contains("preview"));
+        check(previewSeen);
+        check(previewRun["values"].toObject()["tool"] == Object{{"result", 2}} && sink(previewRun) == 2 &&
+              !status(previewRun, "tool").contains("preview") && !status(previewRun, "sink").contains("preview"));
     }
+    check(!seen.isEmpty() && !seen.first().value("values").toObject().contains("tool.p"));
     check(std::any_of(seen.begin(), seen.end(),
                       [](const Object& s)
                       {
@@ -847,6 +857,7 @@ static void components()
               status(failed, "f")["reason"] == "x: boom" && status(failed, "after")["status"] == "skipped");
         check(failed["diagnostics"].toArray().contains("f / x: boom") && failed["outputs"].toObject()["side"] == 3 &&
               failed["values"].toObject()["f"] == Object{{"sum", 3}});
+        check(!failed["values"].toObject().contains("f.x"));
     }
     // A failed exposed producer never settles, so it stays null.
     const Object observedFailure{execute(broken, r, {}, stop, [](const Object&) {})};

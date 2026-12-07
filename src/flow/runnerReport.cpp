@@ -37,9 +37,10 @@ ComponentReports::ComponentReports(const Object& graph, const Object& steps, con
 }
 
 // Project each instance's inner reports onto its exposed outputs and its aggregate status.
-ReportEntries ComponentReports::snapshot(const Object& reports, const Object& outputs, const Object& values) const
+ReportEntries ComponentReports::snapshot(const Object& reports, const Object& outputs, const Object& settledValues,
+                                         bool includeUnsettled) const
 {
-    ReportEntries entries{reports, outputs, values};
+    ReportEntries entries{reports, outputs, settledValues};
     for (const auto& group : groups)
     {
         int settled{0};
@@ -101,7 +102,10 @@ ReportEntries ComponentReports::snapshot(const Object& reports, const Object& ou
         Object previews;
         for (const auto& out : group.outputs)
         {
-            const auto produced{values[out.step].toObject()};
+            const QJsonValue stepValue{settledValues.value(out.step)};
+            if (includeUnsettled && stepValue.isUndefined())
+                entries.values[out.step] = QJsonValue();
+            const auto produced{stepValue.toObject()};
             if (produced.contains(out.port))
                 ports[out.id] = produced[out.port];
             const auto inner{reports[out.step].toObject()};
@@ -127,15 +131,6 @@ ReportEntries ComponentReports::snapshot(const Object& reports, const Object& ou
         entries.nodes[group.id] = summary;
     }
     return entries;
-}
-
-QStringList ComponentReports::exposedSteps() const
-{
-    QStringList exposed;
-    for (const auto& group : groups)
-        for (const auto& out : group.outputs)
-            exposed << out.step;
-    return exposed;
 }
 
 } // namespace smartflow::detail

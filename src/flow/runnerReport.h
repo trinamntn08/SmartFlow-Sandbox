@@ -16,9 +16,8 @@ class ComponentReports
 {
   public:
     ComponentReports(const Object& graph, const Object& steps, const Object& scopes, const Registry& registry);
-    ReportEntries snapshot(const Object& reports, const Object& outputs, const Object& values) const;
-    // The flattened step of every exposed component output, in instance order.
-    QStringList exposedSteps() const;
+    ReportEntries snapshot(const Object& reports, const Object& outputs, const Object& settledValues,
+                           bool includeUnsettled) const;
 
   private:
     struct StepEntry

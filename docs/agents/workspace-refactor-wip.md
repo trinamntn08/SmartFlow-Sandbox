@@ -24,4 +24,4 @@ The walkthrough reached `smartflow::execute()` in [runner.cpp](../../src/flow/ru
 
 ## Component preview follow-up
 
-In an observed run, the runner inserts `null` placeholders for exposed steps with pending outputs. Downstream preview lookup checks that same values map first, so a placeholder can hide a provisional value from the step. Keep the existing observer report shape and move the placeholders out of the scheduler's values map in a separate change. Cover an observed component run whose downstream preview uses the exposed provisional port before it settles. [Issue #2](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/2)
+The runner now writes `null` placeholders for unsettled component outputs into the reports of observed runs after the first snapshot. Downstream previews can use a provisional value from an exposed component port before it settles. The core regression exercises an aliased output in sequential and parallel runs and checks the observer report and final result. [Issue #2](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/2)

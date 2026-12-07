@@ -107,7 +107,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
     QStringList issues{validate(graph, registry)};
     Object reports;
     Object outputs;
-    Object values;
+    Object settledValues;
     QString phase{issues.isEmpty() ? "running" : "failed"};
     auto runId{QUuid::createUuid().toString(QUuid::WithoutBraces)};
     // The run schedules the steps of every instance next to the graph's own.
@@ -122,14 +122,12 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                    const auto scope{scopes[step].toObject()};
                    return scope.isEmpty() ? step : scope["instance"].toString() + " / " + scope["node"].toString();
                }};
+    // Keep null entries for unsettled component producers in observed reports after the first snapshot.
+    bool hasPublishedSnapshot{false};
     auto snapshot{[&]
                   {
-                      const detail::ReportEntries entries{componentReports.snapshot(reports, outputs, values)};
-                      // From the next report on, values lists each exposed component output that has not
-                      // settled as null. Record it after taking this one so the reports stay unchanged.
-                      for (const QString& step : componentReports.exposedSteps())
-                          if (!values.contains(step))
-                              values[step] = QJsonValue();
+                      const detail::ReportEntries entries{
+                          componentReports.snapshot(reports, outputs, settledValues, hasPublishedSnapshot)};
                       return Object{{"id", runId},
                                     {"graph", graph},
                                     {"phase", phase},
@@ -145,7 +143,10 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
     auto publish{[&]
                  {
                      if (updates)
+                     {
                          updates(snapshot());
+                         hasPublishedSnapshot = true;
+                     }
                  }};
     if (!issues.isEmpty())
         return snapshot();
@@ -230,8 +231,8 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
     QHash<QString, Object> derived;     // previews of later steps
     auto available{[&](const QString& id)
                    {
-                       if (values.contains(id))
-                           return values.value(id).toObject();
+                       if (settledValues.contains(id))
+                           return settledValues.value(id).toObject();
                        return provisional.contains(id) ? provisional.value(id) : derived.value(id);
                    }};
     // Whether the policy lets this step's code run now, next to the steps already running.
@@ -348,7 +349,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                         slot.fraction = 1;
                         nodeReport["status"] = status;
                         nodeReport["fraction"] = 1;
-                        values[slot.id] = ports;
+                        settledValues[slot.id] = ports;
                         outputs[slot.id] = slot.primary.isEmpty() ? value : ports.value(slot.primary);
                         ++completed;
                         if (cache && status != "reused")
@@ -455,7 +456,8 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                 continue;
             slot.inputs = {};
             for (auto source{slot.sources.begin()}; source != slot.sources.end(); ++source)
-                slot.inputs[source.key()] = values.value(nodeId(source.value())).toObject().value(port(source.value()));
+                slot.inputs[source.key()] =
+                    settledValues.value(nodeId(source.value())).toObject().value(port(source.value()));
             slot.key = QCryptographicHash::hash(
                 QJsonDocument(Array{slot.node, slot.inputs, context}).toJson(QJsonDocument::Compact),
                 QCryptographicHash::Sha256);
