@@ -8,7 +8,7 @@ SmartFlow Sandbox is a native Qt application for editing and running directed wo
 
 There are three principal entry points:
 
-- **Standalone desktop:** [src/app/desktop/main.cpp](../src/app/desktop/main.cpp) creates the native `smartflow-sandbox` application with the demo registry and recovery in the local application data folder.
+- **Standalone desktop:** [main.cpp](../src/app/desktop/main.cpp) starts Qt, reads the command line and recovery settings through [desktopOptions.cpp](../src/app/desktop/desktopOptions.cpp), and launches the demo. [desktopApplication.cpp](../src/app/desktop/desktopApplication.cpp) configures the registry, presets, editor, and Viewer.
 - **Embedded C++:** a Qt application constructs `smartflow::WorkflowWorkspaceWidget` with a registry and options, or calls the headless Flow API. See [workflowWorkspaceWidget.h](../include/smartflow/workflowWorkspaceWidget.h) and [the external host example](../examples/qt-host/main.cpp).
 - **Python host:** [smartflow.Registry](../python/smartflow/__init__.py) registers Python functions and invokes the `smartflow-run` executable, which uses the C++ execution engine. See [the Python example](../examples/python_host.py) and [src/app/runner/main.cpp](../src/app/runner/main.cpp).
 

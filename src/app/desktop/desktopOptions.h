@@ -4,6 +4,7 @@
 
 QT_BEGIN_NAMESPACE
 class QCommandLineParser;
+class QCoreApplication;
 QT_END_NAMESPACE
 
 namespace demo
@@ -23,4 +24,5 @@ struct DesktopOptions
 void addDesktopOptions(QCommandLineParser& parser);
 // The options of a parsed command line. The data folder is read when this is called.
 DesktopOptions desktopOptions(const QCommandLineParser& parser);
+DesktopOptions parseDesktopOptions(const QCoreApplication& app);
 } // namespace demo

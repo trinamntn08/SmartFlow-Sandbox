@@ -24,4 +24,12 @@ DesktopOptions desktopOptions(const QCommandLineParser& parser)
     options.autosaveFile = dataDirectory + "/workspace.json";
     return options;
 }
+
+DesktopOptions parseDesktopOptions(const QCoreApplication& app)
+{
+    QCommandLineParser commandLine;
+    addDesktopOptions(commandLine);
+    commandLine.process(app);
+    return desktopOptions(commandLine);
+}
 } // namespace demo
