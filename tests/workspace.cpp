@@ -3344,10 +3344,10 @@ class WorkspaceTests : public QObject
                                                     qunsetenv("SMARTFLOW_TEST_DATA_DIR");
                                             }};
         QCommandLineParser parser;
-        demo::addDesktopOptions(parser);
+        desktop::addDesktopOptions(parser);
         QVERIFY(parser.parse({"smartflow-sandbox", "--use", "flow.project.json"}));
         qputenv("SMARTFLOW_TEST_DATA_DIR", tmp.path().toUtf8());
-        demo::DesktopOptions options{demo::desktopOptions(parser)};
+        desktop::DesktopOptions options{desktop::desktopOptions(parser)};
         QCOMPARE(options.file, "flow.project.json");
         QVERIFY(options.useMode);
         QCOMPARE(options.autosaveFile, tmp.path() + "/workspace.json");
@@ -3355,16 +3355,16 @@ class WorkspaceTests : public QObject
 
         qunsetenv("SMARTFLOW_TEST_DATA_DIR");
         QCommandLineParser plain;
-        demo::addDesktopOptions(plain);
+        desktop::addDesktopOptions(plain);
         QVERIFY(plain.parse({"smartflow-sandbox"}));
-        options = demo::desktopOptions(plain);
+        options = desktop::desktopOptions(plain);
         QVERIFY(options.file.isEmpty());
         QVERIFY(!options.useMode);
         QCOMPARE(options.autosaveFile,
                  QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/workspace.json");
 
         QCommandLineParser removed;
-        demo::addDesktopOptions(removed);
+        desktop::addDesktopOptions(removed);
         QVERIFY(!removed.parse({"smartflow-sandbox", "--profile", "elsewhere"}));
         QVERIFY(removed.errorText().contains("profile"));
     }

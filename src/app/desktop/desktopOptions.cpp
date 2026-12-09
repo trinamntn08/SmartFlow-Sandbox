@@ -2,7 +2,7 @@
 #include <QCommandLineParser>
 #include <QStandardPaths>
 
-namespace demo
+namespace smartflow::desktop
 {
 void addDesktopOptions(QCommandLineParser& parser)
 {
@@ -32,4 +32,4 @@ DesktopOptions parseDesktopOptions(const QCoreApplication& app)
     commandLine.process(app);
     return desktopOptions(commandLine);
 }
-} // namespace demo
+} // namespace smartflow::desktop

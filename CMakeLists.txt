@@ -81,7 +81,8 @@ add_library(DesktopWidgets STATIC src/app/desktop/desktopOptions.cpp src/app/des
   src/app/desktop/imagePreviewWidget.cpp)
 target_include_directories(DesktopWidgets PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/app/desktop")
 target_link_libraries(DesktopWidgets PUBLIC Demo WorkflowWorkspaceWidget PRIVATE Qt6::Concurrent)
-qt_add_executable(smartflow-sandbox src/app/desktop/main.cpp src/app/desktop/desktopApplication.cpp)
+qt_add_executable(smartflow-sandbox src/app/desktop/main.cpp src/app/desktop/desktopApplication.cpp
+  src/app/demo/desktopDemo.cpp)
 set_target_properties(smartflow-sandbox PROPERTIES WIN32_EXECUTABLE TRUE)
 qt_add_resources(smartflow-sandbox app_icons
   PREFIX "/icons" BASE "resources/icons" FILES resources/icons/smartflow.png)

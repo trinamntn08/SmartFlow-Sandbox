@@ -1,36 +1,14 @@
 #include "desktopApplication.h"
-#include "demo.h"
 #include "desktopOptions.h"
-#include "imageViewerWidget.h"
 #include <smartflow/workflowWorkspaceWidget.h>
 #include <smartflow/workspaceData.h>
 #include <QApplication>
 #include <QIcon>
 #include <QMessageBox>
 #include <exception>
-#include <utility>
 
-using namespace smartflow;
-
-namespace demo
+namespace smartflow::desktop
 {
-namespace
-{
-WorkflowWorkspaceWidgetOptions configureDemo()
-{
-    WorkflowWorkspaceWidgetOptions editorOptions;
-    editorOptions.registry = registry();
-    addImageSteps(editorOptions.registry);
-
-    const QString examples{prefix() + "/examples/"};
-    const Object numberGraph{readFile(examples + "number.graph.json")};
-    editorOptions.initialWorkflowData = readFile(examples + "number.workspace.json");
-    editorOptions.presets.insert("Number scale", numberGraph);
-    editorOptions.presets.insert("Image contours", readFile(examples + "image-contours.graph.json"));
-    return editorOptions;
-}
-} // namespace
-
 void initializeDesktop()
 {
     QApplication::setApplicationName("SmartFlow Sandbox");
@@ -38,21 +16,18 @@ void initializeDesktop()
     QApplication::setWindowIcon(QIcon(":/icons/smartflow.png"));
 }
 
-int launchDemo(const DesktopOptions& startup)
+int launchDesktop(const DesktopOptions& startup, DesktopWorkspace (*createWorkspace)(const QString& autosaveFile))
 {
     try
     {
-        WorkflowWorkspaceWidgetOptions editorOptions{configureDemo()};
-        editorOptions.autosaveFile = startup.autosaveFile;
-        ImageViewerWidget* viewer{new ImageViewerWidget(editorOptions.registry)};
-        editorOptions.viewer = viewer;
-
-        WorkflowWorkspaceWidget editor{std::move(editorOptions)};
+        DesktopWorkspace workspace{createWorkspace(startup.autosaveFile)};
+        WorkflowWorkspaceWidget& editor{*workspace.editor};
         if (!startup.file.isEmpty())
             editor.loadDocument(readFile(startup.file));
         if (startup.useMode)
             editor.setUseMode(true);
-        viewer->attach(editor);
+        if (workspace.attachViewer)
+            workspace.attachViewer(editor);
         editor.setWindowTitle(QApplication::applicationName());
         editor.resize(startup.windowSize);
         editor.show();
@@ -64,4 +39,4 @@ int launchDemo(const DesktopOptions& startup)
         return 1;
     }
 }
-} // namespace demo
+} // namespace smartflow::desktop

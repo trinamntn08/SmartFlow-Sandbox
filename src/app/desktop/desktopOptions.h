@@ -7,7 +7,7 @@ class QCommandLineParser;
 class QCoreApplication;
 QT_END_NAMESPACE
 
-namespace demo
+namespace smartflow::desktop
 {
 /// @brief Holds what the standalone app opens at startup and where it keeps its recovery data.
 struct DesktopOptions
@@ -25,4 +25,4 @@ void addDesktopOptions(QCommandLineParser& parser);
 // The options of a parsed command line. The data folder is read when this is called.
 DesktopOptions desktopOptions(const QCommandLineParser& parser);
 DesktopOptions parseDesktopOptions(const QCoreApplication& app);
-} // namespace demo
+} // namespace smartflow::desktop
