@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SmartFlow Sandbox architecture</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;family=Instrument+Serif&amp;display=swap">
+  <style>
+    :root {
+      --paper: #f5f5f5;
+      --paper-2: #ececec;
+      --ink: #2d3142;
+      --muted: #4f5d75;
+      --soft: #5a6580;
+      --rule: #bfc0c0;
+      --accent: #bf4520;
+      --accent-tint: #f1e7e4;
+      --link: #2e5aa8;
+      --sans: Geist, system-ui, sans-serif;
+      --mono: "Geist Mono", ui-monospace, Consolas, monospace;
+      --serif: "Instrument Serif", Georgia, serif;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.5 var(--sans); }
+    main { max-width: 84rem; margin-inline: auto; padding: 2rem clamp(1rem, 3vw, 2rem); }
+    h1 { margin: 0 0 .25rem; font: 400 clamp(2rem, 4vw, 2.5rem)/1.15 var(--serif); }
+    header p { max-width: 65ch; margin: 0; color: var(--muted); }
+    figure { margin: 1.5rem 0 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+    svg { display: block; width: 100%; min-width: 1280px; }
+    svg text { fill: var(--ink); }
+    .node-box { fill: var(--paper); stroke: var(--muted); }
+    .storage { fill: var(--paper-2); }
+    .core { fill: var(--accent-tint); stroke: var(--accent); stroke-width: 1.5; }
+    .node-name { font: 600 16px var(--sans); }
+    .detail { fill: var(--muted); font: 11px var(--sans); }
+    .code { fill: var(--muted); font: 12px var(--mono); }
+    .type-tag { fill: var(--soft); font: 500 8px var(--mono); letter-spacing: .12em; }
+    .core-tag { fill: var(--accent); }
+    .connector { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+    .json { stroke: var(--link); }
+    .rule { stroke: var(--rule); }
+    .label-mask { fill: var(--paper); }
+    .arrow-label { fill: var(--soft); font: 12px var(--mono); letter-spacing: .04em; }
+    .legend-label { fill: var(--muted); font: 11px var(--sans); }
+    figcaption { margin-top: 1rem; color: var(--muted); font-size: .9rem; }
+    figcaption p { max-width: 78ch; margin: 0 0 .5rem; }
+    a { color: var(--link); text-underline-offset: .15em; }
+
+    @media print {
+      main { padding: 0; }
+      figure { break-inside: avoid; }
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>SmartFlow Sandbox architecture</h1>
+      <p>The standalone Qt app, embedded C++ hosts and Python hosts all use the same local workflow engine.</p>
+    </header>
+    <figure>
+      <div class="diagram-container" tabindex="0" role="region" aria-label="Architecture diagram, scroll horizontally when needed">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" role="img"
+             aria-labelledby="architecture-diagram-title architecture-diagram-desc">
+          <title id="architecture-diagram-title">SmartFlow Sandbox architecture</title>
+          <desc id="architecture-diagram-desc">The desktop app and C++ hosts can embed the Qt workspace that saves project and recovery files, C++ hosts can call Flow directly, and Python hosts reach Flow through the JSON runner, while Flow runs C++ operations in process and delegates registered Python operations to child processes.</desc>
+          <defs>
+            <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto-start-reverse">
+              <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+            </marker>
+            <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+              <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+            </marker>
+            <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+              <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+            </marker>
+          </defs>
+          <rect width="1280" height="720" fill="#f5f5f5"/>
+
+          <!-- Calls, process boundaries, and workspace file I/O. -->
+          <line class="connector" x1="260" y1="220" x2="372" y2="220" marker-end="url(#arrow)"/>
+          <path class="connector" d="M260 324 H304 Q312 324 312 316 V264 Q312 256 320 256 H372" marker-end="url(#arrow)"/>
+          <line class="connector" x1="260" y1="364" x2="712" y2="364" marker-end="url(#arrow)"/>
+          <line class="connector" x1="488" y1="184" x2="488" y2="132" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+          <path class="connector" d="M604 238 H652 Q660 238 660 246 V284 Q660 292 668 292 H712" marker-end="url(#arrow)"/>
+          <line class="connector json" x1="260" y1="550" x2="372" y2="550" marker-end="url(#arrow-link)"/>
+          <path class="connector" d="M604 550 H640 Q648 550 648 542 V444 Q648 436 656 436 H712" marker-end="url(#arrow)"/>
+          <line class="connector" x1="960" y1="316" x2="1080" y2="316" marker-end="url(#arrow)"/>
+          <line class="connector json" x1="960" y1="412" x2="1080" y2="412" marker-end="url(#arrow-link)"/>
+
+          <rect class="label-mask" x="416" y="338" width="140" height="18" rx="2"/>
+          <text class="arrow-label" x="486" y="351" text-anchor="middle">HEADLESS API</text>
+          <rect class="label-mask" x="496" y="148" width="100" height="20" rx="2"/>
+          <text class="arrow-label" x="546" y="162" text-anchor="middle">LOAD / SAVE</text>
+          <rect class="label-mask" x="268" y="524" width="96" height="18" rx="2"/>
+          <text class="arrow-label" x="316" y="537" text-anchor="middle">STDIO JSON</text>
+          <rect class="label-mask" x="972" y="386" width="96" height="18" rx="2"/>
+          <text class="arrow-label" x="1020" y="399" text-anchor="middle">STDIO JSON</text>
+
+          <g>
+            <rect class="node-box" x="40" y="148" width="220" height="96" rx="6"/>
+            <text class="node-name" x="60" y="183">Standalone Qt app</text>
+            <text class="code" x="60" y="203">smartflow-sandbox</text>
+            <text class="detail" x="60" y="223">Demo workflows and Viewer</text>
+          </g>
+          <g>
+            <rect class="node-box" x="40" y="284" width="220" height="120" rx="6"/>
+            <text class="node-name" x="60" y="324">C++ host</text>
+            <text class="detail" x="60" y="346">Embeds the widget or calls Flow</text>
+            <text class="detail" x="60" y="366">Supplies operations and context</text>
+          </g>
+          <g>
+            <rect class="node-box" x="40" y="500" width="220" height="100" rx="6"/>
+            <text class="node-name" x="60" y="536">Python host</text>
+            <text class="code" x="60" y="557">smartflow.Registry</text>
+            <text class="detail" x="60" y="578">Registers functions and starts runs</text>
+          </g>
+          <g>
+            <rect class="node-box storage" x="372" y="40" width="232" height="92" rx="6"/>
+            <text class="type-tag" x="392" y="61">LOCAL JSON FILES</text>
+            <text class="node-name" x="392" y="86">Project and recovery</text>
+            <text class="detail" x="392" y="107">Graphs, component library and views</text>
+          </g>
+          <g>
+            <rect class="node-box" x="372" y="184" width="232" height="108" rx="6"/>
+            <text class="node-name" x="392" y="220">Qt workspace widget</text>
+            <text class="code" x="392" y="241">WorkflowWorkspaceWidget</text>
+            <text class="detail" x="392" y="263">Edits graphs and coordinates runs</text>
+          </g>
+          <g>
+            <rect class="node-box" x="372" y="496" width="232" height="108" rx="6"/>
+            <text class="type-tag" x="392" y="520">CHILD PROCESS</text>
+            <text class="node-name" x="392" y="545">Headless runner</text>
+            <text class="code" x="392" y="567">smartflow-run</text>
+            <text class="detail" x="392" y="586">Converts requests into Flow calls</text>
+          </g>
+          <g>
+            <rect class="node-box core" x="712" y="220" width="248" height="288" rx="6"/>
+            <text class="type-tag core-tag" x="736" y="250">SHARED C++ LIBRARY</text>
+            <text class="node-name" x="736" y="280">Flow engine</text>
+            <text class="code" x="736" y="303">SmartFlow::Flow</text>
+            <line class="rule" x1="736" y1="327" x2="936" y2="327"/>
+            <text class="detail" x="736" y="353">Version-1 graphs and components</text>
+            <text class="detail" x="736" y="380">Typed ports and registry validation</text>
+            <text class="detail" x="736" y="407">Sequential or parallel execution</text>
+            <text class="detail" x="736" y="434">Caching, progress and run reports</text>
+          </g>
+          <g>
+            <rect class="node-box" x="1080" y="268" width="160" height="64" rx="6"/>
+            <text class="node-name" x="1096" y="295">Native operation</text>
+            <text class="detail" x="1096" y="315">C++ callable in process</text>
+          </g>
+          <g>
+            <rect class="node-box" x="1080" y="372" width="160" height="80" rx="6"/>
+            <text class="type-tag" x="1096" y="392">CHILD PROCESS</text>
+            <text class="node-name" x="1096" y="415">Python worker</text>
+            <text class="detail" x="1096" y="435">Host-registered function</text>
+          </g>
+
+          <!-- The arrows show the direction in which a call starts. -->
+          <line class="rule" x1="40" y1="648" x2="1240" y2="648"/>
+          <line class="connector" x1="40" y1="680" x2="76" y2="680" marker-end="url(#arrow)"/>
+          <text class="legend-label" x="88" y="684">Embeds or calls</text>
+          <line class="connector json" x1="240" y1="680" x2="276" y2="680" marker-end="url(#arrow-link)"/>
+          <text class="legend-label" x="288" y="684">Starts a process and exchanges JSON</text>
+          <line class="connector" x1="544" y1="680" x2="580" y2="680" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+          <text class="legend-label" x="592" y="684">Reads and writes files</text>
+        </svg>
+      </div>
+      <figcaption>
+        <p>The workspace runs Flow off the UI thread and delivers progress and results back to Qt. When Flow invokes a Python step, it starts a worker that loads the module and function supplied by the host registry.</p>
+        <p><a href="architecture.md">Architecture and code map</a> · <a href="integration.md">Host integration guide</a></p>
+      </figcaption>
+    </figure>
+  </main>
+</body>
+</html>

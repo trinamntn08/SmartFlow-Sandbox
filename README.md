@@ -75,7 +75,7 @@ Choose **Use** in the Build/Use selector to work with a component's exposed cont
 
 C++ hosts use the installed CMake package and a `smartflow::WorkflowWorkspaceWidget` widget. Python hosts register module-level functions and execute version-1 graphs through the same C++ runner. The [integration guide](docs/integration.md) documents the public API, widget ownership, callback contracts, interpreter behavior and both working examples.
 
-See the [system architecture](docs/architecture.md) for the application design and implementation flows, and [reference comparison and verification](docs/verification.md) for paired screenshots, compatibility coverage, exact test commands, and differences. [Source provenance](docs/provenance.md) records both reference revisions.
+See the [architecture diagram](docs/architecture-diagram.html) for a high-level view of the app, shared engine and host integrations. The [system architecture](docs/architecture.md) covers the design and implementation flows. [Reference comparison and verification](docs/verification.md) records screenshots, compatibility, test commands and differences. [Source provenance](docs/provenance.md) records both reference revisions.
 
 For source navigation, start with `src/flow/` for the workflow engine, `src/workspace/` for workspace state and coordination, `src/workspace/ui/` for the main workspace widget, canvas and panels, and `src/app/` for the desktop and command-line programs. Public headers for embedding are in `include/smartflow/`.
 
