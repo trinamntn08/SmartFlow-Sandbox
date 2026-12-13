@@ -147,6 +147,9 @@ static void statefulModels()
     check(!savedWorkspace.issues(Registry{}).isEmpty()); // unavailable registrations remain loadable
     Object beforeWorkspace{savedWorkspace.workspace()};
     check(throws([&] { savedWorkspace.replace(Object{{"schemaVersion", 2}}); }));
+    Object brokenGraph{graph};
+    brokenGraph["edges"] = Array{Object{{"from", endpoint("source", "number")}, {"to", 1}}};
+    check(throws([&] { savedWorkspace.replace(brokenGraph); }));
     check(savedWorkspace.workspace() == beforeWorkspace);
 
     Object definition{readFile(QString(FIXTURES) + "/../../examples/scale-twice.component.json")};
@@ -174,6 +177,7 @@ static void statefulModels()
     check(throws([&] { project.setActiveGraph("missing"); }));
     check(throws([&] { project.addComponent(unavailable); }));
     check(throws([&] { project.replace(Object{{"projectVersion", 2}}); }));
+    check(throws([&] { project.replace(brokenGraph); }));
     check(project.data() == beforeProject);
     project.addComponent(component);
     check(project.data()["components"].toArray().contains(definition));
@@ -1326,6 +1330,34 @@ static void components()
     check(larger["components"].toArray().size() == 2 &&
           withoutComponent(larger, "scale-pair", 1)["components"].toArray() == Array{other} &&
           withoutComponent(larger, "missing", 1) == larger);
+
+    constexpr qint64 wideVersion{9'007'199'254'740'993};
+    Object wideDefinition{tool};
+    wideDefinition["version"] = wideVersion;
+    const Component wide{wideDefinition};
+    const Object wideGraph{wide.collapse(graph, {"a1", "p"}, "tool")};
+    const Object wideNode{findNode(wideGraph, "tool")};
+    check(wideNode["algorithm"].toObject()["version"].toInteger() == wideVersion);
+    check(algorithmOf(r, wideNode)["version"].toInteger() == wideVersion);
+    check(validate(wideGraph, r).isEmpty() && sink(execute(wideGraph, r, {}, stop)) == 10);
+    Project library{wideGraph};
+    library.addComponent(wide);
+    Object nextVersion{wideDefinition};
+    nextVersion["version"] = wideVersion + 1;
+    library.addComponent(Component{nextVersion});
+    const Object beforeRefusal{library.data()};
+    wideDefinition["title"] = "Conflict";
+    QString refusal;
+    try
+    {
+        library.addComponent(Component{wideDefinition});
+    }
+    catch (const std::exception& error)
+    {
+        refusal = QString::fromUtf8(error.what());
+    }
+    check(refusal.contains(QString::number(wideVersion)) && library.data() == beforeRefusal);
+
     Object second{graph};
     second["id"] = "second";
     const Object two{withGraph(stocked, second)};

@@ -196,7 +196,7 @@ Assign this phase to `domain-builder`. Start in [graphData](../src/flow/graphDat
 - [x] **2.1** Introduce private representations for node IDs, port endpoints, edges and versioned contract and algorithm references. Migrate one lookup or traversal and compare results with the existing helpers.
 - [x] **2.2** Build typed node and graph views. Keep the original JSON available for lossless serialization. Round-trip both fixtures, unavailable steps, embedded definitions and unknown keys in a multi-graph project.
 - [x] **2.3** Resolve port declarations, parameter defaults and bounds, algorithm descriptors and execution policies centrally. Exercise single and multiple outputs and optional inputs.
-- [ ] **2.4** Migrate remaining graph consumers one at a time through adapters. Retain the existing `Project`, `WorkspaceData` and `Component` entry points. Confirm rejected replacements preserve the previous model.
+- [x] **2.4** Migrate remaining graph consumers one at a time through adapters. Retain the existing `Project`, `WorkspaceData` and `Component` entry points. Confirm rejected replacements preserve the previous model.
 
 ### Phase 3 — Index validation and avoid repeated work
 
@@ -320,8 +320,9 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 0.3, 1.2b | `be3cd64` | Baseline probes above. Registered validators and oversized recovery retry passed all four suites in 29.67 s. Fixed warning loss on Open and Import after review. Fresh install passed 11 tests on each Python, example 7/12 and Qt host. Native warning, unchanged bytes, retry and reopen to 35. |
 | 1.3a, 1.3b, 1.3c | `91ceae2` | Shared cache reproduced stale 7 instead of 9. Both targeted core checks passed. Review caught a 64-bit version alias, fixed and retested. Full CTest 4/4 in 32.41 s. Native desktop passed 21, 53%, dividers, panel swap and reopen on retry after a panel selection timeout. |
 | 2.1 | `dac75ad` | Typed references, edge parsing and first-match lookup passed core and all four CTest suites in 30.18 s. Rebuilt and ran the state-checked native measurement host against the original install. |
-| 2.2, 2.3 | **current** | Ordered graph views, raw JSON round trips and typed descriptors passed all four suites in 33.52 s after separating saved JSON from default view initialization. Python checks cover optional ports, versioned parameter bounds and scheduling policies. |
+| 2.2, 2.3 | `ed9b32a` | Ordered graph views, raw JSON round trips and typed descriptors passed all four suites in 33.52 s after separating saved JSON from default view initialization. Python checks cover optional ports, versioned parameter bounds and scheduling policies. |
+| 2.4 | **current** | Migrated graph consumers, preserved failed replacement and full component versions in Flow. All four suites passed in 35.69 s. A fresh install matched baseline reports for 79 CLI cases including cyclic and malformed graphs. |
 
 ## Resume
 
-Next migrate consumers in 2.4. Use graphView.h and stepDescriptors.h in component handling, validation and execution. Check rejected replacements, version preservation, scheduling and diagnostics before 3.1.
+Next implement 3.1 then 3.2 and 3.3. Review also identified a pre-existing int conversion in component menus and newest-version selection. Correct it on the editor track while retaining public int signatures.

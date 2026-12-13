@@ -1,5 +1,6 @@
 #include "project.h"
 #include "graphData.h"
+#include "graphTypes.h"
 #include "internal.h"
 #include <QSet>
 #include <utility>
@@ -8,6 +9,7 @@ namespace smartflow
 {
 using detail::fail;
 using detail::identifier;
+using detail::VersionedReference;
 
 QStringList graphIds(const Object& project)
 {
@@ -173,17 +175,19 @@ Object withComponent(Object project, const Object& component)
     QString issue{componentIssue(component)};
     if (!issue.isEmpty())
         fail(issue);
+    const VersionedReference wanted{VersionedReference::fromJson(component)};
     auto list{project["components"].toArray()};
     for (auto componentValue : list)
     {
-        auto existing{componentValue.toObject()};
-        if (existing["id"] != component["id"] || existing["version"] != component["version"])
+        const auto existing{componentValue.toObject()};
+        const VersionedReference reference{VersionedReference::fromJson(existing)};
+        if (reference.id != wanted.id || reference.version != wanted.version)
             continue;
         if (existing == component)
             return project;
         fail(QString("The project already has a different component %1 version %2.")
-                 .arg(existing["id"].toString())
-                 .arg(existing["version"].toInt()));
+                 .arg(reference.id)
+                 .arg(reference.version));
     }
     list.append(component);
     project["components"] = list;

@@ -1,8 +1,10 @@
 #include "runner.h"
+#include "graphView.h"
 #include "resultCache.h"
 #include "internal.h"
 #include "runnerReport.h"
 #include "component.h"
+#include "stepDescriptors.h"
 #include "stepRegistry.h"
 #include "validation.h"
 #include <QCryptographicHash>
@@ -24,17 +26,8 @@
 
 namespace smartflow
 {
-using detail::nodeId;
 using detail::outputPorts;
-using detail::port;
 using detail::settledOutputPorts;
-
-// The port whose value a run lists under outputs: the single declaration, or the first port by name.
-static QString primaryOutput(const Object& contract)
-{
-    QJsonValue single{contract.value("output").toObject().value("port")};
-    return single.isString() ? single.toString() : outputsOf(contract).keys().value(0);
-}
 
 namespace
 {
@@ -51,19 +44,18 @@ struct Slot
         Cancelled
     };
 
-    Object node;
+    Object params;
     Object inputs;
     QString id;
-    QString primary;
+    detail::ContractPorts ports;
+    detail::ExecutionPolicy policy;
     const Step* step{nullptr};
     const Implementation* impl{nullptr};
-    QMap<QString, Object> sources; // input port -> producing endpoint
+    QMap<QString, detail::PortEndpoint> sources; // input port -> producing endpoint
     QStringList producers;
     std::vector<int> consumers;
     int pending{0};
     int demand{1};
-    bool reentrant{false};
-    QStringList exclusive;
     State state{Waiting};
     double fraction{0};
     QByteArray key;
@@ -88,17 +80,9 @@ struct Event
 };
 } // namespace
 
-static Object effectiveParams(const Object& algorithm, const Object& node)
+static QByteArray cacheKey(const Slot& slot, const Object& context)
 {
-    Object params{defaults(algorithm)};
-    const auto saved{node["params"].toObject()};
-    for (auto key : saved.keys())
-        params[key] = saved.value(key);
-    return params;
-}
-
-static QByteArray cacheKey(const Slot& slot, const Object& params, const Object& context)
-{
+    // Keep the registered JSON declarations in the cache identity.
     const Object& contract{slot.step->descriptor};
     const Object& algorithm{slot.impl->descriptor};
     const Array identity{slot.id,
@@ -106,7 +90,7 @@ static QByteArray cacheKey(const Slot& slot, const Object& params, const Object&
                          contract.value("version"),
                          algorithm.value("id"),
                          algorithm.value("version"),
-                         params,
+                         slot.params,
                          slot.inputs,
                          context,
                          contract.value("output"),
@@ -130,12 +114,14 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
     QString phase{issues.isEmpty() ? "running" : "failed"};
     auto runId{QUuid::createUuid().toString(QUuid::WithoutBraces)};
     // The run schedules the steps of every instance next to the graph's own.
-    const Object flat{issues.isEmpty() ? flattened(graph) : Object{{"graph", graph}}};
-    const auto steps{flat["graph"].toObject()};
+    const Object flat{issues.isEmpty() ? flattened(graph) : Object{}};
+    const detail::GraphView steps{flat["graph"].toObject()};
     const auto scopes{flat["scopes"].toObject()};
-    auto nodes{steps["nodes"].toArray()};
+    const QList<detail::NodeView>& nodes{steps.nodes()};
+    const qsizetype total{issues.isEmpty() ? nodes.size() : graph["nodes"].toArray().size()};
     int completed{0};
-    const detail::ComponentReports componentReports(graph, steps, scopes, registry);
+    const detail::ComponentReports componentReports(graph, scopes);
+    QHash<detail::NodeId, detail::ContractPorts> componentProducerPorts;
     auto named{[&](const QString& step)
                {
                    const auto scope{scopes[step].toObject()};
@@ -145,8 +131,8 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
     bool hasPublishedSnapshot{false};
     auto snapshot{[&]
                   {
-                      const detail::ReportEntries entries{
-                          componentReports.snapshot(reports, outputs, settledValues, hasPublishedSnapshot)};
+                      const detail::ReportEntries entries{componentReports.snapshot(
+                          reports, outputs, settledValues, componentProducerPorts, hasPublishedSnapshot)};
                       return Object{{"id", runId},
                                     {"graph", graph},
                                     {"phase", phase},
@@ -154,7 +140,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                                     {"outputs", entries.outputs},
                                     {"values", entries.values},
                                     {"completed", completed},
-                                    {"total", nodes.size()},
+                                    {"total", total},
                                     {"elapsedMs", now()},
                                     {"scopes", scopes},
                                     {"diagnostics", Array::fromStringList(issues)}};
@@ -197,33 +183,34 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
     } join{plan, abandoned};
 
     // Build the scheduling plan and connect each consumer to its upstream producers.
-    QHash<QString, int> index;
+    QHash<detail::NodeId, int> index;
     for (int i{0}; i < nodes.size(); ++i)
     {
         Slot& slot{plan[i]};
-        slot.node = nodes[i].toObject();
-        slot.id = slot.node["id"].toString();
-        slot.step = registry.step(slot.node["contract"].toObject());
-        slot.impl = registry.algorithm(slot.step, slot.node["algorithm"].toObject());
-        slot.primary = primaryOutput(slot.step->descriptor);
-        auto policy{slot.impl->descriptor["execution"].toObject()};
-        slot.reentrant = policy["reentrant"].toBool();
-        slot.demand = qBound(1, policy["threadLimit"].toInt(1), budget);
-        for (auto name : policy["exclusive"].toArray())
-            slot.exclusive << name.toString();
-        index[slot.id] = i;
+        const detail::NodeView& node{nodes.at(i)};
+        const detail::StepRegistration registration{
+            detail::resolveRegistration(registry, node.contract(), node.algorithm())};
+        slot.id = node.id().value;
+        slot.step = registration.step;
+        slot.impl = registration.implementation;
+        slot.ports = detail::contractPorts(slot.step->descriptor);
+        const detail::AlgorithmDescriptor algorithm{detail::algorithmDescriptor(slot.impl->descriptor)};
+        slot.params = algorithm.effectiveParameters(node.params());
+        slot.policy = algorithm.execution;
+        slot.demand = slot.policy.threads(budget);
+        index.insert(node.id(), i);
+        if (scopes.contains(slot.id))
+            componentProducerPorts.insert(node.id(), slot.ports);
     }
-    for (auto edgeValue : steps["edges"].toArray())
+    for (const detail::GraphEdge& edge : steps.edges())
     {
-        auto edge{edgeValue.toObject()};
-        auto from{edge["from"].toObject()};
-        auto to{edge["to"].toObject()};
-        Slot& slot{plan[index[nodeId(to)]]};
-        slot.sources[port(to)] = from;
-        if (!slot.producers.contains(nodeId(from)))
+        const int consumer{index.value(edge.to.node)};
+        Slot& slot{plan[consumer]};
+        slot.sources[edge.to.port] = edge.from;
+        if (!slot.producers.contains(edge.from.node.value))
         {
-            slot.producers << nodeId(from);
-            plan[index[nodeId(from)]].consumers.push_back(index[slot.id]);
+            slot.producers << edge.from.node.value;
+            plan[index.value(edge.from.node)].consumers.push_back(consumer);
         }
     }
     auto report{[&](const Slot& slot) { return reports.value(slot.id).toObject(); }};
@@ -259,9 +246,9 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
     // Whether the policy lets this step's code run now, next to the steps already running.
     auto allowed{[&](const Slot& slot)
                  {
-                     if (!slot.reentrant && guarded)
+                     if (!slot.policy.reentrant && guarded)
                          return false;
-                     for (auto name : slot.exclusive)
+                     for (const QString& name : slot.policy.exclusive)
                          if (held.contains(name))
                              return false;
                      return true;
@@ -281,26 +268,25 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                         !slot.producers.contains(changed) || !slot.impl->preview || (parallel && !allowed(slot)))
                         continue;
                     Object inputs;
-                    for (auto i{slot.sources.begin()}; i != slot.sources.end(); ++i)
+                    for (auto i{slot.sources.constBegin()}; i != slot.sources.constEnd(); ++i)
                     {
-                        Object source{available(nodeId(i.value()))};
-                        if (source.contains(port(i.value())))
-                            inputs[i.key()] = source.value(port(i.value()));
+                        const detail::PortEndpoint& endpoint{i.value()};
+                        const Object source{available(endpoint.node.value)};
+                        if (source.contains(endpoint.port))
+                            inputs[i.key()] = source.value(endpoint.port);
                     }
                     bool ready{true};
-                    for (auto inputName : slot.step->descriptor.value("inputs").toObject().keys())
-                        if (!slot.step->descriptor.value("optional").toArray().contains(inputName) &&
-                            !inputs.contains(inputName))
+                    for (auto input{slot.ports.inputs.constBegin()}; input != slot.ports.inputs.constEnd(); ++input)
+                        if (!input.value().optional && !inputs.contains(input.key()))
                             ready = false;
                     Object nodeReport{report(slot)};
                     QJsonValue view{QJsonValue::Undefined};
                     if (ready)
                     {
-                        Object params{effectiveParams(slot.impl->descriptor, slot.node)};
                         try
                         {
                             view = slot.impl->preview(
-                                {inputs, params, context, [&] { return stop.load(); }, [](QJsonValue) {}});
+                                {inputs, slot.params, context, [&] { return stop.load(); }, [](QJsonValue) {}});
                         }
                         catch (...)
                         {
@@ -318,7 +304,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                         if (nodeReport.value("preview") == view && derived.contains(slot.id))
                             continue;
                         nodeReport["preview"] = view;
-                        derived[slot.id] = outputPorts(slot.step->descriptor, view);
+                        derived[slot.id] = outputPorts(slot.ports, view);
                     }
                     reports[slot.id] = nodeReport;
                     if (!pending.contains(slot.id))
@@ -332,8 +318,8 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                          return;
                      --running;
                      reserved -= slot.demand;
-                     guarded -= !slot.reentrant;
-                     for (auto name : slot.exclusive)
+                     guarded -= !slot.policy.reentrant;
+                     for (const QString& name : slot.policy.exclusive)
                          held.remove(name);
                  }};
     // Checks a step's settled outputs before reporting or caching them, then readies or skips its consumers.
@@ -353,7 +339,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                     if (ok && !reused && !stop)
                         try
                         {
-                            ports = settledOutputPorts(registry, slot.step->descriptor, value);
+                            ports = settledOutputPorts(registry, slot.ports, value);
                         }
                         catch (const std::exception& error)
                         {
@@ -372,7 +358,8 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                         nodeReport["status"] = reused ? "reused" : "complete";
                         nodeReport["fraction"] = 1;
                         settledValues[slot.id] = ports;
-                        outputs[slot.id] = slot.primary.isEmpty() ? value : ports.value(slot.primary);
+                        const QString& primary{slot.ports.primaryOutput};
+                        outputs[slot.id] = primary.isEmpty() ? value : ports.value(primary);
                         ++completed;
                         if (cache && !reused)
                             detail::storeResult(*cache, slot.key, value);
@@ -441,7 +428,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                     {
                         nodeReport["preview"] = event.value;
                         reports[slot.id] = nodeReport;
-                        provisional[slot.id] = outputPorts(slot.step->descriptor, event.value);
+                        provisional[slot.id] = outputPorts(slot.ports, event.value);
                         previewDependents(slot.id);
                         return true;
                     }
@@ -472,12 +459,13 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
             if (slot.state != Slot::Ready || !fits(slot))
                 continue;
             slot.inputs = {};
-            for (auto source{slot.sources.begin()}; source != slot.sources.end(); ++source)
-                slot.inputs[source.key()] =
-                    settledValues.value(nodeId(source.value())).toObject().value(port(source.value()));
-            const Object params{effectiveParams(slot.impl->descriptor, slot.node)};
+            for (auto source{slot.sources.constBegin()}; source != slot.sources.constEnd(); ++source)
+            {
+                const detail::PortEndpoint& endpoint{source.value()};
+                slot.inputs[source.key()] = settledValues.value(endpoint.node.value).toObject().value(endpoint.port);
+            }
             if (cache)
-                slot.key = cacheKey(slot, params, context);
+                slot.key = cacheKey(slot, context);
             QJsonValue cachedValue;
             std::optional<Object> cachedPorts;
             if (cache && cache->contains(slot.key))
@@ -486,7 +474,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                     cachedValue = cache->value(slot.key);
                     if (cachedValue.isUndefined())
                         cachedValue = QJsonValue();
-                    cachedPorts = settledOutputPorts(registry, slot.step->descriptor, cachedValue);
+                    cachedPorts = settledOutputPorts(registry, slot.ports, cachedValue);
                 }
                 catch (const std::exception&)
                 {
@@ -508,8 +496,8 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
             slot.state = Slot::Running;
             ++running;
             reserved += slot.demand;
-            guarded += !slot.reentrant;
-            for (auto name : slot.exclusive)
+            guarded += !slot.policy.reentrant;
+            for (const QString& name : slot.policy.exclusive)
                 held.insert(name);
             Object nodeReport{report(slot)};
             nodeReport["status"] = "running";
@@ -544,7 +532,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                           wake.notify_one();
                       }};
             Invocation call{slot.inputs,
-                            params,
+                            slot.params,
                             context,
                             [&] { return stop.load() || abandoned.load(); },
                             [post](QJsonValue partial) { post(Event::Preview, partial, {}, 0); },

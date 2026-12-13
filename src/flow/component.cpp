@@ -1,22 +1,35 @@
 #include "component.h"
 #include "graphData.h"
+#include "graphView.h"
 #include "internal.h"
 #include "stepRegistry.h"
 #include <QCryptographicHash>
 #include <QHash>
 #include <QSet>
+#include <optional>
 #include <utility>
 
 namespace smartflow
 {
 using detail::controlled;
 using detail::fail;
+using detail::GraphEdge;
+using detail::GraphView;
 using detail::identifier;
+using detail::NodeId;
+using detail::NodeView;
+using detail::PortEndpoint;
+using detail::VersionedReference;
 static const QString instanceContract{"smartflow.component"};
 
 static QString target(const Object& entryObject, const char* member)
 {
     return entryObject["node"].toString() + "/" + entryObject[member].toString();
+}
+
+static QString target(const PortEndpoint& endpoint)
+{
+    return endpoint.node.value + "/" + endpoint.port;
 }
 
 static Object entry(const QJsonValue& list, const QString& id)
@@ -37,25 +50,17 @@ bool isInstance(const Object& node)
     return node["contract"].toObject()["id"] == instanceContract;
 }
 
-QString componentIssue(const Object& definition)
+static QString componentBodyIssue(const Object& definition, const GraphView& body)
 {
-    if (definition["componentVersion"] != 1 || !identifier(definition["id"]) || definition["version"].toInteger() < 1 ||
-        definition["title"].toString().trimmed().isEmpty())
-        return "Expected a version-1 component with a valid ID, version and title.";
-    auto body{definition["graph"].toObject()};
-    QString issue{structureIssue(body)};
+    const QString issue{body.structureIssue()};
     if (!issue.isEmpty())
         return issue;
-    QSet<QString> nodes;
-    QSet<QString> fed;
-    for (auto itemValue : body["nodes"].toArray())
-    {
-        if (isInstance(itemValue.toObject()))
+    for (const NodeView& node : body.nodes())
+        if (node.contract().id == instanceContract)
             return "A component cannot contain another component.";
-        nodes.insert(text(itemValue.toObject()["id"]));
-    }
-    for (auto itemValue : body["edges"].toArray())
-        fed.insert(target(itemValue.toObject()["to"].toObject(), "port"));
+    QSet<QString> fed;
+    for (const GraphEdge& edge : body.edges())
+        fed.insert(target(edge.to));
     for (QString section : {"inputs", "outputs", "controls"})
     {
         if ((definition.contains(section) && !definition[section].isArray()) ||
@@ -74,7 +79,7 @@ QString componentIssue(const Object& definition)
                 return QString("The %1 name \"%2\" is not valid. Use letters, digits, '.', '_' or '-', "
                                "starting with a letter or digit, up to 80 characters.")
                     .arg(section.chopped(1), id);
-            if (!nodes.contains(text(entryObject["node"])) || !named)
+            if (!body.findNode(NodeId::fromJson(entryObject["node"])) || !named)
                 return "Invalid component interface.";
             if (ids.contains(id))
                 return QString("Duplicate component %1 %2.").arg(section.chopped(1), id);
@@ -89,11 +94,44 @@ QString componentIssue(const Object& definition)
     return {};
 }
 
+static std::optional<GraphView> checkedBody(const Object& definition, QString& issue)
+{
+    const VersionedReference reference{VersionedReference::fromJson(definition)};
+    if (definition["componentVersion"] != 1 || !identifier(reference.id) || reference.version < 1 ||
+        definition["title"].toString().trimmed().isEmpty())
+    {
+        issue = "Expected a version-1 component with a valid ID, version and title.";
+        return {};
+    }
+    const auto body{definition["graph"].toObject()};
+    issue = GraphView::shapeIssue(body);
+    if (!issue.isEmpty())
+        return {};
+    GraphView view{body};
+    issue = componentBodyIssue(definition, view);
+    if (!issue.isEmpty())
+        return {};
+    return view;
+}
+
+QString componentIssue(const Object& definition)
+{
+    QString issue;
+    checkedBody(definition, issue);
+    return issue;
+}
+
+static Object componentReference(const Object& definition)
+{
+    const VersionedReference reference{VersionedReference::fromJson(definition)};
+    return {{"id", reference.id}, {"version", reference.version}};
+}
+
 Object instanceNode(const Object& component, QString nodeId, Object params)
 {
     return {{"id", nodeId},
             {"contract", ref(instanceContract)},
-            {"algorithm", ref(text(component["id"]), component["version"].toInt())},
+            {"algorithm", componentReference(component)},
             {"params", params},
             {"component", component}};
 }
@@ -105,28 +143,32 @@ Object contractOf(const Registry& registry, const Object& node)
         const Step* step{registry.step(node["contract"].toObject())};
         return step ? step->descriptor : Object{};
     }
-    auto definition{node["component"].toObject()};
-    if (!componentIssue(definition).isEmpty())
+    const auto definition{node["component"].toObject()};
+    QString issue;
+    const std::optional<GraphView> body{checkedBody(definition, issue)};
+    if (!body)
         return {};
-    auto body{definition["graph"].toObject()};
     Object inputs;
     Object outputs;
     Array optional;
     // A port of an unavailable step keeps its place with a null schema, which matches nothing.
     for (auto itemValue : definition["inputs"].toArray())
     {
-        auto entryObject{itemValue.toObject()};
-        Object inner{contractOf(registry, findNode(body, text(entryObject["node"])))};
-        QJsonValue schema{inner["inputs"].toObject().value(text(entryObject["port"]))};
+        const auto entryObject{itemValue.toObject()};
+        const PortEndpoint exposed{PortEndpoint::fromJson(entryObject)};
+        const NodeView* targetNode{body->findNode(exposed.node)};
+        const Object inner{contractOf(registry, targetNode->json())};
+        const QJsonValue schema{inner["inputs"].toObject().value(exposed.port)};
         inputs[text(entryObject["id"])] = schema.isString() ? schema : QJsonValue();
         if (inner["optional"].toArray().contains(entryObject["port"]))
             optional.append(entryObject["id"]);
     }
     for (auto itemValue : definition["outputs"].toArray())
     {
-        auto entryObject{itemValue.toObject()};
-        QJsonValue schema{outputsOf(contractOf(registry, findNode(body, text(entryObject["node"]))))
-                              .value(text(entryObject["port"]))};
+        const auto entryObject{itemValue.toObject()};
+        const PortEndpoint exposed{PortEndpoint::fromJson(entryObject)};
+        const NodeView* targetNode{body->findNode(exposed.node)};
+        const QJsonValue schema{outputsOf(contractOf(registry, targetNode->json())).value(exposed.port)};
         outputs[text(entryObject["id"])] = schema.isString() ? schema : QJsonValue();
     }
     Object descriptor{ref(instanceContract)};
@@ -145,19 +187,21 @@ Object algorithmOf(const Registry& registry, const Object& node)
             registry.algorithm(registry.step(node["contract"].toObject()), node["algorithm"].toObject())};
         return implementation ? implementation->descriptor : Object{};
     }
-    auto definition{node["component"].toObject()};
-    if (!componentIssue(definition).isEmpty())
+    const auto definition{node["component"].toObject()};
+    QString issue;
+    const std::optional<GraphView> body{checkedBody(definition, issue)};
+    if (!body)
         return {};
     Object fields;
     for (auto itemValue : definition["controls"].toArray())
     {
         auto entryObject{itemValue.toObject()};
-        Object inner{findNode(definition["graph"].toObject(), text(entryObject["node"]))};
-        auto all{algorithmOf(registry, inner)["parameters"].toObject()};
+        const NodeView* inner{body->findNode(NodeId::fromJson(entryObject["node"]))};
+        auto all{algorithmOf(registry, inner->json())["parameters"].toObject()};
         if (!all.contains(text(entryObject["param"])))
             continue; // the step or its parameter is unavailable here
         auto field{all[text(entryObject["param"])].toObject()};
-        auto saved{inner["params"].toObject()};
+        const Object saved{inner->params()};
         if (saved.contains(text(entryObject["param"])) &&
             saved[text(entryObject["param"])].type() == field["default"].type())
             field["default"] = saved[text(entryObject["param"])];
@@ -165,7 +209,7 @@ Object algorithmOf(const Registry& registry, const Object& node)
             field["label"] = entryObject["id"];
         fields[text(entryObject["id"])] = field;
     }
-    Object descriptor{ref(text(definition["id"]), definition["version"].toInt())};
+    Object descriptor{componentReference(definition)};
     descriptor["title"] = "Component";
     descriptor["parameters"] = fields;
     return descriptor;
@@ -186,6 +230,7 @@ Object detail::controlled(const Object& component, const Object& inner, const Ob
 Object flattened(const Object& graph)
 {
     // Expand embedded definitions into runnable steps and retain their instance-to-step mapping.
+    const GraphView view{graph};
     Array nodes;
     Array edges;
     Object scopes;
@@ -193,30 +238,30 @@ Object flattened(const Object& graph)
     QSet<QString> used;
     QHash<QString, Object> definitions;
     QHash<QString, QHash<QString, QString>> scoped; // instance -> body node -> step ID
-    for (auto itemValue : graph["nodes"].toArray())
-        used.insert(text(itemValue.toObject()["id"]));
-    for (auto itemValue : graph["nodes"].toArray())
+    for (const NodeView& node : view.nodes())
+        used.insert(node.id().value);
+    for (const NodeView& node : view.nodes())
     {
-        const auto node{itemValue.toObject()};
-        QString id{text(node["id"])};
-        if (!isInstance(node))
+        const QString& id{node.id().value};
+        if (node.contract().id != instanceContract)
         {
-            nodes.append(node);
+            nodes.append(node.json());
             continue;
         }
-        auto definition{node["component"].toObject()};
-        QString issue{componentIssue(definition)};
-        if (!issue.isEmpty() || definitions.contains(id))
+        const auto definition{node.json()["component"].toObject()};
+        QString issue;
+        const std::optional<GraphView> body{checkedBody(definition, issue)};
+        if (!body || definitions.contains(id))
         {
             issues << id + ": " + (issue.isEmpty() ? "Duplicate node ID." : issue);
             continue;
         }
         definitions[id] = definition;
-        auto body{definition["graph"].toObject()};
-        for (auto bodyValue : body["nodes"].toArray())
+        const Object params{node.params()};
+        for (const NodeView& bodyNode : body->nodes())
         {
-            auto inner{bodyValue.toObject()};
-            QString local{text(inner["id"])};
+            Object inner{bodyNode.json()};
+            const QString& local{bodyNode.id().value};
             QString step{id + "." + local};
             if (step.size() > 80)
                 step = "c." + QString::fromLatin1(
@@ -227,43 +272,48 @@ Object flattened(const Object& graph)
                 issues << "Node ID " + step + " collides with a step of component " + id + ".";
             used.insert(step);
             scoped[id][local] = step;
-            inner["params"] = controlled(definition, inner, node["params"].toObject());
+            inner["params"] = controlled(definition, inner, params);
             inner["id"] = step;
             nodes.append(inner);
             scopes[step] = Object{{"instance", id}, {"node", local}};
         }
-        for (auto bodyValue : body["edges"].toArray())
+        const auto mapped{[&](Object endpointObject, const NodeId& local)
+                          {
+                              endpointObject["node"] = scoped[id].value(local.value, id + "." + local.value);
+                              return endpointObject;
+                          }};
+        const auto bodyEdges{body->json()["edges"].toArray()};
+        for (qsizetype i{0}; i < bodyEdges.size(); ++i)
         {
-            auto entryObject{bodyValue.toObject()};
-            for (auto end : {"from", "to"})
-            {
-                auto endpointObject{entryObject[end].toObject()};
-                QString name{text(endpointObject["node"])};
-                endpointObject["node"] = scoped[id].value(name, id + "." + name);
-                entryObject[end] = endpointObject;
-            }
+            auto entryObject{bodyEdges.at(i).toObject()};
+            const GraphEdge& edge{body->edges().at(i)};
+            entryObject["from"] = mapped(entryObject["from"].toObject(), edge.from.node);
+            entryObject["to"] = mapped(entryObject["to"].toObject(), edge.to.node);
             edges.append(entryObject);
         }
     }
     // Replace external component ports with the corresponding inner endpoints.
-    auto resolve{[&](Object end, const char* section, QString kind)
+    auto resolve{[&](const Object& saved, const PortEndpoint& end, const char* section, QString kind)
                  {
-                     QString id{text(end["node"])};
+                     const QString& id{end.node.value};
                      if (!definitions.contains(id))
-                         return end;
-                     Object entryObject{entry(definitions.value(id).value(QLatin1String(section)), text(end["port"]))};
+                         return saved;
+                     const Object entryObject{entry(definitions.value(id).value(QLatin1String(section)), end.port)};
                      if (entryObject.isEmpty())
                      {
-                         issues << QString("%1 has no %2 %3.").arg(id, kind, text(end["port"]));
+                         issues << QString("%1 has no %2 %3.").arg(id, kind, end.port);
                          return Object{};
                      }
-                     return endpoint(scoped[id].value(text(entryObject["node"])), text(entryObject["port"]));
+                     const PortEndpoint inner{PortEndpoint::fromJson(entryObject)};
+                     return endpoint(scoped[id].value(inner.node.value), inner.port);
                  }};
-    for (auto itemValue : graph["edges"].toArray())
+    const auto savedEdges{graph["edges"].toArray()};
+    for (qsizetype i{0}; i < savedEdges.size(); ++i)
     {
-        auto entryObject{itemValue.toObject()};
-        Object from{resolve(entryObject["from"].toObject(), "outputs", "output")};
-        Object to{resolve(entryObject["to"].toObject(), "inputs", "input")};
+        auto entryObject{savedEdges.at(i).toObject()};
+        const GraphEdge& edge{view.edges().at(i)};
+        const Object from{resolve(entryObject["from"].toObject(), edge.from, "outputs", "output")};
+        const Object to{resolve(entryObject["to"].toObject(), edge.to, "inputs", "input")};
         if (from.isEmpty() || to.isEmpty())
             continue;
         entryObject["from"] = from;
@@ -279,34 +329,32 @@ Object flattened(const Object& graph)
 
 Object componentCandidates(const Object& graph, const Registry& registry, QStringList chosen)
 {
+    const GraphView view{graph};
     QSet<QString> inside{chosen.begin(), chosen.end()};
     QSet<QString> fedInside;
     QSet<QString> fedOutside;
     QSet<QString> usedOutside;
     QSet<QString> used;
-    for (auto itemValue : graph["edges"].toArray())
+    for (const GraphEdge& edge : view.edges())
     {
-        auto from{itemValue.toObject()["from"].toObject()};
-        auto to{itemValue.toObject()["to"].toObject()};
-        bool source{inside.contains(text(from["node"]))};
-        bool sink{inside.contains(text(to["node"]))};
+        const bool source{inside.contains(edge.from.node.value)};
+        const bool sink{inside.contains(edge.to.node.value)};
         if (sink)
-            (source ? fedInside : fedOutside).insert(target(to, "port"));
+            (source ? fedInside : fedOutside).insert(target(edge.to));
         if (source)
         {
-            used.insert(target(from, "port"));
+            used.insert(target(edge.from));
             if (!sink)
-                usedOutside.insert(target(from, "port"));
+                usedOutside.insert(target(edge.from));
         }
     }
     QList<Array> rows{QList<Array>(3)}; // inputs, outputs, controls
-    for (auto itemValue : graph["nodes"].toArray())
+    for (const NodeView& node : view.nodes())
     {
-        auto node{itemValue.toObject()};
-        QString id{text(node["id"])};
-        if (!inside.contains(id) || isInstance(node))
+        const QString& id{node.id().value};
+        if (!inside.contains(id) || node.contract().id == instanceContract)
             continue;
-        Object descriptor{contractOf(registry, node)};
+        Object descriptor{contractOf(registry, node.json())};
         auto inputs{descriptor["inputs"].toObject()};
         Object outputs{outputsOf(descriptor)};
         for (auto port : inputs.keys())
@@ -325,7 +373,7 @@ Object componentCandidates(const Object& graph, const Registry& registry, QStrin
                                   {"required", required},
                                   {"exposed", required || !used.contains(id + "/" + port)}});
         }
-        QStringList names{algorithmOf(registry, node)["parameters"].toObject().keys()};
+        QStringList names{algorithmOf(registry, node.json())["parameters"].toObject().keys()};
         names.sort();
         for (auto name : names)
             rows[2].append(Object{{"node", id}, {"param", name}, {"exposed", false}});
@@ -355,18 +403,23 @@ Object makeComponent(const Object& graph, const Registry& registry, QStringList 
     Array nodes;
     Array edges;
     for (auto itemValue : graph["nodes"].toArray())
-        if (inside.contains(text(itemValue.toObject()["id"])))
+        if (inside.contains(NodeId::fromJson(itemValue.toObject()["id"]).value))
             nodes.append(itemValue);
+    QSet<QString> open;
     for (auto itemValue : graph["edges"].toArray())
-        if (inside.contains(text(itemValue.toObject()["from"].toObject()["node"])) &&
-            inside.contains(text(itemValue.toObject()["to"].toObject()["node"])))
+    {
+        const GraphEdge edge{GraphEdge::fromJson(itemValue.toObject())};
+        if (inside.contains(edge.from.node.value) && inside.contains(edge.to.node.value))
+        {
             edges.append(itemValue);
+            open.insert(target(edge.to));
+        }
+    }
     Object definition{{"componentVersion", 1},
                       {"id", id},
                       {"version", 1},
                       {"title", title.trimmed()},
                       {"graph", Object{{"schemaVersion", 1}, {"id", "body"}, {"nodes", nodes}, {"edges", edges}}}};
-    QSet<QString> open;
     for (QString section : {"inputs", "outputs", "controls"})
     {
         const char* member{section == "controls" ? "param" : "port"};
@@ -386,16 +439,14 @@ Object makeComponent(const Object& graph, const Registry& registry, QStringList 
     if (!issue.isEmpty())
         fail(issue);
     // Every input a step needs is either wired inside the component or exposed.
-    for (auto itemValue : edges)
-        open.insert(target(itemValue.toObject()["to"].toObject(), "port"));
     for (auto itemValue : nodes)
     {
-        Object descriptor{contractOf(registry, itemValue.toObject())};
+        const auto node{itemValue.toObject()};
+        const NodeId nodeId{NodeId::fromJson(node["id"])};
+        const Object descriptor{contractOf(registry, node)};
         for (auto port : descriptor["inputs"].toObject().keys())
-            if (!open.contains(text(itemValue.toObject()["id"]) + "/" + port) &&
-                !descriptor["optional"].toArray().contains(port))
-                fail(QString("Expose input %1.%2 or connect it inside the component.")
-                         .arg(text(itemValue.toObject()["id"]), port));
+            if (!open.contains(nodeId.value + "/" + port) && !descriptor["optional"].toArray().contains(port))
+                fail(QString("Expose input %1.%2 or connect it inside the component.").arg(nodeId.value, port));
     }
     return definition;
 }
@@ -408,13 +459,14 @@ Object collapsed(const Object& graph, QStringList chosen, const Object& componen
         fail(issue);
     if (!identifier(instanceId) || (!findNode(graph, instanceId).isEmpty() && !inside.contains(instanceId)))
         fail("Choose an unused node ID for the component.");
-    auto exposed{[&](const Object& end, const char* section)
+    auto exposed{[&](const PortEndpoint& end, const char* section)
                  {
+                     const QString key{target(end)};
                      for (auto itemValue : component[section].toArray())
-                         if (target(itemValue.toObject(), "port") == target(end, "port"))
+                         if (target(itemValue.toObject(), "port") == key)
                              return endpoint(instanceId, text(itemValue.toObject()["id"]));
                      fail(QString("%1.%2 is connected outside the component and has to be exposed.")
-                              .arg(text(end["node"]), text(end["port"])));
+                              .arg(end.node.value, end.port));
                      return Object{};
                  }};
     Array nodes;
@@ -422,27 +474,27 @@ Object collapsed(const Object& graph, QStringList chosen, const Object& componen
     bool placed{false};
     for (auto itemValue : graph["nodes"].toArray())
     {
-        if (!inside.contains(text(itemValue.toObject()["id"])))
+        const bool selected{inside.contains(NodeId::fromJson(itemValue.toObject()["id"]).value)};
+        if (!selected)
             nodes.append(itemValue);
         else if (!placed)
             nodes.append(instanceNode(component, instanceId));
-        placed |= inside.contains(text(itemValue.toObject()["id"]));
+        placed |= selected;
     }
     if (!placed)
         fail("Choose the steps the component replaces.");
     for (auto itemValue : graph["edges"].toArray())
     {
         auto entryObject{itemValue.toObject()};
-        auto from{entryObject["from"].toObject()};
-        auto to{entryObject["to"].toObject()};
-        bool source{inside.contains(text(from["node"]))};
-        bool sink{inside.contains(text(to["node"]))};
+        const GraphEdge edge{GraphEdge::fromJson(entryObject)};
+        const bool source{inside.contains(edge.from.node.value)};
+        const bool sink{inside.contains(edge.to.node.value)};
         if (source && sink)
             continue;
         if (source)
-            entryObject["from"] = exposed(from, "outputs");
+            entryObject["from"] = exposed(edge.from, "outputs");
         if (sink)
-            entryObject["to"] = exposed(to, "inputs");
+            entryObject["to"] = exposed(edge.to, "inputs");
         edges.append(entryObject);
     }
     Object out{graph};
@@ -453,32 +505,38 @@ Object collapsed(const Object& graph, QStringList chosen, const Object& componen
 
 Object expanded(const Object& graph, QString instanceId, Object* ids)
 {
-    Object instance{findNode(graph, instanceId)};
-    auto definition{instance["component"].toObject()};
-    if (!isInstance(instance) || !componentIssue(definition).isEmpty())
+    const Object instance{findNode(graph, instanceId)};
+    if (!isInstance(instance))
         fail(instanceId + " is not a usable component.");
+    const auto definition{instance["component"].toObject()};
+    QString issue;
+    const std::optional<GraphView> bodyView{checkedBody(definition, issue)};
+    if (!bodyView)
+        fail(instanceId + " is not a usable component.");
+    const auto nodesBefore{graph["nodes"].toArray()};
     QSet<QString> used;
-    for (auto itemValue : graph["nodes"].toArray())
+    for (auto itemValue : nodesBefore)
         if (itemValue.toObject()["id"] != instanceId)
-            used.insert(text(itemValue.toObject()["id"]));
+            used.insert(NodeId::fromJson(itemValue.toObject()["id"]).value);
     Object fresh; // body node -> node ID in the graph
     Array body;
-    for (auto itemValue : definition["graph"].toObject()["nodes"].toArray())
+    const auto params{instance["params"].toObject()};
+    for (const NodeView& bodyNode : bodyView->nodes())
     {
-        auto inner{itemValue.toObject()};
-        QString local{text(inner["id"])};
+        Object inner{bodyNode.json()};
+        const QString& local{bodyNode.id().value};
         QString id{local};
         for (int suffix{2}; used.contains(id); ++suffix)
             id = local.left(76) + "-" + QString::number(suffix);
         used.insert(id);
         fresh[local] = id;
-        inner["params"] = controlled(definition, inner, instance["params"].toObject());
+        inner["params"] = controlled(definition, inner, params);
         inner["id"] = id;
         body.append(inner);
     }
     Array nodes;
     Array edges;
-    for (auto itemValue : graph["nodes"].toArray())
+    for (auto itemValue : nodesBefore)
     {
         if (itemValue.toObject()["id"] != instanceId)
             nodes.append(itemValue);
@@ -486,13 +544,15 @@ Object expanded(const Object& graph, QString instanceId, Object* ids)
             for (auto inner : body)
                 nodes.append(inner);
     }
-    auto moved{[&](const Object& end)
-               { return endpoint(fresh.value(text(end["node"])).toString(), text(end["port"])); }};
-    for (auto itemValue : definition["graph"].toObject()["edges"].toArray())
+    const auto moved{[&](const PortEndpoint& end)
+                     { return endpoint(fresh.value(end.node.value).toString(), end.port); }};
+    const auto bodyEdges{bodyView->json()["edges"].toArray()};
+    for (qsizetype i{0}; i < bodyEdges.size(); ++i)
     {
-        auto entryObject{itemValue.toObject()};
-        entryObject["from"] = moved(entryObject["from"].toObject());
-        entryObject["to"] = moved(entryObject["to"].toObject());
+        auto entryObject{bodyEdges.at(i).toObject()};
+        const GraphEdge& edge{bodyView->edges().at(i)};
+        entryObject["from"] = moved(edge.from);
+        entryObject["to"] = moved(edge.to);
         edges.append(entryObject);
     }
     for (auto itemValue : graph["edges"].toArray())
@@ -507,7 +567,7 @@ Object expanded(const Object& graph, QString instanceId, Object* ids)
             Object inner{
                 entry(definition[end == QString("from") ? "outputs" : "inputs"], text(endpointObject["port"]))};
             kept &= !inner.isEmpty();
-            entryObject[end] = moved(inner);
+            entryObject[end] = moved(PortEndpoint::fromJson(inner));
         }
         if (kept)
             edges.append(entryObject);

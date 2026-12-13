@@ -1,5 +1,6 @@
 #include "internal.h"
 #include "graphTypes.h"
+#include "stepDescriptors.h"
 #include "stepRegistry.h"
 #include <QRegularExpression>
 #include <stdexcept>
@@ -34,13 +35,13 @@ QString detail::referenceKey(const Object& reference)
 }
 
 // A single output uses the whole value. An outputs declaration uses the value keyed by port.
-static Object collectOutputPorts(const Object& contract, const QJsonValue& value, const Registry* registry)
+static Object collectOutputPorts(const detail::ContractPorts& contract, const QJsonValue& value,
+                                 const Registry* registry)
 {
-    const Object declared{outputsOf(contract)};
-    const bool keyed{contract["outputs"].isObject()};
+    const bool keyed{contract.outputForm == detail::OutputForm::Keyed};
     const Object values{keyed ? value.toObject() : Object{}};
     Object ports;
-    for (auto declaration{declared.begin()}; declaration != declared.end(); ++declaration)
+    for (auto declaration{contract.outputs.constBegin()}; declaration != contract.outputs.constEnd(); ++declaration)
     {
         const QString name{declaration.key()};
         const QJsonValue portValue{keyed ? values.value(name) : value};
@@ -61,12 +62,12 @@ static Object collectOutputPorts(const Object& contract, const QJsonValue& value
     return ports;
 }
 
-Object detail::outputPorts(const Object& contract, const QJsonValue& value)
+Object detail::outputPorts(const ContractPorts& contract, const QJsonValue& value)
 {
     return collectOutputPorts(contract, value, nullptr);
 }
 
-Object detail::settledOutputPorts(const Registry& registry, const Object& contract, const QJsonValue& value)
+Object detail::settledOutputPorts(const Registry& registry, const ContractPorts& contract, const QJsonValue& value)
 {
     return collectOutputPorts(contract, value, &registry);
 }

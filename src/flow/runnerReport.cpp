@@ -1,44 +1,46 @@
 #include "runnerReport.h"
 #include "internal.h"
 #include "component.h"
-#include "graphData.h"
-#include <QHash>
+#include "graphView.h"
 
 namespace smartflow::detail
 {
 
-ComponentReports::ComponentReports(const Object& graph, const Object& steps, const Object& scopes,
-                                   const Registry& registry)
-    : steps(steps), registry(registry)
+ComponentReports::ComponentReports(const Object& graph, const Object& scopes)
 {
+    if (scopes.isEmpty())
+        return;
     // Map each component's exposed outputs and inner names to the flattened run's step IDs.
-    for (auto nodeValue : graph["nodes"].toArray())
+    QHash<NodeId, QHash<NodeId, NodeId>> stepsByInstance;
+    for (auto scope{scopes.constBegin()}; scope != scopes.constEnd(); ++scope)
     {
-        const auto node{nodeValue.toObject()};
-        const auto component{node["component"].toObject()};
-        if (scopes.isEmpty() || !isInstance(node))
+        const auto fields{scope.value().toObject()};
+        stepsByInstance[NodeId::fromJson(fields["instance"])].insert(NodeId::fromJson(fields["node"]), {scope.key()});
+    }
+    const GraphView original{graph};
+    for (const NodeView& node : original.nodes())
+    {
+        if (!isInstance(node.json()))
             continue;
-        Group group{node["id"].toString(), {}, {}};
-        QHash<QString, QString> stepOf;
-        for (auto i{scopes.begin()}; i != scopes.end(); ++i)
-            if (i.value().toObject()["instance"] == group.id)
-                stepOf[i.value().toObject()["node"].toString()] = i.key();
-        for (auto inner : component["graph"].toObject()["nodes"].toArray())
+        const auto component{node.json()["component"].toObject()};
+        Group group{node.id().value, {}, {}};
+        const QHash<NodeId, NodeId> stepOf{stepsByInstance.value(node.id())};
+        const GraphView body{component["graph"].toObject()};
+        for (const NodeView& inner : body.nodes())
+            group.steps.append(StepEntry{stepOf.value(inner.id()).value, inner.id().value});
+        for (const QJsonValue out : component["outputs"].toArray())
         {
-            auto name{inner.toObject()["id"].toString()};
-            group.steps.append(StepEntry{stepOf.value(name), name});
+            const auto entry{out.toObject()};
+            const PortEndpoint exposed{PortEndpoint::fromJson(entry)};
+            group.outputs << ExposedOutput{entry["id"].toString(), {stepOf.value(exposed.node), exposed.port}};
         }
-        for (auto out : component["outputs"].toArray())
-            group.outputs << ExposedOutput{out.toObject()["id"].toString(),
-                                           stepOf.value(out.toObject()["node"].toString()),
-                                           out.toObject()["port"].toString()};
         groups << group;
     }
 }
 
 // Project each instance's inner reports onto its exposed outputs and its aggregate status.
 ReportEntries ComponentReports::snapshot(const Object& reports, const Object& outputs, const Object& settledValues,
-                                         bool includeUnsettled) const
+                                         const QHash<NodeId, ContractPorts>& declarations, bool includeUnsettled) const
 {
     ReportEntries entries{reports, outputs, settledValues};
     for (const auto& group : groups)
@@ -102,18 +104,21 @@ ReportEntries ComponentReports::snapshot(const Object& reports, const Object& ou
         Object previews;
         for (const auto& out : group.outputs)
         {
-            const QJsonValue stepValue{settledValues.value(out.step)};
+            const QString& step{out.source.node.value};
+            const QString& port{out.source.port};
+            const QJsonValue stepValue{settledValues.value(step)};
             if (includeUnsettled && stepValue.isUndefined())
-                entries.values[out.step] = QJsonValue();
+                entries.values[step] = QJsonValue();
             const auto produced{stepValue.toObject()};
-            if (produced.contains(out.port))
-                ports[out.id] = produced[out.port];
-            const auto inner{reports[out.step].toObject()};
-            if (inner.contains("preview"))
+            if (produced.contains(port))
+                ports[out.id] = produced[port];
+            const auto inner{reports[step].toObject()};
+            const auto descriptor{declarations.constFind(out.source.node)};
+            if (inner.contains("preview") && descriptor != declarations.constEnd())
             {
-                const Object partial{outputPorts(contractOf(registry, findNode(steps, out.step)), inner["preview"])};
-                if (partial.contains(out.port))
-                    previews[out.id] = partial[out.port];
+                const Object partial{outputPorts(descriptor.value(), inner["preview"])};
+                if (partial.contains(port))
+                    previews[out.id] = partial[port];
             }
         }
         if (!previews.isEmpty())

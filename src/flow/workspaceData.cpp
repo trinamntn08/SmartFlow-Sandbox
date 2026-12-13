@@ -1,5 +1,5 @@
 #include "workspaceData.h"
-#include "graphData.h"
+#include "graphView.h"
 #include "internal.h"
 #include "validation.h"
 #include <QFile>
@@ -11,6 +11,8 @@
 namespace smartflow
 {
 using detail::fail;
+using detail::GraphView;
+using detail::NodeView;
 
 namespace
 {
@@ -19,20 +21,24 @@ constexpr qsizetype maxJsonFileBytes{16 * 1024 * 1024}; // a project holds up to
 
 Object workspaceFor(Object graph)
 {
-    QString issue{structureIssue(graph)};
+    QString issue{GraphView::shapeIssue(graph)};
+    if (!issue.isEmpty())
+        fail(issue);
+    const GraphView view{graph};
+    issue = view.structureIssue();
     if (!issue.isEmpty())
         fail(issue);
     Object positions;
     int i{0};
-    for (auto nodeValue : graph["nodes"].toArray())
+    for (const NodeView& node : view.nodes())
     {
-        positions[nodeValue.toObject()["id"].toString()] = Object{{"x", 16 + (i % 4) * 226}, {"y", 20 + (i / 4) * 250}};
+        positions[node.id().value] = Object{{"x", 16 + (i % 4) * 226}, {"y", 20 + (i / 4) * 250}};
         ++i;
     }
     return {{"workspaceVersion", 1},
-            {"graph", graph},
+            {"graph", view.json()},
             {"positions", positions},
-            {"selection", graph["nodes"].toArray().first().toObject()["id"]},
+            {"selection", view.nodes().first().id().value},
             {"viewport", Object{{"x", 8}, {"y", 12}, {"scale", .75}}},
             {"panels", Array{"graph", "viewer", "gantt", "inspector"}},
             {"column", 56},

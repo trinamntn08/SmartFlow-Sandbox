@@ -10,6 +10,8 @@ class Registry;
 // Shared by the Flow sources; not installed.
 namespace smartflow::detail
 {
+struct ContractPorts;
+
 bool identifier(const QJsonValue&);
 [[noreturn]] void fail(const QString&);
 // A component body node's parameters with the instance's control values applied.
@@ -21,7 +23,7 @@ QString port(const Object& endpoint);
 QString referenceKey(const Object& reference);
 
 // Extract only the declared ports provided by a provisional value.
-Object outputPorts(const Object& contract, const QJsonValue& value);
+Object outputPorts(const ContractPorts& contract, const QJsonValue& value);
 // Require every declared port in a settled value and check its schema.
-Object settledOutputPorts(const Registry& registry, const Object& contract, const QJsonValue& value);
+Object settledOutputPorts(const Registry& registry, const ContractPorts& contract, const QJsonValue& value);
 } // namespace smartflow::detail

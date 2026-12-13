@@ -1,5 +1,6 @@
 #pragma once
-#include "stepRegistry.h"
+#include "stepDescriptors.h"
+#include <QtCore/QHash>
 #include <QtCore/QStringList>
 
 namespace smartflow::detail
@@ -15,9 +16,9 @@ struct ReportEntries
 class ComponentReports
 {
   public:
-    ComponentReports(const Object& graph, const Object& steps, const Object& scopes, const Registry& registry);
+    ComponentReports(const Object& graph, const Object& scopes);
     ReportEntries snapshot(const Object& reports, const Object& outputs, const Object& settledValues,
-                           bool includeUnsettled) const;
+                           const QHash<NodeId, ContractPorts>& declarations, bool includeUnsettled) const;
 
   private:
     struct StepEntry
@@ -29,8 +30,7 @@ class ComponentReports
     struct ExposedOutput
     {
         QString id;
-        QString step;
-        QString port;
+        PortEndpoint source;
     };
 
     struct Group
@@ -40,8 +40,6 @@ class ComponentReports
         QList<ExposedOutput> outputs;
     };
 
-    const Object& steps;
-    const Registry& registry;
     QList<Group> groups;
 };
 
