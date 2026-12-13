@@ -9,6 +9,12 @@ struct WorkspaceState;
 class WorkspaceFiles
 {
   public:
+    struct RestoreIssues
+    {
+        QString recovery;
+        QString library;
+    };
+
     /// @brief A graph or workspace export, captured when it is chosen. The UI may ask for another name.
     struct Export
     {
@@ -21,7 +27,8 @@ class WorkspaceFiles
 
     explicit WorkspaceFiles(WorkspaceState& workspaceState);
 
-    QString restoreFiles();
+    RestoreIssues restoreFiles();
+    void showRecoveryIssue(const QString& issue);
     void store();
     void open(const QString& path, bool any); // an empty path does nothing
     Export exportChoice(bool workspace) const;

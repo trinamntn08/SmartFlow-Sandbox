@@ -9,19 +9,21 @@ namespace smartflow
 {
 WorkspaceFiles::WorkspaceFiles(WorkspaceState& workspaceState) : workspaceState(workspaceState) {}
 
-QString WorkspaceFiles::restoreFiles()
+WorkspaceFiles::RestoreIssues WorkspaceFiles::restoreFiles()
 {
-    const QString recoveryIssue{workspaceState.recovery.restore(workspaceState.editing)};
-    const QString libraryIssue{workspaceState.workflowLibrary.restore()};
-    return libraryIssue.isEmpty() ? recoveryIssue : libraryIssue;
+    return {workspaceState.recovery.restore(workspaceState.editing), workspaceState.workflowLibrary.restore()};
+}
+
+void WorkspaceFiles::showRecoveryIssue(const QString& issue)
+{
+    workspaceState.view->showRecoveryIssue(issue);
+    if (!issue.isEmpty())
+        emit workspaceState.ui->diagnostic(issue);
 }
 
 void WorkspaceFiles::store()
 {
-    const QString issue{workspaceState.recovery.store(workspaceState.projectState.project())};
-    workspaceState.view->showRecoveryIssue(issue);
-    if (!issue.isEmpty())
-        emit workspaceState.ui->diagnostic(issue);
+    showRecoveryIssue(workspaceState.recovery.store(workspaceState.projectState.project()));
 }
 
 // Open accepts a project, workspace or graph. Import accepts a graph and names it in the workflow library.

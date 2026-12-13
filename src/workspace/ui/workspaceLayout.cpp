@@ -242,7 +242,7 @@ QMenu#graphMenu::item, QMenu#graphMenu QMenu::item {padding:4px 20px 4px 19px;}
                          diagnostics->setEnabled(!workspaceState.execution.isRunning() &&
                                                  !workspaceState.execution.report().isEmpty());
                      });
-    const QString initialIssue{workspaceState.files.restoreFiles()};
+    const WorkspaceFiles::RestoreIssues issues{workspaceState.files.restoreFiles()};
     buildDock(root);
     auto shortcut{[this](QKeySequence key, bool back)
                   {
@@ -256,8 +256,10 @@ QMenu#graphMenu::item, QMenu#graphMenu QMenu::item {padding:4px 20px 4px 19px;}
     workspaceState.projectState.announcedUse = workspaceState.ui->useMode(); // the initial mode is not a change
     workspaceState.recovery.enableWrites();
     workspaceUi.refresh(WorkspaceView::Document);
-    if (!initialIssue.isEmpty())
-        workspaceState.showIssue(initialIssue);
+    if (!issues.recovery.isEmpty())
+        workspaceState.files.showRecoveryIssue(issues.recovery);
+    if (!issues.library.isEmpty())
+        workspaceState.showIssue(issues.library);
 }
 
 void WorkspaceLayout::buildHeader(QVBoxLayout* root)

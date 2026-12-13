@@ -1358,6 +1358,40 @@ class WorkspaceTests : public QObject
         QCOMPARE(workspaceOf(migrated), e.workspace());
     }
 
+    void startupRecoveryWarningSurvivesLiveUpdates()
+    {
+        const QString path{profile()};
+        const Object unsupported{{"projectVersion", 2}};
+        writeFile(path, unsupported);
+        QFile library{path + ".workflows.json"};
+        QVERIFY(library.open(QIODevice::WriteOnly));
+        QCOMPARE(library.write("{"), qint64{1});
+        library.close();
+
+        WorkflowWorkspaceWidgetOptions o{opts(path)};
+        o.initialWorkflowData = sourceGraph("fallback", 7);
+        o.liveUpdates = true;
+        WorkflowWorkspaceWidget e{o};
+        QSignalSpy finished{&e, &WorkflowWorkspaceWidget::finished};
+        QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
+        QVERIFY(banner(e).contains("Unreadable JSON file"));
+        QVERIFY(banner(e).contains("Could not restore the last workspace"));
+        show(e);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
+        QCOMPARE(output(e, "source").toInt(), 7);
+        QVERIFY(banner(e).contains(".unreadable"));
+        e.setInputContext({{"revision", 2}});
+        QVERIFY(banner(e).contains(".unreadable"));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 5000);
+        QVERIFY(banner(e).contains(".unreadable"));
+        QCOMPARE(readFile(path), unsupported);
+        QTest::keyClick(canvas(e), Qt::Key_Left);
+        QVERIFY(banner(e).isEmpty());
+        QCOMPARE(diagnostics.size(), 0);
+        QCOMPARE(workspaceOf(readFile(path)), e.workspace());
+        QCOMPARE(readFile(path + ".unreadable"), unsupported);
+    }
+
     void oversizedRecoveryKeepsPreviousBackup()
     {
         const QString path{profile()};
@@ -1374,6 +1408,8 @@ class WorkspaceTests : public QObject
 
         WorkflowWorkspaceWidget e{opts(path)};
         show(e);
+        QVERIFY(banner(e).contains("at most 16 MiB"));
+        e.setInputContext({{"revision", 2}});
         QVERIFY(banner(e).contains("at most 16 MiB"));
         QTest::keyClick(canvas(e), Qt::Key_Left);
         QVERIFY(banner(e).contains("Save project"));
