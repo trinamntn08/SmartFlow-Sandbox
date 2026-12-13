@@ -1,8 +1,8 @@
-# SmartFlow Sandbox refactoring plan
+# SmartFlow Sandbox refactoring roadmap
 
 ## Baseline and acceptance
 
-The project started on `codex/refactorization` at **`5f0755b`**. Only this plan changed after the verified application baseline **`b388e9d`**. See [Resume](#resume) for the next assignment and [integrated checkpoints](#integrated-checkpoints) for the verification record. Use the latest integrated branch tip for each assignment.
+The project started on `codex/refactorization` at **`5f0755b`**. Only this plan changed after the verified application baseline **`b388e9d`**. All 38 tasks across Phases 0–8 are complete. See [Resume](#resume) for the final state and [integrated checkpoints](#integrated-checkpoints) for the commit and verification record.
 
 The goal is a single workflow engine that the desktop editor, embedded Qt hosts and headless C++ and Python hosts can use independently. Keep each step releasable. See the [current architecture](architecture.md), [host contracts](integration.md) and [verification guide](verification.md).
 
@@ -15,7 +15,7 @@ The goal is a single workflow engine that the desktop editor, embedded Qt hosts 
 | M5 · SDK | 7 | External hosts use the installed engine independently of the sample application |
 | M6 · Performance | 8 | Measured decision on Python startup, concurrency and payload handling |
 
-### Target architecture
+### Implemented architecture
 
 The arrows trace a request from each host to the operations it runs. The editor and the command-line runner link the same Flow library. Each run gets a new execution session, even when it reuses a plan.
 
@@ -129,7 +129,7 @@ Each row is a group of assignments. Start A and B together once the prerequisite
 
 | Start after | Work A | Work B | Before moving on |
 | --- | --- | --- | --- |
-| 0.1 and 0.2 · ready now | **1.1** Save and reopen. Own `workspaceData.cpp` and `tests/core.cpp`. | **1.2a** Check settled numbers. Own `internal.cpp`, `runner.cpp` and `tests/test_python_host.py`. | Once A releases `tests/core.cpp`, assign the cache regression for 1.2a there. Verify both fixes before 1.2b. |
+| 0.1 and 0.2 | **1.1** Save and reopen. Own `workspaceData.cpp` and `tests/core.cpp`. | **1.2a** Check settled numbers. Own `internal.cpp`, `runner.cpp` and `tests/test_python_host.py`. | Once A releases `tests/core.cpp`, assign the cache regression for 1.2a there. Verify both fixes before 1.2b. |
 | 1.1 and 1.2a | **1.2b → 1.3a → 1.3b** Serialize the registry, runner and core test edits. | A `ui-builder` can trace cache merging and cancellation for 1.3c read-only. | Agree on the cache policy and its callable interface before splitting 1.3c. |
 | 1.3b and agreed cache policy | **1.3c** Flow cache policy and `tests/core.cpp` | **1.3c** Workspace cache merge and `tests/workspace.cpp` | Integrate both halves together. Verify the bound and reuse after supersession, then complete **2.1**. |
 | 2.1 and agreed reference types | **2.2** Graph views in `graphData.*` and round trips in `tests/core.cpp` | **2.3** Descriptor resolution in `stepRegistry.*` and host cases in `tests/test_python_host.py` | Integrate the shared types. Complete **2.4 → 3.1 → 3.2 → 3.3** in order. |
@@ -180,7 +180,7 @@ Assign Flow and file work to `domain-builder` and workspace changes to `ui-build
 
 #### 1.2 — Validate settled output values
 
-- [x] **1.2a** In [test_python_host.py](../tests/test_python_host.py), register a Python producer declaring `number@1` and returning `"seven"`. Connect it to the native multiplier, which currently reports success with `0`. In [internal.cpp](../src/flow/internal.cpp) and [runner.cpp](../src/flow/execution/runner.cpp), validate settled values by port before forwarding or caching them, including cache hits. Identify the producer and port, skip its consumers and let independent branches finish. Once 1.1 releases `tests/core.cpp`, cover invalid cached values there. The Python runner executes without a cache.
+- [x] **1.2a** In [test_python_host.py](../tests/test_python_host.py), register a Python producer declaring `number@1` and returning `"seven"`. Connect it to the native multiplier, which originally reported success with `0`. In [internal.cpp](../src/flow/internal.cpp) and [runner.cpp](../src/flow/execution/runner.cpp), validate settled values by port before forwarding or caching them, including cache hits. Identify the producer and port, skip its consumers and let independent branches finish. Once 1.1 releases `tests/core.cpp`, cover invalid cached values there. The Python runner executes without a cache.
 - [x] **1.2b** Coordinate schema validators with [stepRegistry.h](../src/flow/stepRegistry.h). Cover single and multiple outputs, known numeric and image schemas, host-defined validators and existing opaque schemas. Reuse image checks in the demo layer to keep Flow independent of Qt GUI. Exercise the Python boundary in [test_python_host.py](../tests/test_python_host.py). Preserve partial previews and exposed component aliases.
 
 #### 1.3 — Make cache identity match the invocation
@@ -284,7 +284,9 @@ Execution medians use five samples after one warm-up per variant. Planning inclu
 
 After indexing and editor validation reuse, the 64-node chain met the 10 ms target. On the same kit, the three means were 0.099 / 0.093 / 0.067 ms for two nodes, 0.949 / 0.940 / 0.992 ms for 32, and 1.742 / 1.790 / 1.638 ms for 64.
 
-The editor probes show a smaller benefit. The median large pan fell by about 1 ms with and without recovery. Small edits were flat or slower in this sample, particularly the factor edit. These paths include UI refreshes and persistence. The 64-node pan uses independent sources, while the validation probe uses a chain.
+The Phase 3 editor probes showed a smaller benefit. The median large pan fell by about 1 ms with and without recovery. Small edits were flat or slower in this sample, particularly the factor edit. These paths include UI refreshes and persistence. The 64-node pan uses independent sources, while the validation probe uses a chain.
+
+The final native samples placed a file-backed 64-node pan at 8.20 ms against 10.01 ms on the committed baseline probe. Smaller edits varied between runs.
 
 Final verification repeated the same headless workloads. On the same kit, the three means were 0.061 / 0.057 / 0.067 ms for two nodes, 0.877 / 0.874 / 0.892 ms for 32, and 1.820 / 1.869 / 1.874 ms for 64.
 
@@ -308,7 +310,7 @@ Peak memory covers the directly measured process only. The CLI rows exclude chil
 
 ### Compiling once and running repeatedly
 
-The installed [Flow probe](../tools/measure-flow/README.md) alternated the graph adapter and a retained plan for each workload. Both used the same observer, with one warm-up and five samples per series. The first pair measures time to the first report with an empty result cache. The next pairs measure total time. Each pair shows **compile each run / reuse plan** in ms. The primed variants reused all 32 or 3 step results.
+The final installed [Flow probe](../tools/measure-flow/README.md) alternated the graph adapter and a retained plan for each workload. Both used the same observer, with one warm-up and five samples per series. The first pair measures time to the first report with an empty result cache. The next pairs measure total time. Each pair shows **compile each run / reuse plan** in ms. The primed variants reused all 32 or 3 step results.
 
 | Workload | First report | Empty cache | Primed cache |
 | --- | ---: | ---: | ---: |
@@ -332,7 +334,7 @@ Keep synchronous recovery. The file-backed pan cost about 8.4 ms more at the med
 
 ### Python worker decision
 
-The [same harness](../tools/measure-python/README.md) measured the installed Phase 7 build (`f64a229`) and final reviewed worker on the baseline kit, one case at a time. All runs used CPython 3.13.14 for the harness and 3.10.5 for the worker. Values are medians in milliseconds unless noted, with two warm-ups and nine measured rounds. Wall times include process exit. The separate stage medians do not add up to a single run.
+The [same harness](../tools/measure-python/README.md) measured the installed Phase 7 build (`f64a229`) and final reviewed worker (`badf4a7`) on the baseline kit, one case at a time. All runs used CPython 3.13.14 for the harness and 3.10.5 for the worker. Values are medians in milliseconds unless noted, with two warm-ups and nine measured rounds. Wall times include process exit. The separate stage medians do not add up to a single run.
 
 | Windows worker benchmark | Baseline | Phase 7 | Final |
 | --- | ---: | ---: | ---: |
@@ -407,8 +409,14 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 7.4 | `f64a229` | Grouped 23 files in execution and persistence. No code change beyond includes. Kept desktop, workspace and application paths in their existing groups. CTest 4/4 in 37.77 s, 162 reports, CLI options, installed Python 13/13 twice, example, native restart, both C++ hosts, package variants, 11 headers, snippet, agent and link checks passed. |
 | 8.1, 8.2 | `b25166b` | Compared the same nine-sample Python workloads with baseline. Independent review recalculated medians and checked archive contents. Prototype precompilation reduced the median eight-call batch from 2741 to 658 ms. Retain per-operation workers and JSON, precompile only packaged standard-library sources. |
 | 6.3, 6.5 final review | `60e04b9` | Reproduced missing restore warning on simultaneous library failure and after a context refresh. Workspace passed in 24.03 s and full CTest passed 4/4 in 38.43 s. Installed editor kept the warning through result 21. Next edit saved recovery, cleared the warning and retained the original unreadable bytes. |
-| 8.3 | **current** | Precompiled the private standard library and retained source. Reproduced stale timestamp bytecode and preloaded path collisions. Verified UTF-8 event order, source updates, isolation, crashes, cancellation and shutdown. CTest 4/4 in 40.56 s, both installed suites 18/18, host example, external Qt host, 162 reports and 100 snapshots passed. Installed number, image and running-job journeys passed. Timings above. |
+| 8.3 | `badf4a7` | Precompiled the private standard library and retained source. Reproduced stale timestamp bytecode and preloaded path collisions. Verified UTF-8 event order, source updates, isolation, crashes, cancellation and shutdown. CTest 4/4 in 40.56 s, both installed suites 18/18, host example, external Qt host, 162 reports and 100 snapshots passed. Installed number, image and running-job journeys passed. Timings above. |
+
+### Final architecture review
+
+Independent reviews covered the cumulative changes from `5f0755b`, the worker packaging and the final measurements. The reviews led to regression tests for direct callback destruction, queued runs crossing graph replacements, recovery warnings lost during a refresh, and Python module collisions. The fixes and their evidence are recorded above. The final review found no outstanding implementation defects. See the [architecture and code map](architecture.md), [system diagram](architecture-diagram.html), [host contracts](integration.md) and [verification report](verification.md).
 
 ## Resume
 
-M1 through M6 verified. Record the final implementation hash, publication and architecture review in this document.
+M1 through M6 are complete as of 2026-12-13. Both `main` and `codex/refactorization` contain the verified implementation through `badf4a7`. This closing record changes documentation only. No roadmap task remains open. Begin any new work by checking the current branch tips and working tree.
+
+The final Python run used `build/road/release8/install`. The Flow and native editor measurements used `build/road/final/install` with byte-identical C++ binaries. These are local, ignored outputs. The measured choices retain synchronous recovery, fresh Python processes and JSON pipes. Revisit those decisions if representative storage, operation or payload sizes change.
