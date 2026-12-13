@@ -2,6 +2,7 @@
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
 #include <smartflow/validation.h>
+#include <QFontMetrics>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>
@@ -73,14 +74,14 @@ QSizeF CanvasWidget::extent(Object node) const
     return {188, 58. + 21 * std::max({qsizetype(1), ports(node, false).size(), ports(node, true).size()})};
 }
 
-// The line under a card: failures stand out, a skipped step is muted, every other state is as before.
-static QColor stateColor(QString status)
+// Pick execution colors for the card surface so they remain visible in light and dark themes.
+static QColor stateColor(const QString& status, bool lightCard)
 {
     if (status == "failed")
-        return "#f08e78";
+        return lightCard ? "#641908" : "#f08e78";
     if (status == "skipped")
-        return "#73818b";
-    return "#85d5ae"; // waiting, ready, running, reused, complete, cancelled
+        return lightCard ? "#2b3338" : "#73818b";
+    return lightCard ? "#103a27" : "#85d5ae"; // waiting, ready, running, reused, complete, cancelled
 }
 
 QPointF CanvasWidget::anchor(Object portEndpoint, bool output) const
@@ -118,6 +119,19 @@ QString CanvasWidget::hitNode(QPointF graphPoint) const
             return id;
     }
     return {};
+}
+
+static QFont fitCardFont(QFont font, const QPaintDevice* device, int rowHeight)
+{
+    const int height{QFontMetrics(font, device).height()};
+    if (height <= rowHeight)
+        return font;
+    const qreal factor{qreal(rowHeight) / height};
+    if (font.pixelSize() > 0)
+        font.setPixelSize(qMax(1, qFloor(font.pixelSize() * factor)));
+    else
+        font.setPointSizeF(qMax(1., font.pointSizeF() * factor));
+    return font;
 }
 
 static void curve(QPainter& painter, QPointF from, QPointF to, QColor color)
@@ -214,10 +228,15 @@ bool CanvasWidget::event(QEvent* event)
 void CanvasWidget::paintEvent(QPaintEvent*)
 {
     QPainter painter{this};
-    painter.fillRect(rect(), QColor("#101b24"));
+    const QPalette& colors{palette()};
+    const QColor canvasText{colors.color(QPalette::WindowText)};
+    const QColor accent{colors.color(QPalette::Highlight)};
+    painter.fillRect(rect(), colors.brush(QPalette::Window));
     painter.setRenderHint(QPainter::Antialiasing);
     double spacing{20 * scale()};
-    painter.setPen(QColor("#34434e"));
+    QColor grid{canvasText};
+    grid.setAlphaF(.35);
+    painter.setPen(grid);
     for (double x{std::fmod(translation().x(), spacing)}; x < width(); x += spacing)
         for (double y{std::fmod(translation().y(), spacing)}; y < height(); y += spacing)
             painter.drawPoint(QPointF(x, y));
@@ -232,10 +251,20 @@ void CanvasWidget::paintEvent(QPaintEvent*)
         auto sourceEndpoint{edge["from"].toObject()};
         auto targetEndpoint{edge["to"].toObject()};
         curve(painter, anchor(sourceEndpoint, true), anchor(targetEndpoint, false),
-              sourceEndpoint["node"] == selected || targetEndpoint["node"] == selected ? "#8be1e6" : "#687f8c");
+              sourceEndpoint["node"] == selected || targetEndpoint["node"] == selected ? accent : canvasText);
     }
     if (gesture == Wire && !source.isEmpty())
-        curve(painter, anchor(source, true), world(last), "#a3edf1");
+        curve(painter, anchor(source, true), world(last), accent);
+    const QFont cardFont{fitCardFont(font(), this, 18)};
+    QFont titleFont{font()};
+    titleFont.setWeight(qMax(titleFont.weight(), QFont::DemiBold));
+    titleFont = fitCardFont(titleFont, this, 21);
+    const QFontMetrics titleMetrics{titleFont, this};
+    const QFontMetrics cardMetrics{cardFont, this};
+    const QColor cardText{colors.color(QPalette::Text)};
+    const bool lightCard{qGray(colors.color(QPalette::Base).rgb()) >= 128};
+    QColor outline{cardText};
+    outline.setAlphaF(.55);
     for (const QJsonValue& value : graph["nodes"].toArray())
     {
         const auto node{value.toObject()};
@@ -256,23 +285,19 @@ void CanvasWidget::paintEvent(QPaintEvent*)
         painter.save();
         painter.translate(position(id));
         QRectF box{QPointF(), extent(node)};
-        painter.setPen(QPen(QColor(id == selected ? "#8be1e6" : "#455664"), id == selected ? 2 : 1));
-        painter.setBrush(QColor("#172631"));
+        const bool selectedCard{id == selected};
+        painter.setPen(QPen(selectedCard ? accent : outline, selectedCard ? 2 : 1));
+        painter.setBrush(colors.brush(QPalette::Base));
         painter.drawRoundedRect(box, 4, 4);
         painter.fillRect(box.adjusted(1.5, 1.5, -1.5, 47 - box.height()),
-                         QColor(id == selected ? "#274c56" : "#243a47"));
-        QFont font{painter.font()};
-        font.setPixelSize(14);
-        font.setBold(true);
-        painter.setFont(font);
-        painter.setPen(QColor("#edf3f7"));
-        painter.drawText(QRectF(10, 4, 168, 21), Qt::AlignVCenter,
-                         painter.fontMetrics().elidedText(title, Qt::ElideRight, 168));
-        font.setPixelSize(12);
-        font.setBold(false);
-        painter.setFont(font);
-        painter.setPen(QColor("#adbec9"));
-        painter.drawText(QRectF(10, 25, 168, 18), Qt::AlignLeft, subtitle);
+                         colors.brush(selectedCard ? QPalette::Highlight : QPalette::Button));
+        painter.setPen(colors.color(selectedCard ? QPalette::HighlightedText : QPalette::ButtonText));
+        painter.setFont(titleFont);
+        painter.drawText(QRectF(10, 4, 168, 21), Qt::AlignVCenter, titleMetrics.elidedText(title, Qt::ElideRight, 168));
+        painter.setFont(cardFont);
+        painter.drawText(QRectF(10, 25, 168, 18), Qt::AlignVCenter,
+                         cardMetrics.elidedText(subtitle, Qt::ElideRight, 168));
+        painter.setPen(outline);
         painter.drawLine(QPointF(0, 47), QPointF(188, 47));
         for (bool out : {false, true})
         {
@@ -281,17 +306,23 @@ void CanvasWidget::paintEvent(QPaintEvent*)
             {
                 Object portEndpoint{endpoint(id, names[i])};
                 QPointF pt{anchor(portEndpoint, out) - position(id)};
-                painter.setPen(QColor("#dce8ee"));
+                painter.setPen(cardText);
                 painter.drawText(QRectF(10, pt.y() - 10, 168, 20),
-                                 (out ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter, names[i]);
-                painter.setBrush(portEndpoint == source ? QColor("#ffffff") : QColor("#8be1e6"));
+                                 (out ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter,
+                                 cardMetrics.elidedText(names[i], Qt::ElideRight, 168));
+                painter.setBrush(accent);
                 painter.setPen(Qt::NoPen);
                 painter.drawEllipse(pt, 4, 4);
+                if (portEndpoint == source)
+                {
+                    painter.setBrush(colors.brush(QPalette::HighlightedText));
+                    painter.drawEllipse(pt, 2, 2);
+                }
             }
         }
         if (reports.contains(id))
         {
-            painter.setPen(QPen(stateColor(reports[id].toObject()["status"].toString()), 3));
+            painter.setPen(QPen(stateColor(reports[id].toObject()["status"].toString(), lightCard), 3));
             painter.drawLine(box.bottomLeft() + QPointF(3, -1), box.bottomRight() - QPointF(3, 1));
         }
         painter.restore();
@@ -303,7 +334,7 @@ void CanvasWidget::paintEvent(QPaintEvent*)
         {
             Object part{parts[focusedPart]};
             painter.setBrush(Qt::NoBrush);
-            painter.setPen(QPen(QColor("#ddfbff"), 2, Qt::DashLine));
+            painter.setPen(QPen(canvasText, 2, Qt::DashLine));
             if (part.contains("port"))
                 painter.drawEllipse(anchor(part, part["output"].toBool()), 8, 8);
             else

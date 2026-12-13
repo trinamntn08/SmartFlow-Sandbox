@@ -26,6 +26,7 @@ int main(int argc, char** argv)
     opts.initialWorkflowData = savedWorkspace.workspace();
     auto label{new QLabel("Run the greeting")};
     label->setAlignment(Qt::AlignCenter);
+    label->setTextFormat(Qt::PlainText);
     opts.viewer = label;
     QMainWindow host;
     auto editor{new WorkflowWorkspaceWidget(std::move(opts), &host)};

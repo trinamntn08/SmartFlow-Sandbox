@@ -88,8 +88,8 @@ void WorkspaceComponents::refreshComponents()
     auto label{[](const Object& component)
                {
                    return QString("%1 (%2 v%3)")
-                       .arg(component["title"].toString(), component["id"].toString())
-                       .arg(component["version"].toInteger())
+                       .arg(component["title"].toString(), component["id"].toString(),
+                            QString::number(component["version"].toInteger()))
                        .replace("&", "&&");
                }};
     const QList<Object> entries{workspaceState.componentCommands.components()};
@@ -114,14 +114,18 @@ void WorkspaceComponents::refreshComponents()
             [this, component]
             {
                 const qint64 version{component["version"].toInteger()};
-                QMessageBox::StandardButton answer{QMessageBox::question(
-                    workspaceState.ui, "Remove from library",
+                QMessageBox confirmation{QMessageBox::Question,
+                                         "Remove from library",
+                                         {},
+                                         QMessageBox::Yes | QMessageBox::Cancel,
+                                         workspaceState.ui};
+                confirmation.setTextFormat(Qt::PlainText);
+                confirmation.setText(
                     QString("Remove %1 version %2 from the library? This cannot be undone. Nodes that use it keep "
                             "their own copy and keep working.")
-                        .arg(component["title"].toString())
-                        .arg(version),
-                    QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel)};
-                if (answer == QMessageBox::Yes)
+                        .arg(component["title"].toString(), QString::number(version)));
+                confirmation.setDefaultButton(QMessageBox::Cancel);
+                if (confirmation.exec() == QMessageBox::Yes)
                     workspaceState.componentCommands.removeComponent(component["id"].toString(), version);
             });
         workspaceUi.widgets.exportMenu->addAction(label(component), workspaceState.ui,

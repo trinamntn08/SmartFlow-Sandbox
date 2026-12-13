@@ -35,7 +35,10 @@ int launchDesktop(const DesktopOptions& startup, DesktopWorkspace (*createWorksp
     }
     catch (const std::exception& error)
     {
-        QMessageBox::critical(nullptr, QApplication::applicationName(), QString::fromUtf8(error.what()));
+        QMessageBox message{QMessageBox::Critical, QApplication::applicationName(), {}, QMessageBox::Ok};
+        message.setTextFormat(Qt::PlainText);
+        message.setText(QString::fromUtf8(error.what()));
+        message.exec();
         return 1;
     }
 }

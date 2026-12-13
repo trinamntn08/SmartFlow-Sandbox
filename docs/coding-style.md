@@ -27,7 +27,7 @@ This file is the source of truth for SmartFlow Sandbox C++ style. Add or refine 
 
 ## Qt widgets
 
-- Use Qt layouts and widget APIs for control sizing, spacing and typography. Let standard controls follow the application's Qt widget style and inherited palette. Use custom painting for workspace graphics such as the canvas and timeline.
+- Use Qt layouts and widget APIs for control sizing, spacing and typography. Keep native UI styling in Qt widget, font and palette APIs without Qt stylesheets. Use palette roles for canvas and timeline surfaces, text and focus. Use plain text for labels and messages that display workflow data or diagnostics.
 
 ## Renames
 

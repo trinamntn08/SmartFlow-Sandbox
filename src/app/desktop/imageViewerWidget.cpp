@@ -7,6 +7,7 @@
 #include <QComboBox>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFont>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QJsonDocument>
@@ -14,6 +15,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QTextDocument>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
@@ -74,11 +76,6 @@ ImageViewerWidget::ImageViewerWidget(Registry registry, QWidget* parent) : QWidg
     value->setWordWrap(true);
     QFont resultFont;
     resultFont.setWeight(QFont::DemiBold);
-    const QFont nativeFont{value->font()};
-    if (nativeFont.pixelSize() > 0)
-        resultFont.setPixelSize(qRound(nativeFont.pixelSize() * 1.35));
-    else
-        resultFont.setPointSizeF(nativeFont.pointSizeF() * 1.35);
     value->setFont(resultFont);
     layout->addWidget(value, 1);
 
@@ -332,7 +329,7 @@ void ImageViewerWidget::refreshInput()
     openButton->setEnabled(!loading);
     sampleButton->setEnabled(!loading && !inputContext.isEmpty());
     inputName->setText(loading ? QString("Loading image…") : fileName.isEmpty() ? "Sample image" : fileName);
-    inputName->setToolTip(fileName);
+    inputName->setToolTip(fileName.isEmpty() ? QString() : Qt::convertFromPlainText(fileName, Qt::WhiteSpaceNormal));
 }
 
 void ImageViewerWidget::applyInput()
@@ -362,8 +359,9 @@ void ImageViewerWidget::openImage()
                 if (!input.error.isEmpty())
                 {
                     refreshInput();
-                    QMessageBox error{QMessageBox::Warning, "Open image", input.error, QMessageBox::Ok, this};
+                    QMessageBox error{QMessageBox::Warning, "Open image", {}, QMessageBox::Ok, this};
                     error.setTextFormat(Qt::PlainText);
+                    error.setText(input.error);
                     error.exec();
                     return;
                 }

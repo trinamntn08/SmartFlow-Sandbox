@@ -92,7 +92,7 @@ WorkspaceInspection::buildFields(QVBoxLayout* layout, const Object& algorithm, c
         auto label{rule["label"].toString(name)};
         if (labelled[label] > 1)
             label += " (" + name + ")";
-        layout->addWidget(new QLabel(label));
+        layout->addWidget(widget_helpers::plainLabel(label));
         if (fallback.isBool())
         {
             auto check{new QCheckBox};
@@ -266,7 +266,7 @@ void WorkspaceInspection::refreshInspector()
     heading->setText(title);
     widget_helpers::emphasize(*heading);
     layout->addWidget(heading);
-    layout->addWidget(new QLabel(id));
+    layout->addWidget(widget_helpers::plainLabel(id));
     if (step)
     {
         layout->addWidget(new QLabel("Algorithm"));
@@ -319,7 +319,7 @@ void WorkspaceInspection::refreshInspector()
         const auto inputs{contract["inputs"].toObject()};
         for (const QString& port : inputs.keys())
         {
-            layout->addWidget(new QLabel("Input · " + port + "  (" + inputs[port].toString() + ")"));
+            layout->addWidget(widget_helpers::plainLabel("Input · " + port + "  (" + inputs[port].toString() + ")"));
             auto choice{new QComboBox};
             choice->setAccessibleName(port + " input");
             Object to{endpoint(id, port)};
@@ -417,11 +417,7 @@ void WorkspaceInspection::refreshUseRun()
         text = "Run the pipeline to view its output";
     QLabel* result{workspaceUi.widgets.useResult};
     if (result->property("problem").toBool() != problem)
-    {
         result->setProperty("problem", problem);
-        result->setFont(QFont());
-        widget_helpers::emphasize(*result, problem ? 1.0 : 1.6);
-    }
     result->setText(text);
     const int total{snapshot.value("total").toInt()};
     const int completed{snapshot.value("completed").toInt()};
@@ -489,7 +485,6 @@ void WorkspaceInspection::refreshRun()
         auto ns{workspaceState.ui->graph()["nodes"].toArray()};
         auto key{ns.last().toObject()["id"].toString()};
         QString text{outputs.contains(key) ? display(outputs[key]) : "Run the pipeline to view its output"};
-        workspaceUi.widgets.defaultViewer->setTextFormat(Qt::PlainText);
         workspaceUi.widgets.defaultViewer->setText(text);
     }
     if (workspaceUi.widgets.defaultResults)
@@ -497,7 +492,6 @@ void WorkspaceInspection::refreshRun()
         QStringList lines;
         for (const QString& stepId : outputs.keys())
             lines << named(stepId) + "   " + display(outputs[stepId]);
-        workspaceUi.widgets.defaultResults->setTextFormat(Qt::PlainText);
         workspaceUi.widgets.defaultResults->setText(lines.isEmpty() ? "Run the pipeline to inspect results."
                                                                     : lines.join("\n"));
     }

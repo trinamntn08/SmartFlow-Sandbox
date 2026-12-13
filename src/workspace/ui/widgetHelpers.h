@@ -1,25 +1,26 @@
 #pragma once
 #include <QFont>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <functional>
 
 namespace smartflow::widget_helpers
 {
-inline void emphasize(QWidget& widget, qreal scale = 1.0)
+inline void emphasize(QWidget& widget)
 {
     QFont font;
     font.setWeight(QFont::DemiBold);
-    if (scale != 1.0)
-    {
-        const QFont inherited{widget.font()};
-        if (inherited.pixelSize() > 0)
-            font.setPixelSize(qRound(inherited.pixelSize() * scale));
-        else
-            font.setPointSizeF(inherited.pointSizeF() * scale);
-    }
     widget.setFont(font);
+}
+
+inline QLabel* plainLabel(const QString& text, QWidget* parent = nullptr)
+{
+    auto label{new QLabel(parent)};
+    label->setTextFormat(Qt::PlainText);
+    label->setText(text);
+    return label;
 }
 
 inline QVBoxLayout* column(QWidget* widget, int margins = 0)

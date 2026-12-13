@@ -281,6 +281,23 @@ class WorkspaceTests : public QObject
         return false;
     }
 
+    static void setDarkCanvasPalette(QWidget* canvas)
+    {
+        QPalette palette{canvas->palette()};
+        palette.setColor(QPalette::Window, Qt::black);
+        palette.setColor(QPalette::WindowText, Qt::cyan);
+        palette.setColor(QPalette::Base, Qt::black);
+        palette.setColor(QPalette::Highlight, Qt::cyan);
+        canvas->setPalette(palette);
+    }
+
+    static bool wirePainted(QWidget* canvas, QPoint at)
+    {
+        return painted(canvas, at,
+                       [](QColor color)
+                       { return color.green() - color.red() > 110 && color.blue() - color.red() > 110; });
+    }
+
     static void wheel(QWidget* c, QPoint pt)
     {
         QWheelEvent event{pt, c->mapToGlobal(pt), QPoint(), QPoint(0, -120), Qt::NoButton,
@@ -713,31 +730,18 @@ class WorkspaceTests : public QObject
         WorkflowWorkspaceWidget e{opts()};
         show(e);
         QWidget* c{canvas(e)};
+        setDarkCanvasPalette(c);
         // The cubic is symmetric at t=0.5. Moving one endpoint down 60 screen pixels
         // moves its midpoint down 30 pixels, including during the uncommitted drag.
-        auto hasWire{[&](QPoint midpoint)
-                     {
-                         auto image{c->grab().toImage()};
-                         qreal ratio{image.devicePixelRatio()};
-                         auto center{QPoint(qRound(midpoint.x() * ratio), qRound(midpoint.y() * ratio))};
-                         for (int y{-2}; y <= 2; ++y)
-                             for (int x{-2}; x <= 2; ++x)
-                             {
-                                 QColor color{image.pixelColor(center + QPoint(x, y))};
-                                 if (color.red() > 75 && color.green() - color.red() > 24)
-                                     return true;
-                             }
-                         return false;
-                     }};
-        QVERIFY(hasWire({176, 71}));
+        QVERIFY(wirePainted(c, {176, 71}));
         QTest::mousePress(c, Qt::LeftButton, {}, QPoint(40, 38));
         QTest::mouseMove(c, {40, 98});
-        QVERIFY(hasWire({176, 101}));
-        QVERIFY(!hasWire({176, 71}));
+        QVERIFY(wirePainted(c, {176, 101}));
+        QVERIFY(!wirePainted(c, {176, 71}));
         QTest::mouseRelease(c, Qt::LeftButton, {}, QPoint(40, 98));
-        QVERIFY(hasWire({176, 101}));
+        QVERIFY(wirePainted(c, {176, 101}));
         e.undo();
-        QVERIFY(hasWire({176, 71}));
+        QVERIFY(wirePainted(c, {176, 71}));
     }
 
     void wireAndInspector()
@@ -2009,9 +2013,12 @@ class WorkspaceTests : public QObject
         WorkflowWorkspaceWidget editor{options, &host};
         auto* mode{editor.findChild<QComboBox*>("modeSelector")};
         auto* run{editor.findChild<QPushButton*>("run")};
-        QVERIFY(mode && run);
+        auto* brand{editor.findChild<QLabel*>("brand")};
+        auto* useResult{editor.findChild<QLabel*>("useResult")};
+        QVERIFY(mode && run && brand && useResult);
         QVERIFY(editor.isAncestorOf(viewer));
-        for (QWidget* control : QList<QWidget*>{mode, run, viewer})
+        const QList<QWidget*> controls{mode, run, viewer, brand, useResult};
+        for (QWidget* control : controls)
         {
             QCOMPARE(control->style(), QApplication::style());
             QCOMPARE(control->font().pointSize(), 12);
@@ -2021,11 +2028,54 @@ class WorkspaceTests : public QObject
         hostPalette.setColor(QPalette::Window, QColor("#223344"));
         hostPalette.setColor(QPalette::WindowText, QColor("#f4f6f7"));
         host.setPalette(hostPalette);
-        for (QWidget* control : QList<QWidget*>{mode, run, viewer})
+        hostFont.setPointSize(16);
+        host.setFont(hostFont);
+        for (QWidget* control : controls)
         {
+            QCOMPARE(control->font().pointSize(), 16);
             QCOMPARE(control->palette().color(QPalette::Window), hostPalette.color(QPalette::Window));
             QCOMPARE(control->palette().color(QPalette::WindowText), hostPalette.color(QPalette::WindowText));
         }
+        show(editor);
+        QWidget* graphCanvas{canvas(editor)};
+        QVERIFY(graphCanvas);
+        QVERIFY(painted(graphCanvas, {35, 155},
+                        [&hostPalette](QColor pixel) { return pixel == hostPalette.color(QPalette::Window); }));
+        QVERIFY(editor.styleSheet().isEmpty());
+        for (QWidget* widget : editor.findChildren<QWidget*>())
+            QVERIFY2(widget->styleSheet().isEmpty(), widget->metaObject()->className());
+    }
+
+    void registryTextUsesNativeLabels()
+    {
+        const QString label{"<b>Factor</b>"};
+        const QString issue{"Unexpected <b>input</b>."};
+        WorkflowWorkspaceWidgetOptions options;
+        Object step{ref("test.plain-text")};
+        step["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
+        Object implementation{ref("only")};
+        implementation["parameters"] = Object{{"factor", Object{{"default", 3}, {"label", label}}}};
+        options.registry.add({step, {{implementation, [issue](const Invocation&) -> QJsonValue {
+                                          throw std::runtime_error(issue.toStdString());
+                                      }}}});
+        options.initialWorkflowData = graphOf("plain-text", {node("step", "test.plain-text", "only")}, {});
+        WorkflowWorkspaceWidget editor{options};
+        show(editor);
+
+        QLabel* parameter{nullptr};
+        for (QLabel* candidate : editor.findChildren<QLabel*>())
+            if (candidate->text() == label && candidate->isVisible())
+                parameter = candidate;
+        QVERIFY(parameter);
+        QCOMPARE(parameter->textFormat(), Qt::PlainText);
+
+        QSignalSpy finished{&editor, &WorkflowWorkspaceWidget::finished};
+        editor.start();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
+        QLabel* bannerLabel{editor.findChild<QLabel*>("banner")};
+        QVERIFY(bannerLabel && bannerLabel->isVisible());
+        QVERIFY(bannerLabel->text().contains(issue));
+        QCOMPARE(bannerLabel->textFormat(), Qt::PlainText);
     }
 
     void compactHeaderMenusAndSettings()
@@ -3135,9 +3185,19 @@ class WorkspaceTests : public QObject
         }};
         auto settled{[](QColor c) { return c.green() > 180 && c.green() - c.red() > 50 && c.blue() < 200; }};
         QWidget* c{canvas(e)};
+        setDarkCanvasPalette(c);
         QVERIFY(painted(c, line(1), settled) && !painted(c, line(1), failed) && !painted(c, line(1), muted));
         QVERIFY(painted(c, line(2), failed) && !painted(c, line(2), muted));
         QVERIFY(painted(c, line(3), muted) && !painted(c, line(3), failed) && !painted(c, line(3), settled));
+
+        QPalette lightPalette{c->palette()};
+        lightPalette.setColor(QPalette::Window, Qt::white);
+        lightPalette.setColor(QPalette::Base, Qt::white);
+        c->setPalette(lightPalette);
+        QVERIFY(
+            painted(c, line(1), [](QColor color) { return color.green() < 150 && color.green() - color.red() > 30; }));
+        QVERIFY(
+            painted(c, line(2), [](QColor color) { return color.red() < 190 && color.red() - color.green() > 50; }));
         // The inspector gives the reason for the selected step.
         QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(tree->topLevelItem(3)).center());
         QCOMPARE(e.workspace()["selection"].toString(), "after");
@@ -3165,6 +3225,7 @@ class WorkspaceTests : public QObject
         WorkflowWorkspaceWidget e{o};
         show(e);
         QWidget* c{canvas(e)};
+        setDarkCanvasPalette(c);
         QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
         QPushButton* run{e.findChild<QPushButton*>("run")};
         QVERIFY(!run->isEnabled()); // two inputs are still open
@@ -3177,8 +3238,7 @@ class WorkspaceTests : public QObject
         const QPoint lowWire{441, 99};
         auto wired{[&](QString port, QString to)
                    { return e.graph()["edges"].toArray().contains(wire("split", port, to)); }};
-        auto wireColor{[](QColor color) { return color.red() > 75 && color.green() - color.red() > 24; }};
-        QVERIFY(!painted(c, lowWire, wireColor));
+        QVERIFY(!wirePainted(c, lowWire));
         // The pointer drags the upper port to one consumer.
         drag(c, high, hiInput);
         QVERIFY(wired("high", "hi"));
@@ -3194,13 +3254,13 @@ class WorkspaceTests : public QObject
         QVERIFY(wired("low", "lo"));
         QCOMPARE(e.graph()["edges"].toArray().size(), 3);
         QCOMPARE(e.workspace()["selection"].toString(), "lo");
-        QVERIFY(painted(c, lowWire, wireColor)); // the wire leaves the lower port
+        QVERIFY(wirePainted(c, lowWire)); // the wire leaves the lower port
         QVERIFY(run->isEnabled());
         // Each wire is one undoable edit. Clicking the lower port and then the input connects them again.
         Object complete{e.graph()};
         e.undo();
         QVERIFY(!wired("low", "lo") && wired("high", "hi"));
-        QVERIFY(!painted(c, lowWire, wireColor));
+        QVERIFY(!wirePainted(c, lowWire));
         QTest::mouseClick(c, Qt::LeftButton, {}, low);
         QTest::mouseClick(c, Qt::LeftButton, {}, loInput);
         QCOMPARE(e.graph(), complete);
@@ -3509,6 +3569,7 @@ class WorkspaceTests : public QObject
         e.undo();
         QCOMPARE(e.workspace()["positions"], initial["positions"]);
         // A run reports the instance's value by port and colours its card like a step's.
+        setDarkCanvasPalette(c);
         const QPoint line{qRound(8 + .75 * (243 + 94)), 85};
         auto settled{[](QColor k) { return k.green() > 180 && k.green() - k.red() > 50 && k.blue() < 200; }};
         QVERIFY(!painted(c, line, settled));
@@ -3795,10 +3856,11 @@ class WorkspaceTests : public QObject
         earlier["version"] = earlierVersion;
         Object latest{earlier};
         latest["version"] = latestVersion;
+        latest["title"] = "<b>Scale %2 and %3</b>";
         QVERIFY(e.addComponent(earlier));
         QVERIFY(e.addComponent(latest));
 
-        const QString label{"Scale twice (scale-twice v2147483649)"};
+        const QString label{"<b>Scale %2 and %3</b> (scale-twice v2147483649)"};
         QVERIFY(libraryAction(e, "componentInsert", label));
         QVERIFY(libraryAction(e, "componentExport", label));
         QAction* update{componentAction(e, "Update selected from library")};
@@ -3817,8 +3879,22 @@ class WorkspaceTests : public QObject
 
         QAction* remove{libraryAction(e, "componentRemove", label)};
         QVERIFY(remove);
-        answer(QMessageBox::Yes);
+        QString confirmationText;
+        Qt::TextFormat confirmationFormat{Qt::AutoText};
+        QTimer::singleShot(80, &e,
+                           [&]
+                           {
+                               auto* box{qobject_cast<QMessageBox*>(QApplication::activeModalWidget())};
+                               if (box)
+                               {
+                                   confirmationText = box->text();
+                                   confirmationFormat = box->textFormat();
+                                   box->button(QMessageBox::Yes)->click();
+                               }
+                           });
         remove->trigger();
+        QVERIFY(confirmationText.contains("<b>Scale %2 and %3</b> version 2147483649"));
+        QCOMPARE(confirmationFormat, Qt::PlainText);
         QCOMPARE(library(e), QStringList({"scale-twice@1", "scale-twice@2147483648"}));
         QCOMPARE(e.graph(), updated);
 

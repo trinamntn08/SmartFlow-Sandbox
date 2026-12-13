@@ -109,7 +109,7 @@ void WorkspaceUse::buildUse(QHBoxLayout* middle)
     history->addStretch();
     scroll->setWidget(page);
     middle->insertWidget(0, workspaceUi.widgets.usePanel, 1);
-    emphasize(*workspaceUi.widgets.useResult, 1.6);
+    emphasize(*workspaceUi.widgets.useResult);
     QObject::connect(workspaceUi.widgets.useTool, &QComboBox::currentIndexChanged, workspaceState.ui,
                      [this](int index)
                      {

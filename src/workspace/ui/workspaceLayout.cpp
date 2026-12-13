@@ -188,6 +188,7 @@ void WorkspaceLayout::build()
     root->setSpacing(8);
     buildHeader(root);
     workspaceUi.widgets.banner = new QLabel;
+    workspaceUi.widgets.banner->setTextFormat(Qt::PlainText);
     workspaceUi.widgets.banner->setWordWrap(true);
     workspaceUi.widgets.banner->setObjectName("banner");
     workspaceUi.widgets.banner->setFrameShape(QFrame::StyledPanel);
@@ -273,7 +274,7 @@ void WorkspaceLayout::buildHeader(QVBoxLayout* root)
     auto brand{new QLabel("SmartFlow")};
     brand->setObjectName("brand");
     header->addWidget(brand);
-    emphasize(*brand, 1.2);
+    emphasize(*brand);
     header->addSpacing(8);
     workspaceUi.widgets.modeSelector = new QComboBox;
     workspaceUi.widgets.modeSelector->setObjectName("modeSelector");
@@ -478,8 +479,10 @@ void WorkspaceLayout::buildDock(QVBoxLayout* root)
     {
         workspaceUi.widgets.defaultViewer = new QLabel;
         workspaceUi.widgets.defaultViewer->setAlignment(Qt::AlignCenter);
+        workspaceUi.widgets.defaultViewer->setTextFormat(Qt::PlainText);
         workspaceUi.widgets.defaultViewer->setWordWrap(true);
         workspaceUi.widgets.defaultViewer->setObjectName("resultValue");
+        emphasize(*workspaceUi.widgets.defaultViewer);
     }
     workspaceUi.widgets.contents["viewer"] =
         workspaceUi.widgets.hostViewer ? workspaceUi.widgets.hostViewer : workspaceUi.widgets.defaultViewer;
@@ -487,6 +490,7 @@ void WorkspaceLayout::buildDock(QVBoxLayout* root)
     {
         workspaceUi.widgets.defaultResults = new QLabel;
         workspaceUi.widgets.defaultResults->setAlignment(Qt::AlignTop);
+        workspaceUi.widgets.defaultResults->setTextFormat(Qt::PlainText);
         workspaceUi.widgets.defaultResults->setMargin(14);
         workspaceUi.widgets.defaultResults->setWordWrap(true);
     }
@@ -502,8 +506,9 @@ void WorkspaceLayout::buildDock(QVBoxLayout* root)
         top->setObjectName("panelHeader");
         auto row{new QHBoxLayout(top)};
         row->setContentsMargins(10, 3, 6, 3);
-        auto title{new QLabel(titles[id], top)};
-        title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        QLabel* title{widget_helpers::plainLabel(titles[id], top)};
+        title->setObjectName("panelTitle");
+        title->setWordWrap(true);
         emphasize(*title);
         row->addWidget(title, 1);
         auto select{new QComboBox};
@@ -511,7 +516,7 @@ void WorkspaceLayout::buildDock(QVBoxLayout* root)
         select->setMinimumContentsLength(14);
         select->setMinimumWidth(84);
         select->setAccessibleName(titles[id] + " display");
-        row->addWidget(select);
+        row->addWidget(select, 1);
         select->setObjectName("selector");
         auto close{new QToolButton(top)};
         close->setIcon(close->style()->standardIcon(QStyle::SP_TitleBarCloseButton, nullptr, close));
@@ -555,8 +560,6 @@ void WorkspaceLayout::buildDock(QVBoxLayout* root)
         layout->addWidget(workspaceUi.widgets.contents[id], 1);
         workspaceUi.widgets.frames[id] = frame;
     }
-    if (workspaceUi.widgets.defaultViewer)
-        emphasize(*workspaceUi.widgets.defaultViewer, 1.35);
     for (bool vertical : {true, false})
     {
         auto divider{new Divider(workspaceUi.widgets.dock, vertical)};
@@ -701,8 +704,10 @@ void WorkspaceLayout::refreshPanels()
         {
             QWidget* frame{workspaceUi.widgets.frames[id]};
             frame->setVisible(shown.contains(id));
+            QLabel* title{frame->findChild<QLabel*>("panelTitle")};
             QComboBox* box{frame->findChild<QComboBox*>("selector")};
             QToolButton* close{frame->findChild<QToolButton*>("close")};
+            title->setVisible(use);
             box->setVisible(!use);
             close->setVisible(!use);
             box->clear();

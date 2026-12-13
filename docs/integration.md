@@ -69,7 +69,7 @@ Validators run on the coordinator thread for each declared port of a settled res
 
 The compact editor header groups graph switching, workflows and components under **Graph**. Scheduling, thread count and live updates are in **Run settings**; their public API and cancellation behavior are unchanged. The standalone app embeds its own window/executable icon. Embedded hosts may call `QApplication::setWindowIcon` before constructing the editor to use their icon in the header; otherwise the editor keeps its drawn mark.
 
-Standard editor controls use the application's Qt widget style and inherit the surrounding font and palette. The graph canvas draws its own nodes and connections.
+Editor controls use the application's Qt widget style and inherit the surrounding font and palette. The graph canvas uses the inherited font and palette to draw its nodes and connections, with dedicated colors for execution states.
 
 | Public API | Responsibility |
 | --- | --- |
