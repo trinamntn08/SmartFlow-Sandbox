@@ -185,9 +185,9 @@ Assign Flow and file work to `domain-builder` and workspace changes to `ui-build
 
 #### 1.3 — Make cache identity match the invocation
 
-- [ ] **1.3a** In [runner.cpp](../src/flow/runner.cpp), share one cache between two registries with the same IDs and versions, an omitted parameter and defaults of 7 then 9. The second run previously reused 7. Compute effective parameters before lookup. Test that the second result is 9 and an equivalent repeat reuses it.
-- [ ] **1.3b** Define how a host identifies a changed implementation. Cover version changes, context changes, explicit overrides, per-step component reuse and outputs whose declarations change. Only settled successes enter the cache. Record the identity contract in [integration.md](integration.md).
-- [ ] **1.3c** Centralize the 256-entry capacity and eviction policy used by Flow and [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). The primary coordinates the two owners. Verify reuse of completed steps after cancellation or supersession and the bound after merging caches.
+- [x] **1.3a** In [runner.cpp](../src/flow/runner.cpp), share one cache between two registries with the same IDs and versions, an omitted parameter and defaults of 7 then 9. The second run previously reused 7. Compute effective parameters before lookup. Test that the second result is 9 and an equivalent repeat reuses it.
+- [x] **1.3b** Define how a host identifies a changed implementation. Cover version changes, context changes, explicit overrides, per-step component reuse and outputs whose declarations change. Only settled successes enter the cache. Record the identity contract in [integration.md](integration.md).
+- [x] **1.3c** Centralize the 256-entry capacity and eviction policy used by Flow and [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). The primary coordinates the two owners. Verify reuse of completed steps after cancellation or supersession and the bound after merging caches.
 
 ### Phase 2 — Introduce typed domain models incrementally
 
@@ -263,11 +263,11 @@ All measurements use Windows x64 Release, MSVC 19.37 and Qt 6.11.1. The baseline
 
 | Native action | Baseline median | Method |
 | --- | ---: | --- |
-| Select / zoom / pan | 20.2 / 13.19 / 3.01 | Number project, synchronous Windows input handlers, 3 warm-ups then 10 samples. |
+| Select | 20.2 | Number project, synchronous Windows input handlers, 3 warm-ups then 10 samples. |
 | Commit factor | 21.7 | Same counts, alternating 3 and 4. Includes automation overhead. |
-| Pan with recovery / restore to visible canvas | 12.80 / 757.11 | 64 independent sources, 36,433 bytes, one warm-up then five samples. Includes refresh on save, process launch and UI Automation on restore. |
+| Restore to visible canvas | 757.11 | 64 independent sources, one warm-up then five samples. Includes process launch and UI Automation. |
 
-The initial selection and factor probes checked saved values. Pan and zoom timed message delivery. The baseline refresh path calls `validate` once per accepted edit by inspection. These measurements do not isolate disk or paint time.
+The initial selection and factor probes checked saved values. The first pan and zoom probes timed message delivery but a rerun showed that delivery did not reliably change the viewport. Those samples have been withdrawn. The baseline refresh path calls `validate` once per accepted edit by inspection. These measurements do not isolate disk or paint time.
 
 The [headless probe](../tools/measure-flow/README.md) ran on a Ryzen 5 5500U. Each chain had a native constant and native multipliers. After one warm-up, the three means of 20 validations each were 0.130 / 0.152 / 0.142 ms for two nodes, 17.074 / 16.064 / 16.152 ms for 32, and 89.982 / 79.324 / 76.027 ms for 64.
 
@@ -308,8 +308,9 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | Tasks | Commit | Verification and decisions |
 | --- | --- | --- |
 | 1.1, 1.2a | `a4b9a24` | Red near-limit reopen and Python seven → 0 in both modes. All four CTest suites passed in 30.78 s including exact and oversize UTF-8 saves, cache repair and stale recovery. |
-| 0.3, 1.2b | **current** | Baseline probes above. Registered validators and oversized recovery retry passed all four suites in 29.67 s. Fixed warning loss on Open and Import after review. Fresh install passed 11 tests on each Python, example 7/12 and Qt host. Native warning, unchanged bytes, retry and reopen to 35. |
+| 0.3, 1.2b | `be3cd64` | Baseline probes above. Registered validators and oversized recovery retry passed all four suites in 29.67 s. Fixed warning loss on Open and Import after review. Fresh install passed 11 tests on each Python, example 7/12 and Qt host. Native warning, unchanged bytes, retry and reopen to 35. |
+| 1.3a, 1.3b, 1.3c | **current** | Shared cache reproduced stale 7 instead of 9. Both targeted core checks passed. Review caught a 64-bit version alias, fixed and retested. Full CTest 4/4 in 32.41 s. Native desktop passed 21, 53%, dividers, panel swap and reopen on retry after a panel selection timeout. |
 
 ## Resume
 
-Next implement 1.3a, 1.3b and the two halves of 1.3c. The editor serializes jobs, so it can adopt the completed worker cache including its evictions before resuming pending runs.
+M1 implementation complete. Proceed with 2.1 using 64-bit reference versions, then assign 2.2 and 2.3 in parallel. Replace withdrawn 0.3 viewport samples with state-checked native Qt measurements against the retained baseline before 3.3.

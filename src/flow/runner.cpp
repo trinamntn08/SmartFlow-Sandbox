@@ -1,4 +1,5 @@
 #include "runner.h"
+#include "resultCache.h"
 #include "internal.h"
 #include "runnerReport.h"
 #include "component.h"
@@ -96,6 +97,23 @@ static Object effectiveParams(const Object& algorithm, const Object& node)
     return params;
 }
 
+static QByteArray cacheKey(const Slot& slot, const Object& params, const Object& context)
+{
+    const Object& contract{slot.step->descriptor};
+    const Object& algorithm{slot.impl->descriptor};
+    const Array identity{slot.id,
+                         contract.value("id"),
+                         contract.value("version"),
+                         algorithm.value("id"),
+                         algorithm.value("version"),
+                         params,
+                         slot.inputs,
+                         context,
+                         contract.value("output"),
+                         contract.value("outputs")};
+    return QCryptographicHash::hash(QJsonDocument(identity).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256);
+}
+
 // The calling thread coordinates the run: it alone changes reports, values and the cache and calls the
 // observer. Sequential mode invokes each operation inline. Parallel mode starts one thread per running
 // step; those threads only post events back.
@@ -151,6 +169,8 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                  }};
     if (!issues.isEmpty())
         return snapshot();
+    if (cache)
+        detail::trimResultCache(*cache);
     const bool parallel{options.mode == ExecutionOptions::Parallel};
     const std::thread::id coordinator{std::this_thread::get_id()};
     const int budget{qBound(1, options.maxThreads, 64)};
@@ -355,11 +375,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                         outputs[slot.id] = slot.primary.isEmpty() ? value : ports.value(slot.primary);
                         ++completed;
                         if (cache && !reused)
-                        {
-                            if (cache->size() >= 256)
-                                cache->erase(cache->begin());
-                            cache->insert(slot.key, value);
-                        }
+                            detail::storeResult(*cache, slot.key, value);
                     }
                     else
                     {
@@ -459,9 +475,9 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
             for (auto source{slot.sources.begin()}; source != slot.sources.end(); ++source)
                 slot.inputs[source.key()] =
                     settledValues.value(nodeId(source.value())).toObject().value(port(source.value()));
-            slot.key = QCryptographicHash::hash(
-                QJsonDocument(Array{slot.node, slot.inputs, context}).toJson(QJsonDocument::Compact),
-                QCryptographicHash::Sha256);
+            const Object params{effectiveParams(slot.impl->descriptor, slot.node)};
+            if (cache)
+                slot.key = cacheKey(slot, params, context);
             QJsonValue cachedValue;
             std::optional<Object> cachedPorts;
             if (cache && cache->contains(slot.key))
@@ -489,7 +505,6 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
             }
             if (stop)
                 break;
-            Object params{effectiveParams(slot.impl->descriptor, slot.node)};
             slot.state = Slot::Running;
             ++running;
             reserved += slot.demand;

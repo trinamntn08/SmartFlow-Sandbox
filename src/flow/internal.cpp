@@ -28,7 +28,7 @@ QString detail::port(const Object& endpoint)
 
 QString detail::referenceKey(const Object& reference)
 {
-    return reference["id"].toString() + "@" + QString::number(reference["version"].toInt());
+    return reference["id"].toString() + "@" + QString::number(reference["version"].toInteger());
 }
 
 // A single output uses the whole value. An outputs declaration uses the value keyed by port.

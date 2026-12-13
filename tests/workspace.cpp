@@ -1981,6 +1981,93 @@ class WorkspaceTests : public QObject
         QCOMPARE(tallies.load(), 1);
     }
 
+    void cancelledRunKeepsSettledCacheEntries()
+    {
+        WorkflowWorkspaceWidgetOptions o{lab()};
+        o.initialWorkflowData = graphOf(
+            "kept",
+            {node("tally", "lab.tally", "only", {{"value", 7}}), node("slow", "lab.slow", "only", {{"factor", 3}})},
+            {wire("tally", "number", "slow")});
+        tallies = 0;
+        held = true;
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        e.start();
+        QVERIFY(reaches(e, "slow", "running"));
+        e.cancel();
+        held = false;
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
+        QCOMPARE(e.lastRun()["phase"].toString(), "cancelled");
+        QCOMPARE(report(e.lastRun(), "tally")["status"].toString(), "complete");
+        QCOMPARE(report(e.lastRun(), "slow")["status"].toString(), "cancelled");
+
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 5000);
+        QCOMPARE(e.lastRun()["phase"].toString(), "complete");
+        QCOMPARE(report(e.lastRun(), "tally")["status"].toString(), "reused");
+        QCOMPARE(report(e.lastRun(), "slow")["status"].toString(), "complete");
+        QCOMPARE(output(e, "slow").toInt(), 21);
+        QCOMPARE(tallies.load(), 1);
+    }
+
+    void editorCacheRetainsRunnerEvictions()
+    {
+        constexpr int batchSize{64};
+        constexpr int batches{5};
+        const auto source{[](int value) {
+            return node(QString("source-%1").arg(value), "number.source", "constant", {{"value", value}});
+        }};
+        Array nodes;
+        for (int value{0}; value < batchSize; ++value)
+            nodes.append(source(value));
+        const Object graph{graphOf("cache", nodes, {})};
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        o.initialWorkflowData = graph;
+
+        // Find the lowest key across five batches without duplicating Flow's cache key calculation.
+        // Save its batch for last so the new entry sorts lower than all 256 retained entries.
+        QMap<QByteArray, QPair<int, int>> firstKeys;
+        const std::atomic_bool stop{false};
+        for (int batch{0}; batch < batches; ++batch)
+        {
+            Cache cache;
+            QCOMPARE(execute(graph, o.registry, {{"batch", batch}}, stop, {}, &cache)["phase"].toString(), "complete");
+            QCOMPARE(cache.size(), batchSize);
+            firstKeys.insert(cache.firstKey(), {batch, cache.first().toInt()});
+        }
+        QCOMPARE(firstKeys.size(), batches);
+        auto lowest{firstKeys.cbegin()};
+        const QPair<int, int> added{lowest.value()};
+        const QPair<int, int> evicted{(++lowest).value()};
+
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        const auto run{[&](int batch)
+                       {
+                           e.setInputContext({{"batch", batch}});
+                           e.start();
+                           return done.wait(5000) && e.lastRun()["phase"] == "complete";
+                       }};
+        for (int batch{0}; batch < batches; ++batch)
+            if (batch != added.first)
+                QVERIFY(run(batch));
+
+        const Object incoming{source(added.second)};
+        const QString incomingId{incoming["id"].toString()};
+        QVERIFY(e.loadDocument(graphOf("cache", {incoming}, {})));
+        QVERIFY(run(added.first));
+        QCOMPARE(report(e.lastRun(), incomingId)["status"].toString(), "complete");
+        QVERIFY(run(added.first));
+        QCOMPARE(report(e.lastRun(), incomingId)["status"].toString(), "reused");
+
+        const Object removed{source(evicted.second)};
+        QVERIFY(e.loadDocument(graphOf("cache", {removed}, {})));
+        QVERIFY(run(evicted.first));
+        QCOMPARE(report(e.lastRun(), removed["id"].toString())["status"].toString(), "complete");
+    }
+
     void destructionIsQuiet()
     {
         // A thread count that was typed but not entered is committed when the window hides.

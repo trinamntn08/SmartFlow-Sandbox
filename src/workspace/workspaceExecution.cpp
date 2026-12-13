@@ -6,6 +6,7 @@
 #include <QFutureWatcher>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
+#include <utility>
 
 namespace smartflow
 {
@@ -145,11 +146,9 @@ void WorkspaceExecution::begin(bool automatic)
                                                   { return job.watcher == watcher; });
             Object result{watcher->result()};
             watcher->deleteLater();
-            // Keys are content hashes, so what a superseded or cancelled run completed stays valid.
-            for (Cache::const_iterator i{localCache->cbegin()}; i != localCache->cend(); ++i)
-                workspaceState.runState.cache.insert(i.key(), i.value());
-            while (workspaceState.runState.cache.size() > 256)
-                workspaceState.runState.cache.erase(workspaceState.runState.cache.begin());
+            // Jobs run one at a time and each starts with this cache. Keep its evictions and settled
+            // results even when its report has been superseded or cancelled.
+            workspaceState.runState.cache = std::move(*localCache);
             // A run that waited for this job starts from the event loop, after finished is delivered.
             auto resume{[this]
                         {

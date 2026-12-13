@@ -86,6 +86,16 @@ For a Python implementation in a C++ host, include `smartflow/pythonOperation.h`
 
 Component execution checks the instance's contract version and algorithm identity against the embedded definition, and checks exposed ports and controls against available inner registrations. Invalid or unavailable instances remain loadable, but block execution. Exposed control values are applied before validating the inner steps. Control candidates come from declared algorithm parameters; unknown saved parameters remain in the component body. An instance report's `preview` is an object keyed by exposed output ID, containing only provisional ports currently available; settled ports live separately in `values`.
 
+### Result cache identity
+
+Pass the same `Cache` to successive runs to reuse settled steps. Each entry identifies the flattened node (including its contract and algorithm IDs and versions), effective parameters, output declaration, settled inputs and the full context. Omitting a parameter and explicitly supplying its default give the same invocation. A component uses one entry per inner step. A downstream step can still reuse its result when a changed producer returns the same inputs.
+
+The host must bump the algorithm version when a different implementation can produce different results for the same invocation. This applies to captured C++ state, changes to a Python function and changes in its dependencies. Use a new contract version for an incompatible port change. Include the revision of any external data in context, even when the path stays the same. Steps that depend on the clock, randomness or mutable state need a context value that changes with those inputs, or a fresh cache. Scheduling mode and thread allowance must not change the result.
+
+The coordinator validates each candidate against the current registry. A failed operation, provisional value or unfinished step cannot populate the cache. Completed steps remain available after cancellation. A cache belongs to one coordinator at a time.
+
+Flow keeps at most 256 entries. When inserting a new key at capacity it removes the lexicographically smallest existing hash. Replacing a value needs no eviction. The editor runs one job at a time and adopts the finished job’s cache before starting any queued run, even if an edit has superseded its report.
+
 ## Register and execute a Python step
 
 The [Python host example](../examples/python_host.py) registers a Python offset step, wires it to the native number source, and prints `{"offset": 12, "source": 7}`.

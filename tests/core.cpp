@@ -1,3 +1,4 @@
+#include "../src/flow/resultCache.h"
 #include <smartflow/component.h>
 #include <smartflow/workspaceData.h>
 #include <smartflow/runner.h>
@@ -239,6 +240,153 @@ static Object status(const Object& run, QString node)
     return run["nodes"].toObject()[node].toObject();
 }
 
+static void cachedDefaults()
+{
+    Object contract{ref("default-source")};
+    contract["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
+    auto registryWithDefault{
+        [&](int value)
+        {
+            Object algorithm{ref("configured")};
+            algorithm["parameters"] = Object{{"value", Object{{"default", value}}}};
+            Registry registry;
+            registry.add({contract, {{algorithm, [](const Invocation& call) { return call.params.value("value"); }}}});
+            return registry;
+        }};
+    const Registry seven{registryWithDefault(7)};
+    const Registry nine{registryWithDefault(9)};
+    Object node{
+        {"id", "source"}, {"contract", ref("default-source")}, {"algorithm", ref("configured")}, {"params", Object{}}};
+    Object graph{{"schemaVersion", 1}, {"id", "defaults"}, {"nodes", Array{node}}, {"edges", Array{}}};
+    const std::atomic_bool stop{false};
+    Cache cache;
+
+    const Object first{execute(graph, seven, {}, stop, {}, &cache)};
+    check(first["outputs"] == Object{{"source", 7}} && status(first, "source")["status"] == "complete");
+    const Object changed{execute(graph, nine, {}, stop, {}, &cache)};
+    check(changed["outputs"] == Object{{"source", 9}} && status(changed, "source")["status"] == "complete");
+    const Object repeated{execute(graph, nine, {}, stop, {}, &cache)};
+    check(repeated["outputs"] == changed["outputs"] && status(repeated, "source")["status"] == "reused");
+
+    node["params"] = Object{{"value", 9}};
+    graph["nodes"] = Array{node};
+    const Object explicitDefault{execute(graph, nine, {}, stop, {}, &cache)};
+    check(explicitDefault["outputs"] == changed["outputs"] && status(explicitDefault, "source")["status"] == "reused");
+    const Object overrideDefault{execute(graph, seven, {}, stop, {}, &cache)};
+    check(overrideDefault["outputs"] == changed["outputs"] && status(overrideDefault, "source")["status"] == "reused");
+}
+
+static void cachedIdentity()
+{
+    auto registryFor{
+        [](Object contract, qint64 contractVersion, qint64 algorithmVersion, int baseValue)
+        {
+            contract["id"] = "identity-source";
+            contract["version"] = contractVersion;
+            const Object algorithm{{"id", "produce"}, {"version", algorithmVersion}};
+            Registry registry;
+            registry.add({contract, {{algorithm, [baseValue](const Invocation& call) {
+                                          return Object{{"value", baseValue + call.context["offset"].toInt()}};
+                                      }}}});
+            return registry;
+        }};
+    const Object single{{"output", Object{{"port", "value"}, {"schema", "opaque@1"}}}};
+    const Object revisedSchema{{"output", Object{{"port", "value"}, {"schema", "opaque@2"}}}};
+    const Object keyed{{"outputs", Object{{"value", "opaque@2"}}}};
+    Object node{
+        {"id", "source"}, {"contract", ref("identity-source")}, {"algorithm", ref("produce")}, {"params", Object{}}};
+    Object graph{{"schemaVersion", 1}, {"id", "identity"}, {"nodes", Array{node}}, {"edges", Array{}}};
+    const std::atomic_bool stop{false};
+    Cache cache;
+    auto checkResult{
+        [&](const Registry& registry, int offset, const QJsonValue& expected, const QString& expectedStatus)
+        {
+            graph["nodes"] = Array{node};
+            const QString id{node["id"].toString()};
+            const Object run{execute(graph, registry, {{"offset", offset}}, stop, {}, &cache)};
+            check(run["outputs"].toObject()[id] == expected && status(run, id)["status"] == expectedStatus);
+        }};
+    const Registry original{registryFor(single, 1, 1, 7)};
+    checkResult(original, 0, Object{{"value", 7}}, "complete");
+    checkResult(original, 2, Object{{"value", 9}}, "complete");
+    checkResult(original, 0, Object{{"value", 7}}, "reused");
+
+    node["algorithm"] = ref("produce", 2);
+    checkResult(registryFor(single, 1, 2, 8), 0, Object{{"value", 8}}, "complete");
+    node["contract"] = ref("identity-source", 2);
+    checkResult(registryFor(single, 2, 2, 9), 0, Object{{"value", 9}}, "complete");
+
+    // Both prior values still pass the new declarations, but the operation needs to run again.
+    checkResult(registryFor(revisedSchema, 2, 2, 10), 0, Object{{"value", 10}}, "complete");
+    const Registry keyedOutput{registryFor(keyed, 2, 2, 11)};
+    checkResult(keyedOutput, 0, 11, "complete");
+    checkResult(keyedOutput, 0, 11, "reused");
+    node["id"] = "other";
+    checkResult(keyedOutput, 0, 11, "complete");
+
+    // Both lookup and reuse distinguish versions beyond the range of int.
+    constexpr qint64 firstWideVersion{2147483648};
+    constexpr qint64 secondWideVersion{2147483649};
+    node["algorithm"] = Object{{"id", "produce"}, {"version", firstWideVersion}};
+    checkResult(registryFor(keyed, 2, firstWideVersion, 12), 0, 12, "complete");
+    node["algorithm"] = Object{{"id", "produce"}, {"version", secondWideVersion}};
+    checkResult(registryFor(keyed, 2, secondWideVersion, 13), 0, 13, "complete");
+    node["contract"] = Object{{"id", "identity-source"}, {"version", firstWideVersion}};
+    checkResult(registryFor(keyed, firstWideVersion, secondWideVersion, 14), 0, 14, "complete");
+    node["contract"] = Object{{"id", "identity-source"}, {"version", secondWideVersion}};
+    checkResult(registryFor(keyed, secondWideVersion, secondWideVersion, 15), 0, 15, "complete");
+
+    const Registry wrongContract{registryFor(keyed, firstWideVersion, secondWideVersion, 16)};
+    const Object missingContract{execute(graph, wrongContract, {{"offset", 0}}, stop, {}, &cache)};
+    check(missingContract["phase"] == "failed" && missingContract["outputs"].toObject().isEmpty() &&
+          missingContract["diagnostics"].toArray().contains("other: missing contract identity-source@2147483649"));
+    const Registry wrongAlgorithm{registryFor(keyed, secondWideVersion, firstWideVersion, 17)};
+    const Object missingAlgorithm{execute(graph, wrongAlgorithm, {{"offset", 0}}, stop, {}, &cache)};
+    check(missingAlgorithm["phase"] == "failed" && missingAlgorithm["outputs"].toObject().isEmpty() &&
+          missingAlgorithm["diagnostics"].toArray().contains("other: missing algorithm produce@2147483649"));
+}
+
+static void cachedResultsStayBounded()
+{
+    Object contract{ref("cached-source")};
+    contract["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
+    Registry registry;
+    registry.add({contract, {{ref("produce"), [](const Invocation& call) { return call.context.value("value"); }}}});
+    const Object node{
+        {"id", "source"}, {"contract", ref("cached-source")}, {"algorithm", ref("produce")}, {"params", Object{}}};
+    const Object graph{{"schemaVersion", 1}, {"id", "bounded-cache"}, {"nodes", Array{node}}, {"edges", Array{}}};
+    const std::atomic_bool stop{false};
+    Cache cache;
+    check(execute(graph, registry, {{"value", 7}}, stop, {}, &cache)["outputs"] == Object{{"source", 7}});
+    check(cache.size() == 1);
+    const QByteArray originalKey{cache.firstKey()};
+
+    // Prefixes sort before the real key. Longer keys with that prefix sort after it.
+    for (int index{1}; index < 256; ++index)
+        cache.insert(originalKey + QByteArray::number(index), index);
+    for (int prefixLength{0}; prefixLength < 3; ++prefixLength)
+        cache.insert(originalKey.left(prefixLength), prefixLength);
+    check(cache.size() == 259);
+    const Object retained{execute(graph, registry, {{"value", 7}}, stop, {}, &cache)};
+    check(status(retained, "source")["status"] == "reused" && cache.size() == 256 && cache.firstKey() == originalKey);
+
+    // Replacing a different key in a full cache preserves the smallest existing key too.
+    const QByteArray replacementKey{cache.lastKey()};
+    detail::storeResult(cache, replacementKey, 700);
+    check(cache.size() == 256 && cache.firstKey() == originalKey && cache.value(replacementKey) == 700);
+
+    const Object added{execute(graph, registry, {{"value", 9}}, stop, {}, &cache)};
+    check(status(added, "source")["status"] == "complete" && added["outputs"] == Object{{"source", 9}});
+    check(cache.size() == 256 && !cache.contains(originalKey) && cache.value(replacementKey) == 700);
+    const Object reused{execute(graph, registry, {{"value", 9}}, stop, {}, &cache)};
+    check(status(reused, "source")["status"] == "reused" && reused["outputs"] == added["outputs"]);
+
+    // Even an incoming key that sorts first gets the slot vacated by an existing key.
+    const QByteArray evicted{cache.firstKey()};
+    detail::storeResult(cache, QByteArray{}, 800);
+    check(cache.size() == 256 && cache.firstKey().isEmpty() && !cache.contains(evicted));
+}
+
 static void scheduling()
 {
     using namespace std::chrono;
@@ -447,7 +595,7 @@ static void scheduling()
     check(ended["values"] == Object{{"one", Object{{"only", 7}}}, {"end", Object{}}});
     ends["nodes"] = Array{node("one", "single", {{"raw", true}}), node("end", "sink")};
     check(status(execute(ends, r, {}, stop), "one")["status"] == "failed");
-    // A cached value that the declaration no longer accepts is computed again.
+    // A wider output declaration is computed again.
     Registry changed;
     Object wider{single};
     wider["outputs"] = Object{{"only", "number"}, {"more", "number"}};
@@ -1091,6 +1239,9 @@ int main()
 {
     projectFileSize();
     statefulModels();
+    cachedDefaults();
+    cachedIdentity();
+    cachedResultsStayBounded();
     Registry r;
     Object descriptor{ref("count")};
     descriptor["output"] = Object{{"port", "n"}, {"schema", "number"}};
