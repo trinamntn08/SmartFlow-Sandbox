@@ -85,9 +85,12 @@ add_library(WorkflowWorkspaceWidget STATIC
 set_target_properties(WorkflowWorkspaceWidget PROPERTIES AUTOMOC ON)
 target_link_libraries(WorkflowWorkspaceWidget PUBLIC Flow Qt6::Widgets PRIVATE Qt6::Concurrent)
 install(TARGETS WorkflowWorkspaceWidget EXPORT SmartFlowTargets ARCHIVE DESTINATION lib)
+add_library(Runtime STATIC src/runtime/runtime.cpp)
+target_include_directories(Runtime PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime")
+target_link_libraries(Runtime PUBLIC Flow)
 add_library(Demo STATIC src/app/demo/demo.cpp src/app/demo/imageDemo.cpp)
 target_include_directories(Demo PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/app/demo")
-target_link_libraries(Demo PUBLIC Flow PRIVATE Qt6::Gui)
+target_link_libraries(Demo PUBLIC Flow Qt6::Gui PRIVATE Runtime)
 # The desktop app's widgets and options, shared by smartflow-sandbox and the workspace test.
 add_library(DesktopWidgets STATIC src/app/desktop/desktopOptions.cpp src/app/desktop/imageViewerWidget.cpp
   src/app/desktop/imagePreviewWidget.cpp)
@@ -102,9 +105,9 @@ if(WIN32)
   target_sources(smartflow-sandbox PRIVATE resources/smartflow.rc)
   target_include_directories(smartflow-sandbox PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/resources")
 endif()
-target_link_libraries(smartflow-sandbox PRIVATE DesktopWidgets)
+target_link_libraries(smartflow-sandbox PRIVATE DesktopWidgets Runtime)
 add_executable(smartflow-run src/app/runner/main.cpp src/app/runner/runnerRequest.cpp)
-target_link_libraries(smartflow-run PRIVATE Demo)
+target_link_libraries(smartflow-run PRIVATE Demo Runtime)
 install(TARGETS smartflow-sandbox smartflow-run RUNTIME DESTINATION bin)
 set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION bin)
 include(InstallRequiredSystemLibraries)
@@ -120,7 +123,7 @@ add_custom_command(OUTPUT "${runtime_dir}/.stamp"
   COMMAND "${CMAKE_COMMAND}" -E touch "${runtime_dir}/.stamp"
   DEPENDS cmake/package_python.py "${Python3_EXECUTABLE}" VERBATIM)
 add_custom_target(python-runtime DEPENDS "${runtime_dir}/.stamp")
-add_dependencies(Demo python-runtime)
+add_dependencies(Runtime python-runtime)
 install(DIRECTORY "${runtime_dir}/" DESTINATION libexec/python PATTERN ".stamp" EXCLUDE)
 foreach(asset IN ITEMS python/smartflow/worker.py python/smartflow/__init__.py
     examples/scale.py examples/python_host.py examples/number.graph.json examples/number.workspace.json

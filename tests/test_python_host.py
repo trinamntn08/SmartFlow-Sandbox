@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import time
 import unittest
@@ -31,6 +32,10 @@ def paced(inputs, params, context):
 def plus(inputs, params, context):
     assert context["label"] == "Échelle 数値"
     return inputs["x"] + params["delta"]
+
+
+def interpreter_path(inputs, params, context):
+    return sys.executable
 
 
 def optional_plus(inputs, params, context):
@@ -63,6 +68,27 @@ class PythonHostTests(unittest.TestCase):
     def test_bundled_interpreter(self):
         result = self.registry.run(self.graph)
         self.assertEqual(result["outputs"], {"source": 7, "scale": 21}, result)
+
+    def test_trusted_registration_uses_requested_or_bundled_interpreter(self):
+        contract = {"id": "test.interpreter", "version": 1}
+        descriptor = dict(contract, inputs={}, output={"port": "path", "schema": "test.path@1"})
+        algorithm = {"id": "python", "version": 1}
+        self.registry.register(descriptor, [(algorithm, interpreter_path)])
+        graph = {"schemaVersion": 1, "id": "interpreter", "edges": [],
+                 "nodes": [{"id": "probe", "contract": contract, "algorithm": algorithm, "params": {}}]}
+
+        hosted = self.registry.run(graph)
+        self.assertEqual(hosted["phase"], "complete", hosted)
+        self.assertEqual(Path(hosted["outputs"]["probe"]).resolve(), Path(sys.executable).resolve(), hosted)
+
+        # A direct runner request can omit the interpreter while still supplying trusted steps.
+        request = {"graph": graph, "steps": self.registry.steps}
+        process = subprocess.run([self.registry.executable], input=json.dumps(request).encode(), capture_output=True)
+        self.assertEqual(process.returncode, 0, process.stderr.decode(errors="replace"))
+        bundled = json.loads(process.stdout)
+        self.assertEqual(bundled["phase"], "complete", bundled)
+        expected = prefix / "libexec/python/python.exe"
+        self.assertEqual(Path(bundled["outputs"]["probe"]).resolve(), expected.resolve(), bundled)
 
     def test_host_callable(self):
         descriptor = {"id": "test.add", "version": 1, "title": "Add delta",

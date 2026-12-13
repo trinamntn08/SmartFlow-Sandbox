@@ -1,7 +1,9 @@
 #include "desktopDemo.h"
 #include "demo.h"
 #include "desktopApplication.h"
+#include "imageDemo.h"
 #include "imageViewerWidget.h"
+#include "runtime.h"
 #include <smartflow/workflowWorkspaceWidget.h>
 #include <smartflow/workspaceData.h>
 #include <memory>
@@ -14,10 +16,10 @@ namespace demo
 desktop::DesktopWorkspace createDesktopWorkspace(const QString& autosaveFile)
 {
     WorkflowWorkspaceWidgetOptions editorOptions;
-    editorOptions.registry = registry();
+    demo::addNumberSteps(editorOptions.registry);
     addImageSteps(editorOptions.registry);
 
-    const QString examples{prefix() + "/examples/"};
+    const QString examples{runtime::prefix() + "/examples/"};
     const Object numberGraph{readFile(examples + "number.graph.json")};
     editorOptions.initialWorkflowData = readFile(examples + "number.workspace.json");
     editorOptions.presets.insert("Number scale", numberGraph);

@@ -1,5 +1,4 @@
 #include "imageDemo.h"
-#include "demo.h"
 #include <QBitArray>
 #include <QBuffer>
 #include <QFileInfo>

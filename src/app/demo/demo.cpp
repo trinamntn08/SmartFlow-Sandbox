@@ -1,27 +1,10 @@
 #include "demo.h"
+#include "runtime.h"
 #include <smartflow/pythonOperation.h>
-#include <QCoreApplication>
-#include <QDir>
-#include <QFileInfo>
 using namespace smartflow;
 
 namespace demo
 {
-QString prefix()
-{
-    return QDir::cleanPath(QCoreApplication::applicationDirPath() + "/..");
-}
-
-QString python()
-{
-    return prefix() + "/libexec/python/python.exe";
-}
-
-QString worker()
-{
-    return prefix() + "/python/smartflow/worker.py";
-}
-
 static Object number(QString label, double value)
 {
     return {{"label", label}, {"default", value}};
@@ -46,10 +29,8 @@ static Object algorithm(QString id, QString title, Object fields)
     return implementation;
 }
 
-Registry registry()
+void addNumberSteps(Registry& registry)
 {
-    // Both desktop and command-line programs use these sample number operations.
-    Registry registry;
     registry.add(
         {descriptor("number.source", "Number source", {}),
          {{algorithm("constant", "Constant value", {{"value", number("Value", 7)}}), [](const Invocation& invocation)
@@ -57,28 +38,14 @@ Registry registry()
                return invocation.context.value("number").isDouble() ? invocation.context.value("number")
                                                                     : invocation.params.value("value");
            }}}});
-    auto fields{Object{{"factor", number("Factor", 3)}}};
+    const Object fields{{"factor", number("Factor", 3)}};
+    const QString scaleModule{runtime::prefix() + "/examples/scale.py"};
     registry.add({descriptor("number.scale", "Scale number", {{"number", "number@1"}}),
                   {{algorithm("multiply-python", "Multiply · Python", fields),
-                    pythonOperation(python(), worker(), prefix() + "/examples/scale.py", "scale")},
+                    pythonOperation(runtime::python(), runtime::worker(), scaleModule, "scale")},
                    {algorithm("multiply-native", "Multiply · C++", fields), [](const Invocation& invocation) {
                         return invocation.inputs.value("number").toDouble() *
                                invocation.params.value("factor").toDouble();
                     }}}});
-    return registry;
-}
-
-void addPython(Registry& registry, const Object& descriptor, const Array& algorithms, QString interpreter)
-{
-    // Turn the host's trusted module and function registrations into native operations.
-    Step step{descriptor, {}};
-    for (auto algorithmValue : algorithms)
-    {
-        auto algorithm{algorithmValue.toObject()};
-        step.algorithms.append(
-            {algorithm["descriptor"].toObject(),
-             pythonOperation(interpreter, worker(), algorithm["module"].toString(), algorithm["function"].toString())});
-    }
-    registry.add(std::move(step));
 }
 } // namespace demo

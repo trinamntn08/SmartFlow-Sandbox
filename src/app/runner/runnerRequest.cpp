@@ -1,5 +1,7 @@
 #include "runnerRequest.h"
 #include "demo.h"
+#include "imageDemo.h"
+#include "runtime.h"
 #include <smartflow/project.h>
 #include <smartflow/runner.h>
 #include <QJsonDocument>
@@ -12,13 +14,15 @@ namespace
 {
 Registry registryFor(const Object& request)
 {
-    Registry registry{demo::registry()};
+    Registry registry;
+    demo::addNumberSteps(registry);
     for (const QJsonValue& stepValue : request["steps"].toArray())
     {
         const auto step{stepValue.toObject()};
-        demo::addPython(registry, step["contract"].toObject(), step["algorithms"].toArray(),
-                        request["interpreter"].toString(demo::python()));
+        runtime::addPython(registry, step["contract"].toObject(), step["algorithms"].toArray(),
+                           request["interpreter"].toString(runtime::python()));
     }
+    // Image defaults fill in contracts the host has not registered.
     demo::addImageSteps(registry);
     return registry;
 }

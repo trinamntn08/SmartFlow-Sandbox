@@ -17,6 +17,7 @@ Source files are grouped by their role and existing build target:
 ```text
 src/
   flow/           Graphs, validation, execution and the Python bridge
+  runtime/        Application paths and trusted Python registrations
   workspace/      State, editing, run coordination and recovery
     ui/           Main workspace widget, layout, canvas and panels
   app/
@@ -41,6 +42,10 @@ flowchart LR
     Desktop --> Editor
     Editor --> Engine[Flow model and execution engine]
     SDK --> Runner[smartflow-run process]
+    Runner --> Runtime[Trusted Python registrations and paths]
+    Desktop --> Runtime
+    Desktop --> Demo[Number and image operations]
+    Runner --> Demo
     Runner --> Engine
     Engine --> Worker[Python worker process]
     Editor <--> Files[Local project and recovery files]
@@ -76,7 +81,9 @@ flowchart TB
     SDK[Python SDK] --> CLI
 ```
 
-The `Flow` static library links Qt Core. It contains document operations, validation, execution and the Python bridge. The `WorkflowWorkspaceWidget` library adds Qt Widgets and uses Qt Concurrent to run Flow jobs off the UI thread. The desktop app and CLI select the demo registry. [CMake](../CMakeLists.txt) exports `SmartFlow::Flow` and `SmartFlow::WorkflowWorkspaceWidget` for C++17 hosts.
+The `Flow` static library links Qt Core. It contains document operations, validation, execution and the Python bridge. The `WorkflowWorkspaceWidget` library adds Qt Widgets and uses Qt Concurrent to run Flow jobs off the UI thread. [CMake](../CMakeLists.txt) exports `SmartFlow::Flow` and `SmartFlow::WorkflowWorkspaceWidget` for C++17 hosts.
+
+The applications build their registries at startup. [Runtime](../src/runtime/runtime.cpp) locates the installed interpreter and worker and binds functions from trusted host registrations. [Desktop setup](../src/app/demo/desktopDemo.cpp) selects the sample number and image operations. The [CLI](../src/app/runner/runnerRequest.cpp) adds the number steps first, then the host registrations and finally any missing image steps. A host can replace an image contract without changing an imported graph. The SDK libraries have no dependency on the application registry or the example files.
 
 The model is retained as Qt JSON objects rather than a database. The editor coordinates a current project and active workspace; the runner takes graph, registry, context, cancellation state, observer, and optional cache as arguments. Python access adds a CLI process between the host and runner, and each Python operation adds a worker process. See [flow.h](../include/smartflow/flow.h), [workspaceState.h](../src/workspace/workspaceState.h), and [Python SDK](../python/smartflow/__init__.py).
 
