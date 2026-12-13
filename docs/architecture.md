@@ -10,7 +10,7 @@ There are three principal entry points:
 
 - **Standalone desktop** starts Qt in [main.cpp](../src/app/desktop/main.cpp). The application owns its identity, command-line options, recovery paths, and window lifecycle. The demo supplies the example workflows, operation registry, and Viewer when the application creates its workspace. [Application startup](../src/app/desktop/desktopApplication.cpp) · [Startup options](../src/app/desktop/desktopOptions.cpp) · [Demo workspace](../src/app/demo/desktopDemo.cpp)
 - **Embedded C++:** a Qt application constructs `smartflow::WorkflowWorkspaceWidget` with a registry and options, or calls the headless Flow API. See [workflowWorkspaceWidget.h](../include/smartflow/workflowWorkspaceWidget.h) and [the external host example](../examples/qt-host/main.cpp).
-- **Python host:** [smartflow.Registry](../python/smartflow/__init__.py) registers Python functions and invokes the `smartflow-run` executable, which uses the C++ execution engine. See [the Python example](../examples/python_host.py) and [src/app/runner/main.cpp](../src/app/runner/main.cpp).
+- **Python host** uses `smartflow.Registry` to register Python functions and invoke `smartflow-run`. The runner reads a JSON request, calls the shared C++ engine, and writes the run report. [Python example](../examples/python_host.py) · [Runner entry point](../src/app/runner/main.cpp) · [Request handling](../src/app/runner/runnerRequest.cpp)
 
 Source files are grouped by their role and existing build target:
 

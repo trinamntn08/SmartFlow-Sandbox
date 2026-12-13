@@ -5,8 +5,9 @@
 
 int main(int argc, char** argv)
 {
+    namespace desktop = smartflow::desktop;
     QApplication app{argc, argv};
-    smartflow::desktop::initializeDesktop();
-    const smartflow::desktop::DesktopOptions startup{smartflow::desktop::parseDesktopOptions(app)};
-    return smartflow::desktop::launchDesktop(startup, demo::createDesktopWorkspace);
+    desktop::initializeDesktop();
+    const desktop::DesktopOptions startup{desktop::parseDesktopOptions(app)};
+    return desktop::launchDesktop(startup, demo::createDesktopWorkspace);
 }
