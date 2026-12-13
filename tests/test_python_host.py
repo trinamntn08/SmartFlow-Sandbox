@@ -33,6 +33,10 @@ def plus(inputs, params, context):
     return inputs["x"] + params["delta"]
 
 
+def invalid_number(inputs, params, context):
+    return "seven"
+
+
 def grayscale_image(width, height, pixel):
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
@@ -62,6 +66,27 @@ class PythonHostTests(unittest.TestCase):
         self.graph["edges"][0]["to"]["port"] = "x"
         report = self.registry.run(self.graph, context={"number": 20, "label": "Échelle 数値"})
         self.assertEqual(report["outputs"]["scale"], 24, report)
+
+    def test_invalid_numeric_output(self):
+        descriptor = {"id": "test.invalid-number", "version": 1, "inputs": {},
+                      "output": {"port": "number", "schema": "number@1"}}
+        algorithm = {"id": "python", "version": 1}
+        self.registry.register(descriptor, [(algorithm, invalid_number)])
+        source, scale = self.graph["nodes"]
+        self.graph["nodes"].append(dict(source, id="independent"))
+        source.update(contract={"id": "test.invalid-number", "version": 1}, algorithm=algorithm, params={})
+        scale["algorithm"]["id"] = "multiply-native"
+
+        for parallel in (False, True):
+            with self.subTest(parallel=parallel):
+                run = self.registry.run(self.graph, parallel=parallel, threads=2 if parallel else 1)
+                self.assertEqual((run["phase"], run["outputs"]), ("failed", {"independent": 7}))
+                self.assertEqual(run["values"], {"independent": {"number": 7}})
+                self.assertEqual((run["completed"], run["total"]), (1, 3))
+                self.assertEqual(run["nodes"]["source"]["status"], "failed")
+                self.assertEqual(run["nodes"]["scale"]["status"], "skipped")
+                self.assertEqual(run["nodes"]["independent"]["status"], "complete")
+                self.assertIn("source: Output number must be a finite number.", run["diagnostics"])
 
     def test_project_graph(self):
         project = json.loads((prefix / "examples/number.project.json").read_text())

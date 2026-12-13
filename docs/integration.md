@@ -52,6 +52,10 @@ project.setWorkspaceData(savedWorkspace);
 
 The model accessors return copies. They do not automatically update an open `WorkflowWorkspaceWidget`. Use its workspace or project methods to apply changes there.
 
+`readFile` and `writeFile` share a 16 MiB limit on UTF-8 JSON. The writer uses indented JSON when it fits, then tries compact JSON. If the compact form exceeds the limit, the write fails before replacing the previous file. This applies to recovery, named workflows and diagnostic exports as well as project files.
+
+Every settled `number@1` output must be a finite JSON number. A mismatch fails the producer, identifies the port and skips dependent steps. Other branches continue. An invalid cache entry is discarded and the operation runs again. Provisional values can still be partial.
+
 The compact editor header groups graph switching, workflows and components under **Graph**. Scheduling, thread count and live updates are in **Run settings**; their public API and cancellation behavior are unchanged. The standalone app embeds its own window/executable icon. Embedded hosts may call `QApplication::setWindowIcon` before constructing the editor to use their icon in the header; otherwise the editor keeps its drawn mark.
 
 | Public API | Responsibility |

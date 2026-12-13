@@ -2,9 +2,7 @@
 
 ## Baseline and acceptance
 
-Start on `codex/refactorization`. The verified application baseline is **`b388e9d`**. It includes the desktop entry point cleanup and [runner request handling](../src/app/runner/runnerRequest.cpp). This plan is the handoff for the next changes. Check the current branch tip before each assignment. Later tasks build on the latest integrated work.
-
-**Start 1.1 and 1.2a in parallel.** Two `domain-builder` agents can fix saving and output validation in separate files. An optional third agent can measure the existing application for 0.3. See the [first assignments](#first-assignments), [model and reasoning recommendations](#model-and-reasoning-by-task) and [parallel schedule](#parallel-schedule). With one worker, take the tasks in numerical order.
+The project started on `codex/refactorization` at **`5f0755b`**. Only this plan changed after the verified application baseline **`b388e9d`**. See [Resume](#resume) for the next assignment and [integrated checkpoints](#integrated-checkpoints) for the verification record. Use the latest integrated branch tip for each assignment.
 
 The goal is a single workflow engine that the desktop editor, embedded Qt hosts and headless C++ and Python hosts can use independently. Keep each step releasable. See the [current architecture](architecture.md), [host contracts](integration.md) and [verification guide](verification.md).
 
@@ -171,7 +169,7 @@ Assign Flow and file work to `domain-builder` and workspace changes to `ui-build
 
 #### 1.1 — Guarantee readable saves
 
-- [ ] **1.1** Own [workspaceData.cpp](../src/flow/workspaceData.cpp) and [tests/core.cpp](../tests/core.cpp). Keep the existing file API. Use a temporary directory for the tests.
+- [x] **1.1** Own [workspaceData.cpp](../src/flow/workspaceData.cpp) and [tests/core.cpp](../tests/core.cpp). Keep the existing file API. Use a temporary directory for the tests.
 
 1. Reproduce the failure with a valid compact project 128 bytes below 16 MiB. Pad an unknown metadata field in memory. In the original probe, saving the same project expanded 16,777,088 bytes to 16,778,534 bytes and reopening failed.
 2. Share one byte limit between reading and writing. Check the actual UTF-8 bytes that will be written. If indentation alone exceeds the limit, try compact JSON. If the compact form is too large, report the error before replacing the destination.
@@ -182,7 +180,7 @@ Assign Flow and file work to `domain-builder` and workspace changes to `ui-build
 
 #### 1.2 — Validate settled output values
 
-- [ ] **1.2a** In [test_python_host.py](../tests/test_python_host.py), register a Python producer declaring `number@1` and returning `"seven"`. Connect it to the native multiplier, which currently reports success with `0`. In [internal.cpp](../src/flow/internal.cpp) and [runner.cpp](../src/flow/runner.cpp), validate settled values by port before forwarding or caching them, including cache hits. Identify the producer and port, skip its consumers and let independent branches finish. Once 1.1 releases `tests/core.cpp`, cover invalid cached values there. The Python runner executes without a cache.
+- [x] **1.2a** In [test_python_host.py](../tests/test_python_host.py), register a Python producer declaring `number@1` and returning `"seven"`. Connect it to the native multiplier, which currently reports success with `0`. In [internal.cpp](../src/flow/internal.cpp) and [runner.cpp](../src/flow/runner.cpp), validate settled values by port before forwarding or caching them, including cache hits. Identify the producer and port, skip its consumers and let independent branches finish. Once 1.1 releases `tests/core.cpp`, cover invalid cached values there. The Python runner executes without a cache.
 - [ ] **1.2b** Coordinate schema validators with [stepRegistry.h](../src/flow/stepRegistry.h). Cover single and multiple outputs, known numeric and image schemas, host-defined validators and existing opaque schemas. Reuse image checks in the demo layer to keep Flow independent of Qt GUI. Exercise the Python boundary in [test_python_host.py](../tests/test_python_host.py). Preserve partial previews and exposed component aliases.
 
 #### 1.3 — Make cache identity match the invocation
@@ -259,6 +257,18 @@ Assign this phase to `domain-builder`. Start with [pythonOperation.cpp](../src/f
 
 Use the [Release build commands](../README.md#build-and-launch-on-windows). Run the relevant focused suite during development and `ctest --test-dir build -C Release --output-on-failure` before completing each application change. For editor work, use an isolated `SMARTFLOW_TEST_DATA_DIR`. For public API, packaging or host changes, repeat the [installed checks](verification.md#reproduce-the-checks) and [external Qt host verification](integration.md#embed-the-editor-in-a-qt-application). Review staged and unstaged diffs and whitespace. Record any unavailable checks.
 
+### Local measurements
+
+All measurements use Windows x64 Release, MSVC 19.37 and Qt 6.11.1. The baseline uses the retained fresh installation of `b388e9d`. Timings are local observations in milliseconds.
+
+| Native action | Baseline median | Method |
+| --- | ---: | --- |
+| Select / zoom / pan | 20.2 / 13.19 / 3.01 | Number project, synchronous Windows input handlers, 3 warm-ups then 10 samples. |
+| Commit factor | 21.7 | Same counts, alternating 3 and 4. Includes automation overhead. |
+| Pan with recovery / restore to visible canvas | 12.80 / 757.11 | 64 independent sources, 36,433 bytes, one warm-up then five samples. Includes refresh on save, process launch and UI Automation on restore. |
+
+The initial selection and factor probes checked saved values. Pan and zoom timed message delivery. The baseline refresh path calls `validate` once per accepted edit by inspection. These measurements do not isolate disk or paint time.
+
 ### Application baseline at `b388e9d`
 
 | Check | Result and evidence |
@@ -269,24 +279,14 @@ Use the [Release build commands](../README.md#build-and-launch-on-windows). Run 
 | External Qt host | Configured against the fresh install, built in Release and exited with code 0 under `--verify`. |
 | Installed desktop via [desktop.py](../tests/desktop.py) | Result 21, zoom 53%, dividers 59/60, inspector swap, close, reopen and rerun passed. Local captures are in `build/refactor-baseline/desktop`. |
 
+### Integrated checkpoints
+
+The branch started clean at `5f0755b`. Only this roadmap differed from the application baseline. The primary owns integration, build changes, this handoff and publication. Implementation and review follow the assignment tables above. Each row records a Release build and independent review unless otherwise stated.
+
+| Tasks | Commit | Verification and decisions |
+| --- | --- | --- |
+| 1.1, 1.2a | **current** | Red near-limit reopen and Python seven → 0 in both modes. All four CTest suites passed in 30.78 s including exact and oversize UTF-8 saves, cache repair and stale recovery. |
+
 ## Resume
 
-**Ready for 1.1 and 1.2a in parallel.** The baseline is verified. Implementation of phases 1–8 and the broader performance measurements in 0.3 remain open. After the first pair, finish the direct cache regression for 1.2a, then start 1.2b. Update this section after each integrated task with its commit, verification, any outstanding issues and the next assignments.
-
-### First assignments
-
-Use `gpt-6.3-astra` with **high** reasoning for the primary and for the read-only `change-reviewer` once the combined diff is ready. The primary supplies the same verified branch tip to all workers. Include this shared instruction with each assignment.
-
-> Read `AGENTS.md`, `docs/coding-style.md` and your task in `docs/roadmap.md`. Other agents share this checkout. Respect their edits and stay within your listed paths. Coordinate builds with the primary. Return changed files, commands, results and remaining gaps. Leave staging, commits and publication to the primary.
-
-**A · `domain-builder` · 1.1 · `gpt-6.2-sol` · low reasoning**
-
-> Own only `src/flow/workspaceData.cpp` and `tests/core.cpp`. Reproduce the near-limit save and reopen failure, then implement the smallest compatible fix. Verify the exact boundary, multibyte content and preservation of an existing file after rejection. Run Release core and workspace checks. Tell the primary when you release `tests/core.cpp`.
-
-**B · `domain-builder` · 1.2a · `gpt-6.2-sol` · medium reasoning**
-
-> Own only `src/flow/internal.cpp`, `src/flow/runner.cpp` and `tests/test_python_host.py`. Reproduce the wrong numeric result through the Python host and native multiplier. Check the producer diagnostic, skipped consumer and independent branch. Preserve previews. Run Release core and python-host checks. Report the pending cache regression to the primary for a separate assignment.
-
-**C · `ui-builder` · optional part of 0.3 · `gpt-6.1-terra` · low reasoning**
-
-> Use a verified baseline install and an isolated `SMARTFLOW_TEST_DATA_DIR`. Measure selection, pan and zoom on the same graph, then measure a parameter edit separately. Report the build, graph, method, sample count and timings. Keep captures in an ignored directory. Leave tracked files untouched. If baseline binaries are unavailable, report the gap before collecting timings.
+Continue with 1.2b, then 1.3. Add a direct recovery retry test when the workspace suite changes in 1.3c. The native baseline is recorded above. Flow and Python baseline measurements are in progress.

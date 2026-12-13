@@ -1,6 +1,7 @@
 #include "internal.h"
 #include "stepRegistry.h"
 #include <QRegularExpression>
+#include <cmath>
 #include <stdexcept>
 
 namespace smartflow
@@ -33,16 +34,24 @@ QString detail::referenceKey(const Object& reference)
 
 Object detail::outputPorts(const Object& contract, const QJsonValue& value, OutputValue kind)
 {
-    Object declared{outputsOf(contract)};
-    if (!contract["outputs"].isObject())
-        return declared.isEmpty() ? Object{} : Object{{declared.begin().key(), value}};
+    const Object declared{outputsOf(contract)};
+    const bool keyed{contract["outputs"].isObject()};
+    const Object values{keyed ? value.toObject() : Object{}};
     Object ports;
-    for (const QString& name : declared.keys())
+    for (auto declaration{declared.begin()}; declaration != declared.end(); ++declaration)
     {
-        if (value.toObject().contains(name))
-            ports[name] = value.toObject().value(name);
-        else if (kind == OutputValue::Settled)
-            fail("Missing output " + name + ".");
+        const QString name{declaration.key()};
+        const QJsonValue portValue{keyed ? values.value(name) : value};
+        if (keyed && portValue.isUndefined())
+        {
+            if (kind == OutputValue::Settled)
+                fail("Missing output " + name + ".");
+            continue;
+        }
+        if (kind == OutputValue::Settled && declaration.value() == "number@1" &&
+            (!portValue.isDouble() || !std::isfinite(portValue.toDouble())))
+            fail("Output " + name + " must be a finite number.");
+        ports[name] = portValue;
     }
     return ports;
 }

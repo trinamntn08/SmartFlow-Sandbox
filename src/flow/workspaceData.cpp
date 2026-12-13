@@ -12,6 +12,11 @@ namespace smartflow
 {
 using detail::fail;
 
+namespace
+{
+constexpr qsizetype maxJsonFileBytes{16 * 1024 * 1024}; // a project holds up to 64 graphs
+}
+
 Object workspaceFor(Object graph)
 {
     QString issue{structureIssue(graph)};
@@ -89,8 +94,8 @@ Object readFile(const QString& path)
     QFile file{path};
     if (!file.open(QIODevice::ReadOnly))
         fail(file.errorString());
-    if (file.size() > 16 * 1024 * 1024) // a project holds up to 64 graphs
-        fail("Choose a JSON file under 16 MB.");
+    if (file.size() > maxJsonFileBytes)
+        fail("Choose a JSON file of at most 16 MiB.");
     QJsonParseError err;
     QJsonDocument parsedJson{QJsonDocument::fromJson(file.readAll(), &err)};
     if (!parsedJson.isObject())
@@ -100,9 +105,15 @@ Object readFile(const QString& path)
 
 void writeFile(const QString& path, const Object& data)
 {
+    const QJsonDocument document{data};
+    QByteArray bytes{document.toJson()};
+    if (bytes.size() > maxJsonFileBytes)
+        bytes = document.toJson(QJsonDocument::Compact);
+    if (bytes.size() > maxJsonFileBytes)
+        fail("JSON file exceeds the 16 MiB limit.");
+
     // Commit the replacement only after the complete JSON object has been written.
     QSaveFile file{path};
-    QByteArray bytes{QJsonDocument(data).toJson()};
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
         fail(file.errorString());
 }

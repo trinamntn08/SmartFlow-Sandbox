@@ -5,10 +5,14 @@
 #include <smartflow/validation.h>
 #include <smartflow/project.h>
 #include <smartflow/stepRegistry.h>
+#include <QFile>
+#include <QJsonDocument>
+#include <QTemporaryDir>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <limits>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -99,6 +103,50 @@ static void statefulModels()
               .toObject()["futureViewKey"] == 42);
     project.removeGraph("second");
     check(project.graphIds().size() == 1 && project.data()["futureProjectKey"] == "preserved");
+}
+
+static void projectFileSize()
+{
+    constexpr qsizetype limit{16 * 1024 * 1024};
+    QTemporaryDir directory;
+    check(directory.isValid());
+    const QString path{directory.filePath("project.json")};
+    const auto fileBytes{[&]
+                         {
+                             QFile file{path};
+                             check(file.open(QIODevice::ReadOnly));
+                             return file.readAll();
+                         }};
+    Object project{readProject(readFile(QString(FIXTURES) + "/../../examples/number.graph.json"))};
+    project["futureProjectKey"] = "";
+    const qsizetype overhead{QJsonDocument(project).toJson(QJsonDocument::Compact).size()};
+
+    writeFile(path, project);
+    check(fileBytes() == QJsonDocument(project).toJson() && readProject(readFile(path)) == project);
+
+    const qsizetype nearLimit{limit - 128};
+    project["futureProjectKey"] = QString(nearLimit - overhead, QChar('x'));
+    check(QJsonDocument(project).toJson(QJsonDocument::Compact).size() == nearLimit);
+    check(QJsonDocument(project).toJson().size() > limit);
+    writeFile(path, project);
+    check(fileBytes().size() == nearLimit);
+    check(readProject(readFile(path)) == project);
+
+    // U+00E9 occupies two UTF-8 bytes but only one UTF-16 code unit.
+    QString metadata(limit - overhead - 2, QChar('x'));
+    metadata.append(QChar(0x00e9));
+    project["futureProjectKey"] = metadata;
+    check(QJsonDocument(project).toJson(QJsonDocument::Compact).size() == limit);
+    writeFile(path, project);
+    const QByteArray saved{fileBytes()};
+    check(saved.size() == limit && readProject(readFile(path)) == project);
+
+    const Object lastSaved{project};
+    metadata.append(QChar('x'));
+    project["futureProjectKey"] = metadata;
+    check(QJsonDocument(project).toJson(QJsonDocument::Compact).size() == limit + 1);
+    check(throws([&] { writeFile(path, project); }));
+    check(fileBytes() == saved && readProject(readFile(path)) == lastSaved);
 }
 
 static void projects()
@@ -408,6 +456,23 @@ static void scheduling()
     check(execute(alone, r, {}, stop, {}, &shared)["outputs"] == Object{{"one", 7}});
     Object again{execute(alone, changed, {}, stop, {}, &shared)};
     check(status(again, "one")["status"] == "complete" && again["values"].toObject()["one"].toObject()["more"] == 2);
+
+    // A cached result with the right port but an invalid numeric value must also be computed again.
+    Registry numeric;
+    Object numberOutput{single};
+    numberOutput["outputs"] = Object{{"only", "number@1"}};
+    numeric.add({numberOutput, {{reentrant, [](const Invocation&) { return Object{{"only", 7}}; }}}});
+    Cache numericCache;
+    check(execute(alone, numeric, {}, stop, {}, &numericCache)["outputs"] == Object{{"one", 7}});
+    for (const QJsonValue& invalid : {QJsonValue{"seven"}, QJsonValue{std::numeric_limits<double>::infinity()}})
+    {
+        check(numericCache.size() == 1);
+        numericCache.begin().value() = Object{{"only", invalid}};
+        const Object recomputed{execute(alone, numeric, {}, stop, {}, &numericCache)};
+        check(status(recomputed, "one")["status"] == "complete" && recomputed["outputs"] == Object{{"one", 7}});
+        const Object reused{execute(alone, numeric, {}, stop, {}, &numericCache)};
+        check(status(reused, "one")["status"] == "reused" && reused["outputs"] == Object{{"one", 7}});
+    }
 
     // Progress moves forward only and ends at 1; a step waiting for a thread is ready.
     Object paced{ref("paced")};
@@ -965,6 +1030,7 @@ static void components()
 
 int main()
 {
+    projectFileSize();
     statefulModels();
     Registry r;
     Object descriptor{ref("count")};

@@ -315,7 +315,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                      for (auto name : slot.exclusive)
                          held.remove(name);
                  }};
-    // Ends a step with its return value or its failure, then readies or skips its consumers.
+    // Checks a step's settled outputs before reporting or caching them, then readies or skips its consumers.
     auto finish{[&](Slot& slot, bool ok, QJsonValue value, QString reason, QString status, double at)
                 {
                     release(slot);
@@ -469,7 +469,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                 }
                 catch (const std::exception&)
                 {
-                    cached = false; // stored under another declaration of the outputs
+                    cached = false; // Discard entries that fail the current output contract and invoke the step.
                     cache->remove(slot.key);
                 }
             if (cached)
