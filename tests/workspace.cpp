@@ -1997,6 +1997,37 @@ class WorkspaceTests : public QObject
         QVERIFY(visible);
     }
 
+    void embeddedControlsFollowHostTheme()
+    {
+        QWidget host;
+        QFont hostFont{host.font()};
+        hostFont.setPointSize(12);
+        host.setFont(hostFont);
+        auto* viewer{new QLabel("Host viewer")};
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        options.viewer = viewer;
+        WorkflowWorkspaceWidget editor{options, &host};
+        auto* mode{editor.findChild<QComboBox*>("modeSelector")};
+        auto* run{editor.findChild<QPushButton*>("run")};
+        QVERIFY(mode && run);
+        QVERIFY(editor.isAncestorOf(viewer));
+        for (QWidget* control : QList<QWidget*>{mode, run, viewer})
+        {
+            QCOMPARE(control->style(), QApplication::style());
+            QCOMPARE(control->font().pointSize(), 12);
+        }
+
+        QPalette hostPalette{host.palette()};
+        hostPalette.setColor(QPalette::Window, QColor("#223344"));
+        hostPalette.setColor(QPalette::WindowText, QColor("#f4f6f7"));
+        host.setPalette(hostPalette);
+        for (QWidget* control : QList<QWidget*>{mode, run, viewer})
+        {
+            QCOMPARE(control->palette().color(QPalette::Window), hostPalette.color(QPalette::Window));
+            QCOMPARE(control->palette().color(QPalette::WindowText), hostPalette.color(QPalette::WindowText));
+        }
+    }
+
     void compactHeaderMenusAndSettings()
     {
         WorkflowWorkspaceWidgetOptions o{lab()};

@@ -1,4 +1,5 @@
 #pragma once
+#include <QFont>
 #include <QHBoxLayout>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -6,6 +7,21 @@
 
 namespace smartflow::widget_helpers
 {
+inline void emphasize(QWidget& widget, qreal scale = 1.0)
+{
+    QFont font;
+    font.setWeight(QFont::DemiBold);
+    if (scale != 1.0)
+    {
+        const QFont inherited{widget.font()};
+        if (inherited.pixelSize() > 0)
+            font.setPixelSize(qRound(inherited.pixelSize() * scale));
+        else
+            font.setPointSizeF(inherited.pointSizeF() * scale);
+    }
+    widget.setFont(font);
+}
+
 inline QVBoxLayout* column(QWidget* widget, int margins = 0)
 {
     auto layout{new QVBoxLayout(widget)};

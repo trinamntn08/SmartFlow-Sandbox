@@ -2,6 +2,7 @@
 #include "../workspaceState.h"
 #include "workspaceUi.h"
 #include "canvasWidget.h"
+#include "widgetHelpers.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
 #include <smartflow/validation.h>
@@ -124,7 +125,7 @@ WorkspaceInspection::buildFields(QVBoxLayout* layout, const Object& algorithm, c
         field->setObjectName(prefix + name);
         layout->addWidget(field);
         auto error{new QLabel};
-        error->setStyleSheet("color:#ffc49d;");
+        widget_helpers::emphasize(*error);
         error->hide();
         layout->addWidget(error);
         const auto commitText{[=](bool keepFocus)
@@ -263,9 +264,7 @@ void WorkspaceInspection::refreshInspector()
     if (!algorithm.isEmpty())
         title += " – " + algorithm["title"].toString();
     heading->setText(title);
-    QFont font{heading->font()};
-    font.setBold(true);
-    heading->setFont(font);
+    widget_helpers::emphasize(*heading);
     layout->addWidget(heading);
     layout->addWidget(new QLabel(id));
     if (step)
@@ -416,13 +415,14 @@ void WorkspaceInspection::refreshUseRun()
     }
     else
         text = "Run the pipeline to view its output";
-    if (workspaceUi.widgets.useResult->property("problem").toBool() != problem)
+    QLabel* result{workspaceUi.widgets.useResult};
+    if (result->property("problem").toBool() != problem)
     {
-        workspaceUi.widgets.useResult->setProperty("problem", problem);
-        workspaceUi.widgets.useResult->style()->unpolish(workspaceUi.widgets.useResult);
-        workspaceUi.widgets.useResult->style()->polish(workspaceUi.widgets.useResult);
+        result->setProperty("problem", problem);
+        result->setFont(QFont());
+        widget_helpers::emphasize(*result, problem ? 1.0 : 1.6);
     }
-    workspaceUi.widgets.useResult->setText(text);
+    result->setText(text);
     const int total{snapshot.value("total").toInt()};
     const int completed{snapshot.value("completed").toInt()};
     const QString count{QString("%1/%2 %3").arg(completed).arg(total).arg(total == 1 ? "step" : "steps")};

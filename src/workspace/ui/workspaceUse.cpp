@@ -16,6 +16,7 @@ namespace smartflow
 {
 using widget_helpers::button;
 using widget_helpers::column;
+using widget_helpers::emphasize;
 
 WorkspaceUse::WorkspaceUse(WorkspaceState& workspaceState, WorkspaceUi& workspaceUi)
     : workspaceState(workspaceState), workspaceUi(workspaceUi)
@@ -29,13 +30,16 @@ void WorkspaceUse::buildUse(QHBoxLayout* middle)
     workspaceUi.widgets.usePanel->setObjectName("usePanel");
     workspaceUi.widgets.usePanel->setAccessibleName("Use");
     workspaceUi.widgets.usePanel->setMinimumWidth(300);
+    frame->setFrameShape(QFrame::StyledPanel);
     workspaceUi.widgets.usePanel->hide();
-    QVBoxLayout* outer{column(workspaceUi.widgets.usePanel, 1)};
+    QVBoxLayout* outer{column(workspaceUi.widgets.usePanel)};
     auto top{new QWidget};
     top->setObjectName("panelHeader");
     auto heading{new QHBoxLayout(top)};
     heading->setContentsMargins(10, 7, 6, 7);
-    heading->addWidget(new QLabel("Use"), 1);
+    auto title{new QLabel("Use")};
+    emphasize(*title);
+    heading->addWidget(title, 1);
     outer->addWidget(top);
     workspaceUi.widgets.useEmpty =
         new QLabel("Use mode shows a component of this graph. Create or insert one in Build mode.");
@@ -80,6 +84,7 @@ void WorkspaceUse::buildUse(QHBoxLayout* middle)
     workspaceUi.widgets.useResult->setTextFormat(Qt::PlainText);
     workspaceUi.widgets.useResult->setWordWrap(true);
     workspaceUi.widgets.useResult->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    workspaceUi.widgets.useResult->setContentsMargins(0, 6, 0, 6);
     layout->addWidget(workspaceUi.widgets.useResult);
     workspaceUi.widgets.useProgress = new QLabel;
     workspaceUi.widgets.useProgress->setObjectName("useProgress");
@@ -90,6 +95,7 @@ void WorkspaceUse::buildUse(QHBoxLayout* middle)
     workspaceUi.widgets.useIssue->setObjectName("useIssue");
     workspaceUi.widgets.useIssue->setTextFormat(Qt::PlainText);
     workspaceUi.widgets.useIssue->setWordWrap(true);
+    emphasize(*workspaceUi.widgets.useIssue);
     workspaceUi.widgets.useIssue->hide();
     layout->addWidget(workspaceUi.widgets.useIssue);
     layout->addSpacing(8);
@@ -103,6 +109,7 @@ void WorkspaceUse::buildUse(QHBoxLayout* middle)
     history->addStretch();
     scroll->setWidget(page);
     middle->insertWidget(0, workspaceUi.widgets.usePanel, 1);
+    emphasize(*workspaceUi.widgets.useResult, 1.6);
     QObject::connect(workspaceUi.widgets.useTool, &QComboBox::currentIndexChanged, workspaceState.ui,
                      [this](int index)
                      {

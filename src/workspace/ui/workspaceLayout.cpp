@@ -30,12 +30,14 @@
 #include <QStylePainter>
 #include <QThread>
 #include <QTimer>
+#include <QToolButton>
 
 namespace smartflow
 {
 using widget_helpers::bar;
 using widget_helpers::button;
 using widget_helpers::column;
+using widget_helpers::emphasize;
 
 class Divider final : public QWidget
 {
@@ -71,7 +73,11 @@ class Divider final : public QWidget
     void paintEvent(QPaintEvent*) override
     {
         QPainter painter{this};
-        painter.setPen(hasFocus() ? QColor("#8be1e6") : QColor("#526772"));
+        const bool focused{hasFocus()};
+        QColor grip{palette().color(focused ? QPalette::Highlight : QPalette::WindowText)};
+        if (!focused)
+            grip.setAlphaF(.65);
+        painter.setPen(QPen(grip, focused ? 2 : 1));
         QPoint center{rect().center()};
         QPoint offset{vertical ? QPoint(0, 8) : QPoint(8, 0)};
         painter.drawLine(center - offset, center + offset);
@@ -93,11 +99,14 @@ class DockArea final : public QWidget
 // The active graph stays readable without giving a long saved ID the whole toolbar.
 class GraphMenuButton final : public QPushButton
 {
+    static constexpr int textPadding{36};
+
   public:
     QSize sizeHint() const override
     {
         QSize hint{QPushButton::sizeHint()};
-        hint.setWidth(qBound(144, hint.width(), 280));
+        const int textWidth{fontMetrics().size(Qt::TextShowMnemonic, text()).width()};
+        hint.setWidth(qBound(144, qMax(hint.width(), textWidth + textPadding), 280));
         return hint;
     }
 
@@ -110,7 +119,8 @@ class GraphMenuButton final : public QPushButton
     {
         QStyleOptionButton option;
         initStyleOption(&option);
-        option.text = fontMetrics().elidedText(text(), Qt::ElideMiddle, qMax(0, width() - 36));
+        const int availableWidth{qMax(0, width() - textPadding)};
+        option.text = fontMetrics().elidedText(text(), Qt::ElideMiddle, availableWidth, Qt::TextShowMnemonic);
         QStylePainter(this).drawControl(QStyle::CE_PushButton, option);
     }
 };
@@ -127,6 +137,9 @@ class RunSettingsPopup final : public QFrame
         setObjectName("runSettingsPanel");
         setAccessibleName("Run settings");
         setWindowTitle("Run settings");
+        setFrameShape(QFrame::StyledPanel);
+        setAutoFillBackground(true);
+        setAttribute(Qt::WA_WindowPropagation);
         setAttribute(Qt::WA_NoMouseReplay); // dismissing on its own button must not reopen it
     }
 
@@ -169,45 +182,7 @@ WorkspaceLayout::WorkspaceLayout(WorkspaceState& workspaceState, WorkspaceUi& wo
 void WorkspaceLayout::build()
 {
     workspaceState.ui->setObjectName("SmartFlowEditor");
-    workspaceState.ui->setStyleSheet(R"(
-#SmartFlowEditor, #SmartFlowEditor QWidget {background:#141d25;color:#eaf3f7;font-family:"Segoe UI";font-size:13px;}
-#SmartFlowEditor {background:#0c141b}
-#SmartFlowEditor QPushButton,#SmartFlowEditor QComboBox,#SmartFlowEditor QLineEdit {background:#202b34;border:1px solid #33434e;border-radius:3px;padding:4px 8px;min-height:20px;}
-#SmartFlowEditor QComboBox,#SmartFlowEditor QLineEdit {background:#111a22;}
-#SmartFlowEditor QPushButton:hover {background:#304350;}
-#SmartFlowEditor QLabel#threadLabel,#SmartFlowEditor QCheckBox#liveUpdates {background:transparent;}
-#SmartFlowEditor QPushButton:disabled,#SmartFlowEditor QSpinBox:disabled,#SmartFlowEditor QLabel#threadLabel:disabled {color:#73818b;}
-#SmartFlowEditor QPushButton#run {background:#8be1e6;color:#102127;font-weight:600;min-width:108px;}
-#SmartFlowEditor QFrame#panel {border:1px solid #33434e;}
-#SmartFlowEditor QWidget#panelHeader,#SmartFlowEditor QWidget#panelHeader QLabel {background:#1c2832;font-weight:600;}
-#SmartFlowEditor QLabel#banner {background:#382723;color:#ffe2cc;padding:5px 12px;}
-#SmartFlowEditor QLabel#resultValue {font-size:18px;font-weight:600;}
-#SmartFlowEditor QMenu {background:#141d25;color:#eaf3f7;}
-#SmartFlowEditor QMenu::item:selected {background:#304350;}
-#SmartFlowEditor QMenu::item:disabled {color:#73818b;}
-QMenu#graphMenu::item, QMenu#graphMenu QMenu::item {padding:4px 20px 4px 19px;}
-#SmartFlowEditor QHeaderView::section {background:#1c2832;color:#c5d5df;border:0;padding:4px;}
-#SmartFlowEditor QListWidget,#SmartFlowEditor QTableWidget {background:#111a22;border:1px solid #33434e;}
-#SmartFlowEditor QListWidget:focus,#SmartFlowEditor QTableWidget:focus {border-color:#8be1e6;}
-#SmartFlowEditor QListWidget::indicator:unchecked,#SmartFlowEditor QTableWidget::indicator:unchecked {border:1px solid #8a9aa5;border-radius:3px;background:#111a22;width:13px;height:13px;}
-#SmartFlowEditor QTabWidget::pane {border:0;}
-#SmartFlowEditor QTabBar::tab {background:#1c2832;color:#c5d5df;border:1px solid #33434e;padding:5px 14px;}
-#SmartFlowEditor QTabBar::tab:selected {background:#304350;color:#eaf3f7;}
-#SmartFlowEditor QTabBar::tab:selected:focus {border-color:#8be1e6;}
-#SmartFlowEditor QLabel#componentIssue {color:#ffc49d;}
-#SmartFlowEditor QLabel#componentNote {color:#adbec9;}
-#SmartFlowEditor QFrame#usePanel {border:1px solid #33434e;}
-#SmartFlowEditor QLabel#useResult {font-size:22px;font-weight:600;padding:6px 0;}
-#SmartFlowEditor QLabel#useResult[problem="true"] {font-size:13px;font-weight:400;color:#ffc49d;}
-#SmartFlowEditor QLabel#useProgress {color:#adbec9;}
-#SmartFlowEditor QLabel#useIssue {color:#ffc49d;}
-#SmartFlowEditor QWidget#editorHeader {background:transparent;}
-#SmartFlowEditor QWidget#editorHeader QPushButton,#SmartFlowEditor QWidget#editorHeader QComboBox {min-height:0;padding:0 12px;}
-#SmartFlowEditor QLabel#brand {font-size:16px;font-weight:600;background:transparent;}
-#SmartFlowEditor QLabel#status {background:transparent;color:#adbec9;}
-#SmartFlowEditor QFrame#runSettingsPanel {background:#141d25;border:1px solid #33434e;}
-#SmartFlowEditor QFrame#runSettingsPanel QSpinBox {background:#111a22;border:1px solid #33434e;border-radius:3px;padding:4px 8px;}
-)");
+    workspaceState.ui->setAutoFillBackground(true);
     // Build the shell and file actions before restoring the saved project and panels.
     QVBoxLayout* root{column(workspaceState.ui, 8)};
     root->setSpacing(8);
@@ -215,6 +190,11 @@ QMenu#graphMenu::item, QMenu#graphMenu QMenu::item {padding:4px 20px 4px 19px;}
     workspaceUi.widgets.banner = new QLabel;
     workspaceUi.widgets.banner->setWordWrap(true);
     workspaceUi.widgets.banner->setObjectName("banner");
+    workspaceUi.widgets.banner->setFrameShape(QFrame::StyledPanel);
+    workspaceUi.widgets.banner->setBackgroundRole(QPalette::ToolTipBase);
+    workspaceUi.widgets.banner->setForegroundRole(QPalette::ToolTipText);
+    workspaceUi.widgets.banner->setAutoFillBackground(true);
+    workspaceUi.widgets.banner->setMargin(8);
     root->addWidget(workspaceUi.widgets.banner);
     workspaceUi.widgets.banner->hide();
     workspaceUi.widgets.files->addAction("Open…", workspaceState.ui, [this] { openFile(true); });
@@ -293,6 +273,7 @@ void WorkspaceLayout::buildHeader(QVBoxLayout* root)
     auto brand{new QLabel("SmartFlow")};
     brand->setObjectName("brand");
     header->addWidget(brand);
+    emphasize(*brand, 1.2);
     header->addSpacing(8);
     workspaceUi.widgets.modeSelector = new QComboBox;
     workspaceUi.widgets.modeSelector->setObjectName("modeSelector");
@@ -362,10 +343,12 @@ void WorkspaceLayout::buildHeader(QVBoxLayout* root)
                                            });
     workspaceUi.widgets.runButton->setObjectName("run");
     workspaceUi.widgets.runButton->setAccessibleName("Run pipeline");
+    workspaceUi.widgets.runButton->setMinimumWidth(108);
+    emphasize(*workspaceUi.widgets.runButton);
     buildRunSettings(header);
-    for (QWidget* control : headerWidget->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
-        if (qobject_cast<QPushButton*>(control) || qobject_cast<QComboBox*>(control))
-            control->setFixedHeight(32);
+    for (QWidget* control : QList<QWidget*>{file, workspaceUi.widgets.graphButton, workspaceUi.widgets.modeSelector,
+                                            workspaceUi.widgets.runButton, workspaceUi.widgets.runSettingsButton})
+        control->setMinimumHeight(32);
 }
 
 void WorkspaceLayout::buildRunSettings(QHBoxLayout* header)
@@ -389,7 +372,7 @@ void WorkspaceLayout::buildRunSettings(QHBoxLayout* header)
         "Sequential runs one step at a time. Parallel runs every ready step that fits "
         "the thread budget. Changing this cancels the current run.");
     workspaceUi.widgets.modeBox->addItems({"Sequential", "Parallel"});
-    workspaceUi.widgets.modeBox->setFixedHeight(32);
+    workspaceUi.widgets.modeBox->setMinimumHeight(32);
     auto executionLabel{new QLabel("&Execution")};
     executionLabel->setBuddy(workspaceUi.widgets.modeBox);
     settings->addRow(executionLabel, workspaceUi.widgets.modeBox);
@@ -402,7 +385,7 @@ void WorkspaceLayout::buildRunSettings(QHBoxLayout* header)
                                               "Changing this cancels the current run.");
     workspaceUi.widgets.threadBox->setRange(1, 64);
     workspaceUi.widgets.threadBox->setKeyboardTracking(false); // a typed number applies once, not per digit
-    workspaceUi.widgets.threadBox->setFixedHeight(32);
+    workspaceUi.widgets.threadBox->setMinimumHeight(32);
     workspaceUi.widgets.threadLabel->setBuddy(workspaceUi.widgets.threadBox);
     settings->addRow(workspaceUi.widgets.threadLabel, workspaceUi.widgets.threadBox);
     workspaceUi.widgets.liveBox = new QCheckBox("&Live updates");
@@ -513,30 +496,42 @@ void WorkspaceLayout::buildDock(QVBoxLayout* root)
     {
         auto frame{new QFrame(workspaceUi.widgets.dock)};
         frame->setObjectName("panel");
-        QVBoxLayout* layout{column(frame, 1)};
-        auto top{new QWidget};
+        frame->setFrameShape(QFrame::StyledPanel);
+        QVBoxLayout* layout{column(frame)};
+        auto top{new QWidget(frame)};
         top->setObjectName("panelHeader");
         auto row{new QHBoxLayout(top)};
         row->setContentsMargins(10, 3, 6, 3);
-        row->addWidget(new QLabel(titles[id]), 1);
+        auto title{new QLabel(titles[id], top)};
+        title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        emphasize(*title);
+        row->addWidget(title, 1);
         auto select{new QComboBox};
+        select->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        select->setMinimumContentsLength(14);
+        select->setMinimumWidth(84);
         select->setAccessibleName(titles[id] + " display");
         row->addWidget(select);
         select->setObjectName("selector");
-        QPushButton* close{button(row, QString::fromUtf8("×"),
-                                  [=]
-                                  {
-                                      Object next{workspaceState.projectState.workspace()};
-                                      auto panels{next["panels"].toArray()};
-                                      if (panels.size() > 1)
-                                      {
-                                          panels.removeAt(panels.toVariantList().indexOf(id));
-                                          next["panels"] = panels;
-                                          workspaceState.editing.apply(next);
-                                      }
-                                  })};
+        auto close{new QToolButton(top)};
+        close->setIcon(close->style()->standardIcon(QStyle::SP_TitleBarCloseButton, nullptr, close));
+        close->setFocusPolicy(Qt::StrongFocus);
         close->setAccessibleName("Close " + titles[id] + " panel");
+        close->setToolTip(close->accessibleName());
         close->setObjectName("close");
+        row->addWidget(close);
+        QObject::connect(close, &QToolButton::clicked, workspaceState.ui,
+                         [=]
+                         {
+                             Object next{workspaceState.projectState.workspace()};
+                             auto panels{next["panels"].toArray()};
+                             if (panels.size() > 1)
+                             {
+                                 panels.removeAt(panels.toVariantList().indexOf(id));
+                                 next["panels"] = panels;
+                                 workspaceState.editing.apply(next);
+                             }
+                         });
         QObject::connect(select, &QComboBox::activated, workspaceState.ui,
                          [=](int index)
                          {
@@ -560,6 +555,8 @@ void WorkspaceLayout::buildDock(QVBoxLayout* root)
         layout->addWidget(workspaceUi.widgets.contents[id], 1);
         workspaceUi.widgets.frames[id] = frame;
     }
+    if (workspaceUi.widgets.defaultViewer)
+        emphasize(*workspaceUi.widgets.defaultViewer, 1.35);
     for (bool vertical : {true, false})
     {
         auto divider{new Divider(workspaceUi.widgets.dock, vertical)};
@@ -586,6 +583,8 @@ void WorkspaceLayout::buildGraph()
     QVBoxLayout* layout{column(workspaceUi.widgets.graphPanel)};
     QHBoxLayout* tools{bar(layout)};
     workspaceUi.widgets.choices = new QComboBox;
+    workspaceUi.widgets.choices->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    workspaceUi.widgets.choices->setMinimumContentsLength(6);
     workspaceUi.widgets.choices->addItem("Choose a step");
     for (const Step& step : workspaceState.registry.steps())
         workspaceUi.widgets.choices->addItem(step.descriptor["title"].toString(), step.descriptor);
@@ -624,16 +623,32 @@ void WorkspaceLayout::buildGraph()
         next["positions"] = positions;
         workspaceState.editing.apply(next, true);
     };
-    auto toolsOverlay{new QWidget(workspaceUi.widgets.canvas)};
+    auto toolsOverlay{new QFrame(workspaceUi.widgets.canvas)};
+    toolsOverlay->setFrameShape(QFrame::StyledPanel);
+    toolsOverlay->setAutoFillBackground(true);
     auto bottom{new QHBoxLayout(toolsOverlay)};
-    bottom->setContentsMargins(0, 0, 0, 0);
+    bottom->setContentsMargins(4, 4, 4, 4);
     bottom->setSpacing(4);
     workspaceUi.widgets.canvas->viewTools = toolsOverlay;
-    button(bottom, "−",
-           [this] { workspaceUi.widgets.canvas->zoom(1 / 1.2, workspaceUi.widgets.canvas->rect().center()); });
+    auto zoomButton{[this, bottom](const QString& text, const QString& name, double factor)
+                    {
+                        auto zoom{new QToolButton};
+                        zoom->setText(text);
+                        zoom->setAccessibleName(name);
+                        zoom->setToolTip(name);
+                        zoom->setFocusPolicy(Qt::StrongFocus);
+                        bottom->addWidget(zoom);
+                        QObject::connect(zoom, &QToolButton::clicked, workspaceState.ui,
+                                         [this, factor]
+                                         {
+                                             CanvasWidget* canvas{workspaceUi.widgets.canvas};
+                                             canvas->zoom(factor, canvas->rect().center());
+                                         });
+                    }};
+    zoomButton("−", "Zoom out", 1 / 1.2);
     workspaceUi.widgets.zoomLabel = new QLabel;
     bottom->addWidget(workspaceUi.widgets.zoomLabel);
-    button(bottom, "+", [this] { workspaceUi.widgets.canvas->zoom(1.2, workspaceUi.widgets.canvas->rect().center()); });
+    zoomButton("+", "Zoom in", 1.2);
     button(bottom, "Fit graph", [this] { workspaceUi.widgets.canvas->fit(); });
     workspaceUi.widgets.contents["graph"] = workspaceUi.widgets.graphPanel;
 }
@@ -687,8 +702,9 @@ void WorkspaceLayout::refreshPanels()
             QWidget* frame{workspaceUi.widgets.frames[id]};
             frame->setVisible(shown.contains(id));
             QComboBox* box{frame->findChild<QComboBox*>("selector")};
+            QToolButton* close{frame->findChild<QToolButton*>("close")};
             box->setVisible(!use);
-            frame->findChild<QPushButton*>("close")->setVisible(!use);
+            close->setVisible(!use);
             box->clear();
             for (const QString& name : QStringList{"graph", "viewer", "gantt", "inspector", "results"})
                 box->addItem(titles[name], name);
@@ -696,7 +712,7 @@ void WorkspaceLayout::refreshPanels()
                 if (!panels.contains(name))
                     box->addItem("Add " + titles[name] + " panel", "+" + name);
             box->setCurrentIndex(box->findData(id));
-            frame->findChild<QPushButton*>("close")->setEnabled(panels.size() > 1);
+            close->setEnabled(panels.size() > 1);
         }
         workspaceUi.widgets.dock->setVisible(!shown.isEmpty());
     }

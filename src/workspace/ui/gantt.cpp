@@ -26,15 +26,17 @@ class TimelineDelegate final : public QStyledItemDelegate
         QRect rect{option.rect.adjusted(4, 6, -4, -6)};
         auto duration{timing["duration"].toDouble(1)};
         auto x{[&](QString key) { return rect.left() + rect.width() * timing[key].toDouble() / duration; }};
+        painter->fillRect(rect, option.palette.brush(QPalette::Base));
+        const QColor spanColor{option.palette.color(QPalette::Text)};
         // A step still waiting for a thread has queued from readyMs until now.
         QString queued{timing.contains("startedMs") ? "startedMs" : timing["status"] == "ready" ? "duration" : ""};
         if (timing.contains("readyMs") && !queued.isEmpty())
             painter->fillRect(QRectF(x("readyMs"), rect.top(), qMax(1., x(queued) - x("readyMs")), rect.height()),
-                              QColor("#e7ba75"));
+                              QBrush(spanColor, Qt::Dense4Pattern));
         QString begin{timing.contains("startedMs") ? "startedMs" : "finishedMs"};
         if (timing.contains(begin))
             painter->fillRect(QRectF(x(begin), rect.top(), qMax(2., x("finishedMs") - x(begin)), rect.height()),
-                              QColor("#83dce2"));
+                              spanColor);
     }
 };
 

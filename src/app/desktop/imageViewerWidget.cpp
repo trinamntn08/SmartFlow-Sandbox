@@ -72,6 +72,14 @@ ImageViewerWidget::ImageViewerWidget(Registry registry, QWidget* parent) : QWidg
     value->setAlignment(Qt::AlignCenter);
     value->setTextFormat(Qt::PlainText);
     value->setWordWrap(true);
+    QFont resultFont;
+    resultFont.setWeight(QFont::DemiBold);
+    const QFont nativeFont{value->font()};
+    if (nativeFont.pixelSize() > 0)
+        resultFont.setPixelSize(qRound(nativeFont.pixelSize() * 1.35));
+    else
+        resultFont.setPointSizeF(nativeFont.pointSizeF() * 1.35);
+    value->setFont(resultFont);
     layout->addWidget(value, 1);
 
     imagePage = new QWidget(this);

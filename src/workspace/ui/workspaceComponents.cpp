@@ -1,6 +1,7 @@
 #include "workspaceComponents.h"
 #include "../workspaceState.h"
 #include "workspaceUi.h"
+#include "widgetHelpers.h"
 #include <smartflow/component.h>
 #include <smartflow/workspaceData.h>
 #include <smartflow/graphData.h>
@@ -177,6 +178,7 @@ void WorkspaceComponents::openComponentDialog()
     dialog->setObjectName("componentDialog");
     dialog->setWindowTitle("Create component");
     dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setAttribute(Qt::WA_WindowPropagation);
     dialog->resize(660, 620);
     auto layout{new QVBoxLayout(dialog)};
     layout->setSpacing(6);
@@ -245,6 +247,7 @@ void WorkspaceComponents::openComponentDialog()
     issue->setObjectName("componentIssue");
     issue->setTextFormat(Qt::PlainText);
     issue->setWordWrap(true);
+    widget_helpers::emphasize(*issue);
     issue->hide();
     layout->addWidget(issue);
     auto buttons{new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel)};

@@ -25,6 +25,10 @@ This file is the source of truth for SmartFlow Sandbox C++ style. Add or refine 
 - Those commands reach the widgets only through the `WorkspaceView` interface in [workspaceView.h](../src/workspace/workspaceView.h): refreshes, the banner, scheduling controls, discarding drafts and detaching. Add a method there rather than including a widget. The UI chooses file paths and names and passes them to `WorkspaceFiles`.
 - `WorkspaceUi` in [workspaceUi.h](../src/workspace/ui/workspaceUi.h) implements `WorkspaceView`. It owns `WorkspaceWidgets`, which holds widget pointers only, and the UI collaborators. Each collaborator keeps what it last displayed, such as the inspector's graph or the panel arrangement, as its own private members.
 
+## Qt widgets
+
+- Use Qt layouts and widget APIs for control sizing, spacing and typography. Let standard controls follow the application's Qt widget style and inherited palette. Use custom painting for workspace graphics such as the canvas and timeline.
+
 ## Renames
 
 - Check related comments, filenames, includes, build references, tests and docs. Preserve names with compatibility requirements unless the task calls for changing them.
