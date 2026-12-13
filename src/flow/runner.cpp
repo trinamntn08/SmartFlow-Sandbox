@@ -16,6 +16,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <thread>
 #include <vector>
@@ -24,8 +25,8 @@ namespace smartflow
 {
 using detail::nodeId;
 using detail::outputPorts;
-using detail::OutputValue;
 using detail::port;
+using detail::settledOutputPorts;
 
 // The port whose value a run lists under outputs: the single declaration, or the first port by name.
 static QString primaryOutput(const Object& contract)
@@ -297,7 +298,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                         if (nodeReport.value("preview") == view && derived.contains(slot.id))
                             continue;
                         nodeReport["preview"] = view;
-                        derived[slot.id] = outputPorts(slot.step->descriptor, view, OutputValue::Provisional);
+                        derived[slot.id] = outputPorts(slot.step->descriptor, view);
                     }
                     reports[slot.id] = nodeReport;
                     if (!pending.contains(slot.id))
@@ -316,7 +317,8 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                          held.remove(name);
                  }};
     // Checks a step's settled outputs before reporting or caching them, then readies or skips its consumers.
-    auto finish{[&](Slot& slot, bool ok, QJsonValue value, QString reason, QString status, double at)
+    auto finish{[&](Slot& slot, bool ok, QJsonValue value, QString reason, double at,
+                    std::optional<Object> cachedPorts = std::nullopt)
                 {
                     release(slot);
                     provisional.remove(slot.id);
@@ -324,21 +326,21 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                     Object nodeReport{report(slot)};
                     nodeReport.remove("preview");
                     nodeReport["finishedMs"] = at;
-                    Object ports;
+                    const bool reused{cachedPorts.has_value()};
+                    Object ports{cachedPorts.value_or(Object{})};
                     if (value.isUndefined())
                         value = QJsonValue();
-                    const bool cancelled{stop && status != "reused"};
-                    if (ok && !cancelled)
+                    if (ok && !reused && !stop)
                         try
                         {
-                            ports = outputPorts(slot.step->descriptor, value, OutputValue::Settled);
+                            ports = settledOutputPorts(registry, slot.step->descriptor, value);
                         }
                         catch (const std::exception& error)
                         {
                             ok = false;
                             reason = QString::fromUtf8(error.what());
                         }
-                    if (cancelled)
+                    if (stop && !reused)
                     {
                         slot.state = Slot::Cancelled;
                         nodeReport["status"] = "cancelled";
@@ -347,12 +349,12 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                     {
                         slot.state = Slot::Settled;
                         slot.fraction = 1;
-                        nodeReport["status"] = status;
+                        nodeReport["status"] = reused ? "reused" : "complete";
                         nodeReport["fraction"] = 1;
                         settledValues[slot.id] = ports;
                         outputs[slot.id] = slot.primary.isEmpty() ? value : ports.value(slot.primary);
                         ++completed;
-                        if (cache && status != "reused")
+                        if (cache && !reused)
                         {
                             if (cache->size() >= 256)
                                 cache->erase(cache->begin());
@@ -413,7 +415,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                             slot.thread->wait();
                             slot.thread.reset();
                         }
-                        finish(slot, event.kind == Event::Done, event.value, event.reason, "complete", event.number);
+                        finish(slot, event.kind == Event::Done, event.value, event.reason, event.number);
                         return true;
                     }
                     if (slot.state != Slot::Running || stop)
@@ -423,8 +425,7 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                     {
                         nodeReport["preview"] = event.value;
                         reports[slot.id] = nodeReport;
-                        provisional[slot.id] =
-                            outputPorts(slot.step->descriptor, event.value, OutputValue::Provisional);
+                        provisional[slot.id] = outputPorts(slot.step->descriptor, event.value);
                         previewDependents(slot.id);
                         return true;
                     }
@@ -461,20 +462,24 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
             slot.key = QCryptographicHash::hash(
                 QJsonDocument(Array{slot.node, slot.inputs, context}).toJson(QJsonDocument::Compact),
                 QCryptographicHash::Sha256);
-            bool cached{cache && cache->contains(slot.key)};
-            if (cached)
+            QJsonValue cachedValue;
+            std::optional<Object> cachedPorts;
+            if (cache && cache->contains(slot.key))
                 try
                 {
-                    outputPorts(slot.step->descriptor, cache->value(slot.key), OutputValue::Settled);
+                    cachedValue = cache->value(slot.key);
+                    if (cachedValue.isUndefined())
+                        cachedValue = QJsonValue();
+                    cachedPorts = settledOutputPorts(registry, slot.step->descriptor, cachedValue);
                 }
                 catch (const std::exception&)
                 {
-                    cached = false; // Discard entries that fail the current output contract and invoke the step.
+                    // Discard entries that fail the current output contract and invoke the step.
                     cache->remove(slot.key);
                 }
-            if (cached)
+            if (cachedPorts)
             {
-                finish(slot, true, cache->value(slot.key), {}, "reused", now());
+                finish(slot, true, cachedValue, {}, now(), cachedPorts);
                 if (parallel)
                     changed = true;
                 else
@@ -482,6 +487,8 @@ Object execute(const Object& graph, const Registry& registry, const Object& cont
                 i = -1; // a settled step may have readied an earlier one
                 continue;
             }
+            if (stop)
+                break;
             Object params{effectiveParams(slot.impl->descriptor, slot.node)};
             slot.state = Slot::Running;
             ++running;

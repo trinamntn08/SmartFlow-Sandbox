@@ -579,6 +579,14 @@ class WorkspaceTests : public QObject
             for (QAction* a : m->actions())
                 named |= a->text() == "Eleven";
         QVERIFY(named);
+
+        QTest::keyClick(canvas(reopened), Qt::Key_Left);
+        const Object newerRecovery{readFile(o.autosaveFile)};
+        choose(input);
+        action("Import graph JSON…")->trigger();
+        QCOMPARE(e.graph(), imported);
+        QVERIFY(banner(e).contains("Another window saved a newer project"));
+        QCOMPARE(readFile(o.autosaveFile), newerRecovery);
     }
 
     void contextInsertDragDeleteUndo()
@@ -1085,6 +1093,53 @@ class WorkspaceTests : public QObject
         QVERIFY(reopened.setActiveGraph("number-scale"));
         QCOMPARE(reopened.workspace(), workspaceOf(saved, "number-scale"));
         QCOMPARE(activeGraph(readProject(readFile(file), false)), "number-scale");
+    }
+
+    void oversizedAutosaveKeepsRevisionForRetry()
+    {
+        const QString path{profile()};
+        const Object nextGraph{sourceGraph("number-scale", 9)};
+        Object saved;
+        {
+            WorkflowWorkspaceWidget e{opts(path)};
+            show(e);
+            QTest::keyClick(canvas(e), Qt::Key_Left);
+            const QString revision{readFile(path)["autosaveRevision"].toString()};
+            QVERIFY(!revision.isEmpty());
+
+            QFile recovery{path};
+            QVERIFY(recovery.open(QIODevice::ReadOnly));
+            const QByteArray original{recovery.readAll()};
+            recovery.close();
+
+            Object oversized{nextGraph};
+            oversized["extension"] = QString(16 * 1024 * 1024, QChar('x'));
+            QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
+            QVERIFY(e.loadDocument(oversized));
+            QVERIFY(e.graph() == oversized);
+            QCOMPARE(diagnostics.size(), 1);
+            QVERIFY(diagnostics.first().first().toString().contains("16 MiB"));
+            QVERIFY(banner(e).contains("16 MiB"));
+            QVERIFY(recovery.open(QIODevice::ReadOnly));
+            QCOMPARE(recovery.readAll(), original);
+            recovery.close();
+
+            QVERIFY(e.loadDocument(nextGraph));
+            QCOMPARE(e.graph(), nextGraph);
+            QCOMPARE(diagnostics.size(), 1);
+            saved = e.project();
+            Object disk{readFile(path)};
+            const QString retriedRevision{disk.take("autosaveRevision").toString()};
+            QVERIFY(!retriedRevision.isEmpty());
+            QVERIFY(retriedRevision != revision);
+            QCOMPARE(disk, saved);
+        }
+
+        WorkflowWorkspaceWidget reopened{opts(path)};
+        show(reopened);
+        QVERIFY(banner(reopened).isEmpty());
+        QCOMPARE(reopened.project(), saved);
+        QCOMPARE(reopened.graph(), nextGraph);
     }
 
     void legacyAutosaveMigrates()

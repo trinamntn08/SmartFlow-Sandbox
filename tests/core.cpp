@@ -16,6 +16,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 using namespace smartflow;
 
 static void checkAt(bool b, int line)
@@ -459,6 +460,7 @@ static void scheduling()
 
     // A cached result with the right port but an invalid numeric value must also be computed again.
     Registry numeric;
+    numeric.addOutputValidator("number@1", [](const QJsonValue&) { return QString{}; });
     Object numberOutput{single};
     numberOutput["outputs"] = Object{{"only", "number@1"}};
     numeric.add({numberOutput, {{reentrant, [](const Invocation&) { return Object{{"only", 7}}; }}}});
@@ -472,6 +474,63 @@ static void scheduling()
         check(status(recomputed, "one")["status"] == "complete" && recomputed["outputs"] == Object{{"one", 7}});
         const Object reused{execute(alone, numeric, {}, stop, {}, &numericCache)};
         check(status(reused, "one")["status"] == "reused" && reused["outputs"] == Object{{"one", 7}});
+    }
+
+    // Registered schemas check settled ports only, including each cache hit. Unknown schemas stay opaque.
+    Registry host;
+    int validations{0};
+    host.addOutputValidator("host.marker@1",
+                            [&](const QJsonValue& value) -> QString
+                            {
+                                ++validations;
+                                if (value == "throw")
+                                    throw std::runtime_error("Invalid marker.");
+                                if (value == "throw-unknown")
+                                    throw 42;
+                                return value == "ready" ? QString{} : QString{"Expected a ready marker."};
+                            });
+    Object hostOutput{single};
+    hostOutput["outputs"] = Object{{"only", "host.marker@1"}, {"opaque", "host.opaque@1"}};
+    QString marker{"ready"};
+    const Object preview{{"only", "working"}};
+    const Object validPorts{{"only", "ready"}, {"opaque", Array{"a", 2}}};
+    host.add({hostOutput,
+              {{reentrant, [&](const Invocation& c)
+                {
+                    c.publish(preview);
+                    return Object{{"only", marker}, {"opaque", validPorts.value("opaque")}};
+                }}}});
+    Cache hostCache;
+    bool sawHostPreview{false};
+    const Object accepted{execute(
+        alone, host, {}, stop,
+        [&](const Object& snapshot)
+        {
+            if (status(snapshot, "one")["preview"] == preview)
+            {
+                check(validations == 0 && snapshot["values"].toObject().isEmpty());
+                sawHostPreview = true;
+            }
+        },
+        &hostCache, parallel4)};
+    check(sawHostPreview && validations == 1 && accepted["values"].toObject()["one"] == validPorts);
+    const Object reusedHost{execute(alone, host, {}, stop, {}, &hostCache)};
+    check(status(reusedHost, "one")["status"] == "reused" && validations == 2 && hostCache.size() == 1);
+    hostCache.begin().value() = Object{{"only", "working"}, {"opaque", QJsonValue::Null}};
+    const Object repaired{execute(alone, host, {}, stop, {}, &hostCache)};
+    check(status(repaired, "one")["status"] == "complete" && validations == 4 &&
+          repaired["values"].toObject()["one"] == validPorts);
+
+    for (const auto& [invalidMarker, reason] :
+         {std::pair{"working", "Expected a ready marker."}, std::pair{"throw", "Invalid marker."},
+          std::pair{"throw-unknown", "The output validator threw an exception."}})
+    {
+        marker = invalidMarker;
+        Cache rejectedCache;
+        const Object rejected{execute(alone, host, {}, stop, {}, &rejectedCache, parallel4)};
+        check(status(rejected, "one")["status"] == "failed" && rejected["outputs"].toObject().isEmpty());
+        check(rejected["diagnostics"].toArray().contains(QString("one: Output only: ") + reason));
+        check(rejectedCache.isEmpty());
     }
 
     // Progress moves forward only and ends at 1; a step waiting for a thread is ready.

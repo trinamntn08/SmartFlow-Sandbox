@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.21)
+project(MeasureFlow LANGUAGES CXX)
+find_package(SmartFlow CONFIG REQUIRED)
+add_executable(measure-flow main.cpp)
+target_compile_features(measure-flow PRIVATE cxx_std_17)
+target_link_libraries(measure-flow PRIVATE SmartFlow::Flow)

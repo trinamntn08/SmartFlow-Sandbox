@@ -21,6 +21,8 @@ struct Invocation
 };
 
 using Operation = std::function<QJsonValue(const Invocation&)>;
+// Return an empty string to accept a settled value, or a diagnostic to reject it.
+using OutputValidator = std::function<QString(const QJsonValue&)>;
 
 // A contract has id/version/title, inputs {port:schema} and either output {port,schema} or
 // outputs {port:schema}. With output the operation returns the value; with outputs it returns an object
@@ -51,8 +53,13 @@ class Registry
 
     QList<Step> steps() const;
 
+    void addOutputValidator(QString schema, OutputValidator validator);
+    bool hasOutputValidator(const QString& schema) const;
+    QString outputIssue(const QString& schema, const QJsonValue& value) const;
+
   private:
     QMap<QString, Step> entries;
+    QMap<QString, OutputValidator> outputValidators;
 };
 
 // Build an ID/version reference for a contract or algorithm.

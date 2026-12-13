@@ -1,5 +1,7 @@
 #include "stepRegistry.h"
 #include "internal.h"
+#include <cmath>
+#include <exception>
 #include <utility>
 
 namespace smartflow
@@ -40,6 +42,43 @@ const Implementation* Registry::algorithm(const Step* step, Object reference) co
 QList<Step> Registry::steps() const
 {
     return entries.values();
+}
+
+void Registry::addOutputValidator(QString schema, OutputValidator validator)
+{
+    if (schema.isEmpty() || !validator)
+        fail("An output validator requires a schema and a callback.");
+    if (hasOutputValidator(schema))
+        fail("Duplicate output validator for " + schema + ".");
+    outputValidators.insert(schema, std::move(validator));
+}
+
+bool Registry::hasOutputValidator(const QString& schema) const
+{
+    return outputValidators.contains(schema);
+}
+
+QString Registry::outputIssue(const QString& schema, const QJsonValue& value) const
+{
+    if (schema == "number@1" && (!value.isDouble() || !std::isfinite(value.toDouble())))
+        return "Expected a finite number.";
+    auto validator{outputValidators.constFind(schema)};
+    if (validator == outputValidators.cend())
+        return {};
+    try
+    {
+        return validator.value()(value);
+    }
+    catch (const std::exception& error)
+    {
+        const QString message{QString::fromUtf8(error.what())};
+        if (!message.isEmpty())
+            return message;
+    }
+    catch (...)
+    {
+    }
+    return "The output validator threw an exception.";
 }
 
 Object defaults(const Object& algorithm)

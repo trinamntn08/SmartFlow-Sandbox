@@ -56,6 +56,10 @@ The model accessors return copies. They do not automatically update an open `Wor
 
 Every settled `number@1` output must be a finite JSON number. A mismatch fails the producer, identifies the port and skips dependent steps. Other branches continue. An invalid cache entry is discarded and the operation runs again. Provisional values can still be partial.
 
+Use `Registry::addOutputValidator(schema, callback)` to check a host schema. The callback receives a `const QJsonValue&` and returns an empty `QString` for success or a reason for failure. Register each schema once. `hasOutputValidator` reports explicit registrations. `outputIssue` applies the built-in numeric check before any host check. The demo registers a PNG decoder for `image@1` if the host has not supplied a validator. Other schemas remain opaque by default.
+
+Validators run on the coordinator thread for each declared port of a settled result, including cache hits. Keep them deterministic and safe to share across concurrent runs. A thrown exception becomes a validation error. Preview values skip these checks.
+
 The compact editor header groups graph switching, workflows and components under **Graph**. Scheduling, thread count and live updates are in **Run settings**; their public API and cancellation behavior are unchanged. The standalone app embeds its own window/executable icon. Embedded hosts may call `QApplication::setWindowIcon` before constructing the editor to use their icon in the header; otherwise the editor keeps its drawn mark.
 
 | Public API | Responsibility |

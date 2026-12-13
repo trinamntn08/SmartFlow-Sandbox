@@ -298,6 +298,13 @@ QImage loadImage(const QString& path)
 
 void addImageSteps(Registry& registry)
 {
+    if (!registry.hasOutputValidator("image@1"))
+        registry.addOutputValidator("image@1",
+                                    [](const QJsonValue& value)
+                                    {
+                                        imageFromValue(value);
+                                        return QString{};
+                                    });
     // The sample source feeds the same image contracts used by the remaining operations.
     addStep(registry, "image.source", "Image source", {}, "sample", "Sample or loaded image", {},
             [](const Invocation& call) -> QJsonValue
@@ -305,7 +312,6 @@ void addImageSteps(Registry& registry)
                 const QJsonValue input{call.context.value("image")};
                 if (input.isUndefined())
                     return imageValue(sampleImage());
-                imageFromValue(input);
                 return input;
             });
     const Object imageInput{{"image", "image@1"}};

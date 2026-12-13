@@ -1,7 +1,6 @@
 #include "internal.h"
 #include "stepRegistry.h"
 #include <QRegularExpression>
-#include <cmath>
 #include <stdexcept>
 
 namespace smartflow
@@ -32,7 +31,8 @@ QString detail::referenceKey(const Object& reference)
     return reference["id"].toString() + "@" + QString::number(reference["version"].toInt());
 }
 
-Object detail::outputPorts(const Object& contract, const QJsonValue& value, OutputValue kind)
+// A single output uses the whole value. An outputs declaration uses the value keyed by port.
+static Object collectOutputPorts(const Object& contract, const QJsonValue& value, const Registry* registry)
 {
     const Object declared{outputsOf(contract)};
     const bool keyed{contract["outputs"].isObject()};
@@ -44,15 +44,28 @@ Object detail::outputPorts(const Object& contract, const QJsonValue& value, Outp
         const QJsonValue portValue{keyed ? values.value(name) : value};
         if (keyed && portValue.isUndefined())
         {
-            if (kind == OutputValue::Settled)
-                fail("Missing output " + name + ".");
+            if (registry)
+                detail::fail("Missing output " + name + ".");
             continue;
         }
-        if (kind == OutputValue::Settled && declaration.value() == "number@1" &&
-            (!portValue.isDouble() || !std::isfinite(portValue.toDouble())))
-            fail("Output " + name + " must be a finite number.");
+        if (registry)
+        {
+            const QString issue{registry->outputIssue(declaration.value().toString(), portValue)};
+            if (!issue.isEmpty())
+                detail::fail("Output " + name + ": " + issue);
+        }
         ports[name] = portValue;
     }
     return ports;
+}
+
+Object detail::outputPorts(const Object& contract, const QJsonValue& value)
+{
+    return collectOutputPorts(contract, value, nullptr);
+}
+
+Object detail::settledOutputPorts(const Registry& registry, const Object& contract, const QJsonValue& value)
+{
+    return collectOutputPorts(contract, value, &registry);
 }
 } // namespace smartflow

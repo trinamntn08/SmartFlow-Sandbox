@@ -2,6 +2,11 @@
 #include <smartflow/types.h>
 #include <QtCore/QString>
 
+namespace smartflow
+{
+class Registry;
+}
+
 // Shared by the Flow sources; not installed.
 namespace smartflow::detail
 {
@@ -15,16 +20,8 @@ QString port(const Object& endpoint);
 // The id@version text of a contract or algorithm reference, used as its registry key and in messages.
 QString referenceKey(const Object& reference);
 
-// Whether a step's value is its return value, which provides every declared port, or a preview, which
-// may provide only some of them.
-enum class OutputValue
-{
-    Settled,
-    Provisional
-};
-
-// A step's value as {port:value}: the value itself for a contract's single output, an object keyed by
-// port for its outputs. A settled value throws when a declared port is missing; a provisional value
-// holds the declared ports it provides.
-Object outputPorts(const Object& contract, const QJsonValue& value, OutputValue kind);
+// Extract only the declared ports provided by a provisional value.
+Object outputPorts(const Object& contract, const QJsonValue& value);
+// Require every declared port in a settled value and check its schema.
+Object settledOutputPorts(const Registry& registry, const Object& contract, const QJsonValue& value);
 } // namespace smartflow::detail

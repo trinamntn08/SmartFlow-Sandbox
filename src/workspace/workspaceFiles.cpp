@@ -156,8 +156,10 @@ void WorkspaceFiles::open(const QString& path, bool any)
         }
         workspaceState.execution.invalidate();
         workspaceState.view->discardInspectorDrafts();
-        workspaceState.editing.apply(next, true);
-        workspaceState.view->refresh();
+        if (next != workspaceState.projectState.activeWorkspace)
+            workspaceState.editing.apply(next, true);
+        else
+            workspaceState.view->refresh();
         if (!libraryIssue.isEmpty())
             workspaceState.showIssue(libraryIssue);
     }

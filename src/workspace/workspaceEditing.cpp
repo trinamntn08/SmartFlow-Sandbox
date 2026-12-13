@@ -53,7 +53,8 @@ bool WorkspaceEditing::load(Object workflowData)
             workspaceState.view->discardUseDrafts();
             workspaceState.execution.invalidate();
             workspaceState.view->discardInspectorDrafts();
-            apply(next, true);
+            if (next != workspaceState.projectState.activeWorkspace)
+                return apply(next, true);
             workspaceState.view->refresh();
             return true;
         }

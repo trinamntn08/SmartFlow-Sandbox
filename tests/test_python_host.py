@@ -37,6 +37,10 @@ def invalid_number(inputs, params, context):
     return "seven"
 
 
+def multi_output(inputs, params, context):
+    return context["outputs"]
+
+
 def grayscale_image(width, height, pixel):
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
@@ -86,7 +90,31 @@ class PythonHostTests(unittest.TestCase):
                 self.assertEqual(run["nodes"]["source"]["status"], "failed")
                 self.assertEqual(run["nodes"]["scale"]["status"], "skipped")
                 self.assertEqual(run["nodes"]["independent"]["status"], "complete")
-                self.assertIn("source: Output number must be a finite number.", run["diagnostics"])
+                self.assertIn("source: Output number: Expected a finite number.", run["diagnostics"])
+
+    def test_numeric_and_image_output_validation(self):
+        descriptor = {"id": "test.multi-output", "version": 1, "inputs": {},
+                      "outputs": {"image": "image@1", "number": "number@1", "opaque": "host.opaque@2"}}
+        algorithm = {"id": "python", "version": 1}
+        self.registry.register(descriptor, [(algorithm, multi_output)])
+        source, scale = self.graph["nodes"]
+        source.update(contract={"id": "test.multi-output", "version": 1}, algorithm=algorithm, params={})
+        scale["algorithm"]["id"] = "multiply-native"
+
+        image = grayscale_image(3, 2, lambda x, y: x + y)
+        values = {"image": image, "number": 7, "opaque": {"host-value": [1, "two"]}}
+        valid = self.registry.run(self.graph, context={"outputs": values})
+        self.assertEqual((valid["phase"], valid["values"]["source"], valid["outputs"]["scale"]),
+                         ("complete", values, 21))
+
+        for port, value, reason in (("image", dict(image, width=4), "Invalid PNG data or image dimensions."),
+                                    ("number", True, "Expected a finite number.")):
+            with self.subTest(port=port):
+                run = self.registry.run(self.graph, context={"outputs": dict(values, **{port: value})})
+                self.assertEqual((run["phase"], run["outputs"], run["values"]), ("failed", {}, {}))
+                self.assertEqual(run["nodes"]["source"]["status"], "failed")
+                self.assertEqual(run["nodes"]["scale"]["status"], "skipped")
+                self.assertIn(f"source: Output {port}: {reason}", run["diagnostics"])
 
     def test_project_graph(self):
         project = json.loads((prefix / "examples/number.project.json").read_text())

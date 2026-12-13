@@ -111,8 +111,7 @@ ReportEntries ComponentReports::snapshot(const Object& reports, const Object& ou
             const auto inner{reports[out.step].toObject()};
             if (inner.contains("preview"))
             {
-                const Object partial{outputPorts(contractOf(registry, findNode(steps, out.step)), inner["preview"],
-                                                 OutputValue::Provisional)};
+                const Object partial{outputPorts(contractOf(registry, findNode(steps, out.step)), inner["preview"])};
                 if (partial.contains(out.port))
                     previews[out.id] = partial[out.port];
             }

@@ -152,7 +152,7 @@ Primary owns the record. Use the [Windows build instructions](../README.md#build
 
 - [x] **0.1** Review and commit the pending runner and desktop work. Confirm the application baseline and clean tree.
 - [x] **0.2** Build Release, run full CTest, install into a fresh prefix and exercise the desktop, Python SDK and external Qt host. Record the results below.
-- [ ] **0.3** Capture timings before changing each affected subsystem. Record the commit, kit, graph, warm-up, sample count and results. Compare equivalent workloads on the same machine.
+- [x] **0.3** Capture timings before changing each affected subsystem. Record the commit, kit, graph, warm-up, sample count and results. Compare equivalent workloads on the same machine.
 
 | Workload | What to measure |
 | --- | --- |
@@ -181,7 +181,7 @@ Assign Flow and file work to `domain-builder` and workspace changes to `ui-build
 #### 1.2 — Validate settled output values
 
 - [x] **1.2a** In [test_python_host.py](../tests/test_python_host.py), register a Python producer declaring `number@1` and returning `"seven"`. Connect it to the native multiplier, which currently reports success with `0`. In [internal.cpp](../src/flow/internal.cpp) and [runner.cpp](../src/flow/runner.cpp), validate settled values by port before forwarding or caching them, including cache hits. Identify the producer and port, skip its consumers and let independent branches finish. Once 1.1 releases `tests/core.cpp`, cover invalid cached values there. The Python runner executes without a cache.
-- [ ] **1.2b** Coordinate schema validators with [stepRegistry.h](../src/flow/stepRegistry.h). Cover single and multiple outputs, known numeric and image schemas, host-defined validators and existing opaque schemas. Reuse image checks in the demo layer to keep Flow independent of Qt GUI. Exercise the Python boundary in [test_python_host.py](../tests/test_python_host.py). Preserve partial previews and exposed component aliases.
+- [x] **1.2b** Coordinate schema validators with [stepRegistry.h](../src/flow/stepRegistry.h). Cover single and multiple outputs, known numeric and image schemas, host-defined validators and existing opaque schemas. Reuse image checks in the demo layer to keep Flow independent of Qt GUI. Exercise the Python boundary in [test_python_host.py](../tests/test_python_host.py). Preserve partial previews and exposed component aliases.
 
 #### 1.3 — Make cache identity match the invocation
 
@@ -269,6 +269,28 @@ All measurements use Windows x64 Release, MSVC 19.37 and Qt 6.11.1. The baseline
 
 The initial selection and factor probes checked saved values. Pan and zoom timed message delivery. The baseline refresh path calls `validate` once per accepted edit by inspection. These measurements do not isolate disk or paint time.
 
+The [headless probe](../tools/measure-flow/README.md) ran on a Ryzen 5 5500U. Each chain had a native constant and native multipliers. After one warm-up, the three means of 20 validations each were 0.130 / 0.152 / 0.142 ms for two nodes, 17.074 / 16.064 / 16.152 ms for 32, and 89.982 / 79.324 / 76.027 ms for 64.
+
+Execution medians use five samples after one warm-up per variant. Planning includes the first observer snapshot. Dispatch measures the gap to the first callback. Parallel execution used four threads. Both component multipliers used native callbacks. Each empty run invoked all steps and each primed run reused all steps. The groups ran in order, so timing drift limits comparisons.
+
+| Baseline workload | Plan | Dispatch | Total | Primed plan | Primed total | Primed hits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Four chains of eight, sequential | 3.665 | 0.022 | 4.873 | 6.687 | 7.816 | 32 |
+| Four chains of eight, parallel | 4.191 | 1.987 | 33.026 | 5.054 | 6.345 | 32 |
+| Scale twice component | 1.120 | 0.063 | 1.485 | 0.671 | 0.821 | 3 |
+
+The [Windows Python probe](../tools/measure-python/README.md) used CPython 3.13.14 with bundled 3.10.5 workers, two warm-ups and nine measured rounds. Medians use independent samples, so stage times need not sum to end-to-end times. Entry took 57.68 ms, standard imports 388.74 ms, SDK import 57.71 ms, worker load 1.86 ms, registered module load 2.23 ms and a short addition 0.0033 ms. Harness JSON encode/decode took 0.005 / 0.005 ms for 71 bytes and 0.208 / 0.061 ms for a 45,269-byte sample image request (100 per sample). Raw pipe echoes took 0.064 and 0.219 ms.
+
+| Baseline case | Wall ms | Median node ms | Peak working set MiB |
+| --- | ---: | ---: | ---: |
+| Direct worker, short / image | 428.82 / 479.33 | n/a | 19.56 / 19.60 |
+| CLI short / Python image echo | 533.14 / 568.33 | 500.96 / 531.89 | 13.32 / 13.32 |
+| Native image demo, 768 x 480 | 176.69 | 32.77 | 20.09 |
+| Eight short steps, 1 / 2 / 4 threads | 3678.72 / 2571.17 / 1515.15 | 460.61 / 622.19 / 739.37 | 13.34 / 13.64 / 13.79 |
+| Four 100 ms steps, 1 / 2 / 4 threads | 2462.53 / 1297.64 / 876.49 | 576.73 / 627.24 / 830.50 | 13.32 / 13.59 / 13.70 |
+
+Peak memory covers the directly measured process only. The CLI rows exclude child processes.
+
 ### Application baseline at `b388e9d`
 
 | Check | Result and evidence |
@@ -285,8 +307,9 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 
 | Tasks | Commit | Verification and decisions |
 | --- | --- | --- |
-| 1.1, 1.2a | **current** | Red near-limit reopen and Python seven → 0 in both modes. All four CTest suites passed in 30.78 s including exact and oversize UTF-8 saves, cache repair and stale recovery. |
+| 1.1, 1.2a | `a4b9a24` | Red near-limit reopen and Python seven → 0 in both modes. All four CTest suites passed in 30.78 s including exact and oversize UTF-8 saves, cache repair and stale recovery. |
+| 0.3, 1.2b | **current** | Baseline probes above. Registered validators and oversized recovery retry passed all four suites in 29.67 s. Fixed warning loss on Open and Import after review. Fresh install passed 11 tests on each Python, example 7/12 and Qt host. Native warning, unchanged bytes, retry and reopen to 35. |
 
 ## Resume
 
-Continue with 1.2b, then 1.3. Add a direct recovery retry test when the workspace suite changes in 1.3c. The native baseline is recorded above. Flow and Python baseline measurements are in progress.
+Next implement 1.3a, 1.3b and the two halves of 1.3c. The editor serializes jobs, so it can adopt the completed worker cache including its evictions before resuming pending runs.
