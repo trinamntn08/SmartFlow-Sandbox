@@ -4,7 +4,7 @@
 
 Start on `codex/refactorization`. The verified application baseline is **`b388e9d`**. It includes the desktop entry point cleanup and [runner request handling](../src/app/runner/runnerRequest.cpp). This plan is the handoff for the next changes. Check the current branch tip before each assignment. Later tasks build on the latest integrated work.
 
-**Start with task 1.1 to make saved files reopenable.** The first three fixes have independent reproducers. Assign them in order because they share [core tests](../tests/core.cpp). The performance measurements in phase 0 can run alongside 1.1 on the baseline.
+**Start 1.1 and 1.2a in parallel.** Two `domain-builder` agents can fix saving and output validation in separate files. An optional third agent can measure the existing application for 0.3. See the [parallel schedule](#parallel-schedule) and [first assignments](#first-assignments). With one worker, take the tasks in numerical order.
 
 The goal is a single workflow engine that the desktop editor, embedded Qt hosts and headless C++ and Python hosts can use independently. Keep each step releasable. See the [current architecture](architecture.md), [host contracts](integration.md) and [verification guide](verification.md).
 
@@ -55,7 +55,7 @@ flowchart LR
 
 ## Ownership and steps
 
-Read [AGENTS.md](../AGENTS.md), the [shared workflow](agents/workflow.md) and [C++ style guide](coding-style.md) before editing. Assign **one numbered item at a time**. Use the phase's paths and test suite unless the item narrows them. Start from the named modules and reuse existing classes. Proposed names describe responsibilities and can be adapted to fit the code.
+Read [AGENTS.md](../AGENTS.md), the [shared workflow](agents/workflow.md) and [C++ style guide](coding-style.md) before editing. Give **each worker one bounded assignment at a time**. Use the phase's paths and test suite unless the item narrows them. Start from the named modules and reuse existing classes. Proposed names describe responsibilities and can be adapted to fit the code.
 
 | Owner | Exclusive scope for an assignment |
 | --- | --- |
@@ -64,9 +64,28 @@ Read [AGENTS.md](../AGENTS.md), the [shared workflow](agents/workflow.md) and [C
 | Primary | Shared contracts, cross-module decisions, build files, documentation, integration, final verification and publication |
 | `change-reviewer` | Read-only review of the specified diff, compatibility risks and verification evidence |
 
-The primary assigns one writer per file, including shared test files. Coordinate new headers, schema changes, shared editor state and build dependencies before splitting work. Workers return changed paths, commands, results and gaps. The primary records the integrated commit and next task in [Resume](#resume) and follows the repository Git workflow.
+### Parallel schedule
 
-**Dependency order.** Complete phases 1, 2 and 3 in sequence. After phase 3, phases 4–5 and phase 6 can proceed in parallel with separate file ownership. Coordinate the plan reuse interface before integrating the editor. Phase 7 follows both tracks. Phase 8 depends on measured need.
+Each row is a group of assignments. Start A and B together once the prerequisite is integrated. An arrow means **finish and verify the preceding item first**. When the same ID appears in both columns, the two workers share one acceptance check. Use the role listed under each phase for the assigned files.
+
+| Start after | Work A | Work B | Before moving on |
+| --- | --- | --- | --- |
+| 0.1 and 0.2 · ready now | **1.1** Save and reopen. Own `workspaceData.cpp` and `tests/core.cpp`. | **1.2a** Check settled numbers. Own `internal.cpp`, `runner.cpp` and `tests/test_python_host.py`. | Once A releases `tests/core.cpp`, assign the cache regression for 1.2a there. Verify both fixes before 1.2b. |
+| 1.1 and 1.2a | **1.2b → 1.3a → 1.3b** Serialize the registry, runner and core test edits. | A `ui-builder` can trace cache merging and cancellation for 1.3c read-only. | Agree on the cache policy and its callable interface before splitting 1.3c. |
+| 1.3b and agreed cache policy | **1.3c** Flow cache policy and `tests/core.cpp` | **1.3c** Workspace cache merge and `tests/workspace.cpp` | Integrate both halves together. Verify the bound and reuse after supersession, then complete **2.1**. |
+| 2.1 and agreed reference types | **2.2** Graph views in `graphData.*` and round trips in `tests/core.cpp` | **2.3** Descriptor resolution in `stepRegistry.*` and host cases in `tests/test_python_host.py` | Integrate the shared types. Complete **2.4 → 3.1 → 3.2 → 3.3** in order. |
+| 3.3 | **4.1 → 4.2** Flow compilation, plan lifetime and core tests | **6.1 → 6.2 → 6.3** Editor transactions, history, file handling and workspace tests | Agree on immutable plan ownership, invalidation and registry lifetime. Give the editor worker exclusive access to `workspaceExecution.cpp` for **4.3**. |
+| 4.2, 6.3 and agreed plan interface | **4.3** Engine reuse and core tests | **4.3** Editor reuse and workspace tests | Verify cancellation, graph switching and context changes together before starting 6.4. |
+| Integrated 4.3 | **5.1 → 5.2 → 5.3 → 5.4 → 5.5 → 5.6** One owner at a time for `runner.cpp` and core tests | **6.4 → 6.5 → 6.6** One owner at a time for workspace state, UI and workspace tests | Verify both tracks together through the public widget, including previews, cancellation and shutdown. |
+| Phases 5 and 6 | **7.1 → 7.2** Runtime and demo registration | Primary can inspect the installed target dependencies for 7.3 read-only. | Complete **7.3 → 7.4** after registration changes settle. Finish source moves before assigning work by path again. |
+| Phase 7 | **8.1** Measure worker startup and imports. | **8.1** Measure image transport and parallel workloads. | Prepare probes concurrently and time them separately on the same kit. Compare in **8.2**, then proceed to **8.3** only if justified. |
+
+### Integrating parallel work
+
+1. **Before dispatch**, give all workers the same starting commit. Specify each worker's task ID, exclusive paths, acceptance checks and agreed interfaces. Give shared headers, fixtures and test files a single writer. The primary owns CMake, documentation and Git operations. If a task needs another worker's file, report the dependency to the primary and hand it over explicitly.
+2. **During edits**, use the shared checkout and preserve other workers' changes. Coordinate the failing tests before applying the fixes. Reserve the shared build and install directories for one command sequence at a time. Use separate isolated desktop profiles and serialize desktop automation. Measure 0.3 against verified baseline binaries while the machine is idle.
+3. **At integration**, collect each worker's changed paths, commands, failing and passing evidence, and gaps. Let edits settle before building the combined tree. Give `change-reviewer` a stable diff and the starting commit for read-only review. Recheck any fixes and run the [required verification](#verification).
+4. **Before the next assignment**, the primary marks a shared task complete only after both parts pass together. Record the integrated commit and next work in [Resume](#resume), follow the repository Git workflow and give dependent workers the new baseline.
 
 ### Phase 0 — Establish a repeatable baseline
 
@@ -87,7 +106,7 @@ The initial Release probe measured about 0.08–0.11 ms, 10–16 ms and 77–112
 
 ### Phase 1 — Correct the three reproduced failures
 
-Assign each item to `domain-builder` and use the `core` suite. Start with a regression that fails on the affected baseline, then fix only that behavior.
+Assign Flow and file work to `domain-builder` and workspace changes to `ui-builder`. Use the `core` suite plus the entry-point checks below. Start with a regression that fails on the affected baseline, then fix only that behavior.
 
 #### 1.1 — Guarantee readable saves
 
@@ -102,7 +121,7 @@ Assign each item to `domain-builder` and use the `core` suite. Start with a regr
 
 #### 1.2 — Validate settled output values
 
-- [ ] **1.2a** In [internal.cpp](../src/flow/internal.cpp) and [runner.cpp](../src/flow/runner.cpp), reproduce a producer declaring `number@1` and returning `"seven"`. The native multiplier currently reports success with `0`. Validate settled values by port before forwarding or caching them, including cache hits. Identify the producer and port, skip its consumers and let independent branches finish.
+- [ ] **1.2a** In [test_python_host.py](../tests/test_python_host.py), register a Python producer declaring `number@1` and returning `"seven"`. Connect it to the native multiplier, which currently reports success with `0`. In [internal.cpp](../src/flow/internal.cpp) and [runner.cpp](../src/flow/runner.cpp), validate settled values by port before forwarding or caching them, including cache hits. Identify the producer and port, skip its consumers and let independent branches finish. Once 1.1 releases `tests/core.cpp`, cover invalid cached values there. The Python runner executes without a cache.
 - [ ] **1.2b** Coordinate schema validators with [stepRegistry.h](../src/flow/stepRegistry.h). Cover single and multiple outputs, known numeric and image schemas, host-defined validators and existing opaque schemas. Reuse image checks in the demo layer to keep Flow independent of Qt GUI. Exercise the Python boundary in [test_python_host.py](../tests/test_python_host.py). Preserve partial previews and exposed component aliases.
 
 #### 1.3 — Make cache identity match the invocation
@@ -191,8 +210,22 @@ Use the [Release build commands](../README.md#build-and-launch-on-windows). Run 
 
 ## Resume
 
-**Ready for 1.1.** The baseline is verified. Implementation of phases 1–8 is pending. The broader performance measurements in 0.3 remain open. Update this section after each integrated task with its commit, verification, any outstanding issues and the next assignment.
+**Ready for 1.1 and 1.2a in parallel.** The baseline is verified. Implementation of phases 1–8 and the broader performance measurements in 0.3 remain open. After the first pair, finish the direct cache regression for 1.2a, then start 1.2b. Update this section after each integrated task with its commit, verification, any outstanding issues and the next assignments.
 
-### First assignment for `domain-builder`
+### First assignments
 
-> Read `AGENTS.md`, `docs/coding-style.md` and task 1.1 in `docs/roadmap.md`. Start from the current verified branch tip. Work only in `src/flow/workspaceData.cpp` and `tests/core.cpp`. Reproduce the near-limit save and reopen failure, implement the smallest compatible fix, then run the Release build and the core and workspace suites. Return changed files, the failing and passing evidence, and any remaining gap. Leave integration and commits to the primary.
+The primary supplies the same verified branch tip to all workers. Include this shared instruction with each assignment.
+
+> Read `AGENTS.md`, `docs/coding-style.md` and your task in `docs/roadmap.md`. Other agents share this checkout. Respect their edits and stay within your listed paths. Coordinate builds with the primary. Return changed files, commands, results and remaining gaps. Leave staging, commits and publication to the primary.
+
+**A · `domain-builder` · 1.1**
+
+> Own only `src/flow/workspaceData.cpp` and `tests/core.cpp`. Reproduce the near-limit save and reopen failure, then implement the smallest compatible fix. Verify the exact boundary, multibyte content and preservation of an existing file after rejection. Run Release core and workspace checks. Tell the primary when you release `tests/core.cpp`.
+
+**B · `domain-builder` · 1.2a**
+
+> Own only `src/flow/internal.cpp`, `src/flow/runner.cpp` and `tests/test_python_host.py`. Reproduce the wrong numeric result through the Python host and native multiplier. Check the producer diagnostic, skipped consumer and independent branch. Preserve previews. Run Release core and python-host checks. Report the pending cache regression to the primary for a separate assignment.
+
+**C · `ui-builder` · optional part of 0.3**
+
+> Use a verified baseline install and an isolated `SMARTFLOW_TEST_DATA_DIR`. Measure selection, pan and zoom on the same graph, then measure a parameter edit separately. Report the build, graph, method, sample count and timings. Keep captures in an ignored directory. Leave tracked files untouched. If baseline binaries are unavailable, report the gap before collecting timings.
