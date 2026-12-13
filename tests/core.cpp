@@ -1,4 +1,4 @@
-#include "../src/flow/graphTypes.h"
+#include "../src/flow/graphView.h"
 #include "../src/flow/resultCache.h"
 #include <smartflow/component.h>
 #include <smartflow/workspaceData.h>
@@ -60,6 +60,10 @@ static void graphTypes()
         {"schemaVersion", 1}, {"id", "typed"}, {"nodes", Array{first, duplicate}}, {"edges", Array{connection}}};
     check(structureIssue(graph).isEmpty());
     check(findNode(graph, "first") == first && findNode(graph, "other").isEmpty());
+    const detail::GraphView view{graph};
+    const detail::NodeView* found{view.findNode({"first"})};
+    check(found && found->json() == first && !view.findNode({"other"}));
+    check(view.structureIssue().isEmpty() && view.nodes().size() == 2 && view.nodes().last().json() == duplicate);
     const detail::GraphEdge edge{detail::GraphEdge::fromJson(connection)};
     check(endpoint(edge.from.node.value, edge.from.port) == from);
     check(endpoint(edge.to.node.value, edge.to.port) == to);
@@ -73,6 +77,10 @@ static void graphTypes()
     const Object emptyId{{"id", ""}, {"extra", true}};
     malformed["nodes"] = Array{Object{{"id", 1}}, Object{{"extra", false}}, emptyId};
     check(findNode(malformed, QString{}) == emptyId && findNode(malformed, "1").isEmpty());
+    const detail::GraphView malformedView{malformed};
+    const detail::NodeView* foundEmpty{malformedView.findNode({QString{}})};
+    check(foundEmpty && foundEmpty->json() == emptyId && !malformedView.findNode({"1"}));
+    check(malformedView.structureIssue() == structureIssue(malformed));
 
     malformed = graph;
     malformed["edges"] = Array{Object{{"from", from}, {"to", Object{{"node", "other"}, {"port", 1}}}}};
@@ -81,6 +89,53 @@ static void graphTypes()
     badVersion["algorithm"] = Object{{"id", "unknown-algorithm"}, {"version", 1.5}};
     malformed["nodes"] = Array{badVersion};
     check(structureIssue(malformed) == "Invalid node identity, version or parameters.");
+}
+
+static void graphViewRoundTrip()
+{
+    const Object sample{readFile(QString(FIXTURES) + "/../../examples/component.project.json")};
+    Object graph{sample["graphs"].toArray().first().toObject()};
+    auto nodes{graph["nodes"].toArray()};
+    auto node{nodes.at(1).toObject()};
+    auto definition{node["component"].toObject()};
+    definition["customDefinition"] = Object{{"notes", "retained"}};
+    node["component"] = definition;
+    node["customNode"] = Array{1, 2, 3};
+    nodes[1] = node;
+    graph["nodes"] = nodes;
+    auto edges{graph["edges"].toArray()};
+    auto edge{edges.first().toObject()};
+    edge["customEdge"] = true;
+    edges[0] = edge;
+    graph["edges"] = edges;
+    graph["customGraph"] = true;
+
+    const detail::GraphView snapshot{graph};
+    graph["nodes"] = Array{};
+    const detail::NodeView* tool{snapshot.findNode({"tool"})};
+    check(tool && tool->json() == node && tool->params() == node["params"].toObject());
+    check(tool->contract().id == "smartflow.component" && tool->algorithm().id == "scale-twice");
+    const detail::GraphView body{tool->json()["component"].toObject()["graph"].toObject()};
+    check(body.structureIssue().isEmpty() && body.findNode({"first"}));
+
+    const Object unavailable{readFile(QString(FIXTURES) + "/reference-edited.json")["graph"].toObject()};
+    const detail::GraphView unavailableView{unavailable};
+    Object project{withGraph(readProject(snapshot.json()), unavailableView.json())};
+    project["customProject"] = "retained";
+    QTemporaryDir directory;
+    check(directory.isValid());
+    const QString path{directory.filePath("typed.project.json")};
+    writeFile(path, project);
+    const Object persisted{readFile(path)};
+    check(persisted == project);
+    const Object reopened{readProject(persisted)};
+    check(reopened["customProject"] == "retained" && reopened["components"].toArray().isEmpty());
+    check(reopened["graphs"].toArray() == Array{snapshot.json(), unavailable});
+    const Object active{workspaceOf(reopened)};
+    check(active["graph"] == unavailable);
+    const QStringList issues{validate(active["graph"].toObject(), Registry{})};
+    check(std::any_of(issues.begin(), issues.end(),
+                      [](const QString& issue) { return issue.contains("missing contract"); }));
 }
 
 static void statefulModels()
@@ -196,10 +251,28 @@ static void projects()
     for (auto name : {"reference-default.json", "reference-edited.json"})
     {
         Object w{readFile(QString(FIXTURES) + "/" + name)};
+        const auto graph{w["graph"].toObject()};
+        const detail::GraphView snapshot{graph};
+        const auto nodes{graph["nodes"].toArray()};
+        const auto edges{graph["edges"].toArray()};
+        check(snapshot.structureIssue().isEmpty());
+        check(snapshot.nodes().size() == nodes.size() && snapshot.edges().size() == edges.size());
+        for (qsizetype i{0}; i < nodes.size(); ++i)
+        {
+            const detail::NodeView& node{snapshot.nodes().at(i)};
+            check(node.json() == nodes.at(i).toObject() && snapshot.findNode(node.id()) == &node);
+        }
+        for (qsizetype i{0}; i < edges.size(); ++i)
+        {
+            const detail::GraphEdge& edge{snapshot.edges().at(i)};
+            const auto saved{edges.at(i).toObject()};
+            check(endpoint(edge.from.node.value, edge.from.port) == saved["from"].toObject());
+            check(endpoint(edge.to.node.value, edge.to.port) == saved["to"].toObject());
+        }
         Object p{readProject(w)};
         check(projectIssue(p).isEmpty() && graphIds(p).size() == 1);
         check(workspaceOf(p) == readWorkspace(w) && readProject(p) == p);
-        check(readProject(w["graph"].toObject())["graphs"].toArray().first() == w["graph"]);
+        check(readProject(snapshot.json())["graphs"].toArray().first() == w["graph"]);
     }
     auto node{[](QString id) {
         return Object{{"id", id}, {"contract", ref("count")}, {"algorithm", ref("add")}, {"params", Object{}}};
@@ -1277,6 +1350,7 @@ static void components()
 int main()
 {
     graphTypes();
+    graphViewRoundTrip();
     projectFileSize();
     statefulModels();
     cachedDefaults();

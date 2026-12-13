@@ -1,5 +1,6 @@
 #pragma once
 #include <smartflow/types.h>
+#include <QtCore/QHashFunctions>
 #include <QtCore/QString>
 
 namespace smartflow::detail
@@ -19,6 +20,11 @@ struct NodeId
         return value == other.value;
     }
 };
+
+inline size_t qHash(const NodeId& id, size_t seed) noexcept
+{
+    return ::qHash(id.value, seed);
+}
 
 struct PortEndpoint
 {

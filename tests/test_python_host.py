@@ -33,6 +33,10 @@ def plus(inputs, params, context):
     return inputs["x"] + params["delta"]
 
 
+def optional_plus(inputs, params, context):
+    return {"sum": inputs.get("x", 0) + params["delta"]}
+
+
 def invalid_number(inputs, params, context):
     return "seven"
 
@@ -70,6 +74,38 @@ class PythonHostTests(unittest.TestCase):
         self.graph["edges"][0]["to"]["port"] = "x"
         report = self.registry.run(self.graph, context={"number": 20, "label": "Échelle 数値"})
         self.assertEqual(report["outputs"]["scale"], 24, report)
+
+    def test_optional_input_and_versioned_parameter_bounds(self):
+        descriptor = {"id": "test.optional-add", "version": 1, "inputs": {"x": "number@1"},
+                      "optional": ["x"], "outputs": {"sum": "number@1"}}
+        algorithms = [
+            {"id": "python", "version": version,
+             "parameters": {"delta": {"default": default, "min": -1, "max": 4}}}
+            for version, default in ((1, 2), (2, 4))
+        ]
+        self.registry.register(descriptor, [(algorithm, optional_plus) for algorithm in algorithms])
+        node = self.graph["nodes"][1]
+        node.update(contract={"id": "test.optional-add", "version": 1}, algorithm={"id": "python", "version": 1},
+                    params={})
+        self.graph["edges"][0]["to"]["port"] = "x"
+        wired = self.registry.run(self.graph)
+        self.assertEqual((wired["phase"], wired["outputs"]["scale"], wired["values"]["scale"]),
+                         ("complete", 9, {"sum": 9}))
+
+        self.graph["edges"].clear()
+        node["algorithm"]["version"] = 2
+        omitted = self.registry.run(self.graph, parallel=True, threads=2)
+        self.assertEqual((omitted["phase"], omitted["outputs"]["scale"]), ("complete", 4))
+        node["params"]["delta"] = -1
+        minimum = self.registry.run(self.graph)
+        self.assertEqual((minimum["phase"], minimum["outputs"]["scale"]), ("complete", -1))
+
+        for value in (-2, 5, "4"):
+            with self.subTest(value=value):
+                node["params"]["delta"] = value
+                invalid = self.registry.run(self.graph)
+                self.assertEqual((invalid["phase"], invalid["outputs"]), ("failed", {}))
+                self.assertIn("scale: invalid delta.", invalid["diagnostics"])
 
     def test_invalid_numeric_output(self):
         descriptor = {"id": "test.invalid-number", "version": 1, "inputs": {},
@@ -203,7 +239,11 @@ class PythonHostTests(unittest.TestCase):
                       "output": {"port": "value", "schema": "number@1"}}
         algorithm = {"id": "python", "version": 1, "parameters": {"value": {"default": 1}},
                      "execution": {"reentrant": True}}
-        self.registry.register(descriptor, [(algorithm, paced)])
+        exclusive = dict(algorithm, version=2, execution={"reentrant": True, "exclusive": ["shared"]})
+        thread_limited = dict(algorithm, version=3, execution={"reentrant": True, "threadLimit": 2})
+        self.registry.register(
+            descriptor, [(implementation, paced) for implementation in (algorithm, exclusive, thread_limited)]
+        )
         ref = {"id": "test.paced", "version": 1}
         nodes = [{"id": name, "contract": ref, "algorithm": {"id": "python", "version": 1},
                   "params": {"value": value}} for name, value in (("a", 3), ("b", 4))]
@@ -227,6 +267,12 @@ class PythonHostTests(unittest.TestCase):
         self.assertGreaterEqual(b[0], a[1])
         a, b = spans(self.registry.run(graph, parallel=True, threads=1))
         self.assertGreaterEqual(b[0], a[1])
+        for selected in (exclusive, thread_limited):
+            with self.subTest(execution=selected["execution"]):
+                for node in nodes:
+                    node["algorithm"]["version"] = selected["version"]
+                a, b = spans(self.registry.run(graph, parallel=True, threads=2))
+                self.assertTrue(a[1] <= b[0] or b[1] <= a[0], (a, b))
 
     def test_unknown_contract_blocks_entire_graph(self):
         self.graph["nodes"][1]["contract"]["version"] = 99

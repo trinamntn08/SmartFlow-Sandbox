@@ -1,5 +1,6 @@
 #include "stepRegistry.h"
 #include "internal.h"
+#include "stepDescriptors.h"
 #include <cmath>
 #include <exception>
 #include <utility>
@@ -32,10 +33,14 @@ const Step* Registry::step(Object reference) const
 
 const Implementation* Registry::algorithm(const Step* step, Object reference) const
 {
+    const detail::VersionedReference requested{detail::VersionedReference::fromJson(reference)};
     if (step)
-        for (auto& algorithm : step->algorithms)
-            if (referenceKey(algorithm.descriptor) == referenceKey(reference))
+        for (const Implementation& algorithm : step->algorithms)
+        {
+            const detail::VersionedReference candidate{detail::VersionedReference::fromJson(algorithm.descriptor)};
+            if (candidate.id == requested.id && candidate.version == requested.version)
                 return &algorithm;
+        }
     return nullptr;
 }
 
@@ -83,19 +88,15 @@ QString Registry::outputIssue(const QString& schema, const QJsonValue& value) co
 
 Object defaults(const Object& algorithm)
 {
-    Object defaultValues;
-    Object fields{algorithm["parameters"].toObject()};
-    for (auto field{fields.begin()}; field != fields.end(); ++field)
-        defaultValues[field.key()] = field.value().toObject()["default"];
-    return defaultValues;
+    return detail::algorithmDescriptor(algorithm).defaults();
 }
 
 Object outputsOf(const Object& contract)
 {
-    auto ports{contract["outputs"].toObject()};
-    auto single{contract["output"].toObject()};
-    if (single["port"].isString())
-        ports[single["port"].toString()] = single["schema"];
-    return ports;
+    const detail::ContractPorts ports{detail::contractPorts(contract)};
+    Object outputs;
+    for (auto output{ports.outputs.constBegin()}; output != ports.outputs.constEnd(); ++output)
+        outputs.insert(output.key(), output.value());
+    return outputs;
 }
 } // namespace smartflow

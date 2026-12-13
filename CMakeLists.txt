@@ -27,7 +27,9 @@ endforeach()
 add_library(Flow STATIC
   src/flow/component.cpp
   src/flow/graphData.cpp
+  src/flow/graphView.cpp
   src/flow/internal.cpp
+  src/flow/stepDescriptors.cpp
   src/flow/stepRegistry.cpp
   src/flow/workspaceData.cpp
   src/flow/project.cpp

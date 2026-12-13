@@ -1,6 +1,6 @@
 # SmartFlow Sandbox: system design and architecture
 
-This document describes the standalone application, its embeddable editor and the shared Flow library. The [workspace refactor handoff](agents/workspace-refactor-wip.md) records the current WIP checkpoint. The [verification report](verification.md) records Windows checks and the comparison with the reference application.
+This document describes the standalone application, its embeddable editor and the shared Flow library. The [refactoring roadmap](roadmap.md) records implemented changes, measurements and verification. The [verification report](verification.md) records Windows checks and the comparison with the reference application.
 
 ## 1. Executive overview
 
@@ -83,7 +83,9 @@ The model is retained as Qt JSON objects rather than a database. The editor coor
 
 Definitions and accessors are in [graphData.h](../include/smartflow/graphData.h), [workspaceData.h](../include/smartflow/workspaceData.h), and [project.h](../include/smartflow/project.h). Graph structure checks are in [graphData.cpp](../src/flow/graphData.cpp). Workspace parsing and JSON file I/O are in [workspaceData.cpp](../src/flow/workspaceData.cpp). Project parsing, active-graph selection, composition and library operations are in [project.cpp](../src/flow/project.cpp). `readProject` also wraps a graph or workspace as a project. Loading and saving retain unknown keys and unavailable registrations. Registry-aware checks in [validation.cpp](../src/flow/validation.cpp) report unavailable registrations before execution. Structural errors leave the current editor project intact. [Integration guide](integration.md)
 
-For object-oriented host code, [WorkspaceData](../include/smartflow/workspaceData.h) owns a normalized workspace, [Component](../include/smartflow/component.h) owns a component definition, and [Project](../include/smartflow/project.h) owns a project and applies graph and component changes. Their methods use the same version-1 operations as the existing functions. A component can retain an unavailable or invalid definition for inspection; adding it to a project uses the existing validation. Failed workspace or project changes leave the object unchanged.
+Flow reads version-1 JSON into a private [graph view](../src/flow/graphView.h). It preserves the original graph and node objects, including unknown fields, and exposes ordered nodes and edges. An index returns the first matching node, so duplicate IDs remain visible to validation. [Typed endpoints and references](../src/flow/graphTypes.h) carry node IDs, ports and 64-bit versions. [Step descriptors](../src/flow/stepDescriptors.h) interpret port declarations, parameter defaults and bounds, and scheduling policies. None of these private views defines a new file format.
+
+For object-oriented host code, [WorkspaceData](../include/smartflow/workspaceData.h) owns a normalized workspace, [Component](../include/smartflow/component.h) owns a component definition, and [Project](../include/smartflow/project.h) owns a project and applies graph and component changes. Their methods use the same version-1 operations as the existing functions. A component can retain an unavailable or invalid definition for inspection. Adding it to a project uses the existing validation. Failed workspace or project changes leave the object unchanged.
 
 For example, the following is a compact, valid transcription of [number.graph.json](../examples/number.graph.json):
 
