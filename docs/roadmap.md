@@ -4,7 +4,7 @@
 
 Start on `codex/refactorization`. The verified application baseline is **`b388e9d`**. It includes the desktop entry point cleanup and [runner request handling](../src/app/runner/runnerRequest.cpp). This plan is the handoff for the next changes. Check the current branch tip before each assignment. Later tasks build on the latest integrated work.
 
-**Start 1.1 and 1.2a in parallel.** Two `domain-builder` agents can fix saving and output validation in separate files. An optional third agent can measure the existing application for 0.3. See the [parallel schedule](#parallel-schedule) and [first assignments](#first-assignments). With one worker, take the tasks in numerical order.
+**Start 1.1 and 1.2a in parallel.** Two `domain-builder` agents can fix saving and output validation in separate files. An optional third agent can measure the existing application for 0.3. See the [first assignments](#first-assignments), [model and reasoning recommendations](#model-and-reasoning-by-task) and [parallel schedule](#parallel-schedule). With one worker, take the tasks in numerical order.
 
 The goal is a single workflow engine that the desktop editor, embedded Qt hosts and headless C++ and Python hosts can use independently. Keep each step releasable. See the [current architecture](architecture.md), [host contracts](integration.md) and [verification guide](verification.md).
 
@@ -57,12 +57,73 @@ flowchart LR
 
 Read [AGENTS.md](../AGENTS.md), the [shared workflow](agents/workflow.md) and [C++ style guide](coding-style.md) before editing. Give **each worker one bounded assignment at a time**. Use the phase's paths and test suite unless the item narrows them. Start from the named modules and reuse existing classes. Proposed names describe responsibilities and can be adapted to fit the code.
 
-| Owner | Exclusive scope for an assignment |
-| --- | --- |
-| `domain-builder` | Assigned Flow, runner, Python, demo or headless persistence modules and their behavior tests |
-| `ui-builder` | Assigned workspace, desktop and editor tests, including any user-facing changes |
-| Primary | Shared contracts, cross-module decisions, build files, documentation, integration, final verification and publication |
-| `change-reviewer` | Read-only review of the specified diff, compatibility risks and verification evidence |
+### Model and reasoning by role
+
+These are recommendations for individual sessions. Shared [project roles](codex-setup.md) inherit the active session model. Select the model and reasoning effort when dispatching an assignment if the client supports it. Keep the primary on `gpt-6.3-astra` with high effort for architecture decisions, integration and final verification.
+
+| Owner | Scope | Recommended model | Reasoning effort |
+| --- | --- | --- | --- |
+| Primary | Shared contracts, build files, documentation, integration and publication | `gpt-6.3-astra` | high |
+| `domain-builder` | Flow, runner, Python, demo, headless persistence and their behavior tests | `gpt-6.2-sol` | medium |
+| `ui-builder` | Workspace, desktop, editor tests and user-facing changes | `gpt-6.2-sol` | medium |
+| `ui-builder` | Native observation and measurement only | `gpt-6.1-terra` | low |
+| `change-reviewer` | Independent read-only review of the integrated diff and evidence | `gpt-6.3-astra` | high |
+| Existing task owner | Optional isolated documentation edits or straightforward test cases | `gpt-6-luna` | medium |
+
+### Model and reasoning by task
+
+Use the settings below for the work in each row. The [role defaults](#model-and-reasoning-by-role) apply to coordination, final review and work outside the table. Repeated IDs identify separate assignments. Check the [parallel schedule](#parallel-schedule) before handing a shared file to another worker. For completed tasks, the settings apply to future reruns.
+
+| Task | Assignment | Owner | Recommended model | Reasoning effort |
+| --- | --- | --- | --- | --- |
+| 0.1 | Check the starting tree and prepare the baseline | Primary | `gpt-6.2-sol` | low |
+| 0.2 | Repeat the Release build, installation and host checks | Primary | `gpt-6.2-sol` | low |
+| 0.2 | Observe the installed desktop journey | `ui-builder` | `gpt-6.1-terra` | low |
+| 0.3 | Measure validation, execution, caching and Python costs | `domain-builder` | `gpt-6.2-sol` | low |
+| 0.3 | Measure native editing, saving and recovery | `ui-builder` | `gpt-6.1-terra` | low |
+| 1.1 | Fix the save limit and verify atomic replacement | `domain-builder` | `gpt-6.2-sol` | low |
+| 1.1 | Correct editor recovery if the workspace check exposes a gap | `ui-builder` | `gpt-6.2-sol` | medium |
+| 1.2a | Validate settled numeric outputs and exercise the Python host | `domain-builder` | `gpt-6.2-sol` | medium |
+| 1.2a | Test invalid cached values after 1.1 releases the core tests | `domain-builder` | `gpt-6.2-sol` | medium |
+| 1.2b | Extend validation to registered schemas and multiple ports | `domain-builder` | `gpt-6.2-sol` | medium |
+| 1.3a | Include effective parameters in cache identity | `domain-builder` | `gpt-6.2-sol` | medium |
+| 1.3b | Define implementation identity and context reuse | `domain-builder` | `gpt-6.2-sol` | medium |
+| 1.3c | Centralize Flow cache capacity and eviction | `domain-builder` | `gpt-6.2-sol` | medium |
+| 1.3c | Trace cancellation, then integrate workspace cache merging | `ui-builder` | `gpt-6.2-sol` | medium |
+| 2.1 | Introduce typed references and endpoints | `domain-builder` | `gpt-6.2-sol` | high |
+| 2.2 | Build graph views and preserve JSON round trips | `domain-builder` | `gpt-6.2-sol` | high |
+| 2.3 | Resolve descriptors, defaults and execution policies | `domain-builder` | `gpt-6.2-sol` | high |
+| 2.4 | Migrate graph consumers through adapters | `domain-builder` | `gpt-6.2-sol` | high |
+| 3.1 | Index the graph and check cycles | `domain-builder` | `gpt-6.2-sol` | high |
+| 3.2 | Separate checks and preserve scoped diagnostics | `domain-builder` | `gpt-6.2-sol` | high |
+| 3.3 | Reuse validation across editor refreshes | `ui-builder` | `gpt-6.2-sol` | high |
+| 4.1 | Compile immutable execution plans | `domain-builder` | `gpt-6.3-astra` | high |
+| 4.2 | Define plan lifetime and callable ownership | `domain-builder` | `gpt-6.3-astra` | high |
+| 4.3 | Reuse plans in the engine | `domain-builder` | `gpt-6.3-astra` | high |
+| 4.3 | Invalidate editor plans and handle graph switches | `ui-builder` | `gpt-6.3-astra` | high |
+| 5.1 | Extract cache operations | `domain-builder` | `gpt-6.3-astra` | high |
+| 5.2 | Extract reporting and component projections | `domain-builder` | `gpt-6.3-astra` | high |
+| 5.3 | Isolate mutable state in each run session | `domain-builder` | `gpt-6.3-astra` | high |
+| 5.4 | Extract preview propagation and retraction | `domain-builder` | `gpt-6.3-astra` | high |
+| 5.5 | Extract readiness, resource limits and scheduling | `domain-builder` | `gpt-6.3-astra` | high |
+| 5.6 | Consolidate cancellation, joins and shutdown | `domain-builder` | `gpt-6.3-astra` | high |
+| 6.1 | Encapsulate document edits | `ui-builder` | `gpt-6.2-sol` | high |
+| 6.2 | Isolate graph history and draft lifetimes | `ui-builder` | `gpt-6.2-sol` | high |
+| 6.3 | Separate project I/O, workflows and recovery | `ui-builder` | `gpt-6.2-sol` | high |
+| 6.4 | Coordinate timers, cancellation and pending runs | `ui-builder` | `gpt-6.2-sol` | high |
+| 6.5 | Target panel refreshes and verify native behavior | `ui-builder` | `gpt-6.2-sol` | high |
+| 6.6 | Evaluate background recovery writes and ordering | `ui-builder` | `gpt-6.2-sol` | high |
+| 7.1 | Extract trusted registration and runtime discovery | `domain-builder` | `gpt-6.2-sol` | medium |
+| 7.2 | Separate built-in operations and host registration | `domain-builder` | `gpt-6.2-sol` | medium |
+| 7.2 | Adapt desktop startup if needed | `ui-builder` | `gpt-6.2-sol` | medium |
+| 7.3 | Inspect dependencies and verify exported CMake targets | Primary | `gpt-6.2-sol` | medium |
+| 7.4 | Coordinate moves, build mappings and documentation | Primary | `gpt-6.2-sol` | medium |
+| 7.4 | Move assigned domain and runtime files | `domain-builder` | `gpt-6.2-sol` | medium |
+| 7.4 | Move assigned workspace and desktop files | `ui-builder` | `gpt-6.2-sol` | medium |
+| 8.1 | Measure Python startup and import costs | `domain-builder` | `gpt-6.3-astra` | high |
+| 8.1 | Measure image transport and parallel workloads | `domain-builder` | `gpt-6.3-astra` | high |
+| 8.2 | Evaluate process, pool and transport alternatives | `domain-builder` | `gpt-6.3-astra` | high |
+| 8.3 | Implement and verify a measured optimization if warranted | `domain-builder` | `gpt-6.3-astra` | high |
 
 ### Parallel schedule
 
@@ -82,7 +143,7 @@ Each row is a group of assignments. Start A and B together once the prerequisite
 
 ### Integrating parallel work
 
-1. **Before dispatch**, give all workers the same starting commit. Specify each worker's task ID, exclusive paths, acceptance checks and agreed interfaces. Give shared headers, fixtures and test files a single writer. The primary owns CMake, documentation and Git operations. If a task needs another worker's file, report the dependency to the primary and hand it over explicitly.
+1. **Before dispatch**, give all workers the same starting commit. Specify each worker's task ID, role, [model and reasoning effort](#model-and-reasoning-by-task), exclusive paths, acceptance checks and agreed interfaces. Give shared headers, fixtures and test files a single writer. The primary owns CMake, documentation and Git operations. If a task needs another worker's file, report the dependency to the primary and hand it over explicitly.
 2. **During edits**, use the shared checkout and preserve other workers' changes. Coordinate the failing tests before applying the fixes. Reserve the shared build and install directories for one command sequence at a time. Use separate isolated desktop profiles and serialize desktop automation. Measure 0.3 against verified baseline binaries while the machine is idle.
 3. **At integration**, collect each worker's changed paths, commands, failing and passing evidence, and gaps. Let edits settle before building the combined tree. Give `change-reviewer` a stable diff and the starting commit for read-only review. Recheck any fixes and run the [required verification](#verification).
 4. **Before the next assignment**, the primary marks a shared task complete only after both parts pass together. Record the integrated commit and next work in [Resume](#resume), follow the repository Git workflow and give dependent workers the new baseline.
@@ -214,18 +275,18 @@ Use the [Release build commands](../README.md#build-and-launch-on-windows). Run 
 
 ### First assignments
 
-The primary supplies the same verified branch tip to all workers. Include this shared instruction with each assignment.
+Use `gpt-6.3-astra` with **high** reasoning for the primary and for the read-only `change-reviewer` once the combined diff is ready. The primary supplies the same verified branch tip to all workers. Include this shared instruction with each assignment.
 
 > Read `AGENTS.md`, `docs/coding-style.md` and your task in `docs/roadmap.md`. Other agents share this checkout. Respect their edits and stay within your listed paths. Coordinate builds with the primary. Return changed files, commands, results and remaining gaps. Leave staging, commits and publication to the primary.
 
-**A · `domain-builder` · 1.1**
+**A · `domain-builder` · 1.1 · `gpt-6.2-sol` · low reasoning**
 
 > Own only `src/flow/workspaceData.cpp` and `tests/core.cpp`. Reproduce the near-limit save and reopen failure, then implement the smallest compatible fix. Verify the exact boundary, multibyte content and preservation of an existing file after rejection. Run Release core and workspace checks. Tell the primary when you release `tests/core.cpp`.
 
-**B · `domain-builder` · 1.2a**
+**B · `domain-builder` · 1.2a · `gpt-6.2-sol` · medium reasoning**
 
 > Own only `src/flow/internal.cpp`, `src/flow/runner.cpp` and `tests/test_python_host.py`. Reproduce the wrong numeric result through the Python host and native multiplier. Check the producer diagnostic, skipped consumer and independent branch. Preserve previews. Run Release core and python-host checks. Report the pending cache regression to the primary for a separate assignment.
 
-**C · `ui-builder` · optional part of 0.3**
+**C · `ui-builder` · optional part of 0.3 · `gpt-6.1-terra` · low reasoning**
 
 > Use a verified baseline install and an isolated `SMARTFLOW_TEST_DATA_DIR`. Measure selection, pan and zoom on the same graph, then measure a parameter edit separately. Report the build, graph, method, sample count and timings. Keep captures in an ignored directory. Leave tracked files untouched. If baseline binaries are unavailable, report the gap before collecting timings.
