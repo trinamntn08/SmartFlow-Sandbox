@@ -19,6 +19,8 @@ cmake --install build --config Release --prefix "$PWD/out"
 
 Pass `-DPython3_EXECUTABLE=C:/path/to/python.exe` during configuration to select the interpreter to distribute. Installation stages Qt's runtime and Windows platform plugin, the MSVC runtime, a private CPython interpreter and standard library, the SDK, and the examples. Copy the complete install folder to relocate the application. No network service is involved in editing or running the demo.
 
+The selected interpreter precompiles its standard library during packaging. The ZIP retains the Python sources for inspection. Rebuild the runtime to change that library, since the archive contains matching bytecode. The SDK and registered operations remain separate from this archive. See the [worker measurements](docs/roadmap.md#python-worker-decision).
+
 ## Build and debug in VS Code
 
 Install the recommended **CMake Tools** and **C/C++** extensions. Set `QTDIR` to the Qt MSVC x64 kit before starting VS Code, for example:

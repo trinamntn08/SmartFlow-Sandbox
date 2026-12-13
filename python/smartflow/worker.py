@@ -1,10 +1,28 @@
 """Run one trusted host-registered algorithm in an isolated child process."""
 import contextlib
+import importlib.machinery
 import importlib.util
 import inspect
 import json
 from pathlib import Path
 import sys
+
+
+class RegisteredSource(importlib.machinery.SourceFileLoader):
+    """Load just the registered source afresh, even after a same-size edit within a second."""
+
+    def find_spec(self, fullname, path, target=None):
+        if fullname == self.name:
+            return importlib.util.spec_from_file_location(fullname, self.path, loader=self)
+
+    def get_code(self, fullname):
+        return self.source_to_code(self.get_data(self.path), self.path)
+
+
+def check_origin(name, module, expected):
+    location = getattr(module, "__file__", None)
+    if not location or Path(location).resolve() != expected:
+        raise ImportError(f"Module {name} conflicts with the registered path {expected}.")
 
 
 def load_module(filename):
@@ -16,9 +34,25 @@ def load_module(filename):
         parts.insert(0, root.name)
         root = root.parent
     sys.path.insert(0, str(root))
+    name = ".".join(parts) if root != path.parent else "smartflow_host_step"
+    loader = RegisteredSource(name, str(path)) if path.suffix == ".py" else None
     if root != path.parent:
-        return importlib.import_module(".".join(parts))
-    spec = importlib.util.spec_from_file_location("smartflow_host_step", filename)
+        if loader is None:
+            return importlib.import_module(name)
+        # A loaded parent from another installation would resolve relative imports there.
+        for depth in range(1, len(parts)):
+            parent = ".".join(parts[:depth])
+            if parent in sys.modules:
+                check_origin(parent, sys.modules[parent], root.joinpath(*parts[:depth], "__init__.py"))
+        # The package initializer may import the step itself, before import_module returns.
+        sys.meta_path.insert(0, loader)
+        try:
+            module = importlib.import_module(name)
+        finally:
+            sys.meta_path.remove(loader)
+        check_origin(name, module, path)
+        return module
+    spec = importlib.util.spec_from_file_location(name, path, loader=loader)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)

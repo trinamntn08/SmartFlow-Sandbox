@@ -123,7 +123,7 @@ install(DIRECTORY python/ DESTINATION python PATTERN "__pycache__" EXCLUDE)
 install(DIRECTORY examples/ DESTINATION examples PATTERN "__pycache__" EXCLUDE)
 set(runtime_dir "${CMAKE_CURRENT_BINARY_DIR}/libexec/python")
 add_custom_command(OUTPUT "${runtime_dir}/.stamp"
-  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/package_python.py" "${runtime_dir}"
+  COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/cmake/package_python.py" "${runtime_dir}"
   COMMAND "${CMAKE_COMMAND}" -E touch "${runtime_dir}/.stamp"
   DEPENDS cmake/package_python.py "${Python3_EXECUTABLE}" VERBATIM)
 add_custom_target(python-runtime DEPENDS "${runtime_dir}/.stamp")

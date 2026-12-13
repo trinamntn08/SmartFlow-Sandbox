@@ -251,7 +251,7 @@ Assign this phase to `domain-builder`. Start with [pythonOperation.cpp](../src/f
 
 - [x] **8.1** Separate process startup, imports, serialization, payload transfer and operation time. Measure repeated short steps, the image demo and parallel workers against phase 0.
 - [x] **8.2** Compare the existing process per invocation with persistent workers or a worker pool if startup dominates. Evaluate shared memory if payload transfer dominates. Record throughput, latency, memory, complexity and the chosen approach. Retaining the existing worker is a valid outcome.
-- [ ] **8.3** Only pursue an optimization with a demonstrated benefit. Verify state reset, updated modules, worker crashes, cancellation, trusted registration, UTF-8 payloads, preview order and shutdown. Repeat the same measurements and installed checks.
+- [x] **8.3** Only pursue an optimization with a demonstrated benefit. Verify state reset, updated modules, worker crashes, cancellation, trusted registration, UTF-8 payloads, preview order and shutdown. Repeat the same measurements and installed checks.
 
 ## Verification
 
@@ -271,12 +271,12 @@ The initial selection and factor probes checked saved values. The first pan and 
 
 The [native Qt host](../tools/measure-workspace/README.md) replaces the Windows input timings for comparisons. It checks the resulting field, signal count and recovery revision on every file-backed edit. The baseline used a visible 1080 × 720 editor and the number project with a native multiplier. Small edits used three warm-ups and ten samples. Large edits used 64 independent sources, a 36,432-byte file, one warm-up and five samples.
 
-| Median ms | Initial probe | Committed probe on baseline | Phase 3 |
-| --- | ---: | ---: | ---: |
-| Selection / zoom / pan | 10.540 / 8.477 / 8.451 | 10.315 / 6.065 / 5.748 | 10.832 / 6.175 / 6.186 |
-| Column divider / commit factor | 8.320 / 13.424 | 6.115 / 10.854 | 6.775 / 13.332 |
-| Large pan with recovery / memory only | 12.224 / 3.618 | 10.014 / 2.262 | 9.008 / 1.167 |
-| Standalone write / in-process restore to exposed canvas | 3.133 / 93.075 | 2.538 / 66.350 | 2.830 / 64.541 |
+| Median ms | Initial probe | Committed probe on baseline | Phase 3 | Final |
+| --- | ---: | ---: | ---: | ---: |
+| Selection / zoom / pan | 10.540 / 8.477 / 8.451 | 10.315 / 6.065 / 5.748 | 10.832 / 6.175 / 6.186 | 8.434 / 5.749 / 5.459 |
+| Column divider / commit factor | 8.320 / 13.424 | 6.115 / 10.854 | 6.775 / 13.332 | 6.207 / 10.652 |
+| Large pan with recovery / memory only | 12.224 / 3.618 | 10.014 / 2.262 | 9.008 / 1.167 | 8.197 / 1.326 |
+| Standalone write / in-process restore to exposed canvas | 3.133 / 93.075 | 2.538 / 66.350 | 2.830 / 64.541 | 2.444 / 64.626 |
 
 The [headless probe](../tools/measure-flow/README.md) ran on a Ryzen 5 5500U. Each chain had a native constant and native multipliers. After one warm-up, the three means of 20 validations each were 0.130 / 0.152 / 0.142 ms for two nodes, 17.074 / 16.064 / 16.152 ms for 32, and 89.982 / 79.324 / 76.027 ms for 64.
 
@@ -285,6 +285,8 @@ Execution medians use five samples after one warm-up per variant. Planning inclu
 After indexing and editor validation reuse, the 64-node chain met the 10 ms target. On the same kit, the three means were 0.099 / 0.093 / 0.067 ms for two nodes, 0.949 / 0.940 / 0.992 ms for 32, and 1.742 / 1.790 / 1.638 ms for 64.
 
 The editor probes show a smaller benefit. The median large pan fell by about 1 ms with and without recovery. Small edits were flat or slower in this sample, particularly the factor edit. These paths include UI refreshes and persistence. The 64-node pan uses independent sources, while the validation probe uses a chain.
+
+Final verification repeated the same headless workloads. On the same kit, the three means were 0.061 / 0.057 / 0.067 ms for two nodes, 0.877 / 0.874 / 0.892 ms for 32, and 1.820 / 1.869 / 1.874 ms for 64.
 
 | Baseline workload | Plan | Dispatch | Total | Primed plan | Primed total | Primed hits |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -310,9 +312,9 @@ The installed [Flow probe](../tools/measure-flow/README.md) alternated the graph
 
 | Workload | First report | Empty cache | Primed cache |
 | --- | ---: | ---: | ---: |
-| Four chains of eight, sequential | 1.373 / 0.062 | 2.757 / 1.066 | 2.895 / 1.311 |
-| Four chains of eight, parallel | 1.121 / 0.098 | 36.680 / 35.209 | 2.535 / 0.978 |
-| Scale twice component | 0.442 / 0.022 | 0.632 / 0.201 | 0.620 / 0.146 |
+| Four chains of eight, sequential | 0.875 / 0.078 | 1.910 / 1.141 | 2.535 / 0.882 |
+| Four chains of eight, parallel | 1.429 / 0.085 | 33.237 / 30.104 | 1.445 / 0.722 |
+| Scale twice component | 0.435 / 0.019 | 0.612 / 0.180 | 0.859 / 0.142 |
 
 ### Recovery decision after the workspace changes
 
@@ -330,24 +332,24 @@ Keep synchronous recovery. The file-backed pan cost about 8.4 ms more at the med
 
 ### Python worker decision
 
-The [same harness](../tools/measure-python/README.md) measured the installed Phase 7 build (`f64a229`) on the baseline kit, one case at a time. Both runs used CPython 3.13.14 for the harness and 3.10.5 for the worker. Values are medians in milliseconds unless noted, with two warm-ups and nine measured rounds. Wall times include process exit. The separate stage medians do not add up to a single run.
+The [same harness](../tools/measure-python/README.md) measured the installed Phase 7 build (`f64a229`) and final reviewed worker on the baseline kit, one case at a time. All runs used CPython 3.13.14 for the harness and 3.10.5 for the worker. Values are medians in milliseconds unless noted, with two warm-ups and nine measured rounds. Wall times include process exit. The separate stage medians do not add up to a single run.
 
-| Windows worker benchmark | Baseline | Phase 7 |
-| --- | ---: | ---: |
-| Launch to script entry | 57.68 | 40.19 |
-| Standard imports / SDK import | 388.74 / 57.71 | 250.98 / 40.34 |
-| Load worker / registered module | 1.86 / 2.23 | 1.42 / 1.92 |
-| Addition body | 0.0033 | 0.0029 |
-| Short JSON encode / decode / pipe echo | 0.005 / 0.005 / 0.064 | 0.005 / 0.004 / 0.059 |
-| Image JSON encode / decode / pipe echo | 0.208 / 0.061 / 0.219 | 0.180 / 0.038 / 0.112 |
-| Direct worker, short / image | 428.82 / 479.33 | 333.93 / 331.91 |
-| Direct worker peak MiB, short / image | 19.56 / 19.60 | 19.67 / 19.64 |
-| CLI short / image echo | 533.14 / 568.33 | 398.95 / 408.36 |
-| Native contours | 176.69 | 151.58 |
-| Eight short steps, 1 / 2 / 4 threads | 3678.72 / 2571.17 / 1515.15 | 2960.29 / 1838.95 / 1231.14 |
-| Eight short steps, steps per second | 2.17 / 3.11 / 5.28 | 2.70 / 4.35 / 6.50 |
-| Four 100 ms steps, 1 / 2 / 4 threads | 2462.53 / 1297.64 / 876.49 | 1973.47 / 1130.51 / 727.80 |
-| Four 100 ms steps, steps per second | 1.62 / 3.08 / 4.56 | 2.03 / 3.54 / 5.50 |
+| Windows worker benchmark | Baseline | Phase 7 | Final |
+| --- | ---: | ---: | ---: |
+| Launch to script entry | 57.68 | 40.19 | 30.50 |
+| Standard imports / SDK import | 388.74 / 57.71 | 250.98 / 40.34 | 31.48 / 7.27 |
+| Load worker / registered module | 1.86 / 2.23 | 1.42 / 1.92 | 1.66 / 0.93 |
+| Addition body | 0.0033 | 0.0029 | 0.0014 |
+| Short JSON encode / decode / pipe echo | 0.005 / 0.005 / 0.064 | 0.005 / 0.004 / 0.059 | 0.003 / 0.003 / 0.043 |
+| Image JSON encode / decode / pipe echo | 0.208 / 0.061 / 0.219 | 0.180 / 0.038 / 0.112 | 0.148 / 0.036 / 0.111 |
+| Direct worker, short / image | 428.82 / 479.33 | 333.93 / 331.91 | 80.32 / 81.21 |
+| Direct worker peak MiB, short / image | 19.56 / 19.60 | 19.67 / 19.64 | 13.72 / 13.84 |
+| CLI short / image echo | 533.14 / 568.33 | 398.95 / 408.36 | 129.88 / 140.49 |
+| Native contours | 176.69 | 151.58 | 154.69 |
+| Eight short steps, 1 / 2 / 4 threads | 3678.72 / 2571.17 / 1515.15 | 2960.29 / 1838.95 / 1231.14 | 839.52 / 558.16 / 398.55 |
+| Eight short steps, steps per second | 2.17 / 3.11 / 5.28 | 2.70 / 4.35 / 6.50 | 9.53 / 14.33 / 20.07 |
+| Four 100 ms steps, 1 / 2 / 4 threads | 2462.53 / 1297.64 / 876.49 | 1973.47 / 1130.51 / 727.80 | 873.12 / 498.12 / 308.18 |
+| Four 100 ms steps, steps per second | 1.62 / 3.08 / 4.56 | 2.03 / 3.54 / 5.50 | 4.58 / 8.03 / 12.98 |
 
 The worker, SDK and source-only standard library were unchanged between the baseline and Phase 7. Direct short worker samples ranged from 373 to 1,097 ms at baseline and 320 to 492 ms at Phase 7. Machine variability limits comparisons across runs. Four workers raised Phase 7 throughput by 2.40 times on short tasks and 2.71 times on paced tasks. Median short node time rose from 362 to 584 ms. Peak working sets describe one process. The CLI's 13.38 to 13.83 MiB for eight short tasks excludes the children.
 
@@ -365,6 +367,8 @@ Each sample sent eight sequential 71-byte requests directly to the worker. We ch
 | Resident, precompiled | 99.30 | 80.56 | 76.63 | 1.90 | 13.39 |
 
 The resident prototype called `worker.main()` in a JSON-lines loop, restoring the module search path and removing the registered module between calls. It retained dependencies, environment changes and other interpreter state. It did not implement crash recovery, cancellation, pool management or Qt integration. Its higher throughput for tiny operations comes with a changed lifetime contract. Precompilation alone improved fresh-worker throughput by 4.16 times in this comparison. It preserves process isolation, lets cancellation terminate a single operation, and requires no new transport or long-lived service.
+
+**Installed result.** With precompilation and the reviewed source loader, the eight-step sequential workload took 840 ms versus 2,960 ms before packaging changes. At four threads it took 399 ms versus 1,231 ms. The native image path was roughly flat at 155 versus 152 ms. The final archive contained 644 original files and 625 bytecode entries and occupied 9,299,214 bytes. The SDK and user operations stay outside the archive. The packaged interpreter was 3.10.5. External host environments supply their own standard library.
 
 ### Application baseline at `b388e9d`
 
@@ -402,8 +406,9 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 6.1, 6.4, 6.5 review | `7c9391a` | Reproduced host destruction during a signal (heap corruption), queued manual runs crossing graph, project and same-ID preset loads, and stale warnings disappearing on rerun. Regression tests passed with CTest 4/4 in 46.80 s. Native live edit displayed 28 while preserving the newer file and warning. Reloaded named value 17 after editing to 19. |
 | 7.4 | `f64a229` | Grouped 23 files in execution and persistence. No code change beyond includes. Kept desktop, workspace and application paths in their existing groups. CTest 4/4 in 37.77 s, 162 reports, CLI options, installed Python 13/13 twice, example, native restart, both C++ hosts, package variants, 11 headers, snippet, agent and link checks passed. |
 | 8.1, 8.2 | `b25166b` | Compared the same nine-sample Python workloads with baseline. Independent review recalculated medians and checked archive contents. Prototype precompilation reduced the median eight-call batch from 2741 to 658 ms. Retain per-operation workers and JSON, precompile only packaged standard-library sources. |
-| 6.3, 6.5 final review | **current** | Reproduced missing restore warning on simultaneous library failure and after a context refresh. Workspace passed in 24.03 s and full CTest passed 4/4 in 38.43 s. Installed editor kept the warning through result 21. Next edit saved recovery, cleared the warning and retained the original unreadable bytes. |
+| 6.3, 6.5 final review | `60e04b9` | Reproduced missing restore warning on simultaneous library failure and after a context refresh. Workspace passed in 24.03 s and full CTest passed 4/4 in 38.43 s. Installed editor kept the warning through result 21. Next edit saved recovery, cleared the warning and retained the original unreadable bytes. |
+| 8.3 | **current** | Precompiled the private standard library and retained source. Reproduced stale timestamp bytecode and preloaded path collisions. Verified UTF-8 event order, source updates, isolation, crashes, cancellation and shutdown. CTest 4/4 in 40.56 s, both installed suites 18/18, host example, external Qt host, 162 reports and 100 snapshots passed. Installed number, image and running-job journeys passed. Timings above. |
 
 ## Resume
 
-Finish 8.3 on the reviewed loader, compare final worker timings and publish the verification record.
+M1 through M6 verified. Record the final implementation hash, publication and architecture review in this document.

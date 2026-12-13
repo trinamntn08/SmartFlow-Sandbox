@@ -38,6 +38,23 @@ def interpreter_path(inputs, params, context):
     return sys.executable
 
 
+def isolated_step(inputs, params, context):
+    if context.get("crash"):
+        os._exit(23)
+    fresh = not hasattr(sys, "smartflow_step_ran")
+    sys.smartflow_step_ran = True
+    return fresh
+
+
+def stream_labels(inputs, params, context):
+    from smartflow import Progress
+    yield Progress(0.25)
+    yield context["label"]
+    yield Progress(0.75)
+    yield context["label"] + "!"
+    return context["label"] + "!!"
+
+
 def optional_plus(inputs, params, context):
     return {"sum": inputs.get("x", 0) + params["delta"]}
 
@@ -68,6 +85,79 @@ class PythonHostTests(unittest.TestCase):
     def test_bundled_interpreter(self):
         result = self.registry.run(self.graph)
         self.assertEqual(result["outputs"], {"source": 7, "scale": 21}, result)
+
+    def test_bundled_bytecode_keeps_source(self):
+        python = prefix / "libexec/python/python.exe"
+        probe = "import inspect, json; print(json.dumps([json.__file__, inspect.getsource(json.dumps)]))"
+        path, source = json.loads(subprocess.check_output([python, "-I", "-c", probe]))
+        self.assertTrue(path.replace("\\", "/").endswith(".zip/json/__init__.pyc"), path)
+        self.assertIn("def dumps(", source)
+
+    def run_worker(self, module, function, context):
+        request = {"inputs": {}, "params": {}, "context": context}
+        command = [sys.executable, "-I", "-X", "utf8", "-u", prefix / "python/smartflow/worker.py", module, function]
+        reply = subprocess.check_output(command, input=json.dumps(request, ensure_ascii=False).encode(), timeout=20)
+        return [json.loads(line) for line in reply.splitlines()]
+
+    def test_worker_event_order(self):
+        label = "Échelle 数値"
+        events = self.run_worker(__file__, "stream_labels", {"label": label})
+        self.assertEqual(events, [{"progress": 0.25}, {"preview": label}, {"progress": 0.75},
+                                  {"preview": label + "!"}, {"value": label + "!!"}])
+
+    def test_worker_respects_registered_path(self):
+        import tempfile
+        from types import ModuleType
+        from unittest.mock import patch
+        from smartflow import worker
+
+        with patch.object(sys, "path", sys.path.copy()), patch.dict(sys.modules, smartflow_host_step=ModuleType("old")):
+            with self.subTest("standalone"):
+                step = worker.load_module(prefix / "examples/scale.py")
+                self.assertEqual(step.scale({"number": 7}, {"factor": 3}, {}), 21)
+            with tempfile.TemporaryDirectory() as directory:
+                package = Path(directory) / "smartflow"
+                package.mkdir()
+                for path in (package / "__init__.py", package / "other.py"):
+                    path.touch()
+                    with self.subTest(path=path), self.assertRaisesRegex(ImportError, "smartflow"):
+                        worker.load_module(path)
+
+    def test_worker_reloads_edited_source(self):
+        import py_compile
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "steps"
+            package.mkdir()
+            (package / "__init__.py").write_text("from .step import step\n")
+            (package / "helper.py").write_text("base = 10\n")
+            for path in (root / "step.py", package / "step.py", package / "__init__.py"):
+                with self.subTest(path=path):
+                    prelude = "from .helper import base\n" if path.parent == package else "base = 10\n"
+                    code = prelude + "def step(inputs, params, context): return base + "
+                    path.write_text(code + "1\n")
+                    stamp = path.stat().st_mtime_ns
+                    py_compile.compile(str(path), doraise=True,
+                                       invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+                    path.write_text(code + "2\n")
+                    os.utime(path, ns=(stamp, stamp))
+                    self.assertEqual(self.run_worker(path, "step", {}), [{"value": 12}])
+
+    def test_crashed_worker_and_fresh_invocations(self):
+        contract = {"id": "test.isolated", "version": 1}
+        algorithm = {"id": "python", "version": 1}
+        descriptor = dict(contract, inputs={}, output={"port": "value", "schema": "test.flag@1"})
+        self.registry.register(descriptor, [(algorithm, isolated_step)])
+        node = {"id": "first", "contract": contract, "algorithm": algorithm, "params": {}}
+        graph = {"schemaVersion": 1, "id": "isolation", "nodes": [node], "edges": []}
+        failed = self.registry.run(graph, {"crash": True})
+        self.assertEqual((failed["phase"], failed["nodes"]["first"]["status"], failed["outputs"]),
+                         ("failed", "failed", {}))
+        graph["nodes"].append(dict(node, id="second"))
+        result = self.registry.run(graph)
+        self.assertEqual(result["outputs"], {"first": True, "second": True}, result)
 
     def test_trusted_registration_uses_requested_or_bundled_interpreter(self):
         contract = {"id": "test.interpreter", "version": 1}

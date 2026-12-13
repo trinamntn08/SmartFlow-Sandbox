@@ -62,6 +62,22 @@ Native canvas checks used an isolated data directory. Wiring, disconnecting, und
 
 The installed image demo showed three contours and the expected pixels after five rapid output changes. The workspace test checks that the Viewer displays its decoding status and hides the previous image and summary until the selected output is ready. The installed desktop script passed the Number scale result of 21, 53% zoom, divider edits, inspector swap, recovery, and rerun. Its captures use the 1080 × 720 client area. The external Qt host built against the fresh install and exited successfully with `--verify`.
 
+## Refactoring verification (2026-12-13)
+
+The [roadmap](roadmap.md#integrated-checkpoints) records the starting commits, individual changes and [performance measurements](roadmap.md#local-measurements). Final verification used Windows x64, MSVC 19.37, Qt 6.11.1 and a fresh Release installation. The public header paths and version-1 fixtures are unchanged.
+
+| Area | Result |
+| --- | --- |
+| Release | All four CTest suites passed in 40.56 s on the reviewed worker. The full workspace journey also ran on the same desktop executable and SDK binaries before the final Python loader correction. |
+| Engine | Compared 162 CLI reports and 100 sequential progress and terminal snapshots with the retained baseline. Stable fields matched for the comparison cases. The new rejection tests separately cover invalid settled values, oversized saves and stale cache entries. |
+| Packages | Both installed Python suites passed 18/18 with external 3.13.14 and bundled 3.10.5. The host example returned 7 and 12. Checked all 625 bytecode pairs against source in the bundled 3.10 archive. A separate relocated 3.13 runtime passed source, import, UTF-8 and worker checks. |
+| Worker | Exercised trusted paths, stale timestamp bytecode, package-relative imports, same-name module conflicts, ordered progress and previews, worker failure followed by fresh invocations, cancellation and shutdown. |
+| C++ hosts | Compiled all 11 installed headers individually and the plan example. Built and ran the external editor with `--verify` and a Flow-only host with Qt Gui, Widgets and Concurrent discovery disabled. Tested repeated, optional and unsupported component requests. |
+| Native editor | Verified result 21, layout and restart, parameter focus through undo and redo, Viewer and timeline, image preset with three objects, separate graph histories, explicit save and open, named import and reload, 64-bit component updates and removal, and close during a run. |
+| Recovery | Verified stale-window refusal, startup warnings through a completed run, preservation of unreadable bytes, an oversized edit followed by a successful retry and a recovered result of 35. |
+
+These are local Windows checks. They do not establish clean-machine deployment, runtime behavior on Python 3.9 or performance on other systems. The installed desktop check below repeats the core layout and recovery journey. Additional native observations used isolated profiles and local automation. The comparison and measurement tools are linked from the roadmap.
+
 ## Reproduce the checks
 
 For a compatibility comparison, keep the baseline installation in a separate directory and run `python tools/compare_reports.py build/refactor-baseline/install out` from the checkout. The [comparison tool](../tools/compare_reports.py) sends the same 81 graphs to both installed runners in sequential and parallel modes. It checks all report fields except the generated run ID and elapsed, ready, start and finish times. Cases include a component with a Python step, independent branches, invalid registrations, duplicate nodes and wires, bad interfaces and 60 seeded cyclic graphs.
@@ -70,6 +86,7 @@ Run the Release configure, build, CTest and install commands in the [README](../
 
 ```powershell
 python tests/test_python_host.py out -v
+& .\out\libexec\python\python.exe tests/test_python_host.py out -v
 $env:PYTHONPATH = (Resolve-Path out/python).Path
 python out/examples/python_host.py
 ```
