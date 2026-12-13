@@ -1,5 +1,21 @@
 @PACKAGE_INIT@
 include(CMakeFindDependencyMacro)
-find_dependency(Qt6 6.5 COMPONENTS Core Widgets Concurrent)
+find_dependency(Qt6 6.5 COMPONENTS Core)
 include("${CMAKE_CURRENT_LIST_DIR}/SmartFlowTargets.cmake")
+set(SmartFlow_Flow_FOUND TRUE)
+
+# Keep both targets available to hosts using the original component-free call.
+set(SmartFlow_WorkflowWorkspaceWidget_FOUND FALSE)
+if(NOT SmartFlow_FIND_COMPONENTS OR "WorkflowWorkspaceWidget" IN_LIST SmartFlow_FIND_COMPONENTS)
+  if(NOT SmartFlow_FIND_COMPONENTS OR SmartFlow_FIND_REQUIRED_WorkflowWorkspaceWidget)
+    find_dependency(Qt6 6.5 COMPONENTS Widgets Concurrent)
+  else()
+    find_package(Qt6 6.5 QUIET COMPONENTS Core OPTIONAL_COMPONENTS Widgets Concurrent)
+  endif()
+  if(TARGET Qt6::Widgets AND TARGET Qt6::Concurrent)
+    include("${CMAKE_CURRENT_LIST_DIR}/SmartFlowWidgetTargets.cmake")
+    set(SmartFlow_WorkflowWorkspaceWidget_FOUND TRUE)
+  endif()
+endif()
+check_required_components(SmartFlow)
 

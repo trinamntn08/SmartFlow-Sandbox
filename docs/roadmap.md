@@ -242,7 +242,7 @@ Assign runtime code to `domain-builder`. The primary owns [CMake](../CMakeLists.
 
 - [x] **7.1** Extract trusted Python registration and runtime discovery from [demo.cpp](../src/app/demo/demo.cpp). Exercise [runner requests](../src/app/runner/runnerRequest.cpp) with bundled and external interpreters.
 - [x] **7.2** Choose built-in operations at application startup. Preserve the desktop examples, CLI defaults and host precedence for image contracts. Verify a headless C++ host can register its own operation with Flow alone.
-- [ ] **7.3** Enforce dependency direction in build targets. Keep `SmartFlow::Flow` and `SmartFlow::WorkflowWorkspaceWidget` consumable from a fresh install. Check public headers, both host examples and the native app.
+- [x] **7.3** Enforce dependency direction in build targets. Keep `SmartFlow::Flow` and `SmartFlow::WorkflowWorkspaceWidget` consumable from a fresh install. Check public headers, both host examples and the native app.
 - [ ] **7.4** Move files only where the established boundaries justify it. The proposed source groups are domain, execution, runtime, persistence, workspace and application entry points. Update header mappings, ownership guidance and navigation links together.
 
 ### Phase 8 — Measure Python scalability before selecting an optimization
@@ -359,8 +359,9 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 6.4 | `ec301c2` | Execution coordinator owns the active job, timer, pending requests and both caches. Release workspace passed in 22.09 s, including reentrant failure diagnostics, pending manual runs and destruction. Integrated checks above. Installed desktop passed layout and restart, cancellation, live rerun, graph switch and close in flight. |
 | 5.4, 5.5, 5.6 | `30a4ef5` | Core passed after each extraction and review fix. Reproduced stale derived previews under resource contention and swallowed sequential observer exceptions. Fixed both. Verified shutdown on a throwing observer with two active workers. Joint CTest 4/4 in 41.00 s, 100 snapshots and 162 CLI reports matched. Native cancellation, rerun, switch and close in flight passed. |
 | 6.5, 6.6 | `2523e9c` | Workspace passed twice, including 10 focused checks. Fixed Enter moving focus to File, preserved local and graph undo, and synchronized menu checks and Gantt keyboard selection. Native Factor continued to 45 after Enter and undo/redo. Viewer 28 to 21, Gantt bars, menus, panel layout and recovery passed. Retain synchronous recovery per measurements above. |
-| 7.1, 7.2 | **current** | Release CTest 4/4 in 45.91 s. Both installed interpreters passed 13 host tests each, including verified worker paths and image override precedence. Native layout, restart and rerun, external Qt host, custom native callbacks linked to Flow alone, Python example and 162 CLI comparisons passed. |
+| 7.1, 7.2 | `a1f9626` | Release CTest 4/4 in 45.91 s. Both installed interpreters passed 13 host tests each, including verified worker paths and image override precedence. Native layout, restart and rerun, external Qt host, custom native callbacks linked to Flow alone, Python example and 162 CLI comparisons passed. |
+| 7.3 | **current** | A Flow-only host failed to configure without Widgets before the export split. It now builds and runs without Gui, Widgets or Concurrent. Verified required, optional, repeated and unsupported components, all 11 headers, snippet, Qt host, both Python suites (13 each), example, 162 reports and native layout, restart, cancellation and graph switch. Joint CTest 4/4 in 41.45 s. |
 
 ## Resume
 
-Complete 7.3 for a Qt Core-only host. Resolve cumulative workspace review findings about host destruction, pending runs and recovery warnings before moving sources in 7.4.
+Integrate the reviewed fixes to workspace lifetime, queued runs and recovery diagnostics, then group execution and persistence sources for 7.4.

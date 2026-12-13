@@ -25,6 +25,12 @@ compiler, Qt kit, Release configuration and workloads. Configure a fresh
 CMake build directory when changing installs, or reset the cached
 `SmartFlow_DIR`.
 
+The probe requests the `Flow` component. With an SDK from Phase 7.3 or later,
+configuration fails if this loads Qt Gui, Widgets or Concurrent. To check a
+headless install, add `-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Widgets=ON` and
+`-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Concurrent=ON` to the configure command.
+Older baseline installs always discover the editor dependencies.
+
 For installs that expose `ExecutionPlan`, add `-DMEASURE_PLANS=ON` to the
 configure command. Each `execute` series includes compilation. The paired
 `plan` series constructs the plan before the warm-up and uses it for all
