@@ -249,8 +249,8 @@ Assign runtime code to `domain-builder`. The primary owns [CMake](../CMakeLists.
 
 Assign this phase to `domain-builder`. Start with [pythonOperation.cpp](../src/flow/pythonOperation.cpp), [worker.py](../python/smartflow/worker.py) and the [Python SDK](../python/smartflow/__init__.py).
 
-- [ ] **8.1** Separate process startup, imports, serialization, payload transfer and operation time. Measure repeated short steps, the image demo and parallel workers against phase 0.
-- [ ] **8.2** Compare the existing process per invocation with persistent workers or a worker pool if startup dominates. Evaluate shared memory if payload transfer dominates. Record throughput, latency, memory, complexity and the chosen approach. Retaining the existing worker is a valid outcome.
+- [x] **8.1** Separate process startup, imports, serialization, payload transfer and operation time. Measure repeated short steps, the image demo and parallel workers against phase 0.
+- [x] **8.2** Compare the existing process per invocation with persistent workers or a worker pool if startup dominates. Evaluate shared memory if payload transfer dominates. Record throughput, latency, memory, complexity and the chosen approach. Retaining the existing worker is a valid outcome.
 - [ ] **8.3** Only pursue an optimization with a demonstrated benefit. Verify state reset, updated modules, worker crashes, cancellation, trusted registration, UTF-8 payloads, preview order and shutdown. Repeat the same measurements and installed checks.
 
 ## Verification
@@ -328,6 +328,44 @@ Five runs of the native Qt probe on the Phase 6 build produced 25 observations p
 
 Keep synchronous recovery. The file-backed pan cost about 8.4 ms more at the median, close to the baseline gap of 7.8 ms. A standalone write took about 3 ms. Locking, checking the previous file and preparing the new revision contribute to the full path. The probe showed occasional slower edits, including selection and factor commits. It did not establish a general end-to-end speedup or measure paint latency. Background writes would change when a host can read the saved edit and when the UI can report refusal. The sample covers one local disk and modest projects. Revisit this decision if larger working files or slower storage produce repeated stalls. A background implementation would need a single ordered writer, immutable pending snapshots, under-lock identity checks, revision advancement only on commit, UI-thread error reporting and a final flush and join on close.
 
+### Python worker decision
+
+The [same harness](../tools/measure-python/README.md) measured the installed Phase 7 build (`f64a229`) on the baseline kit, one case at a time. Both runs used CPython 3.13.14 for the harness and 3.10.5 for the worker. Values are medians in milliseconds unless noted, with two warm-ups and nine measured rounds. Wall times include process exit. The separate stage medians do not add up to a single run.
+
+| Windows worker benchmark | Baseline | Phase 7 |
+| --- | ---: | ---: |
+| Launch to script entry | 57.68 | 40.19 |
+| Standard imports / SDK import | 388.74 / 57.71 | 250.98 / 40.34 |
+| Load worker / registered module | 1.86 / 2.23 | 1.42 / 1.92 |
+| Addition body | 0.0033 | 0.0029 |
+| Short JSON encode / decode / pipe echo | 0.005 / 0.005 / 0.064 | 0.005 / 0.004 / 0.059 |
+| Image JSON encode / decode / pipe echo | 0.208 / 0.061 / 0.219 | 0.180 / 0.038 / 0.112 |
+| Direct worker, short / image | 428.82 / 479.33 | 333.93 / 331.91 |
+| Direct worker peak MiB, short / image | 19.56 / 19.60 | 19.67 / 19.64 |
+| CLI short / image echo | 533.14 / 568.33 | 398.95 / 408.36 |
+| Native contours | 176.69 | 151.58 |
+| Eight short steps, 1 / 2 / 4 threads | 3678.72 / 2571.17 / 1515.15 | 2960.29 / 1838.95 / 1231.14 |
+| Eight short steps, steps per second | 2.17 / 3.11 / 5.28 | 2.70 / 4.35 / 6.50 |
+| Four 100 ms steps, 1 / 2 / 4 threads | 2462.53 / 1297.64 / 876.49 | 1973.47 / 1130.51 / 727.80 |
+| Four 100 ms steps, steps per second | 1.62 / 3.08 / 4.56 | 2.03 / 3.54 / 5.50 |
+
+The worker, SDK and source-only standard library were unchanged between the baseline and Phase 7. Direct short worker samples ranged from 373 to 1,097 ms at baseline and 320 to 492 ms at Phase 7. Machine variability limits comparisons across runs. Four workers raised Phase 7 throughput by 2.40 times on short tasks and 2.71 times on paced tasks. Median short node time rose from 362 to 584 ms. Peak working sets describe one process. The CLI's 13.38 to 13.83 MiB for eight short tasks excludes the children.
+
+**Keep JSON and pipes.** The 45,269-byte request carries a 768 × 480 PNG. Each harness serialization stage and raw round trip took under 0.2 ms in Phase 7. The CLI also validates image outputs by decoding the PNG, so the end-to-end difference from a short operation cannot isolate transport. This sample gives little reason to introduce shared memory, handle transfer and cleanup on crash or cancellation. Recheck with representative larger payloads before generalizing.
+
+**Precompile the private standard library and start a fresh process for every operation.** A separate comparison alternated source-only and bytecode ZIPs in each round. The prototype kept all sources and added 625 compressed bytecode entries from the same interpreter, with relative filenames and unchecked source hashes. The archive grew from 6,012,885 to 9,299,250 bytes. Standard import time fell from 250.37 to 32.13 ms. SDK import fell from 38.15 to 7.16 ms.
+
+Each sample sent eight sequential 71-byte requests directly to the worker. We checked each response and process exit. Two warm-ups preceded nine measured rounds. Batch wall times include shutdown. Single fresh timings include exit, while resident latency ends at the response. The last column gives the median peak working set of individual children.
+
+| Worker experiment | Batch ms | Steps/s | First ms | Later median ms | MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fresh, source only | 2740.94 | 2.92 | 334.36 | 340.21 | 19.65 |
+| Fresh, precompiled | 658.40 | 12.15 | 82.71 | 81.65 | 13.56 |
+| Resident, source only | 345.11 | 23.18 | 323.41 | 1.95 | 19.82 |
+| Resident, precompiled | 99.30 | 80.56 | 76.63 | 1.90 | 13.39 |
+
+The resident prototype called `worker.main()` in a JSON-lines loop, restoring the module search path and removing the registered module between calls. It retained dependencies, environment changes and other interpreter state. It did not implement crash recovery, cancellation, pool management or Qt integration. Its higher throughput for tiny operations comes with a changed lifetime contract. Precompilation alone improved fresh-worker throughput by 4.16 times in this comparison. It preserves process isolation, lets cancellation terminate a single operation, and requires no new transport or long-lived service.
+
 ### Application baseline at `b388e9d`
 
 | Check | Result and evidence |
@@ -362,8 +400,9 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 7.1, 7.2 | `a1f9626` | Release CTest 4/4 in 45.91 s. Both installed interpreters passed 13 host tests each, including verified worker paths and image override precedence. Native layout, restart and rerun, external Qt host, custom native callbacks linked to Flow alone, Python example and 162 CLI comparisons passed. |
 | 7.3 | `b9f6592` | A Flow-only host failed to configure without Widgets before the export split. It now builds and runs without Gui, Widgets or Concurrent. Verified required, optional, repeated and unsupported components, all 11 headers, snippet, Qt host, both Python suites (13 each), example, 162 reports and native layout, restart, cancellation and graph switch. Joint CTest 4/4 in 41.45 s. |
 | 6.1, 6.4, 6.5 review | `7c9391a` | Reproduced host destruction during a signal (heap corruption), queued manual runs crossing graph, project and same-ID preset loads, and stale warnings disappearing on rerun. Regression tests passed with CTest 4/4 in 46.80 s. Native live edit displayed 28 while preserving the newer file and warning. Reloaded named value 17 after editing to 19. |
-| 7.4 | **current** | Grouped 23 files in execution and persistence. No code change beyond includes. Kept desktop, workspace and application paths in their existing groups. CTest 4/4 in 37.77 s, 162 reports, CLI options, installed Python 13/13 twice, example, native restart, both C++ hosts, package variants, 11 headers, snippet, agent and link checks passed. |
+| 7.4 | `f64a229` | Grouped 23 files in execution and persistence. No code change beyond includes. Kept desktop, workspace and application paths in their existing groups. CTest 4/4 in 37.77 s, 162 reports, CLI options, installed Python 13/13 twice, example, native restart, both C++ hosts, package variants, 11 headers, snippet, agent and link checks passed. |
+| 8.1, 8.2 | **current** | Compared the same nine-sample Python workloads with baseline. Independent review recalculated medians and checked archive contents. Prototype precompilation reduced the median eight-call batch from 2741 to 658 ms. Retain per-operation workers and JSON, precompile only packaged standard-library sources. |
 
 ## Resume
 
-M5 complete. Start 8.1 on build/road/layout/install, compare startup and payload workloads against the retained baseline, then decide 8.2 and 8.3.
+Implement 8.3, repeat the Python benchmarks and installation checks, then complete architecture review and final regression verification.
