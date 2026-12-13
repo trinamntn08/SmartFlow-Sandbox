@@ -25,6 +25,11 @@ compiler, Qt kit, Release configuration and workloads. Configure a fresh
 CMake build directory when changing installs, or reset the cached
 `SmartFlow_DIR`.
 
+For installs that expose `ExecutionPlan`, add `-DMEASURE_PLANS=ON` to the
+configure command. Each `execute` series includes compilation. The paired
+`plan` series constructs the plan before the warm-up and uses it for all
+five samples. Each series starts with a separate empty result cache.
+
 - Validation times one graph of each length (2, 32, 64) with a single native
   constant followed by native multipliers. Each length gets one untimed
   validation and three measured means of 20 validations.
@@ -37,8 +42,9 @@ CMake build directory when changing installs, or reset the cached
   runs clear their cache before each invocation. Repeated runs reuse the same
   cache seeded by warm-up. Hits count only flattened step reports.
 - Elapsed times use `std::chrono::steady_clock`. The time to the first observer
-  includes validation, flattening, scheduling setup and the first report build.
-  It is a proxy for planning. Dispatch is the gap from that observer to entry of
+  for `execute` includes validation, flattening, scheduling setup and the first
+  report build. For `plan` it covers run setup and the first report. Dispatch
+  is the gap from that observer to entry of
   the first native operation. The total includes all observer work, execution
   and runner cleanup. With all operations reused, callback and dispatch fields
   are empty.

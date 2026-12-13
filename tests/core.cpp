@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdio>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -488,6 +489,154 @@ static Object status(const Object& run, QString node)
     return run["nodes"].toObject()[node].toObject();
 }
 
+static Object stableReport(Object run)
+{
+    run.remove("id");
+    run.remove("elapsedMs");
+    auto nodes{run.value("nodes").toObject()};
+    for (const QString& id : nodes.keys())
+    {
+        auto entry{nodes.value(id).toObject()};
+        for (const char* timing : {"readyMs", "startedMs", "finishedMs"})
+            entry.remove(timing);
+        nodes[id] = entry;
+    }
+    run["nodes"] = nodes;
+    return run;
+}
+
+static void compilePlan()
+{
+    Registry registry;
+    Object contract{ref("configured")};
+    contract["output"] = Object{{"port", "value"}, {"schema", "checked"}};
+    Object algorithm{ref("native")};
+    algorithm["parameters"] = Object{{"number", Object{{"default", 7}, {"min", 0}}}};
+    algorithm["execution"] = Object{{"threadLimit", 3}};
+    std::atomic_int calls{0};
+    const auto invoke = [&](const Invocation& call)
+    {
+        ++calls;
+        return call.params.value("number").toInt() + call.threads;
+    };
+    registry.add({contract, {{algorithm, invoke, invoke}}});
+    registry.addOutputValidator("checked",
+                                [&](const QJsonValue&)
+                                {
+                                    ++calls;
+                                    return QString{};
+                                });
+    const Object node{
+        {"id", "first"}, {"contract", ref("configured")}, {"algorithm", ref("native")}, {"params", Object{}}};
+    Object graph{
+        {"schemaVersion", 1}, {"id", "snapshot"}, {"nodes", Array{node}}, {"edges", Array{}}, {"future", "kept"}};
+    const ExecutionPlan plan{graph, registry};
+    check(plan.diagnostics().isEmpty() && !calls);
+    const std::atomic_bool stop{false};
+    const Object run{plan.run({}, stop, {}, nullptr, {ExecutionOptions::Parallel, 4})};
+    check(run["graph"] == graph && run["outputs"] == Object{{"first", 10}} && calls == 2);
+
+    calls = 0;
+    auto reject = [&](const QStringList& issues)
+    {
+        const ExecutionPlan invalid{graph, registry};
+        check(invalid.diagnostics() == issues && validate(graph, registry) == issues);
+        Cache cache;
+        const Object failed{invalid.run(
+            {}, stop, [&](const Object&) { ++calls; }, &cache)};
+        check(stableReport(failed) == stableReport(execute(graph, registry, {}, stop)));
+        check(!calls && cache.isEmpty() && failed["phase"] == "failed" && failed["graph"] == graph);
+        check(failed["diagnostics"] == Array::fromStringList(issues) && failed["completed"] == 0 &&
+              failed["nodes"].toObject().isEmpty() && failed["scopes"].toObject().isEmpty());
+    };
+    Object other{node};
+    other["id"] = "second";
+    other["algorithm"] = ref("retired");
+    graph["nodes"] = Array{node, other};
+    reject({"second: missing algorithm retired@1"});
+    // A malformed host registration for an empty reference cannot supply ports for a missing node.
+    registry.add({Object{{"inputs", Object{{"x", "checked"}}}}, {{algorithm, invoke}}});
+    graph["nodes"] = Array{node};
+    graph["edges"] = Array{Object{{"from", endpoint("first", "value")}, {"to", endpoint("missing", "x")}}};
+    reject({"first.value is incompatible with missing.x. Choose matching port types."});
+    check(!wireIssue(graph, registry, endpoint("first", "value"), endpoint("missing", "x")).isEmpty());
+}
+
+static void planLifetime()
+{
+    const Object source{
+        {"id", "source"}, {"contract", ref("item")}, {"algorithm", ref("produce")}, {"params", Object{}}};
+    Object sink{source};
+    sink["id"] = "sink";
+    const Object graph{{"schemaVersion", 1},
+                       {"id", "retained"},
+                       {"nodes", Array{sink, source}},
+                       {"edges", Array{Object{{"from", endpoint("source", "out")}, {"to", endpoint("sink", "in")}}}}};
+
+    std::weak_ptr<int> captured;
+    int validations{0};
+    const auto compile = [&]
+    {
+        Registry registry;
+        auto factor{std::make_shared<int>(3)};
+        captured = factor;
+        Object contract{ref("item")};
+        contract["inputs"] = Object{{"in", "checked"}};
+        contract["optional"] = Array{"in"};
+        contract["output"] = Object{{"port", "out"}, {"schema", "checked"}};
+        Object algorithm{ref("produce")};
+        algorithm["execution"] = Object{{"reentrant", true}};
+        const auto scale = [factor](const Invocation& call) { return call.inputs.value("in").toInt() * *factor; };
+        registry.add({contract,
+                      {{algorithm,
+                        [scale](const Invocation& call)
+                        {
+                            if (call.inputs.contains("in"))
+                                return scale(call);
+                            call.publish(2);
+                            return 7;
+                        },
+                        scale}}});
+        registry.addOutputValidator("checked",
+                                    [&validations](const QJsonValue&)
+                                    {
+                                        ++validations;
+                                        return QString{};
+                                    });
+        Object original{graph};
+        const ExecutionPlan plan{original, registry};
+        original["nodes"] = Array{};
+        registry.add({ref("other"), {}});
+        return ExecutionPlan{plan};
+    };
+    const std::atomic_bool stop{false};
+    for (const ExecutionOptions::Mode mode : {ExecutionOptions::Sequential, ExecutionOptions::Parallel})
+    {
+        validations = 0;
+        ExecutionPlan plan{compile()};
+        check(!captured.expired() && !validations && plan.diagnostics().isEmpty());
+        bool replaced{false};
+        bool preview{false};
+        const Object run{plan.run({}, stop,
+                                  [&](const Object& snapshot)
+                                  {
+                                      // Replacing the host's last handle during observation cannot retire a running
+                                      // plan.
+                                      if (!replaced)
+                                      {
+                                          plan = ExecutionPlan{graph, Registry{}};
+                                          replaced = true;
+                                      }
+                                      check(!captured.expired());
+                                      preview |= status(snapshot, "sink")["preview"] == 6;
+                                  },
+                                  nullptr, {mode, 2})};
+        check(replaced && !plan.diagnostics().isEmpty() && captured.expired() && validations == 2 && preview);
+        check(run["graph"] == graph && run["phase"] == "complete" &&
+              run["outputs"] == Object{{"source", 7}, {"sink", 21}});
+    }
+}
+
 static void cachedDefaults()
 {
     Object contract{ref("default-source")};
@@ -772,14 +921,30 @@ static void scheduling()
     chain["edges"] = Array{wire("a", "c"), wire("d", "b"), wire("b", "e")};
     order.clear();
     Array sequence;
-    execute(chain, r, {}, stop,
-            [&](Object snap)
-            {
-                for (auto id : snap["nodes"].toObject().keys())
-                    if (status(snap, id)["status"] == "running" && !sequence.contains(id))
-                        sequence.append(id);
-            });
+    const ExecutionPlan ordered{chain, r};
+    const Object sequential{ordered.run({}, stop,
+                                        [&](const Object& snap)
+                                        {
+                                            for (auto id : snap["nodes"].toObject().keys())
+                                                if (status(snap, id)["status"] == "running" && !sequence.contains(id))
+                                                    sequence.append(id);
+                                        })};
     check(sequence == Array{"a", "c", "d", "b", "e"} && order == QStringList({"10", "20", "21"}));
+    check(stableReport(sequential) == stableReport(execute(chain, r, {}, stop)));
+    const Object parallel{ordered.run(
+        {}, stop,
+        [&](const Object& snapshot)
+        {
+            for (const QJsonValue connection : chain.value("edges").toArray())
+            {
+                const detail::GraphEdge edge{detail::GraphEdge::fromJson(connection.toObject())};
+                if (status(snapshot, edge.to.node.value)["status"] != "waiting")
+                    check(status(snapshot, edge.from.node.value)["status"] == "complete");
+            }
+        },
+        nullptr, parallel4)};
+    check(stableReport(parallel) == stableReport(sequential));
+    check(stableReport(parallel) == stableReport(execute(chain, r, {}, stop, {}, nullptr, parallel4)));
 
     // Several outputs: each port is wired by name, and the whole return value is cached.
     int splits{0};
@@ -1206,7 +1371,9 @@ static void components()
     check(field["default"] == 1 && field["max"] == 50 && field["label"] == "extra");
     check(contractOf(r, findNode(packed, "sink")) == add && algorithmOf(r, findNode(packed, "sink")) == sum);
     QList<Object> seen;
-    const Object run{execute(packed, r, {}, stop, [&](Object s) { seen << s; })};
+    const ExecutionPlan packedPlan{packed, r};
+    check(packedPlan.diagnostics().isEmpty());
+    const Object run{packedPlan.run({}, stop, [&](Object s) { seen << s; })};
     const auto values{run["values"].toObject()};
     check(run["phase"] == "complete" && sink(run) == 10 && run["outputs"].toObject()["tool"] == 8);
     check(values["tool"] == Object{{"double", 8}, {"half", 2}} && values["tool.p"] == values["tool"]);
@@ -1259,7 +1426,13 @@ static void components()
 
     // A control value replaces the parameter saved in the component and is checked like one.
     const Object tuned{withParams(packed, "tool", {{"extra", 5}})};
-    check(sink(execute(tuned, r, {}, stop)) == 20);
+    const ExecutionPlan tunedPlan{tuned, r};
+    for (const ExecutionOptions options : {ExecutionOptions{}, ExecutionOptions{ExecutionOptions::Parallel, 4}})
+    {
+        const Object adjusted{tunedPlan.run({}, stop, {}, nullptr, options)};
+        check(sink(adjusted) == 20 &&
+              stableReport(adjusted) == stableReport(execute(tuned, r, {}, stop, {}, nullptr, options)));
+    }
     check(validate(withParams(packed, "tool", {{"extra", "five"}}), r).contains("tool: invalid extra."));
     check(validate(withParams(packed, "tool", {{"extra", 51}}), r).contains("tool: invalid extra."));
 
@@ -1370,9 +1543,12 @@ static void components()
                                         node("after", "add", "sum"), node("side", "add", "sum")}},
                         {"edges", Array{wire("src", "n", "f", "in"), wire("src", "n", "f", "bad"),
                                         wire("f", "out", "after", "a"), wire("f", "sum", "side", "a")}}};
+    const ExecutionPlan fragilePlan{broken, r};
     for (auto mode : {ExecutionOptions::Sequential, ExecutionOptions::Parallel})
     {
         const Object failed{execute(broken, r, {}, stop, {}, nullptr, {mode, 4})};
+        check(stableReport(failed) == stableReport(fragilePlan.run({}, stop, {}, nullptr, {mode, 4})));
+        check(fragilePlan.diagnostics().isEmpty());
         check(failed["phase"] == "failed" && status(failed, "f")["status"] == "failed" &&
               status(failed, "f")["reason"] == "x: boom" && status(failed, "after")["status"] == "skipped");
         check(failed["diagnostics"].toArray().contains("f / x: boom") && failed["outputs"].toObject()["side"] == 3 &&
@@ -1519,6 +1695,8 @@ int main()
     validationDiagnosticOrder();
     projectFileSize();
     statefulModels();
+    compilePlan();
+    planLifetime();
     cachedDefaults();
     cachedIdentity();
     cachedResultsStayBounded();

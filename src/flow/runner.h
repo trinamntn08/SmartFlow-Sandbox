@@ -2,8 +2,10 @@
 #include <smartflow/types.h>
 #include <QtCore/QByteArray>
 #include <QtCore/QMap>
+#include <QtCore/QStringList>
 #include <atomic>
 #include <functional>
+#include <memory>
 
 namespace smartflow
 {
@@ -21,6 +23,22 @@ struct ExecutionOptions
     } mode{Sequential};
 
     int maxThreads{1}; // 1..64, shared by every step running at once in Parallel mode
+};
+
+/// @brief A validated graph and its registered operations, shared by copies of the plan.
+class ExecutionPlan
+{
+  public:
+    ExecutionPlan(const Object& graph, const Registry& registry);
+    QStringList diagnostics() const;
+    Object run(const Object& context, const std::atomic_bool& stop, Observer updates = {}, Cache* cache = nullptr,
+               ExecutionOptions options = {}) const;
+
+  private:
+    friend Object execute(const Object&, const Registry&, const Object&, const std::atomic_bool&, Observer, Cache*,
+                          ExecutionOptions);
+    struct Data;
+    std::shared_ptr<const Data> data;
 };
 
 // The run has id, graph, phase, nodes {id:{status,readyMs,startedMs,finishedMs,fraction,reason,preview}},

@@ -124,12 +124,12 @@ static void measureValidation(const Registry& registry, int length)
     }
 }
 
-static void measureExecution(const char* workload, const Object& graph, const Registry& registry, Calls& calls,
-                             ExecutionOptions options, const QString& terminal, int expectedValue, int stepCount,
-                             bool reuse)
+template <typename Run>
+static void measureRuns(const char* kind, const char* workload, const Array& scheduled, Calls& calls,
+                        ExecutionOptions options, const QString& terminal, int expectedValue, int stepCount, bool reuse,
+                        Run run)
 {
     const std::atomic_bool stop{false};
-    const Array scheduled{flattened(graph)["graph"].toObject()["nodes"].toArray()};
     Cache cache;
     for (int sample{0}; sample <= 5; ++sample)
     {
@@ -139,14 +139,14 @@ static void measureExecution(const char* workload, const Object& graph, const Re
         calls.firstNs = Calls::noCall;
         double firstObserverMs{-1};
         calls.start = Clock::now();
-        const Object report{execute(
-            graph, registry, {}, stop,
+        const Object report{run(
+            stop,
             [&](const Object&)
             {
                 if (firstObserverMs < 0)
                     firstObserverMs = milliseconds(Clock::now() - calls.start);
             },
-            &cache, options)};
+            &cache)};
         const double totalMs{milliseconds(Clock::now() - calls.start)};
         const long long firstNs{calls.firstNs.load()};
 
@@ -166,7 +166,7 @@ static void measureExecution(const char* workload, const Object& graph, const Re
 
         const char* mode{options.mode == ExecutionOptions::Parallel ? "parallel" : "sequential"};
         const char* cacheMode{reuse ? "primed" : "empty"};
-        std::printf("execute,%s,%s,%d,%s,%d,%.6f,", workload, mode, options.maxThreads, cacheMode, sample,
+        std::printf("%s,%s,%s,%d,%s,%d,%.6f,", kind, workload, mode, options.maxThreads, cacheMode, sample,
                     firstObserverMs);
         if (firstNs == Calls::noCall)
             std::printf(",,");
@@ -177,6 +177,22 @@ static void measureExecution(const char* workload, const Object& graph, const Re
         }
         std::printf("%.6f,%d,%d\n", totalMs, hits, calls.count.load());
     }
+}
+
+static void measureExecution(const char* workload, const Object& graph, const Registry& registry, Calls& calls,
+                             ExecutionOptions options, const QString& terminal, int expectedValue, int stepCount,
+                             bool reuse)
+{
+    const Array scheduled{flattened(graph)["graph"].toObject()["nodes"].toArray()};
+    measureRuns("execute", workload, scheduled, calls, options, terminal, expectedValue, stepCount, reuse,
+                [&](const std::atomic_bool& stop, const Observer& observer, Cache* cache)
+                { return execute(graph, registry, {}, stop, observer, cache, options); });
+#ifdef MEASURE_PLANS
+    const ExecutionPlan plan{graph, registry};
+    measureRuns("plan", workload, scheduled, calls, options, terminal, expectedValue, stepCount, reuse,
+                [&](const std::atomic_bool& stop, const Observer& observer, Cache* cache)
+                { return plan.run({}, stop, observer, cache, options); });
+#endif
 }
 
 int main(int argc, char** argv)

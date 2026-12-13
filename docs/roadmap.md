@@ -210,8 +210,8 @@ Assign 3.1–3.2 to `domain-builder` and 3.3 to `ui-builder`. Use `core` and `wo
 
 Assign the engine to `domain-builder` and editor reuse to `ui-builder`. Begin in [runner.cpp](../src/flow/runner.cpp), [validation.cpp](../src/flow/validation.cpp) and [component.cpp](../src/flow/component.cpp).
 
-- [ ] **4.1** Compile a graph into immutable step descriptions. Validate, apply component controls, flatten once, resolve operations and defaults, then map dependencies, ports, resource policies and scopes. Invalid graphs return diagnostics before invoking any callback.
-- [ ] **4.2** Separate plan lifetime from run state. Retain a valid registry snapshot or owned callables throughout execution. Keep the graph-based `execute()` entry point as an adapter. Compare results and diagnostics, excluding variable IDs and timings. Verify sequential order and the dependency constraints on parallel runs.
+- [x] **4.1** Compile a graph into immutable step descriptions. Validate, apply component controls, flatten once, resolve operations and defaults, then map dependencies, ports, resource policies and scopes. Invalid graphs return diagnostics before invoking any callback.
+- [x] **4.2** Separate plan lifetime from run state. Retain a valid registry snapshot or owned callables throughout execution. Keep the graph-based `execute()` entry point as an adapter. Compare results and diagnostics, excluding variable IDs and timings. Verify sequential order and the dependency constraints on parallel runs.
 - [ ] **4.3** Reuse the plan across runs. Rebuild on topology, parameter, component or registration changes. View edits reuse it. Supply context and thread budget per run, and verify changed context still invalidates affected results. Test reuse during cancellation and graph switching.
 
 ### Phase 5 — Decompose execution one responsibility at a time
@@ -304,6 +304,16 @@ The [Windows Python probe](../tools/measure-python/README.md) used CPython 3.13.
 
 Peak memory covers the directly measured process only. The CLI rows exclude child processes.
 
+### Compiling once and running repeatedly
+
+The installed [Flow probe](../tools/measure-flow/README.md) alternated the graph adapter and a retained plan for each workload. Both used the same observer, with one warm-up and five samples per series. The first pair measures time to the first report with an empty result cache. The next pairs measure total time. Each pair shows **compile each run / reuse plan** in ms. The primed variants reused all 32 or 3 step results.
+
+| Workload | First report | Empty cache | Primed cache |
+| --- | ---: | ---: | ---: |
+| Four chains of eight, sequential | 1.373 / 0.062 | 2.757 / 1.066 | 2.895 / 1.311 |
+| Four chains of eight, parallel | 1.121 / 0.098 | 36.680 / 35.209 | 2.535 / 0.978 |
+| Scale twice component | 0.442 / 0.022 | 0.632 / 0.201 | 0.620 / 0.146 |
+
 ### Application baseline at `b388e9d`
 
 | Check | Result and evidence |
@@ -327,8 +337,9 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 2.2, 2.3 | `ed9b32a` | Ordered graph views, raw JSON round trips and typed descriptors passed all four suites in 33.52 s after separating saved JSON from default view initialization. Python checks cover optional ports, versioned parameter bounds and scheduling policies. |
 | 2.4 | `8c7caf3` | Migrated graph consumers, preserved failed replacement and full component versions in Flow. All four suites passed in 35.69 s. A fresh install matched baseline reports for 79 CLI cases including cyclic and malformed graphs. |
 | 3.1, 3.2 | `a3358db` | Indexed edges and scoped checks passed focused core, both wide-version widget cases, all four suites in 37.49 s and 79 baseline CLI comparisons. Native menu, confirmation, update from 2147483648 to 2147483650, library removal and recovery retained the embedded version. Public int APIs are unchanged. |
-| 3.3 | **current** | Fixed-registry validation reuse passed focused workspace and all four suites in 35.89 s. Review corrected the label-based test and JSON type comparisons. All 162 CLI reports matched. After another popup click timeout, the native test opened the list by mouse and selected by keyboard, verified focus and restored geometry twice. Measurements above. |
+| 3.3 | `bdd82ba` | Fixed-registry validation reuse passed focused workspace and all four suites in 35.89 s. Review corrected the label-based test and JSON type comparisons. All 162 CLI reports matched. After another popup click timeout, the native test opened the list by mouse and selected by keyboard, verified focus and restored geometry twice. Measurements above. |
+| 4.1, 4.2 | **current** | Compiled plans own the registry snapshot, validated declarations and flattened steps. Core passed after both changes, including replacing the last handle during observation. Joint verification with 6.1–6.3 passed all four suites in 34.99 s, 162 report comparisons, 12 tests on each Python, example 7/12, 11 standalone headers, plan snippet and Qt host. Paired timings above. |
 
 ## Resume
 
-M2 complete. Run 4.1 then 4.2 in parallel with 6.1 through 6.3. Keep plan snapshots immutable and jobs off the UI thread. Integrate both before 4.3.
+The companion workspace changes through 6.3 have passed the combined checks. Publish that part of the batch before 4.3.

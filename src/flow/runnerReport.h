@@ -16,6 +16,7 @@ struct ReportEntries
 class ComponentReports
 {
   public:
+    ComponentReports() = default;
     ComponentReports(const Object& graph, const Object& scopes);
     ReportEntries snapshot(const Object& reports, const Object& outputs, const Object& settledValues,
                            const QHash<NodeId, ContractPorts>& declarations, bool includeUnsettled) const;

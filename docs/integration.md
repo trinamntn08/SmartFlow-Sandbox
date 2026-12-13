@@ -86,6 +86,27 @@ For a Python implementation in a C++ host, include `smartflow/pythonOperation.h`
 
 Component execution checks the instance's contract version and algorithm identity against the embedded definition, and checks exposed ports and controls against available inner registrations. Invalid or unavailable instances remain loadable, but block execution. Exposed control values are applied before validating the inner steps. Control candidates come from declared algorithm parameters; unknown saved parameters remain in the component body. An instance report's `preview` is an object keyed by exposed output ID, containing only provisional ports currently available; settled ports live separately in `values`.
 
+### Reuse a compiled graph
+
+Include `<smartflow/runner.h>` and construct an `ExecutionPlan` for repeated runs of the same graph with the same registrations. The existing `execute(graph, registry, context, stop, ...)` call still works for a single run.
+
+```cpp
+smartflow::ExecutionPlan plan{graph, registry};
+const QStringList issues{plan.diagnostics()};
+if (issues.isEmpty())
+{
+    std::atomic_bool stop{false};
+    smartflow::Cache cache;
+    const smartflow::Object first{plan.run({}, stop, {}, &cache)};
+    const smartflow::ExecutionOptions options{smartflow::ExecutionOptions::Parallel, 4};
+    const smartflow::Object second{plan.run({{"revision", 2}}, stop, {}, &cache, options)};
+}
+```
+
+Compilation checks the graph and its embedded definitions, resolves operations and defaults and records dependencies. It invokes no operation. An invalid plan retains the diagnostics and returns a failed report when run. Every run creates its own progress, previews and settled values. Context, cancellation, observer, result cache and thread budget belong to the run.
+
+The plan keeps its registry snapshot alive. A later registration leaves existing plans unchanged. Objects captured by reference in a callable still belong to the host and must outlive every invocation, including background jobs. Give concurrent runs independent mutable caches and stop flags. Coordinate shared host resources across runs since scheduling limits apply within one run.
+
 ### Result cache identity
 
 Pass the same `Cache` to successive runs to reuse settled steps. Each entry identifies the flattened node (including its contract and algorithm IDs and versions), effective parameters, output declaration, settled inputs and the full context. Omitting a parameter and explicitly supplying its default give the same invocation. A component uses one entry per inner step. A downstream step can still reuse its result when a changed producer returns the same inputs.

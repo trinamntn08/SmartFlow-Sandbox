@@ -1,6 +1,6 @@
 #include "validation.h"
 #include "component.h"
-#include "graphView.h"
+#include "graphValidation.h"
 #include "internal.h"
 #include "stepDescriptors.h"
 #include "stepRegistry.h"
@@ -42,9 +42,9 @@ QString wireIssue(const Object& graph, const Registry& registry, Object from, Ob
     const GraphEdge proposed{PortEndpoint::fromJson(from), PortEndpoint::fromJson(to)};
     const NodeView* source{view.findNode(proposed.from.node)};
     const NodeView* destination{view.findNode(proposed.to.node)};
-    const ContractPorts sourcePorts{contractPorts(contractOf(registry, source ? source->json() : Object{}))};
-    const ContractPorts destinationPorts{
-        contractPorts(contractOf(registry, destination ? destination->json() : Object{}))};
+    const ContractPorts sourcePorts{source ? contractPorts(contractOf(registry, source->json())) : ContractPorts{}};
+    const ContractPorts destinationPorts{destination ? contractPorts(contractOf(registry, destination->json()))
+                                                     : ContractPorts{}};
     const QString typeIssue{wireTypeIssue(proposed, sourcePorts, destinationPorts)};
     if (!typeIssue.isEmpty())
         return typeIssue;
@@ -80,9 +80,9 @@ static QList<NodeDeclarations> resolveDeclarations(const GraphView& graph, const
 }
 
 static QStringList connectionIssues(const GraphView& graph, const GraphConnections& connections,
-                                    const QList<NodeDeclarations>& declarations, const ContractPorts& missingNodePorts,
-                                    const QString& scope)
+                                    const QList<NodeDeclarations>& declarations, const QString& scope)
 {
+    const ContractPorts missingNodePorts{};
     const QHash<NodeId, qsizetype> components{connections.stronglyConnectedComponents()};
     const auto portsOf = [&](const NodeId& id) -> const ContractPorts&
     {
@@ -172,22 +172,23 @@ static QStringList requiredInputIssues(const NodeId& id, const ContractPorts& po
     return errors;
 }
 
-static QStringList parameterIssues(const Object& algorithm, const Object& params, const QString& prefix)
+static QStringList parameterIssues(const detail::AlgorithmDescriptor& algorithm, const Object& params,
+                                   const QString& prefix)
 {
     QStringList errors;
-    for (const QString& name : algorithmDescriptor(algorithm).invalidParameters(params))
+    for (const QString& name : algorithm.invalidParameters(params))
         errors << prefix + "invalid " + name + ".";
     return errors;
 }
 
 // The issues of one level: the graph itself, or the body of a component, whose exposed inputs are open.
 static QStringList levelIssues(const GraphView& graph, const Registry& registry, const QSet<PortEndpoint>& open,
-                               const QString& scope)
+                               const NodeId& instance, detail::ValidatedGraph* result)
 {
+    const QString scope{instance.value.isEmpty() ? QString{} : instance.value + " / "};
     const GraphConnections connections{graph};
     const QList<NodeDeclarations> declarations{resolveDeclarations(graph, registry)};
-    const ContractPorts missingNodePorts{contractPorts(contractOf(registry, {}))};
-    QStringList errors{connectionIssues(graph, connections, declarations, missingNodePorts, scope)};
+    QStringList errors{connectionIssues(graph, connections, declarations, scope)};
     for (qsizetype index{0}; index < graph.nodes().size(); ++index)
     {
         const NodeView& node{graph.nodes().at(index)};
@@ -195,7 +196,7 @@ static QStringList levelIssues(const GraphView& graph, const Registry& registry,
         const QString prefix{scope + node.id().value + ": "};
         if (graph.nodeIndex(node.id()) != index)
             errors << "Duplicate node ID " + scope + node.id().value;
-        Object algorithm;
+        detail::AlgorithmDescriptor algorithm;
         if (isInstance(node.json()))
         {
             const auto component{node.json()["component"].toObject()};
@@ -206,7 +207,7 @@ static QStringList levelIssues(const GraphView& graph, const Registry& registry,
                 continue;
             }
             errors += interfaceIssues(component, registry, prefix);
-            algorithm = algorithmOf(registry, node.json());
+            algorithm = algorithmDescriptor(algorithmOf(registry, node.json()));
         }
         else
         {
@@ -216,7 +217,9 @@ static QStringList levelIssues(const GraphView& graph, const Registry& registry,
                 errors.prepend(prefix + issue);
                 continue;
             }
-            algorithm = declared.registration.implementation->descriptor;
+            algorithm = algorithmDescriptor(declared.registration.implementation->descriptor);
+            if (result)
+                result->declarations.insert({instance, node.id()}, {declared.registration, declared.ports, algorithm});
         }
         errors += requiredInputIssues(node.id(), declared.ports, connections, open, prefix);
         errors += parameterIssues(algorithm, node.params(), prefix);
@@ -224,23 +227,9 @@ static QStringList levelIssues(const GraphView& graph, const Registry& registry,
     return errors;
 }
 
-static GraphView componentBody(const Object& component, const Object& params)
-{
-    auto body{component["graph"].toObject()};
-    auto nodes{body["nodes"].toArray()};
-    for (qsizetype index{0}; index < nodes.size(); ++index)
-    {
-        auto inner{nodes.at(index).toObject()};
-        inner["params"] = detail::controlled(component, inner, params);
-        nodes[index] = inner;
-    }
-    body["nodes"] = nodes;
-    return GraphView{body};
-}
-
 // An instance counts as one node of its graph, so a connection may not loop through it. Its body is
 // checked like a graph of its own, and the steps of all instances share the run with the graph's own.
-QStringList validate(const Object& graph, const Registry& registry)
+QStringList detail::validateGraph(const Object& graph, const Registry& registry, ValidatedGraph* result)
 {
     QString issue{GraphView::shapeIssue(graph)};
     if (!issue.isEmpty())
@@ -249,29 +238,38 @@ QStringList validate(const Object& graph, const Registry& registry)
     issue = view.structureIssue();
     if (!issue.isEmpty())
         return {issue};
-    QStringList errors{levelIssues(view, registry, {}, {})};
+    QStringList errors{levelIssues(view, registry, {}, {}, result)};
+    ComponentBodies bodies;
+    const Object flat{flattenGraph(view, &bodies)};
     int steps{0};
-    for (const NodeView& node : view.nodes())
+    for (qsizetype index{0}; index < view.nodes().size(); ++index)
     {
-        const auto component{node.json()["component"].toObject()};
-        if (!isInstance(node.json()) || !componentIssue(component).isEmpty())
+        const NodeView& node{view.nodes().at(index)};
+        const std::optional<GraphView>& body{bodies.at(index)};
+        if (!body)
         {
             ++steps;
             continue;
         }
+        const auto component{node.json()["component"].toObject()};
         QSet<PortEndpoint> open;
         for (const QJsonValue input : component["inputs"].toArray())
             open.insert(PortEndpoint::fromJson(input.toObject()));
-        // Validate the component body with this instance's exposed control overrides applied.
-        const GraphView body{componentBody(component, node.params())};
-        steps += body.nodes().size();
-        errors += levelIssues(body, registry, open, node.id().value + " / ");
+        steps += body->nodes().size();
+        errors += levelIssues(*body, registry, open, node.id(), result);
     }
-    for (auto issueValue : flattened(graph)["issues"].toArray())
+    for (auto issueValue : flat["issues"].toArray())
         errors << issueValue.toString();
     if (steps > 1024)
         errors << QString("The graph runs %1 steps; at most 1024 are supported.").arg(steps);
     errors.removeDuplicates();
+    if (result && errors.isEmpty())
+        result->flat = flat;
     return errors;
+}
+
+QStringList validate(const Object& graph, const Registry& registry)
+{
+    return detail::validateGraph(graph, registry, nullptr);
 }
 } // namespace smartflow

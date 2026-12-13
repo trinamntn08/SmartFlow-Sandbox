@@ -34,6 +34,7 @@ add_library(Flow STATIC
   src/flow/workspaceData.cpp
   src/flow/project.cpp
   src/flow/validation.cpp
+  src/flow/executionPlan.cpp
   src/flow/runner.cpp
   src/flow/runnerReport.cpp
   src/flow/pythonOperation.cpp)

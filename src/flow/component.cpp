@@ -1,6 +1,7 @@
 #include "component.h"
 #include "graphData.h"
 #include "graphView.h"
+#include "graphValidation.h"
 #include "internal.h"
 #include "stepRegistry.h"
 #include <QCryptographicHash>
@@ -229,8 +230,13 @@ Object detail::controlled(const Object& component, const Object& inner, const Ob
 
 Object flattened(const Object& graph)
 {
-    // Expand embedded definitions into runnable steps and retain their instance-to-step mapping.
-    const GraphView view{graph};
+    return detail::flattenGraph(detail::GraphView{graph}, nullptr);
+}
+
+Object detail::flattenGraph(const GraphView& view, ComponentBodies* bodies)
+{
+    // Keep the controlled body under its original local IDs for scoped validation.
+    const Object& graph{view.json()};
     Array nodes;
     Array edges;
     Object scopes;
@@ -240,8 +246,11 @@ Object flattened(const Object& graph)
     QHash<QString, QHash<QString, QString>> scoped; // instance -> body node -> step ID
     for (const NodeView& node : view.nodes())
         used.insert(node.id().value);
-    for (const NodeView& node : view.nodes())
+    if (bodies)
+        bodies->resize(view.nodes().size());
+    for (qsizetype index{0}; index < view.nodes().size(); ++index)
     {
+        const NodeView& node{view.nodes().at(index)};
         const QString& id{node.id().value};
         if (node.contract().id != instanceContract)
         {
@@ -251,16 +260,26 @@ Object flattened(const Object& graph)
         const auto definition{node.json()["component"].toObject()};
         QString issue;
         const std::optional<GraphView> body{checkedBody(definition, issue)};
-        if (!body || definitions.contains(id))
+        if (!body)
         {
-            issues << id + ": " + (issue.isEmpty() ? "Duplicate node ID." : issue);
+            issues << id + ": " + issue;
             continue;
         }
-        definitions[id] = definition;
+        const bool duplicate{definitions.contains(id)};
+        if (duplicate)
+            issues << id + ": Duplicate node ID.";
+        else
+            definitions[id] = definition;
         const Object params{node.params()};
+        Array localNodes;
         for (const NodeView& bodyNode : body->nodes())
         {
             Object inner{bodyNode.json()};
+            inner["params"] = controlled(definition, inner, params);
+            if (bodies)
+                localNodes.append(inner);
+            if (duplicate)
+                continue;
             const QString& local{bodyNode.id().value};
             QString step{id + "." + local};
             if (step.size() > 80)
@@ -272,11 +291,18 @@ Object flattened(const Object& graph)
                 issues << "Node ID " + step + " collides with a step of component " + id + ".";
             used.insert(step);
             scoped[id][local] = step;
-            inner["params"] = controlled(definition, inner, params);
             inner["id"] = step;
             nodes.append(inner);
             scopes[step] = Object{{"instance", id}, {"node", local}};
         }
+        if (bodies)
+        {
+            Object local{body->json()};
+            local["nodes"] = localNodes;
+            (*bodies)[index].emplace(local);
+        }
+        if (duplicate)
+            continue;
         const auto mapped{[&](Object endpointObject, const NodeId& local)
                           {
                               endpointObject["node"] = scoped[id].value(local.value, id + "." + local.value);
