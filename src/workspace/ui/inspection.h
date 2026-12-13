@@ -30,10 +30,12 @@ class WorkspaceInspection
     };
 
     QList<Field> buildFields(QVBoxLayout* layout, const Object& algorithm, const Object& params, QString prefix,
-                             std::shared_ptr<bool> live, std::function<void(QString, QJsonValue)> commit);
+                             std::shared_ptr<bool> live, std::function<void(QString, QJsonValue, bool)> commit);
     void refreshInspector();
     void refreshUseRun();
+    void refreshSelectedRun();
     void refreshRun();
+    void travelFromKeyboard(bool back);
     void discardDrafts(); // the next refresh builds the inspector again
     void silence();       // the inspector's controls stop committing
 
@@ -43,6 +45,7 @@ class WorkspaceInspection
     // What the inspector shows. Its callbacks are turned off when its body or the workspace state goes away.
     Object inspectorGraph;
     QString inspectorId;
+    QString focusAfterCommit;
     std::shared_ptr<bool> inspectorLive;
 };
 } // namespace smartflow

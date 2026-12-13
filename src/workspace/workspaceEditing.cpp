@@ -124,18 +124,44 @@ void WorkspaceEditing::present(WorkspaceDocument next)
     publish(std::move(next), Publication::Replacement);
 }
 
+static WorkspaceView::Changes changedViews(const WorkspaceDocument& previous, const WorkspaceDocument& next)
+{
+    const Object& oldView{previous.workspace};
+    const Object& newView{next.workspace};
+    if (oldView.value("graph") != newView.value("graph"))
+        return WorkspaceView::Document;
+
+    WorkspaceView::Changes changes;
+    if (oldView.value("selection") != newView.value("selection"))
+        changes |= WorkspaceView::Selection;
+    if (oldView.value("positions") != newView.value("positions") ||
+        oldView.value("viewport") != newView.value("viewport"))
+        changes |= WorkspaceView::Canvas;
+    if (oldView.value("panels") != newView.value("panels") || oldView.value("row") != newView.value("row") ||
+        oldView.value("column") != newView.value("column"))
+        changes |= WorkspaceView::Panels;
+    if (previous.project.value("components") != next.project.value("components"))
+        changes |= WorkspaceView::ComponentLibrary;
+    if (oldView == newView && viewValue(previous.project, "use") != viewValue(next.project, "use"))
+        changes |= WorkspaceView::UseView;
+    return changes;
+}
+
 void WorkspaceEditing::publish(WorkspaceDocument next, Publication publication)
 {
     WorkspaceDocument& document{workspaceState.projectState.document};
     const bool projectChanged{document.project != next.project};
     const bool workspaceChanged{document.workspace != next.workspace};
+    const bool replacement{publication == Publication::Replacement};
+    const WorkspaceView::Changes changes{replacement || publication == Publication::Reload
+                                             ? WorkspaceView::Changes{WorkspaceView::Document}
+                                             : changedViews(document, next)};
     if (!projectChanged && !workspaceChanged)
     {
         if (publication != Publication::Startup)
-            workspaceState.view->refresh();
+            workspaceState.view->refresh(changes);
         return;
     }
-    const bool replacement{publication == Publication::Replacement};
     const bool selectionChanged{document.workspace.value("selection") != next.workspace.value("selection") ||
                                 (replacement && document.workspace.value("graph").toObject().value("id") !=
                                                     next.workspace.value("graph").toObject().value("id"))};
@@ -151,7 +177,7 @@ void WorkspaceEditing::publish(WorkspaceDocument next, Publication publication)
         workspaceRevision = revision;
     if (selectionChanged)
         selectionRevision = revision;
-    workspaceState.view->refresh();
+    workspaceState.view->refresh(changes);
     if (revision == documentRevision)
         workspaceState.files.store();
     if (replacement && revision == projectRevision)
@@ -201,7 +227,7 @@ void WorkspaceEditing::acceptWorkspace(WorkspaceDocument next, bool history, boo
         workspaceState.view->discardDrafts();
     if (loading || previous.value("graph") != next.workspace.value("graph"))
         workspaceState.execution.invalidate();
-    publish(std::move(next));
+    publish(std::move(next), loading ? Publication::Reload : Publication::Edit);
 }
 
 void WorkspaceEditing::select(QString id)

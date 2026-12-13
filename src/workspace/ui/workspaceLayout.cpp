@@ -244,30 +244,18 @@ QMenu#graphMenu::item, QMenu#graphMenu QMenu::item {padding:4px 20px 4px 19px;}
                      });
     const QString initialIssue{workspaceState.files.restoreFiles()};
     buildDock(root);
-    // Focused text fields handle undo locally; otherwise the graph history handles it.
-    auto shortcut{[this](QKeySequence key, auto action)
+    auto shortcut{[this](QKeySequence key, bool back)
                   {
                       auto keyShortcut{new QShortcut(key, workspaceState.ui)};
                       keyShortcut->setContext(Qt::WidgetWithChildrenShortcut);
                       QObject::connect(keyShortcut, &QShortcut::activated, workspaceState.ui,
-                                       [=]
-                                       {
-                                           if (auto line{qobject_cast<QLineEdit*>(QApplication::focusWidget())})
-                                           {
-                                               if (key == QKeySequence::Undo)
-                                                   line->undo();
-                                               else
-                                                   line->redo();
-                                           }
-                                           else
-                                               action();
-                                       });
+                                       [this, back] { workspaceUi.inspection.travelFromKeyboard(back); });
                   }};
-    shortcut(QKeySequence::Undo, [this] { workspaceState.ui->undo(); });
-    shortcut(QKeySequence::Redo, [this] { workspaceState.ui->redo(); });
+    shortcut(QKeySequence::Undo, true);
+    shortcut(QKeySequence::Redo, false);
     workspaceState.projectState.announcedUse = workspaceState.ui->useMode(); // the initial mode is not a change
     workspaceState.recovery.enableWrites();
-    refresh();
+    workspaceUi.refresh(WorkspaceView::Document);
     if (!initialIssue.isEmpty())
         workspaceState.showIssue(initialIssue);
 }
@@ -675,9 +663,11 @@ void WorkspaceLayout::layoutDock()
     workspaceUi.widgets.handles[0]->setGeometry(left, 0, gap, count == 3 ? top : h);
     workspaceUi.widgets.handles[1]->setVisible(count >= 3);
     workspaceUi.widgets.handles[1]->setGeometry(0, top, main, gap);
+    if (shown.contains("gantt"))
+        workspaceUi.gantt.refreshLayout();
 }
 
-void WorkspaceLayout::arrange()
+void WorkspaceLayout::refreshPanels()
 {
     const auto panels{workspaceState.projectState.workspace()["panels"].toArray()};
     const bool use{workspaceState.ui->useMode()};
@@ -715,6 +705,7 @@ void WorkspaceLayout::refreshMenus()
 {
     const QString activeId{activeGraph(workspaceState.projectState.project())};
     const QStringList ids{graphIds(workspaceState.projectState.project())};
+    workspaceUi.widgets.removeGraphAction->setEnabled(ids.size() > 1);
     QStringList listed;
     for (QAction* action : workspaceUi.widgets.graphChoices->actions())
         listed << action->data().toString();
@@ -763,7 +754,9 @@ void WorkspaceLayout::refreshMenus()
             QObject::connect(item, &QAction::triggered, workspaceState.ui,
                              [=]
                              {
-                                 if (graph == workspaceState.ui->graph())
+                                 const bool active{graph == workspaceState.ui->graph()};
+                                 item->setChecked(active);
+                                 if (active)
                                      return;
                                  Object nextWorkspace{workspaceFor(graph)};
                                  for (const char* key : {"panels", "row", "column"})
@@ -778,28 +771,20 @@ void WorkspaceLayout::refreshMenus()
         action->setChecked(entries.value(action->data().toString()) == workspaceState.ui->graph());
 }
 
-void WorkspaceLayout::refresh()
+void WorkspaceLayout::refreshZoom()
 {
-    arrange();
-    workspaceUi.widgets.canvas->update();
     const double scale{workspaceState.projectState.workspace()["viewport"].toObject()["scale"].toDouble()};
     workspaceUi.widgets.zoomLabel->setText(QString::number(qRound(scale * 100)) + "%");
-    workspaceUi.widgets.undoButton->setEnabled(workspaceState.history.canUndo());
-    workspaceUi.widgets.redoButton->setEnabled(workspaceState.history.canRedo());
-    workspaceUi.widgets.removeGraphAction->setEnabled(graphIds(workspaceState.projectState.project()).size() > 1);
-    refreshMenus();
-    workspaceUi.componentsMenu.refreshComponents();
-    const QString issue{workspaceState.execution.validationMessage(workspaceState.ui->graph())};
-    workspaceUi.use.refreshUse(issue);
+}
+
+void WorkspaceLayout::refreshRunButton(const QString& issue)
+{
     workspaceUi.widgets.runButton->setEnabled(!workspaceState.execution.isCancelling() &&
                                               (workspaceState.execution.isRunning() || issue.isEmpty()));
     workspaceUi.widgets.runButton->setText(workspaceState.execution.isCancelling() ? "Cancelling…"
                                            : workspaceState.execution.isRunning()  ? "Cancel pipeline"
                                                                                    : "Run pipeline");
     workspaceUi.widgets.runButton->setAccessibleName(workspaceUi.widgets.runButton->text());
-    workspaceUi.inspection.refreshInspector();
-    workspaceUi.inspection.refreshRun();
-    workspaceState.showIssue(issue);
 }
 
 // Open accepts a project, workspace or graph. Import accepts a graph and names it in the workflow library.

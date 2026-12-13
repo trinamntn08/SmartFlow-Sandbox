@@ -835,6 +835,133 @@ class WorkspaceTests : public QObject
         QCOMPARE(output(e, "wide-source").toInt(), 13);
     }
 
+    void inspectorEnterKeepsFocus()
+    {
+        WorkflowWorkspaceWidget e{opts()};
+        show(e);
+        QScrollArea* inspector{e.findChild<QScrollArea*>()};
+        QVERIFY(inspector);
+        const auto factorField{[&] { return inspector->widget()->findChild<QLineEdit*>("param-factor"); }};
+        const auto factor{[&] { return findNode(e.graph(), "scale")["params"].toObject()["factor"].toInt(); }};
+        QLineEdit* field{factorField()};
+        QVERIFY(field);
+        QSignalSpy changes{&e, &WorkflowWorkspaceWidget::workspaceChanged};
+
+        field->setFocus();
+        field->selectAll();
+        QTest::keyClicks(field, "4");
+        QTest::keyClick(field, Qt::Key_Return);
+        QCOMPARE(factor(), 4);
+        QCOMPARE(QApplication::focusWidget(), factorField());
+
+        field = factorField();
+        field->selectAll();
+        QTest::keyClicks(QApplication::focusWidget(), "5");
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+        QCOMPARE(factor(), 5);
+        QCOMPARE(QApplication::focusWidget(), factorField());
+        QCOMPARE(changes.size(), 2);
+
+        // A clean field uses document history, and a draft still has its own undo and redo.
+        QTest::keyClick(factorField(), Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(factor(), 4);
+        QCOMPARE(QApplication::focusWidget(), factorField());
+        QTest::keyClick(factorField(), Qt::Key_Y, Qt::ControlModifier);
+        QCOMPARE(factor(), 5);
+        QCOMPARE(QApplication::focusWidget(), factorField());
+        QCOMPARE(changes.size(), 4);
+
+        field = factorField();
+        field->selectAll();
+        QTest::keyClicks(field, "6");
+        QTest::keyClick(field, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(field->text(), "5");
+        QTest::keyClick(field, Qt::Key_Y, Qt::ControlModifier);
+        QCOMPARE(field->text(), "6");
+        QCOMPARE(factor(), 5);
+        QCOMPARE(changes.size(), 4);
+
+        // A click can commit text while leaving the keyboard on its destination.
+        QWidget* c{canvas(e)};
+        QTest::mouseClick(c, Qt::LeftButton, {}, QPoint(228, 35));
+        QCOMPARE(factor(), 6);
+        QCOMPARE(QApplication::focusWidget(), c);
+        QCOMPARE(changes.size(), 5);
+        e.undo();
+        QCOMPARE(factor(), 5);
+        QCOMPARE(factorField()->text(), "5");
+        QCOMPARE(QApplication::focusWidget(), c);
+    }
+
+    void viewChangesKeepTimelineRows()
+    {
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        auto graph{o.initialWorkflowData["graph"].toObject()};
+        auto nodes{graph["nodes"].toArray()};
+        auto scale{nodes[1].toObject()};
+        scale["algorithm"] = ref("multiply-native");
+        nodes[1] = scale;
+        graph["nodes"] = nodes;
+        o.initialWorkflowData["graph"] = graph;
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        QTreeWidget* gantt{e.findChild<QTreeWidget*>("ganttRows")};
+        QScrollArea* inspector{e.findChild<QScrollArea*>()};
+        QLabel* viewer{e.findChild<QLabel*>("resultValue")};
+        QVERIFY(gantt && inspector && viewer);
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
+        QCOMPARE(viewer->text(), "21");
+        QCOMPARE(gantt->topLevelItemCount(), 2);
+
+        QSignalSpy resets{gantt->model(), &QAbstractItemModel::modelReset};
+        QSignalSpy rows{gantt->model(), &QAbstractItemModel::rowsInserted};
+        QSignalSpy selections{&e, &WorkflowWorkspaceWidget::selectionChanged};
+        QWidget* c{canvas(e)};
+        QTest::mouseClick(gantt->viewport(), Qt::LeftButton, {},
+                          gantt->visualItemRect(gantt->topLevelItem(0)).center());
+        QCOMPARE(e.workspace()["selection"].toString(), "source");
+        QTest::mouseClick(c, Qt::LeftButton, {}, QPoint(228, 35));
+        QVERIFY(gantt->currentItem());
+        QCOMPARE(gantt->currentItem()->text(0), "scale");
+        QString activated;
+        connect(gantt, &QTreeWidget::itemActivated, &e, [&](QTreeWidgetItem* item) { activated = item->text(0); });
+        gantt->setFocus();
+        QTest::keyClick(gantt, Qt::Key_Return);
+        QCOMPARE(activated, "scale");
+        QCOMPARE(e.workspace()["selection"].toString(), "scale");
+
+        QTest::mouseClick(c, Qt::LeftButton, {}, QPoint(45, 35));
+        QCOMPARE(selections.size(), 3);
+        QCOMPARE(gantt->selectedItems().size(), 1);
+        QCOMPARE(gantt->selectedItems().first()->text(0), "source");
+        QLabel* report{inspector->widget()->findChild<QLabel*>("inspectorReport")};
+        QVERIFY(report);
+        QVERIFY(report->text().endsWith("7"));
+
+        QWidget* sourceInspector{inspector->widget()};
+        wheel(c, {250, 140});
+        QTest::keyClick(c, Qt::Key_Left);
+        QComboBox* panel{combo(e, "Viewer display")};
+        QVERIFY(panel);
+        const int shown{panel->findData("inspector")};
+        QVERIFY(shown >= 0);
+        emit panel->activated(shown);
+        QCOMPARE(e.workspace()["panels"].toArray()[1].toString(), "inspector");
+        QCOMPARE(inspector->widget(), sourceInspector);
+        QCOMPARE(viewer->text(), "21");
+        QCOMPARE(resets.size(), 0);
+        QCOMPARE(rows.size(), 0);
+
+        setParam(e, "value", "8");
+        QVERIFY(e.lastRun().isEmpty());
+        QCOMPARE(gantt->topLevelItemCount(), 0);
+        QVERIFY(button(e, "Undo")->isEnabled());
+        e.undo();
+        QCOMPARE(e.graph(), graph);
+    }
+
     void validationFollowsGraphEdits()
     {
         WorkflowWorkspaceWidgetOptions o{opts()};
@@ -1631,7 +1758,9 @@ class WorkspaceTests : public QObject
         QVERIFY(e.findChild<QLabel*>("banner")->isVisible());
         QCOMPARE(diagnostics.size(), 1);
         QVERIFY(preset());
+        QVERIFY(!preset()->isChecked());
         preset()->trigger();
+        QVERIFY(!preset()->isChecked());
         QCOMPARE(diagnostics.size(), 2);
         QVERIFY(banner(e).contains("already has a graph with the ID second"));
         QCOMPARE(e.project(), before);
@@ -1671,9 +1800,14 @@ class WorkspaceTests : public QObject
         QCOMPARE(notifications, QStringList({"project", "workspace"}));
         notifications.clear();
         preset()->trigger();
+        QVERIFY(preset()->isChecked());
         QCOMPARE(notifications, QStringList({"workspace", "project"}));
         QCOMPARE(e.graph(), taken);
         QCOMPARE(graphIds(e.project()), QStringList({"number-scale", "second"}));
+        notifications.clear();
+        preset()->trigger();
+        QVERIFY(preset()->isChecked());
+        QVERIFY(notifications.isEmpty());
         // Undo cannot bring back an ID that another graph took in the meantime.
         Object renamed{taken};
         renamed["id"] = "renamed";

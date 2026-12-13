@@ -20,7 +20,9 @@ class WorkspaceLayout
     WorkspaceLayout(WorkspaceState& workspaceState, WorkspaceUi& workspaceUi, QString viewerTitle);
 
     void build();
-    void refresh();
+    void refreshPanels();
+    void refreshZoom();
+    void refreshRunButton(const QString& issue);
     void refreshMenus();
     void syncScheduling();
 
@@ -30,7 +32,6 @@ class WorkspaceLayout
     void buildDock(QVBoxLayout* root);
     void buildGraph();
     void layoutDock();
-    void arrange();
     void newGraph();
     void openFile(bool any);
     void exportFile(bool workspace);

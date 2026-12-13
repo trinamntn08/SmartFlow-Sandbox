@@ -233,8 +233,8 @@ Assign this phase to `ui-builder`. Start from [WorkspaceState](../src/workspace/
 - [x] **6.2** Encapsulate per-graph history. Test switching, document replacement, component collapse and expansion, Use mode controls and discarded drafts.
 - [x] **6.3** Separate explicit project I/O, named workflows and recovery in [workspaceFiles.cpp](../src/workspace/workspaceFiles.cpp). Preserve startup order, legacy migration, atomic writes, stale-window refusal and memory-only hosts.
 - [x] **6.4** Encapsulate run generations, timers, pending requests and cache merging in [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). Test live edits, queued manual runs, cancellation and widget destruction.
-- [ ] **6.5** Route selection, viewport, document and progress changes to the affected panels through the view interface. Verify focus, undo, menus, Viewer and Gantt updates in the native app.
-- [ ] **6.6** Evaluate background recovery writes using 0.3. If warranted, specify ordering, revision checks, failure reporting and close-time flushing before implementing them.
+- [x] **6.5** Route selection, viewport, document and progress changes to the affected panels through the view interface. Verify focus, undo, menus, Viewer and Gantt updates in the native app.
+- [x] **6.6** Evaluate background recovery writes using 0.3. If warranted, specify ordering, revision checks, failure reporting and close-time flushing before implementing them.
 
 ### Phase 7 — Separate runtime, SDK and demo dependencies
 
@@ -314,6 +314,20 @@ The installed [Flow probe](../tools/measure-flow/README.md) alternated the graph
 | Four chains of eight, parallel | 1.121 / 0.098 | 36.680 / 35.209 | 2.535 / 0.978 |
 | Scale twice component | 0.442 / 0.022 | 0.632 / 0.201 | 0.620 / 0.146 |
 
+### Recovery decision after the workspace changes
+
+Five runs of the native Qt probe on the Phase 6 build produced 25 observations per large action with the same 36,432-byte file. Each small action had 50 observations. The table shows milliseconds through the change signal. The 95th percentile uses the nearest rank.
+
+| Action | Median | 95th percentile | Maximum |
+| --- | ---: | ---: | ---: |
+| Pan, 64 sources with recovery | 10.678 | 12.682 | 22.864 |
+| Pan, 64 sources in memory | 2.297 | 2.715 | 2.804 |
+| Standalone atomic write | 2.949 | 3.249 | 3.478 |
+| Select / commit factor | 13.406 / 14.860 | 17.193 / 18.607 | 18.487 / 20.502 |
+| Zoom / pan | 6.302 / 6.438 | 8.428 / 8.420 | 12.319 / 22.393 |
+
+Keep synchronous recovery. The file-backed pan cost about 8.4 ms more at the median, close to the baseline gap of 7.8 ms. A standalone write took about 3 ms. Locking, checking the previous file and preparing the new revision contribute to the full path. The probe showed occasional slower edits, including selection and factor commits. It did not establish a general end-to-end speedup or measure paint latency. Background writes would change when a host can read the saved edit and when the UI can report refusal. The sample covers one local disk and modest projects. Revisit this decision if larger working files or slower storage produce repeated stalls. A background implementation would need a single ordered writer, immutable pending snapshots, under-lock identity checks, revision advancement only on commit, UI-thread error reporting and a final flush and join on close.
+
 ### Application baseline at `b388e9d`
 
 | Check | Result and evidence |
@@ -343,8 +357,9 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 4.3 | `583aa38` | One plan per editor worker handoff. Focused core and workspace passed, including concurrent runs. A temporary Release build logged seven preparations and four compilations (first run, parameter edit, two switches). Full CTest 4/4 in 35.77 s, 162 reports, installed Python 12/12 on both, examples, headers, CLI and Qt host passed. Native Cancel, live 9 to 27, graph switch and close in flight passed. Editor timers start after compilation. |
 | 5.1, 5.2, 5.3 | `1edd58d` | Core passed after each extraction in 2.31, 2.23 and 2.29 s. Joint CTest with 6.4 passed 4/4 in 35.38 s. All 162 CLI reports and 100 sequential observer and terminal snapshots matched baseline outside IDs and timings. Snapshot probe used progress, previews, cache hits, failures and cancellation in a component and two chains. |
 | 6.4 | `ec301c2` | Execution coordinator owns the active job, timer, pending requests and both caches. Release workspace passed in 22.09 s, including reentrant failure diagnostics, pending manual runs and destruction. Integrated checks above. Installed desktop passed layout and restart, cancellation, live rerun, graph switch and close in flight. |
-| 5.4, 5.5, 5.6 | **current** | Core passed after each extraction and review fix. Reproduced stale derived previews under resource contention and swallowed sequential observer exceptions. Fixed both. Verified shutdown on a throwing observer with two active workers. Joint CTest 4/4 in 41.00 s, 100 snapshots and 162 CLI reports matched. Native cancellation, rerun, switch and close in flight passed. |
+| 5.4, 5.5, 5.6 | `30a4ef5` | Core passed after each extraction and review fix. Reproduced stale derived previews under resource contention and swallowed sequential observer exceptions. Fixed both. Verified shutdown on a throwing observer with two active workers. Joint CTest 4/4 in 41.00 s, 100 snapshots and 162 CLI reports matched. Native cancellation, rerun, switch and close in flight passed. |
+| 6.5, 6.6 | **current** | Workspace passed twice, including 10 focused checks. Fixed Enter moving focus to File, preserved local and graph undo, and synchronized menu checks and Gantt keyboard selection. Native Factor continued to 45 after Enter and undo/redo. Viewer 28 to 21, Gantt bars, menus, panel layout and recovery passed. Retain synchronous recovery per measurements above. |
 
 ## Resume
 
-Publish the 6.5 panel updates and 6.6 recovery decision from the same verified build, then begin runtime separation.
+M3 and M4 complete. Start 7.1 then 7.2. Verify registry precedence and desktop startup, inspect the installed target dependencies, then complete 7.3 and 7.4 before Python measurement.

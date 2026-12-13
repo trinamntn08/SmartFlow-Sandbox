@@ -64,7 +64,7 @@ void WorkspaceGantt::buildGantt()
                              [=]
                              {
                                  timelineZoom = factor == 0 ? 1 : qBound(1., timelineZoom * factor, 8.);
-                                 workspaceUi.inspection.refreshRun();
+                                 refreshLayout();
                              });
         }};
     control("−", .5);
@@ -89,12 +89,40 @@ void WorkspaceGantt::buildGantt()
                      { workspaceState.editing.select(item->data(0, Qt::UserRole).toString()); });
 }
 
+void WorkspaceGantt::refreshSelection()
+{
+    const QString selected{workspaceState.projectState.workspace().value("selection").toString()};
+    QTreeWidget* gantt{workspaceUi.widgets.gantt};
+    QTreeWidgetItem* firstMatch{nullptr};
+    for (int index{0}; index < gantt->topLevelItemCount(); ++index)
+    {
+        QTreeWidgetItem* item{gantt->topLevelItem(index)};
+        const bool match{item->data(0, Qt::UserRole).toString() == selected};
+        item->setSelected(match);
+        if (match && !firstMatch)
+            firstMatch = item;
+    }
+    QTreeWidgetItem* current{gantt->currentItem()};
+    if (!current || current->data(0, Qt::UserRole).toString() != selected)
+        gantt->setCurrentItem(firstMatch, 0, QItemSelectionModel::NoUpdate);
+}
+
+void WorkspaceGantt::refreshLayout()
+{
+    QTreeWidget* gantt{workspaceUi.widgets.gantt};
+    const int first{workspaceState.execution.report().value("scopes").toObject().isEmpty() ? 100 : 160};
+    gantt->setColumnWidth(0, first);
+    gantt->setColumnWidth(1, 96);
+    gantt->setColumnWidth(2, qMax(110, gantt->viewport()->width() - 266 - first) * timelineZoom);
+    gantt->setColumnWidth(3, 78);
+    gantt->setColumnWidth(4, 82);
+}
+
 void WorkspaceGantt::refreshGantt()
 {
     const Object snapshot{workspaceState.execution.report()};
     const auto reports{snapshot.value("nodes").toObject()};
     const auto scopes{snapshot.value("scopes").toObject()};
-    const auto id{workspaceState.projectState.workspace()["selection"].toString()};
     // Show the empty state until a run has produced step reports.
     workspaceUi.widgets.gantt->setVisible(!reports.isEmpty());
     workspaceUi.widgets.ganttPanel->findChild<QWidget*>("timelineTools")->setVisible(!reports.isEmpty());
@@ -135,13 +163,7 @@ void WorkspaceGantt::refreshGantt()
                 rows << Row{name + " / " + local, inner[local], name};
         }
     }
-    const int first{scopes.isEmpty() ? 100 : 160}; // room for "instance / step"
-    workspaceUi.widgets.gantt->setColumnWidth(0, first);
-    workspaceUi.widgets.gantt->setColumnWidth(1, 96);
-    workspaceUi.widgets.gantt->setColumnWidth(
-        2, qMax(110, workspaceUi.widgets.gantt->viewport()->width() - 266 - first) * timelineZoom);
-    workspaceUi.widgets.gantt->setColumnWidth(3, 78);
-    workspaceUi.widgets.gantt->setColumnWidth(4, 82);
+    refreshLayout();
     for (const Row& row : rows)
     {
         QString name{row.label};
@@ -169,7 +191,7 @@ void WorkspaceGantt::refreshGantt()
             report["finishedMs"] = report["duration"];
         item->setData(0, Qt::UserRole, row.node);
         item->setData(2, Qt::UserRole, report);
-        item->setSelected(row.node == id);
     }
+    refreshSelection();
 }
 } // namespace smartflow

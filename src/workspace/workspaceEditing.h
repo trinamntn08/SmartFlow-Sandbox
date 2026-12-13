@@ -43,6 +43,7 @@ class WorkspaceEditing
     enum class Publication
     {
         Edit,
+        Reload,
         Replacement,
         Startup
     };

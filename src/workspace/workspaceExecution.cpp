@@ -92,7 +92,7 @@ void WorkspaceExecution::setInputContext(Object next)
         return;
     invalidate();
     context = std::move(next);
-    workspaceState.view->refresh();
+    workspaceState.view->refreshRunState();
 }
 
 // Changing how steps are scheduled cancels the current run. Live updates then run it again.
@@ -194,7 +194,7 @@ void WorkspaceExecution::begin(bool automatic)
     status = Status::Running;
     displayedReport = {};
     const QPointer<QTimer> alive{&pendingTimer};
-    workspaceState.view->refresh();
+    workspaceState.view->refreshRunState();
     if (!alive)
         return;
 
@@ -232,7 +232,7 @@ void WorkspaceExecution::finish(quint64 token, Caches& completedCaches)
     displayedReport = result;
     status = Status::Idle;
     const QPointer<QTimer> alive{&pendingTimer};
-    workspaceState.view->refresh();
+    workspaceState.view->refreshRunState();
     if (!alive)
         return;
     const auto issues{result.value("diagnostics").toArray()};
@@ -253,7 +253,7 @@ void WorkspaceExecution::publishProgress(quint64 token, const Object& snapshot)
         return;
     displayedReport = snapshot;
     const QPointer<QTimer> alive{&pendingTimer};
-    workspaceState.view->refreshRun();
+    workspaceState.view->refreshProgress();
     if (alive && token == generation && isRunning())
         emit workspaceState.ui->progress(snapshot);
 }
@@ -271,7 +271,7 @@ void WorkspaceExecution::cancelRun()
     if (isRunning())
     {
         status = Status::Cancelling;
-        workspaceState.view->refresh();
+        workspaceState.view->refreshRunState();
     }
 }
 } // namespace smartflow

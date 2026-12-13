@@ -110,8 +110,9 @@ class WorkspaceUi final : public WorkspaceView
   public:
     WorkspaceUi(WorkspaceState& workspaceState, QString viewerTitle, QWidget* viewer, QWidget* results);
 
-    void refresh() override;
-    void refreshRun() override;
+    void refresh(Changes changes) override;
+    void refreshRunState() override;
+    void refreshProgress() override;
     void refreshMenus() override;
     void syncScheduling() override;
     void showIssue(const QString& message) override;

@@ -159,8 +159,6 @@ void WorkspaceUse::refreshUse(const QString& issue)
         workspaceUi.widgets.modeSelector->setCurrentIndex(on ? 1 : 0);
     }
     workspaceUi.widgets.usePanel->setVisible(on);
-    workspaceUi.widgets.useUndo->setEnabled(workspaceState.history.canUndo());
-    workspaceUi.widgets.useRedo->setEnabled(workspaceState.history.canRedo());
     if (!on)
         return;
     const Object graph{workspaceState.ui->graph()};
@@ -212,7 +210,7 @@ void WorkspaceUse::refreshUse(const QString& issue)
         if (!tool.isEmpty())
             useFields =
                 workspaceUi.inspection.buildFields(fields, algorithm, params, "use-", live,
-                                                   [=](QString name, QJsonValue value)
+                                                   [=](QString name, QJsonValue value, bool)
                                                    {
                                                        Object current{findNode(workspaceState.ui->graph(), tool)};
                                                        if (!isInstance(current))

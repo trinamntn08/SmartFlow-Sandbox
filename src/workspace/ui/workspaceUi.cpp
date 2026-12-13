@@ -1,5 +1,6 @@
 #include "workspaceUi.h"
 #include "../workspaceState.h"
+#include "canvasWidget.h"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -17,14 +18,64 @@ WorkspaceUi::WorkspaceUi(WorkspaceState& workspaceState, QString viewerTitle, QW
 {
 }
 
-void WorkspaceUi::refresh()
+void WorkspaceUi::refresh(Changes changes)
 {
-    layout.refresh();
+    const bool document{changes.testFlag(Document)};
+    const bool useView{changes.testFlag(UseView)};
+    const bool selection{changes.testFlag(Selection)};
+    if (document || useView || changes.testFlag(Panels))
+        layout.refreshPanels();
+    if (document || changes.testFlag(Canvas))
+        layout.refreshZoom();
+    if (!document && (selection || changes.testFlag(Canvas)))
+        widgets.canvas->update();
+
+    const bool canUndo{workspaceState.history.canUndo()};
+    const bool canRedo{workspaceState.history.canRedo()};
+    widgets.undoButton->setEnabled(canUndo);
+    widgets.redoButton->setEnabled(canRedo);
+    widgets.useUndo->setEnabled(canUndo);
+    widgets.useRedo->setEnabled(canRedo);
+    if (document || useView)
+        layout.refreshMenus();
+    if (document || selection || changes.testFlag(ComponentLibrary))
+        componentsMenu.refreshComponents();
+
+    const QString issue{workspaceState.execution.validationMessage(workspaceState.ui->graph())};
+    if (document || useView)
+        use.refreshUse(issue);
+    if (document || selection)
+        inspection.refreshInspector();
+    if (document)
+    {
+        layout.refreshRunButton(issue);
+        refreshProgress();
+    }
+    else
+    {
+        if (selection)
+        {
+            inspection.refreshSelectedRun();
+            gantt.refreshSelection();
+        }
+        if (useView)
+            inspection.refreshUseRun();
+    }
+    workspaceState.showIssue(issue);
 }
 
-void WorkspaceUi::refreshRun()
+void WorkspaceUi::refreshRunState()
+{
+    const QString issue{workspaceState.execution.validationMessage(workspaceState.ui->graph())};
+    layout.refreshRunButton(issue);
+    refreshProgress();
+    workspaceState.showIssue(issue);
+}
+
+void WorkspaceUi::refreshProgress()
 {
     inspection.refreshRun();
+    gantt.refreshGantt();
 }
 
 void WorkspaceUi::refreshMenus()

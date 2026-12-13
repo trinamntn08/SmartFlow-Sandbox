@@ -5,18 +5,45 @@
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
 #include <smartflow/validation.h>
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QJsonDocument>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
+#include <utility>
 
 namespace smartflow
 {
+/// @brief Lets the workspace undo or redo edits after a parameter's local history is exhausted.
+class InspectorTextField final : public QLineEdit
+{
+  public:
+    using QLineEdit::QLineEdit;
+
+  protected:
+    bool event(QEvent* event) override
+    {
+        if (event->type() == QEvent::ShortcutOverride && !isModified())
+        {
+            const auto key{static_cast<QKeyEvent*>(event)};
+            if ((key->matches(QKeySequence::Undo) && !isUndoAvailable()) ||
+                (key->matches(QKeySequence::Redo) && !isRedoAvailable()))
+            {
+                event->ignore();
+                return false;
+            }
+        }
+        return QLineEdit::event(event);
+    }
+};
+
 static QString jsonText(QJsonValue value)
 {
     if (value.isUndefined())
@@ -43,10 +70,9 @@ WorkspaceInspection::WorkspaceInspection(WorkspaceState& workspaceState, Workspa
 {
 }
 
-QList<WorkspaceInspection::Field> WorkspaceInspection::buildFields(QVBoxLayout* layout, const Object& algorithm,
-                                                                   const Object& params, QString prefix,
-                                                                   std::shared_ptr<bool> live,
-                                                                   std::function<void(QString, QJsonValue)> commit)
+QList<WorkspaceInspection::Field>
+WorkspaceInspection::buildFields(QVBoxLayout* layout, const Object& algorithm, const Object& params, QString prefix,
+                                 std::shared_ptr<bool> live, std::function<void(QString, QJsonValue, bool)> commit)
 {
     QList<Field> made;
     const auto fields{algorithm["parameters"].toObject()};
@@ -77,7 +103,7 @@ QList<WorkspaceInspection::Field> WorkspaceInspection::buildFields(QVBoxLayout* 
                              [=](bool checked)
                              {
                                  if (*live)
-                                     commit(name, checked);
+                                     commit(name, checked, false);
                              });
             made << Field{name, check,
                           [=](QJsonValue fieldValue)
@@ -93,7 +119,7 @@ QList<WorkspaceInspection::Field> WorkspaceInspection::buildFields(QVBoxLayout* 
                           fieldValue = fallback;
                       return fieldValue.isString() ? fieldValue.toString() : jsonText(fieldValue);
                   }};
-        auto field{new QLineEdit(text(val))};
+        QLineEdit* field{prefix == "param-" ? new InspectorTextField(text(val)) : new QLineEdit(text(val))};
         field->setAccessibleName(label);
         field->setObjectName(prefix + name);
         layout->addWidget(field);
@@ -101,43 +127,44 @@ QList<WorkspaceInspection::Field> WorkspaceInspection::buildFields(QVBoxLayout* 
         error->setStyleSheet("color:#ffc49d;");
         error->hide();
         layout->addWidget(error);
-        QObject::connect(field, &QLineEdit::editingFinished, field,
-                         [=]
-                         {
-                             if (!*live || !field->isModified())
-                                 return;
-                             QString input{field->text()};
-                             QJsonValue fieldValue;
-                             QString reason;
-                             if (fallback.isDouble())
-                             {
-                                 bool ok;
-                                 double value{input.toDouble(&ok)};
-                                 if (!ok || !std::isfinite(value))
-                                     reason = "Enter a number.";
-                                 else if ((rule.contains("min") && value < rule["min"].toDouble()) ||
-                                          (rule.contains("max") && value > rule["max"].toDouble()))
-                                     reason = "Value is outside the allowed range.";
-                                 fieldValue = value;
-                             }
-                             else if (fallback.isString())
-                                 fieldValue = input;
-                             else
-                             {
-                                 const Array parsed(QJsonDocument::fromJson(("[" + input + "]").toUtf8()).array());
-                                 if (parsed.size() != 1)
-                                     reason = "Enter a JSON value.";
-                                 else
-                                     fieldValue = parsed.first();
-                             }
-                             error->setText(reason);
-                             error->setVisible(!reason.isEmpty());
-                             if (reason.isEmpty())
-                             {
-                                 field->setModified(false);
-                                 commit(name, fieldValue);
-                             }
-                         });
+        const auto commitText{[=](bool keepFocus)
+                              {
+                                  if (!*live || !field->isModified())
+                                      return;
+                                  QString input{field->text()};
+                                  QJsonValue fieldValue;
+                                  QString reason;
+                                  if (fallback.isDouble())
+                                  {
+                                      bool ok;
+                                      double value{input.toDouble(&ok)};
+                                      if (!ok || !std::isfinite(value))
+                                          reason = "Enter a number.";
+                                      else if ((rule.contains("min") && value < rule["min"].toDouble()) ||
+                                               (rule.contains("max") && value > rule["max"].toDouble()))
+                                          reason = "Value is outside the allowed range.";
+                                      fieldValue = value;
+                                  }
+                                  else if (fallback.isString())
+                                      fieldValue = input;
+                                  else
+                                  {
+                                      const Array parsed(QJsonDocument::fromJson(("[" + input + "]").toUtf8()).array());
+                                      if (parsed.size() != 1)
+                                          reason = "Enter a JSON value.";
+                                      else
+                                          fieldValue = parsed.first();
+                                  }
+                                  error->setText(reason);
+                                  error->setVisible(!reason.isEmpty());
+                                  if (reason.isEmpty())
+                                  {
+                                      field->setModified(false);
+                                      commit(name, fieldValue, keepFocus && field->hasFocus());
+                                  }
+                              }};
+        QObject::connect(field, &QLineEdit::returnPressed, field, [commitText] { commitText(true); });
+        QObject::connect(field, &QLineEdit::editingFinished, field, [commitText] { commitText(false); });
         // What the person is typing stays; anything else follows the saved value.
         made << Field{name, field,
                       [=](QJsonValue fieldValue)
@@ -155,12 +182,36 @@ void WorkspaceInspection::discardDrafts()
 {
     silence();
     inspectorGraph = {};
+    focusAfterCommit.clear();
 }
 
 void WorkspaceInspection::silence()
 {
     if (inspectorLive)
         *inspectorLive = false;
+}
+
+void WorkspaceInspection::travelFromKeyboard(bool back)
+{
+    auto field{qobject_cast<QLineEdit*>(QApplication::focusWidget())};
+    QWidget* body{workspaceUi.widgets.inspector->widget()};
+    if (field)
+    {
+        const bool local{back ? field->isUndoAvailable() : field->isRedoAvailable()};
+        if (!body || !body->isAncestorOf(field) || field->isModified() || local)
+        {
+            if (back)
+                field->undo();
+            else
+                field->redo();
+            return;
+        }
+        focusAfterCommit = field->objectName();
+    }
+    const QPointer<WorkflowWorkspaceWidget> owner{workspaceState.ui};
+    workspaceState.editing.travel(back);
+    if (owner)
+        focusAfterCommit.clear();
 }
 
 void WorkspaceInspection::refreshInspector()
@@ -170,6 +221,9 @@ void WorkspaceInspection::refreshInspector()
     Object node{findNode(graph, id)};
     if (inspectorGraph == graph && id == inspectorId)
         return;
+    QString requestedFocus{std::exchange(focusAfterCommit, QString{})};
+    if (inspectorId != id || inspectorGraph.value("id") != graph.value("id"))
+        requestedFocus.clear();
     inspectorGraph = graph;
     inspectorId = id;
     workspaceUi.widgets.inspectReport = nullptr;
@@ -246,7 +300,7 @@ void WorkspaceInspection::refreshInspector()
     }
     if (!algorithm.isEmpty())
         buildFields(layout, algorithm, node["params"].toObject(), "param-", live,
-                    [=](QString name, QJsonValue fieldValue)
+                    [=](QString name, QJsonValue fieldValue, bool keepFocus)
                     {
                         Object current{findNode(workspaceState.ui->graph(), id)};
                         if (current != node)
@@ -254,7 +308,12 @@ void WorkspaceInspection::refreshInspector()
                         auto settings{current["params"].toObject()};
                         settings[name] = fieldValue;
                         current["params"] = settings;
+                        if (keepFocus)
+                            focusAfterCommit = "param-" + name;
+                        const QPointer<WorkflowWorkspaceWidget> owner{workspaceState.ui};
                         workspaceState.editing.updateNode(current);
+                        if (owner)
+                            focusAfterCommit.clear();
                     });
     if (!contract.isEmpty())
     {
@@ -301,6 +360,7 @@ void WorkspaceInspection::refreshInspector()
         }
     }
     workspaceUi.widgets.inspectReport = new QLabel;
+    workspaceUi.widgets.inspectReport->setObjectName("inspectorReport");
     workspaceUi.widgets.inspectReport->setTextFormat(Qt::PlainText);
     workspaceUi.widgets.inspectReport->setWordWrap(true);
     layout->addWidget(workspaceUi.widgets.inspectReport);
@@ -314,6 +374,12 @@ void WorkspaceInspection::refreshInspector()
                              workspaceState.editing.erase(id);
                      });
     workspaceUi.widgets.inspector->setWidget(body);
+    if (!requestedFocus.isEmpty())
+    {
+        QLineEdit* field{body->findChild<QLineEdit*>(requestedFocus)};
+        if (field && field->isVisible())
+            field->setFocus(Qt::OtherFocusReason);
+    }
 }
 
 // The result and progress of the Use panel: the chosen output of the chosen tool in the shown run.
@@ -367,6 +433,28 @@ void WorkspaceInspection::refreshUseRun()
                                                 : count + " · " + phase);
 }
 
+void WorkspaceInspection::refreshSelectedRun()
+{
+    if (!workspaceUi.widgets.inspectReport)
+        return;
+    const Object snapshot{workspaceState.execution.report()};
+    const QString id{workspaceState.projectState.workspace().value("selection").toString()};
+    const auto report{snapshot.value("nodes").toObject().value(id).toObject()};
+    const auto ports{snapshot.value("values").toObject().value(id).toObject()};
+    const auto outputs{snapshot.value("outputs").toObject()};
+    QString text{report.value("status").toString("Run to inspect this step.")};
+    if (ports.size() > 1)
+        for (const QString& port : ports.keys())
+            text += "\n" + port + " · " + display(ports.value(port));
+    else if (outputs.contains(id))
+        text += " · " + display(outputs.value(id));
+    if (report.contains("preview"))
+        text += " · Preview " + display(report.value("preview"));
+    if (report.contains("reason"))
+        text += "\n" + report.value("reason").toString();
+    workspaceUi.widgets.inspectReport->setText(text);
+}
+
 void WorkspaceInspection::refreshRun()
 {
     const Object snapshot{workspaceState.execution.report()};
@@ -395,23 +483,7 @@ void WorkspaceInspection::refreshRun()
                                         : phase.isEmpty()                       ? "Ready"
                                                                                 : QString("Pipeline %1.").arg(phase));
     workspaceUi.widgets.status->setToolTip(workspaceUi.widgets.status->text());
-    auto id{workspaceState.projectState.workspace()["selection"].toString()};
-    auto report{reports.value(id).toObject()};
-    if (workspaceUi.widgets.inspectReport)
-    {
-        QString text{report["status"].toString("Run to inspect this step.")};
-        const auto ports{snapshot.value("values").toObject().value(id).toObject()};
-        if (ports.size() > 1)
-            for (const QString& port : ports.keys())
-                text += "\n" + port + " · " + display(ports[port]);
-        else if (outputs.contains(id))
-            text += " · " + display(outputs[id]);
-        if (report.contains("preview"))
-            text += " · Preview " + display(report["preview"]);
-        if (report.contains("reason"))
-            text += "\n" + report["reason"].toString();
-        workspaceUi.widgets.inspectReport->setText(text);
-    }
+    refreshSelectedRun();
     if (workspaceUi.widgets.defaultViewer)
     {
         auto ns{workspaceState.ui->graph()["nodes"].toArray()};
@@ -429,6 +501,5 @@ void WorkspaceInspection::refreshRun()
         workspaceUi.widgets.defaultResults->setText(lines.isEmpty() ? "Run the pipeline to inspect results."
                                                                     : lines.join("\n"));
     }
-    workspaceUi.gantt.refreshGantt();
 }
 } // namespace smartflow

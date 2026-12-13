@@ -355,7 +355,7 @@ void WorkspaceComponents::openComponentDialog()
                      [this, refused]
                      {
                          if (*refused)
-                             workspaceUi.layout.refresh();
+                             workspaceUi.refresh({});
                      });
     fill();
     title->setFocus();

@@ -67,8 +67,11 @@ flowchart TB
     Plan --> Run[Run state and scheduler]
     Run --> Results[Settled result cache]
     Run --> Reports[Reports and instance projections]
-    Run --> Native[Native callable]
-    Run --> Bridge[Python operation bridge]
+    Run --> Previews[Provisional ports and previews]
+    Run --> Scheduler[Readiness and resource limits]
+    Scheduler --> Workers[Operation workers and event queue]
+    Workers --> Native[Native callable]
+    Workers --> Bridge[Python operation bridge]
     Bridge --> Worker[Python worker and trusted module]
     SDK[Python SDK] --> CLI
 ```
@@ -139,6 +142,8 @@ Build mode exposes graph editing. Use mode presents an instance's exposed contro
 
 The widget owns a fixed registry snapshot. [WorkspaceExecution](../src/workspace/workspaceExecution.cpp) retains the last graph and its validation message, including an empty message on success. A refresh or a run request compares the active graph with that snapshot. Selection, viewport, panels and run context live outside the graph. They can reuse this check. Graph edits and switches replace the entry on the next check. Proposed wires still use their own port and reachability check.
 
+[WorkspaceView](../src/workspace/workspaceView.h) reports what changed to [WorkspaceUi](../src/workspace/ui/workspaceUi.cpp). Selection updates the inspector, component actions and Gantt selection. Panning and zooming update the canvas and zoom readout. Layout changes rearrange panels. Full document replacement refreshes all of these. Run progress updates the displayed results and timeline without recreating the parameter editors. When Enter commits a parameter and the inspector rebuilds, the corresponding editor regains focus. Leaving a field by clicking elsewhere keeps the new focus destination.
+
 ### Persistence and recovery
 
 [WorkspaceFiles](../src/workspace/workspaceFiles.cpp) coordinates explicit open, save, import and export. The standalone app places its recovery file in the local application data folder. Startup restores the project first, then loads [named workflows](../src/workspace/workspaceWorkflowLibrary.cpp) from a separate file. Import checks the replacement before adding the graph to the library. An embedded editor can omit the recovery path to keep both in memory.
@@ -158,6 +163,10 @@ The editor keeps one [compiled plan](../src/flow/executionPlan.cpp) and up to 25
 [Editor execution](../src/workspace/workspaceExecution.cpp) gives each job private copies of both caches. The worker prepares its plan off the UI thread. The editor adopts the caches on completion, retaining evictions and completed work even when a newer edit has superseded the report. The next job waits for that handoff and checks the graph again.
 
 [RunSession](../src/flow/runSession.cpp) holds the mutable state for a single execution. Step readiness, the event queue, cancellation and provisional values stay local to the session. In parallel mode workers post progress, previews and terminal events to the coordinator. In sequential mode operations on the coordinator can deliver updates inline.
+
+[RunScheduler](../src/flow/runScheduler.cpp) tracks how many distinct producers each step still needs. It scans ready steps in document order, reserves thread capacity and exclusive resources while an operation runs, and releases them on completion or failure. A failed step skips its consumers, leaving independent branches eligible. A cache hit can make an earlier step ready, so scheduling resumes at the start of the sequence.
+
+[RunWorkers](../src/flow/runWorkers.cpp) owns the operation threads and the event queue. A sequential operation can post from another thread while its invocation is active. The coordinator drains those queued events before settling the step. On an exceptional exit the worker owner signals cancellation and joins outstanding threads while the run state and callback context are still alive.
 
 [RunnerReport](../src/flow/runnerReport.cpp) builds the observed snapshots and terminal report for one run. It records phase, step status and timing, progress, diagnostics, primary `outputs` and port-level `values`. The plan supplies the mapping from flattened steps to component instances. Each snapshot summarizes inner steps and maps provisional and settled values to the instance's exposed ports. A preview failure retracts the provisional view. A failed operation skips consumers while unrelated branches finish.
 
@@ -231,7 +240,7 @@ sequenceDiagram
 
 In sequential mode the coordinator itself invokes each step. Parallel mode uses the separate operation threads shown above. Ready steps start when their dependencies have settled and policy and budget permit them. The editor delivers signals on the UI thread through queued callbacks. A graph or input change invalidates the displayed run and requests cancellation. A manual request or a live update can wait for the active job to finish. Live updates debounce changes by 80 ms. The execution coordinator stops the timer and joins outstanding work before releasing the callback context. [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp), [runner.cpp](../src/flow/runner.cpp)
 
-Progress advances in increments of at least one percent. Intermediate publications and lightweight preview functions can update inspection while producers run. Downstream final invocations use settled inputs. Native code must cooperate with cancellation. The editor destructor waits for jobs to finish. [runner.cpp](../src/flow/runner.cpp), [workspaceState.cpp](../src/workspace/workspaceState.cpp), [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp)
+Progress advances in increments of at least one percent. [RunPreviews](../src/flow/runPreviews.cpp) tracks provisional outputs from running steps separately from values derived by lightweight preview callbacks. A failed preview retracts dependent values. When a producer settles, old derived values can remain visible until replaced, but no longer feed new calculations. Final operations consume settled inputs only. Native callbacks must cooperate with cancellation. The [editor coordinator](../src/workspace/workspaceExecution.cpp) waits for jobs on shutdown.
 
 ### Python step
 

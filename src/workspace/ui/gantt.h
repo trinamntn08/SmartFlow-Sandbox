@@ -13,6 +13,8 @@ class WorkspaceGantt
 
     void buildGantt();
     void refreshGantt();
+    void refreshSelection();
+    void refreshLayout();
 
   private:
     WorkspaceState& workspaceState;
