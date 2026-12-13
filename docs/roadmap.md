@@ -218,9 +218,9 @@ Assign the engine to `domain-builder` and editor reuse to `ui-builder`. Begin in
 
 Assign this phase to `domain-builder`. Work from [runner.cpp](../src/flow/runner.cpp) and [runnerReport.cpp](../src/flow/runnerReport.cpp). Run `core` after each extraction and verify progress and cancellation through `workspace` and `python-host`.
 
-- [ ] **5.1** Extract lookup, insertion and eviction using the policy from 1.3. Verify identical reuse and failure behavior.
-- [ ] **5.2** Extend the existing report builder to own snapshots, timings, diagnostics and component projection. Compare intermediate and terminal reports, including unsettled component outputs.
-- [ ] **5.3** Move mutable step states, the event queue and stop handling into one execution session per run. Verify separate runs of one plan cannot share transient state.
+- [x] **5.1** Extract lookup, insertion and eviction using the policy from 1.3. Verify identical reuse and failure behavior.
+- [x] **5.2** Extend the existing report builder to own snapshots, timings, diagnostics and component projection. Compare intermediate and terminal reports, including unsettled component outputs.
+- [x] **5.3** Move mutable step states, the event queue and stop handling into one execution session per run. Verify separate runs of one plan cannot share transient state.
 - [ ] **5.4** Extract provisional value propagation. Test retraction, failed previews, downstream aliases and final inputs.
 - [ ] **5.5** Extract readiness and scheduling. Test sequential order, parallel budgets, reentrancy, exclusive resources, failure isolation and observer thread affinity.
 - [ ] **5.6** Consolidate cancellation, joining workers and cleanup. Exercise exceptions and shutdown with work in flight. Leave `execute()` responsible for coordinating compilation and a session.
@@ -340,8 +340,9 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 3.3 | `bdd82ba` | Fixed-registry validation reuse passed focused workspace and all four suites in 35.89 s. Review corrected the label-based test and JSON type comparisons. All 162 CLI reports matched. After another popup click timeout, the native test opened the list by mouse and selected by keyboard, verified focus and restored geometry twice. Measurements above. |
 | 4.1, 4.2 | `8bfdda6` | Compiled plans own the registry snapshot, validated declarations and flattened steps. Core passed after both changes, including replacing the last handle during observation. Joint verification with 6.1–6.3 passed all four suites in 34.99 s, 162 report comparisons, 12 tests on each Python, example 7/12, 11 standalone headers, plan snippet and Qt host. Paired timings above. |
 | 6.1, 6.2, 6.3 | `ed927c9` | Workspace passed after each extraction and both review fixes. Reproduced missing signals in nested Use mode, and silent overwrite of external versionless and unreadable files. Full checks shared with 4.1–4.2. Native edit, per-graph undo, explicit save/open, restart, stale warnings, oversized retry to 35 and named reload passed. The named menu needed a retry after an automation timeout. |
-| 4.3 | **current** | One plan per editor worker handoff. Focused core and workspace passed, including concurrent runs. A temporary Release build logged seven preparations and four compilations (first run, parameter edit, two switches). Full CTest 4/4 in 35.77 s, 162 reports, installed Python 12/12 on both, examples, headers, CLI and Qt host passed. Native Cancel, live 9 to 27, graph switch and close in flight passed. Editor timers start after compilation. |
+| 4.3 | `583aa38` | One plan per editor worker handoff. Focused core and workspace passed, including concurrent runs. A temporary Release build logged seven preparations and four compilations (first run, parameter edit, two switches). Full CTest 4/4 in 35.77 s, 162 reports, installed Python 12/12 on both, examples, headers, CLI and Qt host passed. Native Cancel, live 9 to 27, graph switch and close in flight passed. Editor timers start after compilation. |
+| 5.1, 5.2, 5.3 | **current** | Core passed after each extraction in 2.31, 2.23 and 2.29 s. Joint CTest with 6.4 passed 4/4 in 35.38 s. All 162 CLI reports and 100 sequential observer and terminal snapshots matched baseline outside IDs and timings. Snapshot probe used progress, previews, cache hits, failures and cancellation in a component and two chains. |
 
 ## Resume
 
-Next extract 5.1 through 5.3 with a core check after each, in parallel with 6.4 run coordination. Follow with 5.4 through 5.6 alongside 6.5 and 6.6.
+Publish the companion 6.4 coordinator changes verified with this session extraction.

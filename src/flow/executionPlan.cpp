@@ -4,11 +4,12 @@
 
 namespace smartflow
 {
-ExecutionPlan::Data::Data(const Object& source, const Registry& registrations) : graph{source}, registry{registrations}
+ExecutionPlan::Data::Data(const Object& source, const Registry& registrations)
+    : reportPlan{source}, registry{registrations}
 {
     detail::ValidatedGraph validated;
-    diagnostics = detail::validateGraph(graph, registry, &validated);
-    if (!diagnostics.isEmpty())
+    reportPlan.diagnostics = detail::validateGraph(reportPlan.graph, registry, &validated);
+    if (!reportPlan.diagnostics.isEmpty())
         return;
 
     const auto flatScopes{validated.flat.value("scopes").toObject()};
@@ -24,7 +25,7 @@ ExecutionPlan::Data::Data(const Object& source, const Registry& registrations) :
         const detail::ResolvedStep declared{validated.declarations.take({instance, local})};
         if (!declared.registration.step || !declared.registration.implementation)
         {
-            diagnostics << "Missing declaration for step " + step.id + ".";
+            reportPlan.diagnostics << "Missing declaration for step " + step.id + ".";
             return;
         }
         step.registration = declared.registration;
@@ -36,7 +37,7 @@ ExecutionPlan::Data::Data(const Object& source, const Registry& registrations) :
         else
         {
             step.name = instance.value + " / " + local.value;
-            componentProducerPorts.insert(node.id(), step.ports);
+            reportPlan.componentProducerPorts.insert(node.id(), step.ports);
         }
         steps.push_back(std::move(step));
     }
@@ -48,7 +49,7 @@ ExecutionPlan::Data::Data(const Object& source, const Registry& registrations) :
         const qsizetype producer{flat.nodeIndex(edge.from.node)};
         if (consumer < 0 || producer < 0)
         {
-            diagnostics << "Invalid connection endpoint.";
+            reportPlan.diagnostics << "Invalid connection endpoint.";
             return;
         }
         detail::CompiledStep& step{steps[consumer]};
@@ -59,8 +60,8 @@ ExecutionPlan::Data::Data(const Object& source, const Registry& registrations) :
             steps[producer].consumers.push_back(consumer);
         }
     }
-    scopes = flatScopes;
-    componentReports = detail::ComponentReports{graph, scopes};
+    reportPlan.scopes = flatScopes;
+    reportPlan.components = detail::ComponentReports{reportPlan.graph, reportPlan.scopes};
 }
 
 ExecutionPlan::ExecutionPlan(const Object& graph, const Registry& registry)
@@ -72,12 +73,12 @@ bool ExecutionPlan::matches(const Object& graph, const Registry& registry) const
 {
     // Both maps detach on registration. Equal descriptors alone cannot identify host callables.
     return data && data->registry.entries.isSharedWith(registry.entries) &&
-           data->registry.outputValidators.isSharedWith(registry.outputValidators) && data->graph == graph;
+           data->registry.outputValidators.isSharedWith(registry.outputValidators) && data->reportPlan.graph == graph;
 }
 
 QStringList ExecutionPlan::diagnostics() const
 {
-    return data->diagnostics;
+    return data->reportPlan.diagnostics;
 }
 
 ExecutionPlan ExecutionPlanCache::prepare(const Object& graph, const Registry& registry)

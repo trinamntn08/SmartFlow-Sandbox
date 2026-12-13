@@ -31,12 +31,8 @@ struct ExecutionPlan::Data
     Object run(const QElapsedTimer& clock, const Object& context, const std::atomic_bool& stop, const Observer& updates,
                Cache* cache, ExecutionOptions options) const;
 
-    Object graph;
+    detail::ReportPlan reportPlan;
     Registry registry;
-    QStringList diagnostics;
-    Object scopes;
-    detail::ComponentReports componentReports;
-    QHash<detail::NodeId, detail::ContractPorts> componentProducerPorts;
     std::vector<detail::CompiledStep> steps;
 };
 } // namespace smartflow

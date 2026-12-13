@@ -1,7 +1,9 @@
 #include "runnerReport.h"
+#include "executionPlan.h"
 #include "internal.h"
 #include "component.h"
 #include "graphView.h"
+#include <QUuid>
 
 namespace smartflow::detail
 {
@@ -137,4 +139,145 @@ ReportEntries ComponentReports::snapshot(const Object& reports, const Object& ou
     return entries;
 }
 
+RunnerReport::RunnerReport(const ReportPlan& plan, qsizetype steps, const QElapsedTimer& clock, const Observer& updates)
+    : plan{plan}, clock{clock}, updates{updates}, runId{QUuid::createUuid().toString(QUuid::WithoutBraces)},
+      issues{plan.diagnostics}, phase{issues.isEmpty() ? "running" : "failed"},
+      total{issues.isEmpty() ? steps : plan.graph["nodes"].toArray().size()}
+{
+}
+
+double RunnerReport::elapsedMs() const
+{
+    return clock.nsecsElapsed() / 1e6;
+}
+
+QJsonValue RunnerReport::settled(const QString& id) const
+{
+    return values.value(id);
+}
+
+QJsonValue RunnerReport::preview(const QString& id) const
+{
+    return nodes.value(id).toObject().value("preview");
+}
+
+void RunnerReport::setPreview(const QString& id, const QJsonValue& value)
+{
+    auto node{nodes.value(id).toObject()};
+    node.insert("preview", value); // Undefined retracts this preview.
+    nodes[id] = node;
+}
+
+bool RunnerReport::progress(const QString& id, double fraction)
+{
+    auto node{nodes.value(id).toObject()};
+    const double previous{node.value("fraction").toDouble()};
+    if (fraction >= 1)
+        fraction = 1;
+    // At least one percent forward or the last fraction. NaN fails both comparisons.
+    if (!(fraction >= previous + .01) && !(fraction == 1 && previous < 1))
+        return false;
+    node["fraction"] = fraction;
+    nodes[id] = node;
+    return true;
+}
+
+void RunnerReport::waiting(const QString& id)
+{
+    nodes[id] = Object{{"status", "waiting"}};
+}
+
+void RunnerReport::ready(const QString& id)
+{
+    auto node{nodes.value(id).toObject()};
+    node["status"] = "ready";
+    node["readyMs"] = elapsedMs();
+    nodes[id] = node;
+}
+
+void RunnerReport::running(const QString& id)
+{
+    auto node{nodes.value(id).toObject()};
+    node["status"] = "running";
+    node["startedMs"] = elapsedMs();
+    node["fraction"] = 0;
+    nodes[id] = node;
+}
+
+Object RunnerReport::terminal(const QString& id, const QString& status, double at) const
+{
+    auto node{nodes.value(id).toObject()};
+    node.remove("preview");
+    node["status"] = status;
+    if (at >= 0)
+        node["finishedMs"] = at;
+    return node;
+}
+
+void RunnerReport::settle(const CompiledStep& step, const QJsonValue& value, const Object& ports, bool reused,
+                          double at)
+{
+    Object node{terminal(step.id, reused ? "reused" : "complete", at)};
+    node["fraction"] = 1;
+    nodes[step.id] = node;
+    values[step.id] = ports;
+    const QString& primary{step.ports.primaryOutput};
+    outputs[step.id] = primary.isEmpty() ? value : ports.value(primary);
+    ++completed;
+}
+
+void RunnerReport::fail(const CompiledStep& step, const QString& reason, double at)
+{
+    Object node{terminal(step.id, "failed", at)};
+    node["reason"] = reason;
+    nodes[step.id] = node;
+    issues << step.name + ": " + reason;
+}
+
+void RunnerReport::cancel(const QString& id, double at)
+{
+    nodes[id] = terminal(id, "cancelled", at);
+}
+
+void RunnerReport::skip(const QString& id)
+{
+    Object node{terminal(id, "skipped", -1)};
+    node["reason"] = "Upstream step failed.";
+    nodes[id] = node;
+}
+
+void RunnerReport::publish()
+{
+    if (updates)
+    {
+        updates(snapshot());
+        observed = true;
+    }
+}
+
+Object RunnerReport::finish(bool stalled, bool stopped)
+{
+    if (stalled && !stopped)
+        issues << "No runnable node.";
+    phase = stopped ? "cancelled" : issues.isEmpty() ? "complete" : "failed";
+    return snapshot();
+}
+
+Object RunnerReport::snapshot() const
+{
+    // Only observed runs include null entries for unsettled producers after the first snapshot.
+    const ReportEntries entries{
+        plan.components.snapshot(nodes, outputs, values, plan.componentProducerPorts, observed)};
+    return {{"id", runId},
+            {"graph", plan.graph},
+            {"phase", phase},
+            {"nodes", entries.nodes},
+            {"outputs", entries.outputs},
+            {"values", entries.values},
+            {"completed", completed},
+            {"total", total},
+            {"elapsedMs", elapsedMs()},
+            {"scopes", plan.scopes},
+            {"diagnostics", Array::fromStringList(issues)}};
+}
 } // namespace smartflow::detail

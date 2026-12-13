@@ -1,20 +1,28 @@
 #pragma once
 #include "runner.h"
+#include <optional>
 
 namespace smartflow::detail
 {
-inline constexpr qsizetype resultCacheCapacity{256};
+struct CompiledStep;
 
-inline void trimResultCache(Cache& cache, qsizetype retain = resultCacheCapacity)
+struct CachedResult
 {
-    while (cache.size() > retain)
-        cache.erase(cache.begin());
-}
+    QJsonValue value;
+    Object ports;
+};
 
-inline void storeResult(Cache& cache, const QByteArray& key, const QJsonValue& value)
+/// @brief Accesses one coordinator's optional settled results under its registry and context.
+class ResultCache
 {
-    if (!cache.contains(key))
-        trimResultCache(cache, resultCacheCapacity - 1);
-    cache.insert(key, value);
-}
+  public:
+    ResultCache(Cache* storage, const Registry& registry, const Object& context);
+    std::optional<CachedResult> lookup(const CompiledStep& step, const Object& inputs, QByteArray& key);
+    void store(const QByteArray& key, const QJsonValue& value);
+
+  private:
+    Cache* storage;
+    const Registry& registry;
+    const Object& context;
+};
 } // namespace smartflow::detail

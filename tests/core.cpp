@@ -704,6 +704,7 @@ static void planRunIsolation()
                     {
                         const int value{call.context.value("value").toInt()};
                         call.publish(-value);
+                        call.progress(value == 7 ? .25 : .75);
                         if (value == 7)
                         {
                             firstBudget = call.threads;
@@ -725,7 +726,8 @@ static void planRunIsolation()
                                                return plan.run({{"value", 7}}, stopFirst,
                                                                [&](const Object& snapshot)
                                                                {
-                                                                   if (status(snapshot, "source")["preview"] == -7)
+                                                                   const Object step{status(snapshot, "source")};
+                                                                   if (step["preview"] == -7 && step["fraction"] == .25)
                                                                        previewed.release();
                                                                },
                                                                &firstCache, {ExecutionOptions::Parallel, 2});
@@ -734,13 +736,18 @@ static void planRunIsolation()
     bool secondPreview{false};
     const Object completed{plan.run({{"value", 9}}, stopSecond,
                                     [&](const Object& snapshot)
-                                    { secondPreview |= status(snapshot, "source")["preview"] == -9; },
+                                    {
+                                        const Object step{status(snapshot, "source")};
+                                        secondPreview |= step["preview"] == -9 && step["fraction"] == .75;
+                                    },
                                     &secondCache, {ExecutionOptions::Parallel, 4})};
     stopFirst = true;
     resume.release();
     const Object stopped{pending.get()};
     check(overlapped && cancelled && secondPreview && firstBudget == 2 && secondBudget == 3);
     check(stopped["phase"] == "cancelled" && stopped["outputs"].toObject().isEmpty() && firstCache.isEmpty());
+    check(status(stopped, "source")["fraction"] == .25 && !status(stopped, "source").contains("preview") &&
+          status(completed, "source")["fraction"] == 1 && !status(completed, "source").contains("preview"));
     check(stopped["id"] != completed["id"] && completed["phase"] == "complete" &&
           completed["outputs"] == Object{{"source", 9}} && secondCache.size() == 1);
     const ExecutionPlan reused{plans.prepare(graph, registry)};
@@ -876,12 +883,15 @@ static void cachedResultsStayBounded()
     for (int prefixLength{0}; prefixLength < 3; ++prefixLength)
         cache.insert(originalKey.left(prefixLength), prefixLength);
     check(cache.size() == 259);
+    check(execute(graph, Registry{}, {}, stop, {}, &cache)["phase"] == "failed" && cache.size() == 259);
     const Object retained{execute(graph, registry, {{"value", 7}}, stop, {}, &cache)};
     check(status(retained, "source")["status"] == "reused" && cache.size() == 256 && cache.firstKey() == originalKey);
 
     // Replacing a different key in a full cache preserves the smallest existing key too.
     const QByteArray replacementKey{cache.lastKey()};
-    detail::storeResult(cache, replacementKey, 700);
+    const Object context{};
+    detail::ResultCache results{&cache, registry, context};
+    results.store(replacementKey, 700);
     check(cache.size() == 256 && cache.firstKey() == originalKey && cache.value(replacementKey) == 700);
 
     const Object added{execute(graph, registry, {{"value", 9}}, stop, {}, &cache)};
@@ -892,7 +902,7 @@ static void cachedResultsStayBounded()
 
     // Even an incoming key that sorts first gets the slot vacated by an existing key.
     const QByteArray evicted{cache.firstKey()};
-    detail::storeResult(cache, QByteArray{}, 800);
+    results.store(QByteArray{}, 800);
     check(cache.size() == 256 && cache.firstKey().isEmpty() && !cache.contains(evicted));
 }
 
@@ -1199,7 +1209,9 @@ static void scheduling()
           std::pair{"throw-unknown", "The output validator threw an exception."}})
     {
         marker = invalidMarker;
-        Cache rejectedCache;
+        // An invalid cached value is removed even when the fresh invocation also fails.
+        Cache rejectedCache{hostCache};
+        rejectedCache.begin().value() = Object{{"only", marker}, {"opaque", QJsonValue::Null}};
         const Object rejected{execute(alone, host, {}, stop, {}, &rejectedCache, parallel4)};
         check(status(rejected, "one")["status"] == "failed" && rejected["outputs"].toObject().isEmpty());
         check(rejected["diagnostics"].toArray().contains(QString("one: Output only: ") + reason));
@@ -1494,6 +1506,25 @@ static void components()
     check(status(run, "tool")["fraction"] == 1 && status(run, "tool").contains("finishedMs"));
     check(run["scopes"].toObject()["tool.p"] == Object{{"instance", "tool"}, {"node", "p"}});
     check(run["total"] == 4 && run["completed"] == 4 && run["graph"] == packed);
+    check(!seen.isEmpty() && seen.first().value("completed") == 0 && status(seen.first(), "src")["status"] == "ready" &&
+          status(seen.first(), "tool")["status"] == "waiting");
+    double previousMs{0};
+    for (const Object& snapshot : seen)
+    {
+        check(snapshot["id"] == run["id"] && snapshot["graph"] == packed && snapshot["phase"] == "running" &&
+              snapshot["total"] == 4 && snapshot["scopes"] == run["scopes"]);
+        const double elapsed{snapshot["elapsedMs"].toDouble()};
+        check(elapsed >= previousMs && elapsed <= run["elapsedMs"].toDouble());
+        previousMs = elapsed;
+        const Object group{status(snapshot, "tool")};
+        const Object first{status(snapshot, "tool.a1")};
+        const Object last{status(snapshot, "tool.p")};
+        check(group["readyMs"] == first["readyMs"] && group["startedMs"] == first["startedMs"] &&
+              group["finishedMs"] == last["finishedMs"]);
+    }
+    Object lastUpdate{seen.last()};
+    lastUpdate["phase"] = "complete";
+    check(stableReport(lastUpdate) == stableReport(run));
     check(std::any_of(seen.begin(), seen.end(),
                       [](const Object& s) {
                           return status(s, "tool")["preview"] == Object{{"double", 4}, {"half", 1}};
@@ -1681,7 +1712,11 @@ static void components()
         check(!failed["values"].toObject().contains("f.x"));
     }
     // A failed exposed producer never settles, so it stays null.
-    const Object observedFailure{execute(broken, r, {}, stop, [](const Object&) {})};
+    Object lastFailure;
+    const Object observedFailure{execute(broken, r, {}, stop, [&](const Object& update) { lastFailure = update; })};
+    check(lastFailure["phase"] == "running" && lastFailure.value("diagnostics") == Array{"f / x: boom"});
+    lastFailure["phase"] = "failed";
+    check(stableReport(lastFailure) == stableReport(observedFailure));
     check(observedFailure["values"].toObject().contains("f.x") && observedFailure["values"].toObject()["f.x"].isNull());
 
     // What does not fit is refused, and the reason names the place.
