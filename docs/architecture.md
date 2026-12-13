@@ -1,6 +1,6 @@
 # SmartFlow Sandbox: system design and architecture
 
-This document describes the standalone application, its embeddable editor and the shared Flow library. The [refactoring roadmap](roadmap.md) records implemented changes, measurements and verification. The [verification report](verification.md) records Windows checks and the comparison with the reference application.
+This document describes the standalone application, its embeddable editor and the shared Flow library. All six refactoring milestones closed on 2026-12-13. The final implementation checkpoint is `badf4a7`. It retains version-1 documents, adds reusable execution plans, separates workspace ownership and lets headless C++ hosts consume Flow with Qt Core alone. [Refactoring closeout](roadmap.md#final-architecture-review) · [Windows verification](verification.md#refactoring-verification-2026-12-13)
 
 ## 1. Executive overview
 
@@ -40,16 +40,18 @@ The system is local: editing and running the demo require no network service. Py
 flowchart LR
     User[Workflow user] --> Desktop[Standalone Qt application]
     QtHost[C++ Qt host] --> Editor[Embedded Editor widget]
+    CppHost[Headless C++ host] --> Engine[Flow model and execution engine]
     PyHost[Python host] --> SDK[Python SDK]
     Desktop --> Editor
-    Editor --> Engine[Flow model and execution engine]
-    SDK --> Runner[smartflow-run process]
+    Editor --> Engine
+    SDK -->|JSON request and report| Runner[smartflow-run process]
     Runner --> Runtime[Trusted Python registrations and paths]
     Desktop --> Runtime
     Desktop --> Demo[Number and image operations]
     Runner --> Demo
     Runner --> Engine
-    Engine --> Worker[Python worker process]
+    Engine --> Native[Native callable]
+    Engine -->|JSON input and events| Worker[Fresh Python worker per invocation]
     Editor <--> Files[Local project and recovery files]
     QtHost --> Custom[Host operations and widgets]
     Custom --> Editor
@@ -60,7 +62,8 @@ flowchart TB
     App[Standalone app / embedded host] --> UI[Editor, canvas, inspector, panels]
     UI --> Model[Workspace and component model]
     UI --> Checks[Editor validation]
-    UI --> Exec[Runner]
+    UI --> Coordinator[Workspace execution coordinator]
+    Coordinator --> Exec[Flow execution API]
     UI --> Storage[File and recovery handling]
     CLI[smartflow-run] --> Model
     CLI --> Exec
@@ -69,9 +72,9 @@ flowchart TB
     Compiler --> Validation
     Validation --> Model
     Validation --> Registry[Registry and implementations]
-    Compiler --> Plan[Immutable plan]
+    Compiler --> Plan[Reusable immutable plan]
     Registry --> Plan
-    Plan --> Run[Run state and scheduler]
+    Plan --> Run[New run session]
     Run --> Results[Settled result cache]
     Run --> Reports[Reports and instance projections]
     Run --> Previews[Provisional ports and previews]
@@ -83,7 +86,7 @@ flowchart TB
     SDK[Python SDK] --> CLI
 ```
 
-The `Flow` static library links Qt Core. It contains document operations, validation, execution and the Python bridge. The `WorkflowWorkspaceWidget` library adds Qt Widgets and uses Qt Concurrent to run Flow jobs off the UI thread. [CMake](../CMakeLists.txt) exports `SmartFlow::Flow` and `SmartFlow::WorkflowWorkspaceWidget` for C++17 hosts.
+The `Flow` static library links Qt Core. It contains document operations, validation, execution and the Python bridge. Headless C++ hosts can request the `Flow` package component without discovering Qt Gui, Widgets or Concurrent. The `WorkflowWorkspaceWidget` library adds Qt Widgets and uses Qt Concurrent to run Flow jobs off the UI thread. Its package component also loads Flow. [CMake targets](../CMakeLists.txt) · [Package configuration](../cmake/SmartFlowConfig.cmake.in)
 
 The applications build their registries at startup. [Runtime](../src/runtime/runtime.cpp) locates the installed interpreter and worker and binds functions from trusted host registrations. [Desktop setup](../src/app/demo/desktopDemo.cpp) selects the sample number and image operations. The [CLI](../src/app/runner/runnerRequest.cpp) adds the number steps first, then the host registrations and finally any missing image steps. A host can replace an image contract without changing an imported graph. The SDK libraries have no dependency on the application registry or the example files.
 
@@ -157,7 +160,7 @@ The widget owns a fixed registry snapshot. [WorkspaceExecution](../src/workspace
 
 [WorkspaceFiles](../src/workspace/workspaceFiles.cpp) coordinates explicit open, save, import and export. The standalone app places its recovery file in the local application data folder. Startup restores the project first, then loads [named workflows](../src/workspace/workspaceWorkflowLibrary.cpp) from a separate file. Import checks the replacement before adding the graph to the library. An embedded editor can omit the recovery path to keep both in memory.
 
-[WorkspaceRecovery](../src/workspace/workspaceRecovery.cpp) accepts current projects and earlier version-1 workspaces. It uses the original bytes for an atomic `.unreadable` backup if parsing or migration fails. A failed or oversized read leaves the existing backup untouched. Writes start after initialization. Under a `QLockFile`, recovery checks whether the file still exists as expected and compares the stored revision with the last one seen by this window. Legacy or malformed files without a revision use a SHA-256 digest of the bytes read at startup. The [JSON reader](../src/flow/persistence/jsonFile.cpp) caps that read at 16 MiB. A mismatch or an unverifiable file blocks the write. The window advances its revision only after the [atomic write](../src/flow/persistence/workspaceData.cpp) succeeds. A recovery warning stays visible across context and run updates until a recovery write succeeds. Validation diagnostics can appear alongside it. Explicit save remains available after a recovery failure.
+`WorkspaceRecovery` accepts current projects and earlier version-1 workspaces. It attempts an atomic `.unreadable` backup of the original bytes if parsing or migration fails. A failed or oversized read leaves the existing backup untouched. Recovery writes are synchronous after initialization. Under a `QLockFile`, recovery checks whether the file still exists as expected and compares the stored revision with the last one seen by this window. Legacy or malformed files without a revision use a SHA-256 digest of the bytes read at startup. The JSON reader caps the read at 16 MiB. A mismatch or an unverifiable file blocks the write. The window advances its revision only after the atomic write succeeds. The editor keeps the recovery warning separate from library, validation and run diagnostics. Context changes and runs can update those diagnostics while the recovery warning stays visible until a successful recovery write. Explicit save remains available after a recovery failure. [Recovery](../src/workspace/workspaceRecovery.cpp) · [JSON size limit](../src/flow/persistence/jsonFile.cpp) · [Banner state](../src/workspace/ui/workspaceUi.cpp) · [Recovery measurements](roadmap.md#recovery-decision-after-the-workspace-changes)
 
 ### Registry and execution
 
@@ -185,7 +188,7 @@ The [packager](../cmake/package_python.py) uses the selected CPython interpreter
 
 An `Invocation` supplies inputs, effective parameters, context, cancellation, progress, publication and a thread allowance. Native operations must poll cancellation during long work. The invocation and callbacks must not outlive the operation. [stepRegistry.h](../include/smartflow/stepRegistry.h), [Integration guide](integration.md)
 
-`pythonOperation` starts a `QProcess` with the configured interpreter, isolated mode (`-I`), UTF-8 mode and the worker script. It sends one JSON request on stdin and reads line-delimited JSON progress, preview and final-value messages. The worker imports the trusted module and calls its named function with three dictionaries. A generator can yield previews or `smartflow.Progress` and return a final value. Exceptions cause a process failure and are reported by the runner. On cancellation the bridge kills the child; native operations are cooperative instead. [pythonOperation.cpp](../src/flow/pythonOperation.cpp), [worker.py](../python/smartflow/worker.py)
+`pythonOperation` starts a fresh `QProcess` for each invocation with the configured interpreter, isolated mode (`-I`), UTF-8 mode and the worker script. It sends one JSON request on stdin and reads line-delimited JSON progress, preview and final-value messages. For a registered `.py` module, the worker loads source from the trusted path and supports imports relative to its package. If the worker already imported that module, it verifies the origin before reusing it. It then calls the named function with three dictionaries. A generator can yield previews or `smartflow.Progress` and return a final value. Exceptions cause a process failure and are reported by the runner. On cancellation the bridge kills the child. [Python bridge](../src/flow/pythonOperation.cpp) · [Worker source loader](../python/smartflow/worker.py) · [Python host contract](integration.md#register-and-execute-a-python-step)
 
 ### Host interfaces
 
@@ -222,7 +225,7 @@ sequenceDiagram
     Note over Editor,Disk: Later startup reads recovery and retains invalid data when possible
 ```
 
-`WorkspaceEditing` prepares a `WorkspaceDocument` containing the project and its active workspace. A refused edit leaves both intact. On success, the editor publishes the pair, refreshes the UI and attempts recovery before emitting document changes to hosts. Startup restores the same pair before constructing the view. A direct host callback may edit the document again or destroy the editor. Publication checks the widget lifetime and the revision for each pending signal before continuing. A stale revision prevents a recovery overwrite. Explicit save lets a stale window keep its work elsewhere. [Editing](../src/workspace/workspaceEditing.cpp) · [File commands](../src/workspace/workspaceFiles.cpp)
+`WorkspaceEditing` prepares a `WorkspaceDocument` containing the project and its active workspace. A refused edit leaves both intact. On success, the editor publishes the pair, refreshes the UI and attempts recovery before emitting document changes to hosts. At startup, the editor builds the header and file actions, restores the project and named workflows, then builds the dock with the restored layout. A direct host callback may edit the document again or destroy the editor. Publication checks the widget lifetime and the revision for each pending signal before continuing. A stale revision prevents a recovery overwrite. Explicit save lets a stale window keep its work elsewhere. [Editing](../src/workspace/workspaceEditing.cpp) · [File commands](../src/workspace/workspaceFiles.cpp) · [Startup layout](../src/workspace/ui/workspaceLayout.cpp)
 
 ### Validate and run
 
@@ -339,24 +342,25 @@ These are source-supported design properties and limitations, not independent pe
 | Installed native desktop journey | [tests/desktop.py](../tests/desktop.py) and the historical Windows observations in [VERIFICATION](verification.md). |
 | External host and packaging | [examples/qt-host](../examples/qt-host/main.cpp), [examples/python_host.py](../examples/python_host.py), and the install checks in [INTEGRATION](integration.md). |
 
-The verification report records Windows Release builds, CTest runs, installed Python and external Qt host checks, and native observations. The refactor record lists its own checks and results. The reference's optional overlapping streaming-consumer scheduler is outside this implementation. [VERIFICATION](verification.md), [architecture refactor record](agents/architecture-refactor.md)
+The final Windows Release record covers all four CTest suites, baseline report comparisons, both installed Python environments, eleven installed C++ headers, external Qt and Flow-only hosts, and native editor journeys. The earlier refactor handoff records the initial source split. The reference's optional overlapping streaming-consumer scheduler is outside this implementation. [Final verification](verification.md#refactoring-verification-2026-12-13) · [Earlier refactor handoff](agents/architecture-refactor.md)
 
 ## 9. Architecture navigation guide
 
 | Subsystem | Starting points |
 | --- | --- |
-| Build, targets and installation | [CMakeLists.txt](../CMakeLists.txt), [README](../README.md) |
+| Build, targets and installation | [CMakeLists.txt](../CMakeLists.txt), [SmartFlowConfig.cmake.in](../cmake/SmartFlowConfig.cmake.in), [README](../README.md) |
 | Public model and execution API | [Installed header map](integration.md#embed-the-editor-in-a-qt-application) |
-| Graph, workspace and project data | [workspaceData.cpp](../src/flow/persistence/workspaceData.cpp), [project.cpp](../src/flow/persistence/project.cpp) |
+| Graph, workspace and project data | [graphView.cpp](../src/flow/graphView.cpp), [workspaceData.cpp](../src/flow/persistence/workspaceData.cpp), [project.cpp](../src/flow/persistence/project.cpp) |
 | Components | [component.cpp](../src/flow/component.cpp), [component example](../examples/component.project.json) |
-| Validation, plans, scheduling and component reports | [validation.cpp](../src/flow/validation.cpp), [executionPlan.cpp](../src/flow/execution/executionPlan.cpp), [runner.cpp](../src/flow/execution/runner.cpp), [runnerReport.cpp](../src/flow/execution/runnerReport.cpp) |
+| Validation and plans | [validation.cpp](../src/flow/validation.cpp), [executionPlan.cpp](../src/flow/execution/executionPlan.cpp), [runner.cpp](../src/flow/execution/runner.cpp) |
+| Run state, scheduling and reports | [runSession.cpp](../src/flow/execution/runSession.cpp), [runScheduler.cpp](../src/flow/execution/runScheduler.cpp), [runWorkers.cpp](../src/flow/execution/runWorkers.cpp), [runPreviews.cpp](../src/flow/execution/runPreviews.cpp), [runnerReport.cpp](../src/flow/execution/runnerReport.cpp) |
 | Editor façade, retained edits and run lifecycle | [workflowWorkspaceWidget.cpp](../src/workspace/ui/workflowWorkspaceWidget.cpp), [workspaceEditing.cpp](../src/workspace/workspaceEditing.cpp), [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp) |
-| Editor component commands and file handling | [workspaceComponentCommands.cpp](../src/workspace/workspaceComponentCommands.cpp), [workspaceFiles.cpp](../src/workspace/workspaceFiles.cpp) |
+| Editor component commands, file handling and recovery | [workspaceComponentCommands.cpp](../src/workspace/workspaceComponentCommands.cpp), [workspaceFiles.cpp](../src/workspace/workspaceFiles.cpp), [workspaceRecovery.cpp](../src/workspace/workspaceRecovery.cpp) |
 | Canvas, shell, component menus and Use panel | [canvasWidget.cpp](../src/workspace/ui/canvasWidget.cpp), [workspaceLayout.cpp](../src/workspace/ui/workspaceLayout.cpp), [workspaceComponents.cpp](../src/workspace/ui/workspaceComponents.cpp), [workspaceUse.cpp](../src/workspace/ui/workspaceUse.cpp) |
 | Inspector | [inspection.cpp](../src/workspace/ui/inspection.cpp) |
 | Gantt timeline | [gantt.cpp](../src/workspace/ui/gantt.cpp) and [report timing](../src/flow/execution/runnerReport.cpp) |
 | Image demo registry and standalone Viewer | [imageDemo.cpp](../src/app/demo/imageDemo.cpp), [imageViewerWidget.cpp](../src/app/desktop/imageViewerWidget.cpp), [imagePreviewWidget.cpp](../src/app/desktop/imagePreviewWidget.cpp), [image-contours.graph.json](../examples/image-contours.graph.json) |
-| Python bridge and SDK | [pythonOperation.cpp](../src/flow/pythonOperation.cpp), [worker.py](../python/smartflow/worker.py), [SDK](../python/smartflow/__init__.py), [CLI](../src/app/runner/main.cpp) |
+| Python registration, execution and packaging | [runtime.cpp](../src/runtime/runtime.cpp), [pythonOperation.cpp](../src/flow/pythonOperation.cpp), [worker.py](../python/smartflow/worker.py), [SDK](../python/smartflow/__init__.py), [CLI request](../src/app/runner/runnerRequest.cpp), [package_python.py](../cmake/package_python.py) |
 | Demo and integration | [src/app/desktop/main.cpp](../src/app/desktop/main.cpp), [src/app/demo/demo.cpp](../src/app/demo/demo.cpp), [host integration](integration.md) |
 | Tests and history | [tests](../tests), [VERIFICATION](verification.md), [PROVENANCE](provenance.md) |
 

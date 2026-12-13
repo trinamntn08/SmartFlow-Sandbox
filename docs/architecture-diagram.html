@@ -61,14 +61,14 @@
   <main>
     <header>
       <h1>SmartFlow Sandbox architecture</h1>
-      <p>The standalone Qt app, embedded C++ hosts and Python hosts all use the same local workflow engine.</p>
+      <p>The standalone Qt app, embedded and headless C++ hosts, and Python hosts all use the same local workflow engine.</p>
     </header>
     <figure>
       <div class="diagram-container" tabindex="0" role="region" aria-label="Architecture diagram, scroll horizontally when needed">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" role="img"
              aria-labelledby="architecture-diagram-title architecture-diagram-desc">
           <title id="architecture-diagram-title">SmartFlow Sandbox architecture</title>
-          <desc id="architecture-diagram-desc">The Qt workspace manages history and recovery. C++ hosts can also call Flow directly. Python hosts send JSON requests to a runner that registers trusted functions. Flow validates the graph and compiles a reusable plan. Each run has its own scheduler and reports. Native operations run in process and Python operations run in child processes.</desc>
+          <desc id="architecture-diagram-desc">The Qt workspace manages history and recovery and runs Flow off the UI thread. Headless C++ hosts can call Flow directly with Qt Core alone. Python hosts send JSON requests to the runner. Flow validates the graph and compiles a reusable plan, then creates a session for each run. Native operations run in process. Each Python invocation starts a fresh worker that loads a trusted host-registered function.</desc>
           <defs>
             <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto-start-reverse">
               <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
@@ -130,14 +130,14 @@
             <rect class="node-box" x="372" y="184" width="232" height="108" rx="6"/>
             <text class="node-name" x="392" y="220">Qt workspace widget</text>
             <text class="code" x="392" y="241">WorkflowWorkspaceWidget</text>
-            <text class="detail" x="392" y="263">Graph history and run coordination</text>
+            <text class="detail" x="392" y="263">Per-graph history and background runs</text>
           </g>
           <g>
             <rect class="node-box" x="372" y="496" width="232" height="108" rx="6"/>
             <text class="type-tag" x="392" y="520">CHILD PROCESS</text>
             <text class="node-name" x="392" y="545">Headless runner</text>
             <text class="code" x="392" y="567">smartflow-run</text>
-            <text class="detail" x="392" y="586">Binds host functions and defaults</text>
+            <text class="detail" x="392" y="586">Binds trusted registrations and defaults</text>
           </g>
           <g>
             <rect class="node-box core" x="712" y="220" width="248" height="288" rx="6"/>
@@ -158,10 +158,11 @@
             <text class="detail" x="1096" y="315">C++ callable in process</text>
           </g>
           <g>
-            <rect class="node-box" x="1080" y="372" width="160" height="80" rx="6"/>
+            <rect class="node-box" x="1080" y="372" width="160" height="94" rx="6"/>
             <text class="type-tag" x="1096" y="392">CHILD PROCESS</text>
             <text class="node-name" x="1096" y="415">Python worker</text>
-            <text class="detail" x="1096" y="435">Host-registered function</text>
+            <text class="detail" x="1096" y="435">Fresh per invocation</text>
+            <text class="detail" x="1096" y="451">Host-registered function</text>
           </g>
 
           <!-- The arrows show the direction in which a call starts. -->
@@ -175,9 +176,9 @@
         </svg>
       </div>
       <figcaption>
-        <p>The workspace runs Flow off the UI thread and delivers progress and results back to Qt. Headless C++ hosts can request the Flow component with Qt Core alone.</p>
-        <p>The desktop and runner choose built-in operations at startup. The runtime resolves Python paths from the installation and trusted host settings. Each Python invocation starts a worker that loads the registered function.</p>
-        <p><a href="architecture.md">Architecture and code map</a> · <a href="integration.md">Host integration guide</a></p>
+        <p>The workspace delivers progress and results on the Qt UI thread and checks the saved revision before each recovery write. Headless C++ hosts can request the Flow component with Qt Core alone.</p>
+        <p>The desktop and runner choose built-in operations at startup. The private CPython standard library ships with source and matching bytecode. The worker loads registered Python source from the trusted module path.</p>
+        <p><a href="architecture.md">Architecture and code map</a> · <a href="integration.md">Host integration guide</a> · <a href="verification.md#refactoring-verification-2026-12-13">Refactoring verification</a></p>
       </figcaption>
     </figure>
   </main>

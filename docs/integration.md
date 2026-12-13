@@ -16,9 +16,9 @@ $env:QT_PLUGIN_PATH = "$prefix/bin"
 
 Omit `--verify` to interact with the host. A deployed host must provide a matching Qt runtime and platform plugin. The two environment variables above point this example at the sandbox install. Use the same architecture, compiler ABI, and Qt kit throughout.
 
-In your project, call `find_package(SmartFlow CONFIG REQUIRED)` and link to `SmartFlow::WorkflowWorkspaceWidget`. This default loads both libraries. Explicitly requesting the `WorkflowWorkspaceWidget` component also brings in Flow.
+In your project, call `find_package(SmartFlow CONFIG REQUIRED)` and link to `SmartFlow::WorkflowWorkspaceWidget`. The default package request loads both libraries. To explicitly request the editor, use `find_package(SmartFlow CONFIG REQUIRED COMPONENTS WorkflowWorkspaceWidget)`. This loads Flow and finds Qt Widgets and Concurrent.
 
-Headless hosts can use Qt Core alone. Register the operations in your application and call `validate` and `execute`. The [headless probe](../tools/measure-flow/README.md) builds a registry and runs native callbacks against a fresh installation.
+Headless hosts can consume the installed Flow library with Qt Core alone. Register operations in your application and call `validate` and `execute`, or prepare an `ExecutionPlan` for repeated runs of the same graph. The headless probe builds a registry and runs native callbacks against a fresh installation. [Headless probe](../tools/measure-flow/README.md) · [Compiled graph reuse](#reuse-a-compiled-graph)
 
 ```cmake
 find_package(SmartFlow CONFIG REQUIRED COMPONENTS Flow)
@@ -41,7 +41,7 @@ Include the installed header that declares the API you use.
 | `smartflow/types.h` | Shared `Object` and `Array` JSON aliases |
 | `smartflow/flow.h` | Includes every headless header above |
 
-Each public header forwards to the declaration the library is built from, which the SDK installs under `smartflow/detail/`. Host code includes the `smartflow/` headers listed above. Use a fresh install prefix when moving to this header layout, since installing over an earlier version leaves the removed headers in place.
+The public entry headers for library declarations forward to files installed under `smartflow/detail/`. `flow.h` aggregates the headless headers, and `types.h` defines the shared JSON aliases. Host code includes the `smartflow/` headers listed above. Use a fresh install prefix when moving to this header layout, since installing over an earlier version leaves the removed headers in place.
 
 Include `smartflow/workflowWorkspaceWidget.h` when embedding the widget. The SDK installs it with the package, so an external host can build without a SmartFlow source checkout.
 
@@ -148,7 +148,9 @@ Call `run(graph, context=None, graph_id=None, parallel=False, threads=None)` to 
 
 A graph may contain component instances; `smartflow.instance(component, node_id, params=None)` builds one from a definition such as [scale-twice.component.json](../examples/scale-twice.component.json). The [component project](../examples/component.project.json) wires the number source into one instance and returns 42 under the instance's ID.
 
-Each invocation starts a new interpreter. When importing a registered `.py` step, the worker reads its source directly, including same-size edits made within one filesystem timestamp interval. Package-relative imports work in the child. If interpreter startup already imported that package module from the registered path, Python keeps the existing module and its class identities. A conflicting package path raises an import error. Dependencies follow normal Python import caching. A settled cache hit skips the invocation entirely. Change the algorithm version or supply a context revision when external code changes the result.
+Each invocation starts a new process with the selected interpreter. The private CPython installation ships with a standard library ZIP containing source and matching bytecode. A Python host using its own interpreter uses that environment's standard library. The SDK, worker and registered operations are installed or supplied separately from the ZIP. [Packager](../cmake/package_python.py) · [Worker measurements](roadmap.md#python-worker-decision)
+
+When importing a registered `.py` step, the worker reads its source directly, including same-size edits made within one filesystem timestamp interval. Package-relative imports work in the child. If the worker already imported that module from the registered path, it keeps the existing module and its class identities. A conflicting package path raises an import error. Dependencies follow normal Python import caching. A settled cache hit skips the invocation entirely. Change the algorithm version or supply a context revision when external code changes the result.
 
 ### Run the image demo headlessly
 

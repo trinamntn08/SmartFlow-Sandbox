@@ -75,9 +75,11 @@ Choose **Use** in the Build/Use selector to work with a component's exposed cont
 
 ## Embed the editor or run a Python graph
 
-C++ hosts use the installed CMake package and a `smartflow::WorkflowWorkspaceWidget` widget. Python hosts register module-level functions and execute version-1 graphs through the same C++ runner. The [integration guide](docs/integration.md) documents the public API, widget ownership, callback contracts, interpreter behavior and both working examples.
+C++ hosts can embed `smartflow::WorkflowWorkspaceWidget` or link `SmartFlow::Flow` directly with Qt Core alone. Python hosts register module-level functions and execute version-1 graphs through the same C++ engine. The integration guide covers the installed package, widget ownership, reusable execution plans, callback contracts and interpreter behavior. [Host integration](docs/integration.md)
 
 See the [architecture diagram](docs/architecture-diagram.html) for a high-level view of the app, shared engine and host integrations. The [system architecture](docs/architecture.md) covers the design and implementation flows. [Reference comparison and verification](docs/verification.md) records screenshots, compatibility, test commands and differences. [Source provenance](docs/provenance.md) records both reference revisions.
+
+All six refactoring milestones are complete. The closeout records the decisions to keep synchronous recovery and fresh Python workers with JSON pipes, and the measurements behind those decisions. [Refactoring closeout](docs/roadmap.md#final-architecture-review) · [Final verification](docs/verification.md#refactoring-verification-2026-12-13)
 
 The [source map](docs/architecture.md#9-architecture-navigation-guide) starts in `src/flow/` for the domain model, with `execution/` for plans and runs and `persistence/` for documents. `src/workspace/` coordinates editor state and `src/workspace/ui/` holds the canvas and panels. The desktop and CLI under `src/app/` use `src/runtime/` for Python registration and paths. Public headers for embedding are in `include/smartflow/`.
 

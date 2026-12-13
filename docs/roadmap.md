@@ -417,6 +417,6 @@ Independent reviews covered the cumulative changes from `5f0755b`, the worker pa
 
 ## Resume
 
-M1 through M6 are complete as of 2026-12-13. Both `main` and `codex/refactorization` contain the verified implementation through `badf4a7`. This closing record changes documentation only. No roadmap task remains open. Begin any new work by checking the current branch tips and working tree.
+M1 through M6 closed on 2026-12-13. `badf4a7` is the final implementation checkpoint and `31d7b0a` records the closeout. No roadmap task remains open. [Current architecture](architecture.md) · [Final verification](verification.md#refactoring-verification-2026-12-13)
 
 The final Python run used `build/road/release8/install`. The Flow and native editor measurements used `build/road/final/install` with byte-identical C++ binaries. These are local, ignored outputs. The measured choices retain synchronous recovery, fresh Python processes and JSON pipes. Revisit those decisions if representative storage, operation or payload sizes change.

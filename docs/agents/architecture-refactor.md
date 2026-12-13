@@ -1,5 +1,7 @@
 # Task — Refactor SmartFlow Sandbox around its existing responsibilities
 
+This handoff records the initial source split and the checks run at that checkpoint. The later refactoring roadmap records the completed execution, workspace and packaging changes. [Current architecture](../architecture.md) · [Refactoring closeout](../roadmap.md#final-architecture-review)
+
 ## Baseline and acceptance
 
 - `main` and `origin/main` started at `d19020e4889032991d74fe1732725801840eef9a`. The working tree was clean.
@@ -45,8 +47,8 @@ The boundaries can be expressed with private functions and translation units beh
 | Select Parallel and commit Threads 4 through the installed Run settings popup in the same native journey | Passed | Execution received the initial focus. Tab moved to Threads, Escape closed the popup, and the next component run returned 56. Captures for the journey are under `build/architecture-refactor/native-use/`. |
 | Read-only review against `d19020e`, `python tools/check_agents.py`, `git diff --check` | Passed | Review confirmed equivalent shell construction order, edit and file operations, snapshot ordering and queued run teardown |
 
-## Resume
+## State at this checkpoint
 
 - The editor has one retained state and uses the existing document composition and history. The `SmartFlow::Flow` and `SmartFlow::WorkflowWorkspaceWidget` package exports use the same public headers and dependencies. Python registration, child-process transport and CLI contracts stay in their existing modules.
-- The scheduler state machine and worker join ordering stay together in `runner.cpp`. The component report extraction preserves the prior mutable lookup of exposed producer entries, including null entries before some producers settle. Revising that would affect transient report shape or derived previews and is outside this refactor.
+- At this checkpoint, the scheduler state machine and worker join ordering stayed together in the runner. The component report extraction preserved the prior mutable lookup of exposed producer entries, including null entries before some producers settled. The later roadmap tracks the execution split and the report comparisons it passed. [Integrated checkpoints](../roadmap.md#integrated-checkpoints)
 - Verification covers the MSVC x64 Windows kit and the installed build on this machine. A clean-machine install and other operating systems were outside this check.

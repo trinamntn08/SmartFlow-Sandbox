@@ -1,5 +1,7 @@
 # Reference comparison and verification
 
+The December 13 refactoring closeout is the current verification baseline. The comparison screenshots show the earlier builds used for the reference comparison. [Final refactoring verification](#refactoring-verification-2026-12-13)
+
 ## Visual comparison
 
 The SmartFlow Sandbox window opens with a 1080 × 720 client area, and [tests/desktop.py](../tests/desktop.py) captures native screenshots at that size. The SmartSmash references use a 1440 × 940 client area. The native screenshots below were captured at 1440 × 940 before the default size changed; run `tests/desktop.py` to regenerate them at 1080 × 720. The reference shows its bundled near-side players workflow. The native application shows a number source and scale operation. The default layouts use the same 56/63 divider settings and 75% zoom. Both edited layouts show the inspector in the upper-right, the viewer in the lower-right, 59/60 dividers and 53% zoom.
@@ -64,13 +66,13 @@ The installed image demo showed three contours and the expected pixels after fiv
 
 ## Refactoring verification (2026-12-13)
 
-The [roadmap](roadmap.md#integrated-checkpoints) records the starting commits, individual changes and [performance measurements](roadmap.md#local-measurements). Final verification used Windows x64, MSVC 19.37, Qt 6.11.1 and a fresh Release installation. The public header paths and version-1 fixtures are unchanged.
+Final verification covers implementation through `badf4a7`. It used Windows x64, MSVC 19.37, Qt 6.11.1 and a fresh Release installation. The public header paths and version-1 fixtures are unchanged. [Integrated checkpoints](roadmap.md#integrated-checkpoints) · [Local measurements](roadmap.md#local-measurements)
 
 | Area | Result |
 | --- | --- |
-| Release | All four CTest suites passed in 40.56 s on the reviewed worker. The full workspace journey also ran on the same desktop executable and SDK binaries before the final Python loader correction. |
+| Release | `core`, `workspace`, `python-host` and `cpp-headers` passed in 40.56 s with the final Python worker. The broader installed workspace journey ran before the final Python loader correction with the same desktop executable and SDK binaries. |
 | Engine | Compared 162 CLI reports and 100 sequential progress and terminal snapshots with the retained baseline. Stable fields matched for the comparison cases. The new rejection tests separately cover invalid settled values, oversized saves and stale cache entries. |
-| Packages | Both installed Python suites passed 18/18 with external 3.13.14 and bundled 3.10.5. The host example returned 7 and 12. Checked all 625 bytecode pairs against source in the bundled 3.10 archive. A separate relocated 3.13 runtime passed source, import, UTF-8 and worker checks. |
+| Packages | The installed Python suite passed 18/18 under each of external CPython 3.13.14 and bundled CPython 3.10.5. The host example returned source 7 and offset 12. All 625 bytecode entries were checked against their matching sources in the bundled standard library ZIP. A separate relocated 3.13 runtime passed source, import, UTF-8 and worker checks. |
 | Worker | Exercised trusted paths, stale timestamp bytecode, package-relative imports, same-name module conflicts, ordered progress and previews, worker failure followed by fresh invocations, cancellation and shutdown. |
 | C++ hosts | Compiled all 11 installed headers individually and the plan example. Built and ran the external editor with `--verify` and a Flow-only host with Qt Gui, Widgets and Concurrent discovery disabled. Tested repeated, optional and unsupported component requests. |
 | Native editor | Verified result 21, layout and restart, parameter focus through undo and redo, Viewer and timeline, image preset with three objects, separate graph histories, explicit save and open, named import and reload, 64-bit component updates and removal, and close during a run. |
