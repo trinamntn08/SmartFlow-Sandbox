@@ -230,16 +230,18 @@ QMenu#graphMenu::item, QMenu#graphMenu QMenu::item {padding:4px 20px 4px 19px;}
             if (!path.isEmpty())
                 try
                 {
-                    writeFile(path, workspaceState.runState.report);
+                    writeFile(path, workspaceState.execution.report());
                 }
                 catch (const std::exception& e)
                 {
                     workspaceState.showIssue(e.what());
                 }
         })};
-    QObject::connect(
-        workspaceUi.widgets.files, &QMenu::aboutToShow, workspaceState.ui, [=]
-        { diagnostics->setEnabled(!workspaceState.runState.running && !workspaceState.runState.report.isEmpty()); });
+    QObject::connect(workspaceUi.widgets.files, &QMenu::aboutToShow, workspaceState.ui,
+                     [=] {
+                         diagnostics->setEnabled(!workspaceState.execution.isRunning() &&
+                                                 !workspaceState.execution.report().isEmpty());
+                     });
     const QString initialIssue{workspaceState.files.restoreFiles()};
     buildDock(root);
     // Focused text fields handle undo locally; otherwise the graph history handles it.
@@ -268,8 +270,6 @@ QMenu#graphMenu::item, QMenu#graphMenu QMenu::item {padding:4px 20px 4px 19px;}
     refresh();
     if (!initialIssue.isEmpty())
         workspaceState.showIssue(initialIssue);
-    if (workspaceState.runState.liveUpdates)
-        workspaceState.execution.scheduleLive();
 }
 
 void WorkspaceLayout::buildHeader(QVBoxLayout* root)
@@ -365,7 +365,7 @@ void WorkspaceLayout::buildHeader(QVBoxLayout* root)
     workspaceUi.widgets.runButton = button(header, "Run pipeline",
                                            [this]
                                            {
-                                               if (workspaceState.runState.running)
+                                               if (workspaceState.execution.isRunning())
                                                    workspaceState.ui->cancel();
                                                else
                                                    workspaceState.ui->start();
@@ -449,18 +449,19 @@ void WorkspaceLayout::buildRunSettings(QHBoxLayout* header)
     QObject::connect(workspaceUi.widgets.modeBox, &QComboBox::currentIndexChanged, workspaceState.ui,
                      [this](int index)
                      {
-                         ExecutionOptions next{workspaceState.runState.execution};
+                         ExecutionOptions next{workspaceState.execution.options()};
                          next.mode = index == 1 ? ExecutionOptions::Parallel : ExecutionOptions::Sequential;
                          // Choosing Parallel with one thread would change nothing, so it starts with one per core.
                          if (index == 1 && next.maxThreads == 1)
                              next.maxThreads = qBound(1, QThread::idealThreadCount(), 64);
                          workspaceState.execution.setExecution(next);
                      });
-    QObject::connect(workspaceUi.widgets.threadBox, &QSpinBox::valueChanged, workspaceState.ui, [this](int count)
-                     { workspaceState.execution.setExecution({workspaceState.runState.execution.mode, count}); });
+    QObject::connect(workspaceUi.widgets.threadBox, &QSpinBox::valueChanged, workspaceState.ui,
+                     [this](int count) {
+                         workspaceState.execution.setExecution({workspaceState.execution.options().mode, count});
+                     });
     QObject::connect(workspaceUi.widgets.liveBox, &QCheckBox::toggled, workspaceState.ui,
                      [this](bool on) { workspaceState.execution.setLive(on); });
-    workspaceState.execution.setupLiveTimer();
     syncScheduling();
 }
 
@@ -469,12 +470,13 @@ void WorkspaceLayout::syncScheduling()
     QSignalBlocker mode{workspaceUi.widgets.modeBox};
     QSignalBlocker threads{workspaceUi.widgets.threadBox};
     QSignalBlocker live{workspaceUi.widgets.liveBox};
-    bool parallel{workspaceState.runState.execution.mode == ExecutionOptions::Parallel};
+    const ExecutionOptions options{workspaceState.execution.options()};
+    const bool parallel{options.mode == ExecutionOptions::Parallel};
     workspaceUi.widgets.modeBox->setCurrentIndex(parallel ? 1 : 0);
-    workspaceUi.widgets.threadBox->setValue(workspaceState.runState.execution.maxThreads);
+    workspaceUi.widgets.threadBox->setValue(options.maxThreads);
     workspaceUi.widgets.threadBox->setEnabled(parallel);
     workspaceUi.widgets.threadLabel->setEnabled(parallel);
-    workspaceUi.widgets.liveBox->setChecked(workspaceState.runState.liveUpdates);
+    workspaceUi.widgets.liveBox->setChecked(workspaceState.execution.liveUpdates());
 }
 
 void WorkspaceLayout::buildDock(QVBoxLayout* root)
@@ -789,11 +791,11 @@ void WorkspaceLayout::refresh()
     workspaceUi.componentsMenu.refreshComponents();
     const QString issue{workspaceState.execution.validationMessage(workspaceState.ui->graph())};
     workspaceUi.use.refreshUse(issue);
-    workspaceUi.widgets.runButton->setEnabled(!workspaceState.runState.cancelling &&
-                                              (workspaceState.runState.running || issue.isEmpty()));
-    workspaceUi.widgets.runButton->setText(workspaceState.runState.cancelling ? "Cancelling…"
-                                           : workspaceState.runState.running  ? "Cancel pipeline"
-                                                                              : "Run pipeline");
+    workspaceUi.widgets.runButton->setEnabled(!workspaceState.execution.isCancelling() &&
+                                              (workspaceState.execution.isRunning() || issue.isEmpty()));
+    workspaceUi.widgets.runButton->setText(workspaceState.execution.isCancelling() ? "Cancelling…"
+                                           : workspaceState.execution.isRunning()  ? "Cancel pipeline"
+                                                                                   : "Run pipeline");
     workspaceUi.widgets.runButton->setAccessibleName(workspaceUi.widgets.runButton->text());
     workspaceUi.inspection.refreshInspector();
     workspaceUi.inspection.refreshRun();

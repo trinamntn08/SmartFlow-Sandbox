@@ -1,16 +1,33 @@
 #include "workspaceExecution.h"
 #include "workspaceState.h"
-#include <smartflow/runner.h>
-#include <smartflow/graphData.h>
 #include <smartflow/validation.h>
 #include <QFutureWatcher>
-#include <QTimer>
+#include <QPointer>
 #include <QtConcurrent/QtConcurrentRun>
 #include <utility>
 
 namespace smartflow
 {
-WorkspaceExecution::WorkspaceExecution(WorkspaceState& workspaceState) : workspaceState(workspaceState) {}
+WorkspaceExecution::WorkspaceExecution(WorkspaceState& workspaceState, Object context, ExecutionOptions options,
+                                       bool liveUpdates)
+    : workspaceState(workspaceState), context(std::move(context)), settings(boundedExecution(options)),
+      liveEnabled(liveUpdates)
+{
+    pendingTimer.setSingleShot(true);
+    QObject::connect(&pendingTimer, &QTimer::timeout, &pendingTimer, [this] { runPending(); });
+}
+
+WorkspaceExecution::~WorkspaceExecution()
+{
+    pendingTimer.stop();
+    ++generation;
+    if (job)
+    {
+        job->watcher->blockSignals(true);
+        requestStop();
+        job->watcher->waitForFinished();
+    }
+}
 
 ExecutionOptions WorkspaceExecution::boundedExecution(ExecutionOptions executionOptions)
 {
@@ -28,95 +45,124 @@ QString WorkspaceExecution::validationMessage(const Object& graph)
     return validated->message;
 }
 
-void WorkspaceExecution::setupLiveTimer()
+const Object& WorkspaceExecution::report() const
 {
-    workspaceState.runState.liveTimer = new QTimer(workspaceState.ui);
-    workspaceState.runState.liveTimer->setSingleShot(true);
-    QObject::connect(workspaceState.runState.liveTimer, &QTimer::timeout, workspaceState.ui, [this] { runLive(); });
+    return displayedReport;
 }
 
-void WorkspaceExecution::stopRuns()
+ExecutionOptions WorkspaceExecution::options() const
 {
-    if (workspaceState.runState.liveTimer)
-        workspaceState.runState.liveTimer->stop();
-    ++workspaceState.runState.generation;
-    for (const WorkspaceState::RunState::Job& job : workspaceState.runState.jobs)
-        *job.stop = true;
-    for (const WorkspaceState::RunState::Job& job : workspaceState.runState.jobs)
-        job.watcher->waitForFinished();
+    return settings;
+}
+
+bool WorkspaceExecution::liveUpdates() const
+{
+    return liveEnabled;
+}
+
+bool WorkspaceExecution::isRunning() const
+{
+    return status != Status::Idle;
+}
+
+bool WorkspaceExecution::isCancelling() const
+{
+    return status == Status::Cancelling;
+}
+
+void WorkspaceExecution::startInitialLiveRun()
+{
+    if (liveEnabled)
+        deferLiveRun();
 }
 
 void WorkspaceExecution::invalidate()
 {
-    ++workspaceState.runState.generation;
-    for (WorkspaceState::RunState::Job job : workspaceState.runState.jobs)
-        *job.stop = true;
-    workspaceState.runState.running = false;
-    workspaceState.runState.cancelling = false;
-    workspaceState.runState.report = {};
-    if (workspaceState.runState.liveUpdates)
-        scheduleLive();
+    ++generation;
+    requestStop();
+    status = Status::Idle;
+    displayedReport = {};
+    if (liveEnabled)
+        deferLiveRun();
+}
+
+void WorkspaceExecution::setInputContext(Object next)
+{
+    if (next == context)
+        return;
+    invalidate();
+    context = std::move(next);
+    workspaceState.view->refresh();
 }
 
 // Changing how steps are scheduled cancels the current run. Live updates then run it again.
 void WorkspaceExecution::setExecution(ExecutionOptions next)
 {
     next = boundedExecution(next);
-    bool changed{next.mode != workspaceState.runState.execution.mode ||
-                 next.maxThreads != workspaceState.runState.execution.maxThreads};
-    workspaceState.runState.execution = next;
+    const bool changed{next.mode != settings.mode || next.maxThreads != settings.maxThreads};
+    settings = next;
     workspaceState.view->syncScheduling();
-    if (!changed || !workspaceState.runState.running || workspaceState.runState.cancelling)
+    if (!changed || status != Status::Running)
         return;
-    workspaceState.ui->cancel();
-    if (workspaceState.runState.liveUpdates)
-        scheduleLive();
+    const QPointer<QTimer> alive{&pendingTimer};
+    cancelRun();
+    if (alive && liveEnabled)
+        deferLiveRun();
 }
 
 void WorkspaceExecution::setLive(bool on)
 {
-    bool changed{on != workspaceState.runState.liveUpdates};
-    workspaceState.runState.liveUpdates = on;
+    const bool changed{on != liveEnabled};
+    liveEnabled = on;
     workspaceState.view->syncScheduling();
     if (!on)
     {
-        workspaceState.runState.livePending = false;
-        if (workspaceState.runState.manualPending && workspaceState.runState.jobs.isEmpty())
-            workspaceState.runState.liveTimer->start(0); // a queued Run is not a live update and still starts
+        livePending = false;
+        if (manualPending && !job)
+            pendingTimer.start(0); // a queued Run still starts after live updates are turned off
         else
-            workspaceState.runState.liveTimer->stop();
+            pendingTimer.stop();
     }
-    else if (changed && !workspaceState.runState.running && workspaceState.runState.report.isEmpty())
-        scheduleLive();
+    else if (changed && !isRunning() && displayedReport.isEmpty())
+        deferLiveRun();
 }
 
-// One run follows the last of several quick changes.
-void WorkspaceExecution::scheduleLive()
+void WorkspaceExecution::deferLiveRun()
 {
-    workspaceState.runState.livePending = false;
-    workspaceState.runState.liveTimer->start(80);
+    livePending = false;
+    pendingTimer.start(80);
 }
 
-// Starts the run the timer was waiting for: a queued Run, or a live update.
-void WorkspaceExecution::runLive()
+void WorkspaceExecution::runPending()
 {
-    if (!workspaceState.runState.jobs.isEmpty())
+    if (job)
     {
-        workspaceState.runState.livePending =
-            workspaceState.runState.liveUpdates; // a cancelled run is still ending; its completion starts this one
+        livePending = liveEnabled; // the current worker must finish before the next request can start
         return;
     }
-    bool manual{workspaceState.runState.manualPending};
-    workspaceState.runState.livePending = workspaceState.runState.manualPending = false;
-    if (manual || workspaceState.runState.liveUpdates)
+    const bool manual{manualPending};
+    livePending = manualPending = false;
+    if (manual || liveEnabled)
         begin(!manual);
+}
+
+void WorkspaceExecution::resumePending()
+{
+    // Defer queued work until after the current completion callback has returned.
+    if ((livePending || manualPending) && !job && !pendingTimer.isActive())
+        pendingTimer.start(0);
+}
+
+void WorkspaceExecution::start()
+{
+    begin(false);
 }
 
 void WorkspaceExecution::begin(bool automatic)
 {
-    if (workspaceState.runState.running)
+    if (isRunning())
         return;
-    Object graph{workspaceState.ui->graph()};
+    const Object graph{workspaceState.ui->graph()};
     const QString issue{validationMessage(graph)};
     if (!issue.isEmpty())
     {
@@ -124,99 +170,107 @@ void WorkspaceExecution::begin(bool automatic)
             workspaceState.showIssue(issue);
         return;
     }
-    if (!workspaceState.runState.jobs.isEmpty())
+    if (job)
     {
-        // A superseded run is still ending. This one starts when it has, so two jobs never overlap.
-        for (WorkspaceState::RunState::Job job : workspaceState.runState.jobs)
-            *job.stop = true;
+        requestStop();
         if (automatic)
-            workspaceState.runState.livePending = true;
+            livePending = true;
         else
-            workspaceState.runState.manualPending = true;
+            manualPending = true;
         return;
     }
-    // Give this run a generation token and private caches before starting background work.
-    workspaceState.runState.liveTimer->stop(); // this run covers every change so far
-    workspaceState.runState.livePending = workspaceState.runState.manualPending = false;
-    quint64 token{++workspaceState.runState.generation};
-    std::shared_ptr<std::atomic_bool> stop{std::make_shared<std::atomic_bool>(false)};
-    QFutureWatcher<Object>* watcher{new QFutureWatcher<Object>(workspaceState.ui)};
-    workspaceState.runState.jobs.append({stop, watcher});
-    workspaceState.runState.running = true;
-    workspaceState.runState.report = {};
-    workspaceState.view->refresh();
-    auto caches{std::make_shared<WorkspaceState::RunState::Caches>(workspaceState.runState.caches)};
-    QObject::connect(
-        watcher, &QFutureWatcher<Object>::finished, workspaceState.ui,
-        [this, watcher, token, caches]
-        {
-            workspaceState.runState.jobs.removeIf([watcher](const WorkspaceState::RunState::Job& job)
-                                                  { return job.watcher == watcher; });
-            Object result{watcher->result()};
-            watcher->deleteLater();
-            // Jobs run one at a time. Even a superseded job can leave a reusable plan, settled
-            // results and evictions. The next worker checks its graph before using the plan.
-            workspaceState.runState.caches = std::move(*caches);
-            // A run that waited for this job starts from the event loop, after finished is delivered.
-            auto resume{[this]
-                        {
-                            if ((workspaceState.runState.livePending || workspaceState.runState.manualPending) &&
-                                workspaceState.runState.jobs.isEmpty() &&
-                                !workspaceState.runState.liveTimer->isActive())
-                                workspaceState.runState.liveTimer->start(0);
-                        }};
-            if (token != workspaceState.runState.generation)
-            {
-                resume();
-                return;
-            }
-            workspaceState.runState.report = result;
-            workspaceState.runState.running = false;
-            workspaceState.runState.cancelling = false;
-            workspaceState.view->refresh();
-            if (!workspaceState.runState.report["diagnostics"].toArray().isEmpty())
-                workspaceState.showIssue(workspaceState.runState.report["diagnostics"].toArray().first().toString());
-            resume();
-            emit workspaceState.ui->finished(workspaceState.runState.report);
-        });
+
+    pendingTimer.stop(); // this run covers every request so far
+    livePending = manualPending = false;
+    const quint64 token{++generation};
+    const auto stop{std::make_shared<std::atomic_bool>(false)};
+    const auto workerCaches{std::make_shared<Caches>(caches)};
+    auto watcher{new QFutureWatcher<Object>(&pendingTimer)};
     const Registry registrySnapshot{workspaceState.registry};
-    const Object context{workspaceState.runState.context};
-    const ExecutionOptions execution{workspaceState.runState.execution};
-    WorkflowWorkspaceWidget* receiver{workspaceState.ui};
-    // Execute outside the UI thread and queue progress delivery back to the editor.
+    const Object runContext{context};
+    const ExecutionOptions options{settings};
+
+    job = Job{stop, watcher};
+    status = Status::Running;
+    displayedReport = {};
+    const QPointer<QTimer> alive{&pendingTimer};
+    workspaceState.view->refresh();
+    if (!alive)
+        return;
+
+    QObject::connect(watcher, &QFutureWatcher<Object>::finished, watcher,
+                     [this, token, workerCaches] { finish(token, *workerCaches); });
     watcher->setFuture(QtConcurrent::run(
-        [this, receiver, graph, registrySnapshot, context, stop, token, caches, execution]
+        [this, watcher, graph, registrySnapshot, runContext, stop, token, workerCaches, options]
         {
-            const ExecutionPlan plan{caches->plans.prepare(graph, registrySnapshot)};
+            const ExecutionPlan plan{workerCaches->plans.prepare(graph, registrySnapshot)};
             return plan.run(
-                context, *stop,
-                [this, receiver, token](const Object& snapshot)
+                runContext, *stop,
+                [this, watcher, token](const Object& snapshot)
                 {
                     QMetaObject::invokeMethod(
-                        receiver,
-                        [this, token, snapshot]
-                        {
-                            if (token == workspaceState.runState.generation && workspaceState.runState.running)
-                            {
-                                workspaceState.runState.report = snapshot;
-                                workspaceState.view->refreshRun();
-                                emit workspaceState.ui->progress(snapshot);
-                            }
-                        },
-                        Qt::QueuedConnection);
+                        watcher, [this, token, snapshot] { publishProgress(token, snapshot); }, Qt::QueuedConnection);
                 },
-                &caches->results, execution);
+                &workerCaches->results, options);
         }));
+}
+
+void WorkspaceExecution::finish(quint64 token, Caches& completedCaches)
+{
+    QFutureWatcher<Object>* watcher{job->watcher};
+    const Object result{watcher->result()};
+    job.reset();
+    watcher->deleteLater();
+    // A superseded worker can still leave a reusable plan, settled results and cache evictions.
+    caches = std::move(completedCaches);
+    if (token != generation)
+    {
+        resumePending();
+        return;
+    }
+
+    displayedReport = result;
+    status = Status::Idle;
+    const QPointer<QTimer> alive{&pendingTimer};
+    workspaceState.view->refresh();
+    if (!alive)
+        return;
+    const auto issues{result.value("diagnostics").toArray()};
+    if (token == generation && !issues.isEmpty())
+    {
+        workspaceState.showIssue(issues.first().toString());
+        if (!alive)
+            return;
+    }
+    resumePending();
+    if (token == generation)
+        emit workspaceState.ui->finished(result);
+}
+
+void WorkspaceExecution::publishProgress(quint64 token, const Object& snapshot)
+{
+    if (token != generation || !isRunning())
+        return;
+    displayedReport = snapshot;
+    const QPointer<QTimer> alive{&pendingTimer};
+    workspaceState.view->refreshRun();
+    if (alive && token == generation && isRunning())
+        emit workspaceState.ui->progress(snapshot);
+}
+
+void WorkspaceExecution::requestStop()
+{
+    if (job)
+        *job->stop = true;
 }
 
 void WorkspaceExecution::cancelRun()
 {
-    workspaceState.runState.manualPending = false;
-    for (WorkspaceState::RunState::Job job : workspaceState.runState.jobs)
-        *job.stop = true;
-    if (workspaceState.runState.running)
+    manualPending = false;
+    requestStop();
+    if (isRunning())
     {
-        workspaceState.runState.cancelling = true;
+        status = Status::Cancelling;
         workspaceState.view->refresh();
     }
 }

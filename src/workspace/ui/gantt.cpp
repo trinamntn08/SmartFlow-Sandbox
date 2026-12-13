@@ -91,8 +91,9 @@ void WorkspaceGantt::buildGantt()
 
 void WorkspaceGantt::refreshGantt()
 {
-    const auto reports{workspaceState.runState.report.value("nodes").toObject()};
-    const auto scopes{workspaceState.runState.report.value("scopes").toObject()};
+    const Object snapshot{workspaceState.execution.report()};
+    const auto reports{snapshot.value("nodes").toObject()};
+    const auto scopes{snapshot.value("scopes").toObject()};
     const auto id{workspaceState.projectState.workspace()["selection"].toString()};
     // Show the empty state until a run has produced step reports.
     workspaceUi.widgets.gantt->setVisible(!reports.isEmpty());
@@ -163,7 +164,7 @@ void WorkspaceGantt::refreshGantt()
         if (!lines.isEmpty())
             for (int column{0}; column < workspaceUi.widgets.gantt->columnCount(); ++column)
                 item->setToolTip(column, Qt::convertFromPlainText(lines.last().trimmed(), Qt::WhiteSpaceNormal));
-        report["duration"] = qMax(.001, workspaceState.runState.report["elapsedMs"].toDouble());
+        report["duration"] = qMax(.001, snapshot["elapsedMs"].toDouble());
         if (!report.contains("finishedMs") && report.contains("startedMs"))
             report["finishedMs"] = report["duration"];
         item->setData(0, Qt::UserRole, row.node);

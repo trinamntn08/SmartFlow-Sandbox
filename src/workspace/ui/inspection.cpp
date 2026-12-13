@@ -321,11 +321,12 @@ void WorkspaceInspection::refreshUseRun()
 {
     if (!workspaceUi.widgets.usePanel)
         return;
+    const Object snapshot{workspaceState.execution.report()};
     const auto tool{workspaceUi.widgets.useTool->currentData().toString()};
     const auto output{workspaceUi.widgets.useOutput->currentData().toString()};
-    const auto report{workspaceState.runState.report.value("nodes").toObject().value(tool).toObject()};
-    const auto values{workspaceState.runState.report.value("values").toObject().value(tool).toObject()};
-    const auto phase{workspaceState.runState.report.value("phase").toString()};
+    const auto report{snapshot.value("nodes").toObject().value(tool).toObject()};
+    const auto values{snapshot.value("values").toObject().value(tool).toObject()};
+    const auto phase{snapshot.value("phase").toString()};
     QString text;
     bool problem{false};
     if (values.contains(output))
@@ -335,7 +336,7 @@ void WorkspaceInspection::refreshUseRun()
         text = report.value("reason").toString();
         problem = true;
     }
-    else if (workspaceState.runState.running)
+    else if (workspaceState.execution.isRunning())
         // Instance previews use the exposed output IDs, just like their settled values.
         text = report.value("preview").toObject().contains(output)
                    ? "Preview " + display(report.value("preview").toObject().value(output))
@@ -356,21 +357,22 @@ void WorkspaceInspection::refreshUseRun()
         workspaceUi.widgets.useResult->style()->polish(workspaceUi.widgets.useResult);
     }
     workspaceUi.widgets.useResult->setText(text);
-    const int total{workspaceState.runState.report.value("total").toInt()};
-    const int completed{workspaceState.runState.report.value("completed").toInt()};
+    const int total{snapshot.value("total").toInt()};
+    const int completed{snapshot.value("completed").toInt()};
     const QString count{QString("%1/%2 %3").arg(completed).arg(total).arg(total == 1 ? "step" : "steps")};
     workspaceUi.widgets.useProgress->setText(
-        workspaceState.runState.cancelling ? (total > 0 ? count + " · cancelling" : QString("Cancelling…"))
-        : workspaceState.runState.running  ? (total > 0 ? count + " · running" : QString("Starting…"))
-        : phase.isEmpty()                  ? QString("Not run yet")
-                                           : count + " · " + phase);
+        workspaceState.execution.isCancelling() ? (total > 0 ? count + " · cancelling" : QString("Cancelling…"))
+        : workspaceState.execution.isRunning()  ? (total > 0 ? count + " · running" : QString("Starting…"))
+        : phase.isEmpty()                       ? QString("Not run yet")
+                                                : count + " · " + phase);
 }
 
 void WorkspaceInspection::refreshRun()
 {
-    const auto reports{workspaceState.runState.report.value("nodes").toObject()};
-    const auto outputs{workspaceState.runState.report.value("outputs").toObject()};
-    const auto scopes{workspaceState.runState.report.value("scopes").toObject()};
+    const Object snapshot{workspaceState.execution.report()};
+    const auto reports{snapshot.value("nodes").toObject()};
+    const auto outputs{snapshot.value("outputs").toObject()};
+    const auto scopes{snapshot.value("scopes").toObject()};
     // A step of a component instance is named after both, as the run's own messages name it.
     auto named{[&](const QString& step)
                {
@@ -380,25 +382,25 @@ void WorkspaceInspection::refreshRun()
     workspaceUi.widgets.canvas->reports = reports;
     workspaceUi.widgets.canvas->update();
     refreshUseRun();
-    QString phase{workspaceState.runState.report.value("phase").toString()};
-    int total{workspaceState.runState.report.value("total").toInt()};
+    const auto phase{snapshot.value("phase").toString()};
+    const int total{snapshot.value("total").toInt()};
     QString active{"Pipeline running…"};
     if (total > 0)
     {
-        const int completed{workspaceState.runState.report.value("completed").toInt()};
+        const int completed{snapshot.value("completed").toInt()};
         active += QString(" %1/%2 %3").arg(completed).arg(total).arg(total == 1 ? "step" : "steps");
     }
-    workspaceUi.widgets.status->setText(workspaceState.runState.cancelling ? "Cancelling…"
-                                        : workspaceState.runState.running  ? active
-                                        : phase.isEmpty()                  ? "Ready"
-                                                                           : QString("Pipeline %1.").arg(phase));
+    workspaceUi.widgets.status->setText(workspaceState.execution.isCancelling() ? "Cancelling…"
+                                        : workspaceState.execution.isRunning()  ? active
+                                        : phase.isEmpty()                       ? "Ready"
+                                                                                : QString("Pipeline %1.").arg(phase));
     workspaceUi.widgets.status->setToolTip(workspaceUi.widgets.status->text());
     auto id{workspaceState.projectState.workspace()["selection"].toString()};
     auto report{reports.value(id).toObject()};
     if (workspaceUi.widgets.inspectReport)
     {
         QString text{report["status"].toString("Run to inspect this step.")};
-        const auto ports{workspaceState.runState.report.value("values").toObject().value(id).toObject()};
+        const auto ports{snapshot.value("values").toObject().value(id).toObject()};
         if (ports.size() > 1)
             for (const QString& port : ports.keys())
                 text += "\n" + port + " · " + display(ports[port]);

@@ -10,11 +10,6 @@
 #include "workspaceWorkflowLibrary.h"
 #include <memory>
 
-QT_BEGIN_NAMESPACE
-template <typename T> class QFutureWatcher;
-class QTimer;
-QT_END_NAMESPACE
-
 namespace smartflow
 {
 /// @brief Holds project data, undo history, recovery files and runs, and coordinates edits, runs, and recovery.
@@ -56,40 +51,6 @@ struct WorkspaceState
 
     WorkspaceRecovery recovery;
     WorkspaceWorkflowLibrary workflowLibrary;
-
-    /// @brief Holds the current run settings, report, and background jobs.
-    struct RunState
-    {
-        Object context;
-        ExecutionOptions execution;
-        bool liveUpdates{false};
-        Object report{};
-
-        struct Caches
-        {
-            ExecutionPlanCache plans;
-            Cache results;
-        };
-
-        Caches caches;
-
-        struct Job
-        {
-            std::shared_ptr<std::atomic_bool> stop;
-            QFutureWatcher<Object>* watcher;
-        };
-
-        QList<Job> jobs{};
-        quint64 generation{0};
-        bool running{false};
-        bool cancelling{false};
-        // The timer debounces live updates. Pending requests wait for the previous job to finish.
-        QTimer* liveTimer{nullptr};
-        bool livePending{false};
-        bool manualPending{false};
-    };
-
-    RunState runState;
 
     WorkspaceEditing editing;
     WorkspaceExecution execution;

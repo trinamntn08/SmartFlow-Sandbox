@@ -18,6 +18,7 @@ WorkflowWorkspaceWidget::WorkflowWorkspaceWidget(WorkflowWorkspaceWidgetOptions 
     WorkspaceUi& built{*view};
     state->view = std::move(view);
     built.layout.build();
+    state->execution.startInitialLiveRun();
 }
 
 WorkflowWorkspaceWidget::~WorkflowWorkspaceWidget() = default;
@@ -39,7 +40,7 @@ Object WorkflowWorkspaceWidget::project() const
 
 Object WorkflowWorkspaceWidget::lastRun() const
 {
-    return state->runState.report;
+    return state->execution.report();
 }
 
 bool WorkflowWorkspaceWidget::loadDocument(Object workflowData)
@@ -100,16 +101,12 @@ void WorkflowWorkspaceWidget::setUseMode(bool on)
 
 void WorkflowWorkspaceWidget::setInputContext(Object ctx)
 {
-    if (ctx == state->runState.context)
-        return; // the displayed run already used this context
-    state->execution.invalidate();
-    state->runState.context = ctx;
-    state->view->refresh();
+    state->execution.setInputContext(std::move(ctx));
 }
 
 ExecutionOptions WorkflowWorkspaceWidget::executionOptions() const
 {
-    return state->runState.execution;
+    return state->execution.options();
 }
 
 void WorkflowWorkspaceWidget::setExecutionOptions(ExecutionOptions options)
@@ -119,7 +116,7 @@ void WorkflowWorkspaceWidget::setExecutionOptions(ExecutionOptions options)
 
 bool WorkflowWorkspaceWidget::liveUpdates() const
 {
-    return state->runState.liveUpdates;
+    return state->execution.liveUpdates();
 }
 
 void WorkflowWorkspaceWidget::setLiveUpdates(bool on)
@@ -129,7 +126,7 @@ void WorkflowWorkspaceWidget::setLiveUpdates(bool on)
 
 void WorkflowWorkspaceWidget::start()
 {
-    state->execution.begin();
+    state->execution.start();
 }
 
 void WorkflowWorkspaceWidget::cancel()

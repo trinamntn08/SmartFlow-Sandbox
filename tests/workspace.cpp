@@ -2426,6 +2426,38 @@ class WorkspaceTests : public QObject
         QCOMPARE(calls.load(), 2);
     }
 
+    void failureDiagnosticCanSupersedeTheRun()
+    {
+        WorkflowWorkspaceWidgetOptions o{lab()};
+        o.initialWorkflowData = graphOf("failure", {node("bad", "lab.flaky", "only")}, {});
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        QSignalSpy finished{&e, &WorkflowWorkspaceWidget::finished};
+        QString failure;
+        const QMetaObject::Connection replaceContext{connect(
+            &e, &WorkflowWorkspaceWidget::diagnostic, &e,
+            [&](const QString& message)
+            {
+                if (!message.contains("deliberate native failure"))
+                    return;
+                failure = message;
+                e.setInputContext({{"revision", 2}});
+            },
+            Qt::DirectConnection)};
+
+        e.start();
+        QTRY_VERIFY_WITH_TIMEOUT(!failure.isEmpty(), 5000);
+        QVERIFY(e.lastRun().isEmpty());
+        QCOMPARE(finished.size(), 0);
+        QCOMPARE(e.findChild<QPushButton*>("run")->text(), "Run pipeline");
+
+        disconnect(replaceContext);
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
+        QCOMPARE(e.lastRun()["phase"].toString(), "failed");
+        QCOMPARE(finished.first().first().toJsonObject(), e.lastRun());
+    }
+
     void supersededRunKeepsItsCache()
     {
         WorkflowWorkspaceWidgetOptions o{lab()};
@@ -2639,7 +2671,7 @@ class WorkspaceTests : public QObject
             QTest::qWait(150);
             QCOMPARE(calls.load(), 0);
         }
-        // A run in flight, a replaced run and a pending live run all end with the editor.
+        // A replaced run in flight and pending manual and live requests all end with the editor.
         {
             WorkflowWorkspaceWidgetOptions o{lab()};
             o.initialWorkflowData = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
@@ -2649,7 +2681,10 @@ class WorkspaceTests : public QObject
             auto e{new WorkflowWorkspaceWidget(o)};
             show(*e);
             QVERIFY(reaches(*e, "hold", "running"));
+            QSignalSpy finished{e, &WorkflowWorkspaceWidget::finished};
             setParam(*e, "value", "5");
+            e->start();
+            QVERIFY(e->lastRun().isEmpty());
             // The destructor waits for the step, which another thread lets go.
             std::thread release{[this]
                                 {
@@ -2661,6 +2696,7 @@ class WorkspaceTests : public QObject
             QTest::qWait(150);
             QCOMPARE(calls.load(), 1);
             QCOMPARE(active.load(), 0);
+            QCOMPARE(finished.size(), 0);
         }
     }
 
