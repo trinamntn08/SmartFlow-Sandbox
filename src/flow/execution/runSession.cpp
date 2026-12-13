@@ -1,5 +1,5 @@
 #include "runSession.h"
-#include "internal.h"
+#include "../internal.h"
 #include <exception>
 
 namespace smartflow::detail

@@ -1,8 +1,8 @@
 #include "runnerReport.h"
 #include "executionPlan.h"
-#include "internal.h"
-#include "component.h"
-#include "graphView.h"
+#include "../internal.h"
+#include "../component.h"
+#include "../graphView.h"
 #include <QUuid>
 
 namespace smartflow::detail

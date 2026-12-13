@@ -1,5 +1,5 @@
 #include "../src/flow/graphView.h"
-#include "../src/flow/resultCache.h"
+#include "../src/flow/execution/resultCache.h"
 #include <smartflow/component.h>
 #include <smartflow/workspaceData.h>
 #include <smartflow/runner.h>

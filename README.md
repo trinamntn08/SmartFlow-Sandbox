@@ -77,7 +77,7 @@ C++ hosts use the installed CMake package and a `smartflow::WorkflowWorkspaceWid
 
 See the [architecture diagram](docs/architecture-diagram.html) for a high-level view of the app, shared engine and host integrations. The [system architecture](docs/architecture.md) covers the design and implementation flows. [Reference comparison and verification](docs/verification.md) records screenshots, compatibility, test commands and differences. [Source provenance](docs/provenance.md) records both reference revisions.
 
-For source navigation, start with `src/flow/` for the workflow engine, `src/workspace/` for workspace state and coordination, `src/workspace/ui/` for the main workspace widget, canvas and panels, and `src/app/` for the desktop and command-line programs. Public headers for embedding are in `include/smartflow/`.
+The [source map](docs/architecture.md#9-architecture-navigation-guide) starts in `src/flow/` for the domain model, with `execution/` for plans and runs and `persistence/` for documents. `src/workspace/` coordinates editor state and `src/workspace/ui/` holds the canvas and panels. The desktop and CLI under `src/app/` use `src/runtime/` for Python registration and paths. Public headers for embedding are in `include/smartflow/`.
 
 ## C++ formatting
 

@@ -11,7 +11,7 @@ The manual refactor is on `codex/refactorization`, based on `f8bca28`. This chec
 | Desktop startup | [main.cpp](../../src/app/desktop/main.cpp) configures the demo, recovery storage, and Viewer. It opens an optional file and applies `--use`. |
 | Workspace UI | [workflowWorkspaceWidget.cpp](../../src/workspace/ui/workflowWorkspaceWidget.cpp) creates the workspace. [WorkspaceUi](../../src/workspace/ui/workspaceUi.h) owns the widget references and coordinates the layout, inspector, Gantt, component controls, and Use panel. |
 | Workspace coordination | [workspaceState.h](../../src/workspace/workspaceState.h) groups project, file, and run state. Editing, component commands, execution coordination, and recovery update the UI through [WorkspaceView](../../src/workspace/workspaceView.h). |
-| Engine | [runner.cpp](../../src/flow/runner.cpp) runs the graph for both the Qt workspace and the command-line runner. Graph data, project data, validation, registry, and the Python bridge live in `src/flow/`. |
+| Engine | [runner.cpp](../../src/flow/execution/runner.cpp) runs the graph for both the Qt workspace and the command-line runner. Graph data, project data, validation, registry, and the Python bridge live in `src/flow/`. |
 | SDK and conventions | Qt hosts include [workflowWorkspaceWidget.h](../../include/smartflow/workflowWorkspaceWidget.h) and link `SmartFlow::WorkflowWorkspaceWidget`. See [host integration](../integration.md) and [C++ coding style](../coding-style.md). |
 
 ## Verification
@@ -20,7 +20,7 @@ See the [Windows verification report](../verification.md) for reproduction comma
 
 ## Resume
 
-The walkthrough reached `smartflow::execute()` in [runner.cpp](../../src/flow/runner.cpp) after following `WorkflowWorkspaceWidget::start()` into [WorkspaceExecution::begin](../../src/workspace/workspaceExecution.cpp).
+The walkthrough reached `smartflow::execute()` in [runner.cpp](../../src/flow/execution/runner.cpp) after following `WorkflowWorkspaceWidget::start()` into [WorkspaceExecution::begin](../../src/workspace/workspaceExecution.cpp).
 
 ## Component preview follow-up
 

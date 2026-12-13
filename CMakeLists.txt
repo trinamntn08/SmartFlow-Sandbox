@@ -20,9 +20,12 @@ function(smartflow_public_header source_header)
     CONTENT "#pragma once\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/${source_header}\"\n")
   install(FILES "${source_header}" DESTINATION include/smartflow/detail)
 endfunction()
-foreach(flow_header IN ITEMS component graphData project pythonOperation runner stepRegistry validation workspaceData)
+foreach(flow_header IN ITEMS component graphData pythonOperation stepRegistry validation)
   smartflow_public_header(src/flow/${flow_header}.h)
 endforeach()
+smartflow_public_header(src/flow/execution/runner.h)
+smartflow_public_header(src/flow/persistence/workspaceData.h)
+smartflow_public_header(src/flow/persistence/project.h)
 
 add_library(Flow STATIC
   src/flow/component.cpp
@@ -31,18 +34,18 @@ add_library(Flow STATIC
   src/flow/internal.cpp
   src/flow/stepDescriptors.cpp
   src/flow/stepRegistry.cpp
-  src/flow/jsonFile.cpp
-  src/flow/workspaceData.cpp
-  src/flow/project.cpp
+  src/flow/persistence/jsonFile.cpp
+  src/flow/persistence/workspaceData.cpp
+  src/flow/persistence/project.cpp
   src/flow/validation.cpp
-  src/flow/executionPlan.cpp
-  src/flow/resultCache.cpp
-  src/flow/runPreviews.cpp
-  src/flow/runScheduler.cpp
-  src/flow/runSession.cpp
-  src/flow/runWorkers.cpp
-  src/flow/runner.cpp
-  src/flow/runnerReport.cpp
+  src/flow/execution/executionPlan.cpp
+  src/flow/execution/resultCache.cpp
+  src/flow/execution/runPreviews.cpp
+  src/flow/execution/runScheduler.cpp
+  src/flow/execution/runSession.cpp
+  src/flow/execution/runWorkers.cpp
+  src/flow/execution/runner.cpp
+  src/flow/execution/runnerReport.cpp
   src/flow/pythonOperation.cpp)
 target_include_directories(Flow PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

@@ -12,9 +12,9 @@ Codex/GPT, Gemini and Claude Code share these rules. Setup: [Codex](docs/codex-s
 
 | Paths | Responsibility | Role |
 | --- | --- | --- |
-| `src/workspace/`, `include/smartflow/workflowWorkspaceWidget.h`, `src/app/desktop/` | Native editor, panels, interactions, workspace UI | `ui-builder` |
-| `src/flow/`, `include/smartflow/` (except `workflowWorkspaceWidget.h`) | Portable contracts, components, validation, execution, Python process bridge | `domain-builder` |
-| `python/smartflow/`, `src/app/runner/main.cpp`, `src/app/demo/*`, `examples/` | Python SDK, runner, registry and host examples | `domain-builder` |
+| `src/workspace/`, `include/smartflow/workflowWorkspaceWidget.h`, `src/app/desktop/`, `src/app/demo/desktopDemo.*` | Native editor, panels, interactions, workspace UI | `ui-builder` |
+| `src/flow/`, `include/smartflow/` (except `workflowWorkspaceWidget.h`) | Portable contracts, components, validation, `execution/`, `persistence/` and Python process bridge | `domain-builder` |
+| `python/smartflow/`, `src/runtime/`, `src/app/runner/`, `src/app/demo/` (except `desktopDemo.*`), `examples/` | Python SDK, runner, registry and host examples | `domain-builder` |
 | `tests/core.cpp`, `tests/workspace.cpp`, `tests/test_python_host.py`, `tests/desktop.py` | Core, offscreen Qt, Python boundary, installed desktop checks | Owner of changed behavior |
 | `CMakeLists.txt`, `cmake/`, `docs/`, agent configuration | Build, packaging, public documentation and shared setup | Primary agent |
 

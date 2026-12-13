@@ -1,8 +1,8 @@
 #pragma once
 #include "runner.h"
 #include "runnerReport.h"
-#include "stepDescriptors.h"
-#include "stepRegistry.h"
+#include "../stepDescriptors.h"
+#include "../stepRegistry.h"
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QHash>
 #include <vector>

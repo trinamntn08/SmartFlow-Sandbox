@@ -1,6 +1,6 @@
 #include "resultCache.h"
 #include "executionPlan.h"
-#include "internal.h"
+#include "../internal.h"
 #include <QCryptographicHash>
 #include <QJsonDocument>
 #include <exception>

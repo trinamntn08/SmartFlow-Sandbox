@@ -1,5 +1,5 @@
 #include "workspaceRecovery.h"
-#include "../flow/jsonFile.h"
+#include "../flow/persistence/jsonFile.h"
 #include "workspaceEditing.h"
 #include <smartflow/workspaceData.h>
 #include <QCryptographicHash>

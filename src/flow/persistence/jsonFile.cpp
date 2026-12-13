@@ -1,5 +1,5 @@
 #include "jsonFile.h"
-#include "internal.h"
+#include "../internal.h"
 #include <QFile>
 #include <QJsonDocument>
 

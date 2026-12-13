@@ -1,8 +1,8 @@
 #include "workspaceData.h"
-#include "graphView.h"
-#include "internal.h"
+#include "../graphView.h"
+#include "../internal.h"
 #include "jsonFile.h"
-#include "validation.h"
+#include "../validation.h"
 #include <QJsonDocument>
 #include <QSaveFile>
 #include <QSet>

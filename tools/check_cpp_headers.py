@@ -47,22 +47,23 @@ for cpp in sorted(source.rglob("*.cpp")):
     if first_line != [f'#include "{header.name}"']:
         errors.append(f'src/{relative}: first line must be #include "{header.name}"')
 
-source_headers = {header.name for header in source.rglob("*.h")}
 cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
-registered = {Path(path).name for path in re.findall(r"smartflow_public_header\(([^)$]+)\)", cmake)}
+registered = [Path(path) for path in re.findall(r"smartflow_public_header\(([^)$]+)\)", cmake)]
 for variable, items, pattern in re.findall(
         r"foreach\((\w+) IN ITEMS ([^)]*)\)\s*smartflow_public_header\(([^)]*)\)", cmake):
-    registered.update(Path(pattern.replace("${" + variable + "}", item)).name for item in items.split())
+    registered.extend(Path(pattern.replace("${" + variable + "}", item)) for item in items.split())
+for path in registered:
+    if not (root / path).is_file():
+        errors.append(f"CMakeLists.txt: missing public header source {path}")
 for header in sorted(public.glob("*.h")):
     if header.name in public_exceptions:
         continue
     expected = ["#pragma once", f"#include <smartflow/detail/{header.name}>"]
     if code_lines(header.read_text(encoding="utf-8-sig")) != expected:
         errors.append(f"{header.relative_to(root)}: must only contain {' and '.join(expected)}")
-    if header.name not in source_headers:
-        errors.append(f"{header.relative_to(root)}: no {header.name} under src/ to forward to")
-    if header.name not in registered:
-        errors.append(f"{header.relative_to(root)}: CMakeLists.txt has no smartflow_public_header() for it")
+    mappings = [path for path in registered if path.name == header.name]
+    if len(mappings) != 1:
+        errors.append(f"{header.relative_to(root)}: expected one smartflow_public_header() mapping, got {mappings}")
 
 if errors:
     print("\n".join(errors), file=sys.stderr)

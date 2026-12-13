@@ -1,6 +1,6 @@
 #pragma once
-#include "component.h"
 #include "workspaceData.h"
+#include <smartflow/component.h>
 
 namespace smartflow
 {

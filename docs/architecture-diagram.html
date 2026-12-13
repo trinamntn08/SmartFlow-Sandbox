@@ -68,7 +68,7 @@
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" role="img"
              aria-labelledby="architecture-diagram-title architecture-diagram-desc">
           <title id="architecture-diagram-title">SmartFlow Sandbox architecture</title>
-          <desc id="architecture-diagram-desc">The desktop app and C++ hosts can embed the Qt workspace that saves project and recovery files, C++ hosts can call Flow directly, and Python hosts reach Flow through the JSON runner, while Flow runs C++ operations in process and delegates registered Python operations to child processes.</desc>
+          <desc id="architecture-diagram-desc">The Qt workspace manages history and recovery. C++ hosts can also call Flow directly. Python hosts send JSON requests to a runner that registers trusted functions. Flow validates the graph and compiles a reusable plan. Each run has its own scheduler and reports. Native operations run in process and Python operations run in child processes.</desc>
           <defs>
             <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto-start-reverse">
               <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
@@ -130,26 +130,27 @@
             <rect class="node-box" x="372" y="184" width="232" height="108" rx="6"/>
             <text class="node-name" x="392" y="220">Qt workspace widget</text>
             <text class="code" x="392" y="241">WorkflowWorkspaceWidget</text>
-            <text class="detail" x="392" y="263">Edits graphs and coordinates runs</text>
+            <text class="detail" x="392" y="263">Graph history and run coordination</text>
           </g>
           <g>
             <rect class="node-box" x="372" y="496" width="232" height="108" rx="6"/>
             <text class="type-tag" x="392" y="520">CHILD PROCESS</text>
             <text class="node-name" x="392" y="545">Headless runner</text>
             <text class="code" x="392" y="567">smartflow-run</text>
-            <text class="detail" x="392" y="586">Converts requests into Flow calls</text>
+            <text class="detail" x="392" y="586">Binds host functions and defaults</text>
           </g>
           <g>
             <rect class="node-box core" x="712" y="220" width="248" height="288" rx="6"/>
-            <text class="type-tag core-tag" x="736" y="250">SHARED C++ LIBRARY</text>
+            <text class="type-tag core-tag" x="736" y="250">STATIC LIBRARY · QT CORE</text>
             <text class="node-name" x="736" y="280">Flow engine</text>
             <text class="code" x="736" y="303">SmartFlow::Flow</text>
             <line class="rule" x1="736" y1="327" x2="936" y2="327"/>
             <text class="detail" x="736" y="353">Version-1 graphs and components</text>
             <text class="detail" x="736" y="380">Typed ports and indexed validation</text>
-            <text class="detail" x="736" y="407">Immutable execution plan</text>
-            <text class="detail" x="736" y="434">Sequential or parallel scheduler</text>
-            <text class="detail" x="736" y="461">Cache, previews and run reports</text>
+            <text class="detail" x="736" y="407">Reusable, immutable execution plan</text>
+            <text class="detail" x="736" y="434">Session and scheduler per run</text>
+            <text class="detail" x="736" y="461">Previews and settled result cache</text>
+            <text class="detail" x="736" y="488">Step and component reports</text>
           </g>
           <g>
             <rect class="node-box" x="1080" y="268" width="160" height="64" rx="6"/>
@@ -174,7 +175,8 @@
         </svg>
       </div>
       <figcaption>
-        <p>The workspace runs Flow off the UI thread and delivers progress and results back to Qt. When Flow invokes a Python step, it starts a worker that loads the module and function supplied by the host registry.</p>
+        <p>The workspace runs Flow off the UI thread and delivers progress and results back to Qt. Headless C++ hosts can request the Flow component with Qt Core alone.</p>
+        <p>The desktop and runner choose built-in operations at startup. The runtime resolves Python paths from the installation and trusted host settings. Each Python invocation starts a worker that loads the registered function.</p>
         <p><a href="architecture.md">Architecture and code map</a> · <a href="integration.md">Host integration guide</a></p>
       </figcaption>
     </figure>

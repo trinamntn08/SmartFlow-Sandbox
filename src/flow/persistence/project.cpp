@@ -1,8 +1,8 @@
 #include "project.h"
 #include "componentLibrary.h"
-#include "graphData.h"
-#include "graphTypes.h"
-#include "internal.h"
+#include "../graphData.h"
+#include "../graphTypes.h"
+#include "../internal.h"
 #include <QSet>
 #include <utility>
 

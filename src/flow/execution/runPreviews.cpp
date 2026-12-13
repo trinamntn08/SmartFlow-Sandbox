@@ -1,5 +1,5 @@
 #include "runPreviews.h"
-#include "internal.h"
+#include "../internal.h"
 #include "runScheduler.h"
 
 namespace smartflow::detail

@@ -169,7 +169,7 @@ Assign Flow and file work to `domain-builder` and workspace changes to `ui-build
 
 #### 1.1 — Guarantee readable saves
 
-- [x] **1.1** Own [workspaceData.cpp](../src/flow/workspaceData.cpp) and [tests/core.cpp](../tests/core.cpp). Keep the existing file API. Use a temporary directory for the tests.
+- [x] **1.1** Own [workspaceData.cpp](../src/flow/persistence/workspaceData.cpp) and [tests/core.cpp](../tests/core.cpp). Keep the existing file API. Use a temporary directory for the tests.
 
 1. Reproduce the failure with a valid compact project 128 bytes below 16 MiB. Pad an unknown metadata field in memory. In the original probe, saving the same project expanded 16,777,088 bytes to 16,778,534 bytes and reopening failed.
 2. Share one byte limit between reading and writing. Check the actual UTF-8 bytes that will be written. If indentation alone exceeds the limit, try compact JSON. If the compact form is too large, report the error before replacing the destination.
@@ -180,12 +180,12 @@ Assign Flow and file work to `domain-builder` and workspace changes to `ui-build
 
 #### 1.2 — Validate settled output values
 
-- [x] **1.2a** In [test_python_host.py](../tests/test_python_host.py), register a Python producer declaring `number@1` and returning `"seven"`. Connect it to the native multiplier, which currently reports success with `0`. In [internal.cpp](../src/flow/internal.cpp) and [runner.cpp](../src/flow/runner.cpp), validate settled values by port before forwarding or caching them, including cache hits. Identify the producer and port, skip its consumers and let independent branches finish. Once 1.1 releases `tests/core.cpp`, cover invalid cached values there. The Python runner executes without a cache.
+- [x] **1.2a** In [test_python_host.py](../tests/test_python_host.py), register a Python producer declaring `number@1` and returning `"seven"`. Connect it to the native multiplier, which currently reports success with `0`. In [internal.cpp](../src/flow/internal.cpp) and [runner.cpp](../src/flow/execution/runner.cpp), validate settled values by port before forwarding or caching them, including cache hits. Identify the producer and port, skip its consumers and let independent branches finish. Once 1.1 releases `tests/core.cpp`, cover invalid cached values there. The Python runner executes without a cache.
 - [x] **1.2b** Coordinate schema validators with [stepRegistry.h](../src/flow/stepRegistry.h). Cover single and multiple outputs, known numeric and image schemas, host-defined validators and existing opaque schemas. Reuse image checks in the demo layer to keep Flow independent of Qt GUI. Exercise the Python boundary in [test_python_host.py](../tests/test_python_host.py). Preserve partial previews and exposed component aliases.
 
 #### 1.3 — Make cache identity match the invocation
 
-- [x] **1.3a** In [runner.cpp](../src/flow/runner.cpp), share one cache between two registries with the same IDs and versions, an omitted parameter and defaults of 7 then 9. The second run previously reused 7. Compute effective parameters before lookup. Test that the second result is 9 and an equivalent repeat reuses it.
+- [x] **1.3a** In [runner.cpp](../src/flow/execution/runner.cpp), share one cache between two registries with the same IDs and versions, an omitted parameter and defaults of 7 then 9. The second run previously reused 7. Compute effective parameters before lookup. Test that the second result is 9 and an equivalent repeat reuses it.
 - [x] **1.3b** Define how a host identifies a changed implementation. Cover version changes, context changes, explicit overrides, per-step component reuse and outputs whose declarations change. Only settled successes enter the cache. Record the identity contract in [integration.md](integration.md).
 - [x] **1.3c** Centralize the 256-entry capacity and eviction policy used by Flow and [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). The primary coordinates the two owners. Verify reuse of completed steps after cancellation or supersession and the bound after merging caches.
 
@@ -208,7 +208,7 @@ Assign 3.1–3.2 to `domain-builder` and 3.3 to `ui-builder`. Use `core` and `wo
 
 ### Phase 4 — Compile a reusable execution plan
 
-Assign the engine to `domain-builder` and editor reuse to `ui-builder`. Begin in [runner.cpp](../src/flow/runner.cpp), [validation.cpp](../src/flow/validation.cpp) and [component.cpp](../src/flow/component.cpp).
+Assign the engine to `domain-builder` and editor reuse to `ui-builder`. Begin in [runner.cpp](../src/flow/execution/runner.cpp), [validation.cpp](../src/flow/validation.cpp) and [component.cpp](../src/flow/component.cpp).
 
 - [x] **4.1** Compile a graph into immutable step descriptions. Validate, apply component controls, flatten once, resolve operations and defaults, then map dependencies, ports, resource policies and scopes. Invalid graphs return diagnostics before invoking any callback.
 - [x] **4.2** Separate plan lifetime from run state. Retain a valid registry snapshot or owned callables throughout execution. Keep the graph-based `execute()` entry point as an adapter. Compare results and diagnostics, excluding variable IDs and timings. Verify sequential order and the dependency constraints on parallel runs.
@@ -216,7 +216,7 @@ Assign the engine to `domain-builder` and editor reuse to `ui-builder`. Begin in
 
 ### Phase 5 — Decompose execution one responsibility at a time
 
-Assign this phase to `domain-builder`. Work from [runner.cpp](../src/flow/runner.cpp) and [runnerReport.cpp](../src/flow/runnerReport.cpp). Run `core` after each extraction and verify progress and cancellation through `workspace` and `python-host`.
+Assign this phase to `domain-builder`. Work from [runner.cpp](../src/flow/execution/runner.cpp) and [runnerReport.cpp](../src/flow/execution/runnerReport.cpp). Run `core` after each extraction and verify progress and cancellation through `workspace` and `python-host`.
 
 - [x] **5.1** Extract lookup, insertion and eviction using the policy from 1.3. Verify identical reuse and failure behavior.
 - [x] **5.2** Extend the existing report builder to own snapshots, timings, diagnostics and component projection. Compare intermediate and terminal reports, including unsettled component outputs.
@@ -243,7 +243,7 @@ Assign runtime code to `domain-builder`. The primary owns [CMake](../CMakeLists.
 - [x] **7.1** Extract trusted Python registration and runtime discovery from [demo.cpp](../src/app/demo/demo.cpp). Exercise [runner requests](../src/app/runner/runnerRequest.cpp) with bundled and external interpreters.
 - [x] **7.2** Choose built-in operations at application startup. Preserve the desktop examples, CLI defaults and host precedence for image contracts. Verify a headless C++ host can register its own operation with Flow alone.
 - [x] **7.3** Enforce dependency direction in build targets. Keep `SmartFlow::Flow` and `SmartFlow::WorkflowWorkspaceWidget` consumable from a fresh install. Check public headers, both host examples and the native app.
-- [ ] **7.4** Move files only where the established boundaries justify it. The proposed source groups are domain, execution, runtime, persistence, workspace and application entry points. Update header mappings, ownership guidance and navigation links together.
+- [x] **7.4** Move files only where the established boundaries justify it. The proposed source groups are domain, execution, runtime, persistence, workspace and application entry points. Update header mappings, ownership guidance and navigation links together.
 
 ### Phase 8 — Measure Python scalability before selecting an optimization
 
@@ -361,8 +361,9 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 6.5, 6.6 | `2523e9c` | Workspace passed twice, including 10 focused checks. Fixed Enter moving focus to File, preserved local and graph undo, and synchronized menu checks and Gantt keyboard selection. Native Factor continued to 45 after Enter and undo/redo. Viewer 28 to 21, Gantt bars, menus, panel layout and recovery passed. Retain synchronous recovery per measurements above. |
 | 7.1, 7.2 | `a1f9626` | Release CTest 4/4 in 45.91 s. Both installed interpreters passed 13 host tests each, including verified worker paths and image override precedence. Native layout, restart and rerun, external Qt host, custom native callbacks linked to Flow alone, Python example and 162 CLI comparisons passed. |
 | 7.3 | `b9f6592` | A Flow-only host failed to configure without Widgets before the export split. It now builds and runs without Gui, Widgets or Concurrent. Verified required, optional, repeated and unsupported components, all 11 headers, snippet, Qt host, both Python suites (13 each), example, 162 reports and native layout, restart, cancellation and graph switch. Joint CTest 4/4 in 41.45 s. |
-| 6.1, 6.4, 6.5 review | **current** | Reproduced host destruction during a signal (heap corruption), queued manual runs crossing graph, project and same-ID preset loads, and stale warnings disappearing on rerun. Regression tests passed with CTest 4/4 in 46.80 s. Native live edit displayed 28 while preserving the newer file and warning. Reloaded named value 17 after editing to 19. |
+| 6.1, 6.4, 6.5 review | `7c9391a` | Reproduced host destruction during a signal (heap corruption), queued manual runs crossing graph, project and same-ID preset loads, and stale warnings disappearing on rerun. Regression tests passed with CTest 4/4 in 46.80 s. Native live edit displayed 28 while preserving the newer file and warning. Reloaded named value 17 after editing to 19. |
+| 7.4 | **current** | Grouped 23 files in execution and persistence. No code change beyond includes. Kept desktop, workspace and application paths in their existing groups. CTest 4/4 in 37.77 s, 162 reports, CLI options, installed Python 13/13 twice, example, native restart, both C++ hosts, package variants, 11 headers, snippet, agent and link checks passed. |
 
 ## Resume
 
-Complete 7.4, then measure Python startup, parallel and image workloads from a fresh install.
+M5 complete. Start 8.1 on build/road/layout/install, compare startup and payload workloads against the retained baseline, then decide 8.2 and 8.3.

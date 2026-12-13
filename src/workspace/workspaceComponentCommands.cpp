@@ -1,5 +1,5 @@
 #include "workspaceComponentCommands.h"
-#include "../flow/componentLibrary.h"
+#include "../flow/persistence/componentLibrary.h"
 #include "workspaceHelpers.h"
 #include "workspaceState.h"
 #include <smartflow/component.h>

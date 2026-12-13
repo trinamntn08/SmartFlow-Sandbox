@@ -1,6 +1,6 @@
 #pragma once
 #include "runner.h"
-#include "stepDescriptors.h"
+#include "../stepDescriptors.h"
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QHash>
 #include <QtCore/QStringList>
