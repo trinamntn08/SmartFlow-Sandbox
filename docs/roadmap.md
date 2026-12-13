@@ -221,9 +221,9 @@ Assign this phase to `domain-builder`. Work from [runner.cpp](../src/flow/runner
 - [x] **5.1** Extract lookup, insertion and eviction using the policy from 1.3. Verify identical reuse and failure behavior.
 - [x] **5.2** Extend the existing report builder to own snapshots, timings, diagnostics and component projection. Compare intermediate and terminal reports, including unsettled component outputs.
 - [x] **5.3** Move mutable step states, the event queue and stop handling into one execution session per run. Verify separate runs of one plan cannot share transient state.
-- [ ] **5.4** Extract provisional value propagation. Test retraction, failed previews, downstream aliases and final inputs.
-- [ ] **5.5** Extract readiness and scheduling. Test sequential order, parallel budgets, reentrancy, exclusive resources, failure isolation and observer thread affinity.
-- [ ] **5.6** Consolidate cancellation, joining workers and cleanup. Exercise exceptions and shutdown with work in flight. Leave `execute()` responsible for coordinating compilation and a session.
+- [x] **5.4** Extract provisional value propagation. Test retraction, failed previews, downstream aliases and final inputs.
+- [x] **5.5** Extract readiness and scheduling. Test sequential order, parallel budgets, reentrancy, exclusive resources, failure isolation and observer thread affinity.
+- [x] **5.6** Consolidate cancellation, joining workers and cleanup. Exercise exceptions and shutdown with work in flight. Leave `execute()` responsible for coordinating compilation and a session.
 
 ### Phase 6 — Clarify workspace ownership
 
@@ -342,8 +342,9 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 6.1, 6.2, 6.3 | `ed927c9` | Workspace passed after each extraction and both review fixes. Reproduced missing signals in nested Use mode, and silent overwrite of external versionless and unreadable files. Full checks shared with 4.1–4.2. Native edit, per-graph undo, explicit save/open, restart, stale warnings, oversized retry to 35 and named reload passed. The named menu needed a retry after an automation timeout. |
 | 4.3 | `583aa38` | One plan per editor worker handoff. Focused core and workspace passed, including concurrent runs. A temporary Release build logged seven preparations and four compilations (first run, parameter edit, two switches). Full CTest 4/4 in 35.77 s, 162 reports, installed Python 12/12 on both, examples, headers, CLI and Qt host passed. Native Cancel, live 9 to 27, graph switch and close in flight passed. Editor timers start after compilation. |
 | 5.1, 5.2, 5.3 | `1edd58d` | Core passed after each extraction in 2.31, 2.23 and 2.29 s. Joint CTest with 6.4 passed 4/4 in 35.38 s. All 162 CLI reports and 100 sequential observer and terminal snapshots matched baseline outside IDs and timings. Snapshot probe used progress, previews, cache hits, failures and cancellation in a component and two chains. |
-| 6.4 | **current** | Execution coordinator owns the active job, timer, pending requests and both caches. Release workspace passed in 22.09 s, including reentrant failure diagnostics, pending manual runs and destruction. Integrated checks above. Installed desktop passed layout and restart, cancellation, live rerun, graph switch and close in flight. |
+| 6.4 | `ec301c2` | Execution coordinator owns the active job, timer, pending requests and both caches. Release workspace passed in 22.09 s, including reentrant failure diagnostics, pending manual runs and destruction. Integrated checks above. Installed desktop passed layout and restart, cancellation, live rerun, graph switch and close in flight. |
+| 5.4, 5.5, 5.6 | **current** | Core passed after each extraction and review fix. Reproduced stale derived previews under resource contention and swallowed sequential observer exceptions. Fixed both. Verified shutdown on a throwing observer with two active workers. Joint CTest 4/4 in 41.00 s, 100 snapshots and 162 CLI reports matched. Native cancellation, rerun, switch and close in flight passed. |
 
 ## Resume
 
-Next implement 5.4 through 5.6 alongside 6.5 and 6.6. Verify native focus after a parameter commit and measure again before deciding on asynchronous recovery.
+Publish the 6.5 panel updates and 6.6 recovery decision from the same verified build, then begin runtime separation.

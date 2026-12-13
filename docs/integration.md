@@ -28,7 +28,7 @@ Include the installed header that declares the API you use.
 | `smartflow/workspaceData.h` | `WorkspaceData`, workspace parsing, and JSON file I/O |
 | `smartflow/project.h` | `Project`, graph switching, component libraries, and saved views |
 | `smartflow/component.h` | `Component`, its exposed interface, and transformations for instances |
-| `smartflow/runner.h` | `execute`, options, cache, and observer callbacks |
+| `smartflow/runner.h` | `execute`, `ExecutionPlan`, `ExecutionPlanCache`, run options, result cache and observers |
 | `smartflow/pythonOperation.h` | The C++ adapter for a Python operation |
 | `smartflow/workflowWorkspaceWidget.h` | `WorkflowWorkspaceWidget`, its options, and Qt signals |
 | `smartflow/types.h` | Shared `Object` and `Array` JSON aliases |
@@ -113,6 +113,8 @@ If a host edits the graph between runs, keep an `ExecutionPlanCache` per coordin
 Pass the graph alone to `prepare`. The workspace's selection, viewport and panel arrangement are outside that object. Inputs supplied by the host and the thread budget are run arguments. Compiling a new plan leaves any separately supplied result cache under the versioning rules below.
 
 The graph-based `execute()` timer includes compilation. `ExecutionPlan::run()` starts its clock after preparation. The editor uses the latter timing for reports and the Gantt timeline, including the first run after an edit. Measure from the run request to the finished signal to include queueing and plan preparation.
+
+The coordinator calls the observer on the thread that started the run. An operation exception produces a failed step and skips its consumers. If the observer throws, the coordinator stops delivering reports, requests cancellation and waits for active operations before the exception reaches the host. Native operations must check `Invocation::cancelled` to make long jobs responsive.
 
 ### Result cache identity
 

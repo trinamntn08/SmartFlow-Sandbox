@@ -1024,6 +1024,27 @@ static void scheduling()
         check(run["diagnostics"].toArray().contains("a: boom"));
     }
     // Anything an operation throws fails its own step only.
+    Object exclusive{ref("exclusive")};
+    exclusive["output"] = Object{{"port", "n"}, {"schema", "number"}};
+    const Object device{policy("free", {{"reentrant", true}, {"exclusive", Array{"device"}}})};
+    r.add({exclusive,
+           {{device, [](const Invocation& call)
+             {
+                 if (call.params.value("fail").toBool())
+                     throw std::runtime_error("Device failed.");
+                 return 3;
+             }}}});
+    const Object recovery{{"schemaVersion", 1},
+                          {"id", "release"},
+                          {"nodes", Array{node("after", "next"), node("fail", "exclusive", {{"fail", true}}),
+                                          node("other", "exclusive"), node("skipped", "next")}},
+                          {"edges", Array{wire("fail", "skipped"), wire("other", "after")}}};
+    const Object recovered{execute(recovery, r, {}, stop, {}, nullptr, parallel4)};
+    check(status(recovered, "skipped")["status"] == "skipped" &&
+          recovered["outputs"] == Object{{"other", 3}, {"after", 4}});
+    check(status(recovered, "other")["startedMs"].toDouble() >= status(recovered, "fail")["finishedMs"].toDouble());
+
+    // Unknown exceptions are translated into a node failure too.
     Object odd{ref("odd")};
     odd["output"] = Object{{"port", "n"}, {"schema", "number"}};
     r.add({odd, {{reentrant, [](const Invocation&) -> QJsonValue { throw 42; }}}});
@@ -1339,6 +1360,164 @@ static void scheduling()
     shown = execute(watched, r, {}, stop, {}, nullptr, parallel4);
     check(shown["phase"] == "complete" && shown["outputs"].toObject()["v"] == 6 && !overlapped && !viewed);
 
+    // Both an explicit retraction and an exception clear the entire chain of derived previews.
+    // The final operation reads only the settled port, even after a later valid preview.
+    Object burst{ref("burst")};
+    burst["output"] = Object{{"port", "n"}, {"schema", "number"}};
+    r.add({burst,
+           {{reentrant, [](const Invocation& call)
+             {
+                 for (int value : {1, 2, 3, 4, 5})
+                     call.publish(value);
+                 return 6;
+             }}}});
+    Object relay{ref("relay")};
+    relay["inputs"] = Object{{"x", "number"}};
+    relay["outputs"] = Object{{"alias", "number"}, {"other", "number"}};
+    r.add({relay,
+           {{reentrant,
+             [](const Invocation& call) {
+                 return Object{{"alias", call.inputs.value("x").toInt() * 10}, {"other", 0}};
+             },
+             [](const Invocation& call) -> QJsonValue
+             {
+                 const int value{call.inputs.value("x").toInt()};
+                 if (value == 2)
+                     return QJsonValue::Undefined;
+                 if (value == 4)
+                     throw std::runtime_error("Preview unavailable");
+                 return Object{{"alias", value * 10}};
+             }}}});
+    Object tail{ref("tail")};
+    tail["inputs"] = Object{{"x", "number"}};
+    tail["output"] = Object{{"port", "n"}, {"schema", "number"}};
+    Array received;
+    r.add({tail,
+           {{reentrant, [](const Invocation& call) { return call.inputs.value("x"); },
+             [&](const Invocation& call)
+             {
+                 received.append(call.inputs.value("x"));
+                 return call.inputs.value("x");
+             }}}});
+    const Object series{{"schemaVersion", 1},
+                        {"id", "series"},
+                        {"nodes", Array{node("last", "tail"), node("middle", "relay"), node("first", "burst")}},
+                        {"edges", Array{wire("middle", "last", "alias"), wire("first", "middle")}}};
+    for (const ExecutionOptions options : {ExecutionOptions{}, parallel4})
+    {
+        received = {};
+        Array retracted;
+        const Object result{execute(
+            series, r, {}, stop,
+            [&](const Object& snapshot)
+            {
+                const QJsonValue published{status(snapshot, "first").value("preview")};
+                if ((published == 2 || published == 4) && !status(snapshot, "middle").contains("preview") &&
+                    !status(snapshot, "last").contains("preview"))
+                    retracted.append(published);
+            },
+            nullptr, options)};
+        if (options.mode == ExecutionOptions::Sequential)
+            check(retracted == Array{2, 4});
+        check(received == Array{10, 30, 50} && result["diagnostics"].toArray().isEmpty());
+        check(result["phase"] == "complete" && result["outputs"].toObject()["last"] == 60 &&
+              !status(result, "last").contains("preview"));
+    }
+
+    // The device becomes busy after a valid derived preview. Retracting its input must not invoke
+    // the protected callback or let the independent device update consume stale derived values.
+    QSemaphore initial;
+    QSemaphore locked;
+    QSemaphore invalidated;
+    QSemaphore posted;
+    const auto waitFor = [](QSemaphore& signal)
+    {
+        if (!signal.tryAcquire(1, 5000))
+            throw std::runtime_error("Preview synchronization timed out.");
+    };
+    Object signal{ref("signal")};
+    signal["output"] = Object{{"port", "n"}, {"schema", "number"}};
+    r.add({signal,
+           {{reentrant, [&](const Invocation& call)
+             {
+                 if (call.params.value("gate").toBool())
+                     waitFor(initial);
+                 else
+                 {
+                     call.publish(1);
+                     waitFor(locked);
+                     call.publish(2);
+                     waitFor(posted);
+                 }
+                 return 3;
+             }}}});
+    const auto echo = [](const Invocation& call) { return call.inputs.value("x"); };
+    Object unstable{ref("unstable")};
+    unstable["inputs"] = Object{{"x", "number"}};
+    unstable["output"] = signal.value("output");
+    r.add({unstable,
+           {{reentrant, echo,
+             [&](const Invocation& call)
+             {
+                 if (call.inputs.value("x") == 2)
+                 {
+                     invalidated.release();
+                     throw std::runtime_error("Preview failed.");
+                 }
+                 return echo(call);
+             }}}});
+    int protectedCalls{0};
+    Object protectedStep{unstable};
+    protectedStep["id"] = "protected";
+    r.add({protectedStep,
+           {{device,
+             [&](const Invocation& call)
+             {
+                 if (call.params.value("hold").toBool())
+                 {
+                     locked.release();
+                     waitFor(invalidated);
+                     call.publish(5);
+                     posted.release();
+                 }
+                 return echo(call);
+             },
+             [&](const Invocation& call)
+             {
+                 ++protectedCalls;
+                 return echo(call);
+             }}}});
+    int tailCalls{0};
+    Object merged{unstable};
+    merged["id"] = "merge";
+    merged["inputs"] = Object{{"x", "number"}, {"y", "number"}};
+    merged["optional"] = Array{"y"};
+    r.add({merged,
+           {{reentrant, echo,
+             [&](const Invocation& call)
+             {
+                 ++tailCalls;
+                 initial.release();
+                 return echo(call);
+             }}}});
+    const Object contention{
+        {"schemaVersion", 1},
+        {"id", "contention"},
+        {"nodes", Array{node("a", "signal"), node("b", "unstable"), node("c", "protected"), node("d", "merge"),
+                        node("gate", "signal", {{"gate", true}}), node("x", "protected", {{"hold", true}})}},
+        {"edges", Array{wire("a", "b"), wire("b", "c"), wire("c", "d"), wire("gate", "x"), wire("x", "d", "n", "y")}}};
+    bool cleared{false};
+    const Object finalResult{execute(
+        contention, r, {}, stop,
+        [&](const Object& snapshot)
+        {
+            if (status(snapshot, "x")["preview"] == 5)
+                cleared = !status(snapshot, "c").contains("preview") && !status(snapshot, "d").contains("preview");
+        },
+        nullptr, parallel4)};
+    check(finalResult["phase"] == "complete" && finalResult["outputs"].toObject()["d"] == 3);
+    check(cleared && protectedCalls == 1 && tailCalls == 1);
+
     // Cancelling a parallel run lets running steps stop cooperatively and starts nothing else.
     Object patient{ref("patient")};
     patient["output"] = Object{{"port", "n"}, {"schema", "number"}};
@@ -1369,6 +1548,146 @@ static void scheduling()
     for (auto id : {"p", "q", "r", "after"})
         check(status(cancelled, id)["status"] == "cancelled");
     check(began == 2 && !status(cancelled, "r").contains("startedMs")); // "r" was ready and never started
+}
+
+static void observerAbortsWorkers()
+{
+    using namespace std::chrono;
+    QSemaphore entered;
+    std::atomic_int cancelled{0};
+    std::atomic_int exited{0};
+    int sequentialCalls{0};
+    bool caughtInside{false};
+    bool abandonedInside{false};
+    const auto operation = [&](const Invocation& call)
+    {
+        if (call.context.contains("helper"))
+        {
+            ++sequentialCalls;
+            if (call.context.value("helper").toBool())
+            {
+                std::thread helper{[&] { call.publish(5); }};
+                helper.join();
+            }
+            else
+            {
+                try
+                {
+                    call.publish(5);
+                }
+                catch (...)
+                {
+                    caughtInside = true;
+                }
+                abandonedInside = call.cancelled();
+                call.progress(.5);
+            }
+            return 7;
+        }
+        if (call.context.value("interrupt").toBool())
+        {
+            entered.release();
+            const steady_clock::time_point deadline{steady_clock::now() + seconds(5)};
+            while (!call.cancelled() && steady_clock::now() < deadline)
+                std::this_thread::sleep_for(milliseconds(1));
+            if (call.cancelled())
+                ++cancelled;
+            call.publish(-1);
+            call.progress(.25);
+            ++exited;
+            throw std::runtime_error("Worker cleanup");
+        }
+        call.publish(5);
+        return 7;
+    };
+    Registry registry;
+    Object contract{ref("worker")};
+    contract["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
+    Object algorithm{ref("parallel")};
+    algorithm["execution"] = Object{{"reentrant", true}};
+    registry.add({contract, {{algorithm, operation}}});
+    const Object first{
+        {"id", "first"}, {"contract", ref("worker")}, {"algorithm", ref("parallel")}, {"params", Object{}}};
+    Object second{first};
+    second["id"] = "second";
+    const Object graph{{"schemaVersion", 1}, {"id", "shutdown"}, {"nodes", Array{first, second}}, {"edges", Array{}}};
+    const ExecutionPlan plan{graph, registry};
+    const ExecutionOptions options{ExecutionOptions::Parallel, 2};
+    const std::atomic_bool stop{false};
+    Cache cache;
+    bool caught{false};
+    try
+    {
+        plan.run(
+            {{"interrupt", true}}, stop,
+            [&](const Object& snapshot)
+            {
+                if (status(snapshot, "first")["status"] == "running" &&
+                    status(snapshot, "second")["status"] == "running")
+                {
+                    check(entered.tryAcquire(2, 5000));
+                    throw std::runtime_error("Observer aborted");
+                }
+            },
+            &cache, options);
+    }
+    catch (const std::runtime_error& error)
+    {
+        caught = QString::fromUtf8(error.what()) == "Observer aborted";
+    }
+    check(caught && exited == 2 && cancelled == 2 && !stop && cache.isEmpty());
+
+    // Inline delivery and draining a helper thread must propagate the original host exception.
+    struct ObserverError
+    {
+    };
+
+    for (bool helper : {false, true})
+    {
+        sequentialCalls = 0;
+        bool rejected{false};
+        bool observedAfterError{false};
+        bool propagated{false};
+        try
+        {
+            plan.run(
+                {{"helper", helper}}, stop,
+                [&](const Object& snapshot)
+                {
+                    if (rejected)
+                        observedAfterError = true;
+                    if (status(snapshot, "first")["preview"] == 5)
+                    {
+                        rejected = true;
+                        throw ObserverError{};
+                    }
+                },
+                &cache);
+        }
+        catch (const ObserverError&)
+        {
+            propagated = true;
+        }
+        check(propagated && rejected && !observedAfterError && sequentialCalls == 1 && cache.isEmpty());
+        if (!helper)
+            check(!caughtInside && abandonedInside);
+    }
+
+    // Neither the cancellation nor an event from the abandoned run can leak into the next one.
+    bool stale{false};
+    const Object fresh{plan.run(
+        {}, stop,
+        [&](const Object& snapshot)
+        {
+            for (const QString& id : snapshot.value("nodes").toObject().keys())
+            {
+                const Object step{status(snapshot, id)};
+                stale |= step["preview"] == -1 || step["fraction"] == .25 || step["status"] == "failed";
+            }
+        },
+        &cache, options)};
+    check(!stale && fresh["phase"] == "complete" && fresh["diagnostics"].toArray().isEmpty() && cache.size() == 2);
+    check(fresh["outputs"] == Object{{"first", 7}, {"second", 7}});
 }
 
 static void components()
@@ -1923,5 +2242,6 @@ int main()
     check(execute(graph, r, {}, stop)["phase"] == "failed");
     projects();
     scheduling();
+    observerAbortsWorkers();
     components();
 }

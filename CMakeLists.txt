@@ -37,7 +37,10 @@ add_library(Flow STATIC
   src/flow/validation.cpp
   src/flow/executionPlan.cpp
   src/flow/resultCache.cpp
+  src/flow/runPreviews.cpp
+  src/flow/runScheduler.cpp
   src/flow/runSession.cpp
+  src/flow/runWorkers.cpp
   src/flow/runner.cpp
   src/flow/runnerReport.cpp
   src/flow/pythonOperation.cpp)
