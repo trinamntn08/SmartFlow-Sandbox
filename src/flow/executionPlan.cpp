@@ -68,8 +68,22 @@ ExecutionPlan::ExecutionPlan(const Object& graph, const Registry& registry)
 {
 }
 
+bool ExecutionPlan::matches(const Object& graph, const Registry& registry) const
+{
+    // Both maps detach on registration. Equal descriptors alone cannot identify host callables.
+    return data && data->registry.entries.isSharedWith(registry.entries) &&
+           data->registry.outputValidators.isSharedWith(registry.outputValidators) && data->graph == graph;
+}
+
 QStringList ExecutionPlan::diagnostics() const
 {
     return data->diagnostics;
+}
+
+ExecutionPlan ExecutionPlanCache::prepare(const Object& graph, const Registry& registry)
+{
+    if (!current || !current->matches(graph, registry))
+        current.emplace(graph, registry);
+    return *current;
 }
 } // namespace smartflow

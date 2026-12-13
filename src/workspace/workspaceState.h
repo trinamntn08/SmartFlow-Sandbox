@@ -64,7 +64,14 @@ struct WorkspaceState
         ExecutionOptions execution;
         bool liveUpdates{false};
         Object report{};
-        Cache cache{};
+
+        struct Caches
+        {
+            ExecutionPlanCache plans;
+            Cache results;
+        };
+
+        Caches caches;
 
         struct Job
         {

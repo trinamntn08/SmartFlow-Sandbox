@@ -9,11 +9,13 @@
 #include <smartflow/stepRegistry.h>
 #include <QFile>
 #include <QJsonDocument>
+#include <QSemaphore>
 #include <QTemporaryDir>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <future>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -635,6 +637,116 @@ static void planLifetime()
         check(run["graph"] == graph && run["phase"] == "complete" &&
               run["outputs"] == Object{{"source", 7}, {"sink", 21}});
     }
+}
+
+static void planCacheIdentity()
+{
+    const Object node{{"id", "source"}, {"contract", ref("item")}, {"algorithm", ref("produce")}, {"params", Object{}}};
+    const Object graph{{"schemaVersion", 1}, {"id", "cached"}, {"nodes", Array{node}}, {"edges", Array{}}};
+    const std::atomic_bool stop{false};
+    ExecutionPlanCache plans;
+    Registry registry;
+    const ExecutionPlan missing{plans.prepare(graph, registry)};
+    check(!missing.diagnostics().isEmpty());
+    // A copy for a worker shares the existing entry until that worker prepares different inputs.
+    ExecutionPlanCache worker{plans};
+    check(missing.diagnostics().isSharedWith(worker.prepare(graph, registry).diagnostics()));
+
+    Object contract{ref("item")};
+    contract["output"] = Object{{"port", "value"}, {"schema", "checked"}};
+    const auto registration = [&](int number) {
+        return Step{contract, {{ref("produce"), [number](const Invocation&) { return number; }}}};
+    };
+    registry.add(registration(7));
+    const Registry copy{registry};
+    const ExecutionPlan seven{worker.prepare(graph, registry)};
+    check(!missing.matches(graph, registry) && seven.matches(graph, copy));
+    check(seven.run({}, stop)["outputs"] == Object{{"source", 7}});
+    check(missing.diagnostics().isSharedWith(plans.prepare(graph, Registry{}).diagnostics()));
+    plans = worker;
+
+    Registry replacement;
+    replacement.add(registration(9));
+    check(!seven.matches(graph, replacement));
+    check(plans.prepare(graph, replacement).run({}, stop)["outputs"] == Object{{"source", 9}});
+    check(seven.run({}, stop)["outputs"] == Object{{"source", 7}});
+    registry.addOutputValidator("checked", [](const QJsonValue&) { return QString{"rejected"}; });
+    Registry accepted{copy};
+    accepted.addOutputValidator("checked", [](const QJsonValue&) { return QString{}; });
+    check(!seven.matches(graph, registry) && seven.matches(graph, copy));
+    const ExecutionPlan rejected{plans.prepare(graph, registry)};
+    check(!rejected.matches(graph, accepted) && rejected.run({}, stop)["phase"] == "failed");
+    check(plans.prepare(graph, accepted).run({}, stop)["phase"] == "complete");
+
+    Object changed{graph};
+    changed["future"] = true;
+    check(!seven.matches(changed, copy));
+    check(plans.prepare(changed, accepted).run({}, stop)["graph"] == changed);
+    check(!missing.diagnostics().isSharedWith(plans.prepare(graph, Registry{}).diagnostics()));
+}
+
+static void planRunIsolation()
+{
+    QSemaphore previewed;
+    QSemaphore resume;
+    std::atomic_bool cancelled{false};
+    std::atomic_bool stopFirst{false};
+    const std::atomic_bool stopSecond{false};
+    std::atomic_int firstBudget{0};
+    std::atomic_int secondBudget{0};
+    Object descriptor{ref("item")};
+    descriptor["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
+    Object algorithm{ref("produce")};
+    algorithm["execution"] = Object{{"reentrant", true}, {"threadLimit", 3}};
+    Registry registry;
+    registry.add({descriptor,
+                  {{algorithm, [&](const Invocation& call)
+                    {
+                        const int value{call.context.value("value").toInt()};
+                        call.publish(-value);
+                        if (value == 7)
+                        {
+                            firstBudget = call.threads;
+                            cancelled = resume.tryAcquire(1, 5000) && call.cancelled();
+                        }
+                        else
+                            secondBudget = call.threads;
+                        return value;
+                    }}}});
+    const Object node{{"id", "source"}, {"contract", ref("item")}, {"algorithm", ref("produce")}, {"params", Object{}}};
+    const Object graph{{"schemaVersion", 1}, {"id", "overlap"}, {"nodes", Array{node}}, {"edges", Array{}}};
+    ExecutionPlanCache plans;
+    const ExecutionPlan plan{plans.prepare(graph, registry)};
+    Cache firstCache;
+    Cache secondCache;
+    std::future<Object> pending{std::async(std::launch::async,
+                                           [&]
+                                           {
+                                               return plan.run({{"value", 7}}, stopFirst,
+                                                               [&](const Object& snapshot)
+                                                               {
+                                                                   if (status(snapshot, "source")["preview"] == -7)
+                                                                       previewed.release();
+                                                               },
+                                                               &firstCache, {ExecutionOptions::Parallel, 2});
+                                           })};
+    const bool overlapped{previewed.tryAcquire(1, 5000)};
+    bool secondPreview{false};
+    const Object completed{plan.run({{"value", 9}}, stopSecond,
+                                    [&](const Object& snapshot)
+                                    { secondPreview |= status(snapshot, "source")["preview"] == -9; },
+                                    &secondCache, {ExecutionOptions::Parallel, 4})};
+    stopFirst = true;
+    resume.release();
+    const Object stopped{pending.get()};
+    check(overlapped && cancelled && secondPreview && firstBudget == 2 && secondBudget == 3);
+    check(stopped["phase"] == "cancelled" && stopped["outputs"].toObject().isEmpty() && firstCache.isEmpty());
+    check(stopped["id"] != completed["id"] && completed["phase"] == "complete" &&
+          completed["outputs"] == Object{{"source", 9}} && secondCache.size() == 1);
+    const ExecutionPlan reused{plans.prepare(graph, registry)};
+    check(status(reused.run({{"value", 9}}, stopSecond, {}, &secondCache), "source")["status"] == "reused");
+    const Object changed{reused.run({{"value", 11}}, stopSecond, {}, &secondCache)};
+    check(secondBudget == 1 && changed["outputs"] == Object{{"source", 11}} && secondCache.size() == 2);
 }
 
 static void cachedDefaults()
@@ -1371,7 +1483,8 @@ static void components()
     check(field["default"] == 1 && field["max"] == 50 && field["label"] == "extra");
     check(contractOf(r, findNode(packed, "sink")) == add && algorithmOf(r, findNode(packed, "sink")) == sum);
     QList<Object> seen;
-    const ExecutionPlan packedPlan{packed, r};
+    ExecutionPlanCache plans;
+    const ExecutionPlan packedPlan{plans.prepare(packed, r)};
     check(packedPlan.diagnostics().isEmpty());
     const Object run{packedPlan.run({}, stop, [&](Object s) { seen << s; })};
     const auto values{run["values"].toObject()};
@@ -1426,7 +1539,8 @@ static void components()
 
     // A control value replaces the parameter saved in the component and is checked like one.
     const Object tuned{withParams(packed, "tool", {{"extra", 5}})};
-    const ExecutionPlan tunedPlan{tuned, r};
+    check(!packedPlan.matches(tuned, r));
+    const ExecutionPlan tunedPlan{plans.prepare(tuned, r)};
     for (const ExecutionOptions options : {ExecutionOptions{}, ExecutionOptions{ExecutionOptions::Parallel, 4}})
     {
         const Object adjusted{tunedPlan.run({}, stop, {}, nullptr, options)};
@@ -1435,6 +1549,17 @@ static void components()
     }
     check(validate(withParams(packed, "tool", {{"extra", "five"}}), r).contains("tool: invalid extra."));
     check(validate(withParams(packed, "tool", {{"extra", 51}}), r).contains("tool: invalid extra."));
+    // Keep component identity and wiring while changing the embedded steps.
+    Object changedDefinition{tool};
+    changedDefinition["graph"] = withParams(tool["graph"].toObject(), "a1", {{"extra", 5}});
+    const Object changedBody{collapsed(graph, {"a1", "p"}, changedDefinition, "tool")};
+    check(!packedPlan.matches(changedBody, r));
+    check(sink(plans.prepare(packed, r).run({}, stop)) == 10);
+    check(sink(plans.prepare(changedBody, r).run({}, stop)) == 20);
+    Object rewired{changedBody};
+    rewired["edges"] = Array{wire("src", "n", "tool", "a"), wire("tool", "half", "sink", "a")};
+    check(!plans.prepare(changedBody, r).matches(rewired, r));
+    check(sink(plans.prepare(rewired, r).run({}, stop)) == 4 && sink(packedPlan.run({}, stop)) == 10);
 
     // Validate the effective control values, just as expanding the instance would.
     for (QJsonValue invalidDefault : {QJsonValue(100), QJsonValue("invalid")})
@@ -1697,6 +1822,8 @@ int main()
     statefulModels();
     compilePlan();
     planLifetime();
+    planCacheIdentity();
+    planRunIsolation();
     cachedDefaults();
     cachedIdentity();
     cachedResultsStayBounded();

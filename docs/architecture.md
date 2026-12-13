@@ -151,7 +151,9 @@ The [public runner API](../include/smartflow/runner.h) offers `execute()` for a 
 
 The cache key hashes the flattened step ID, contract and algorithm IDs and versions, effective parameters, output declarations, settled inputs and full context. Hosts version their implementations and identify external state in context. The coordinator checks declared ports and registered schema validators before accepting a value, including a cache hit. Flow enforces finite numeric outputs. The demo supplies the image validator, keeping image decoding out of Flow. [Registry](../src/flow/stepRegistry.cpp) · [Host cache contract](integration.md#result-cache-identity)
 
-Flow keeps up to 256 settled results. The editor gives each job a private cache and adopts it on completion, retaining evictions and completed work even when an edit has superseded the report. The next job waits for that handoff. [Cache policy](../src/flow/resultCache.h) · [Editor execution](../src/workspace/workspaceExecution.cpp)
+The editor keeps one [compiled plan](../src/flow/executionPlan.cpp) and up to 256 [settled results](../src/flow/resultCache.h). The plan matches an equal graph and the same registry snapshot. Registrations and validators are held in implicitly shared maps. Adding an entry detaches the changed map and prevents a match. Changing only context or thread budget leaves the plan reusable. Context still affects the result cache.
+
+[Editor execution](../src/workspace/workspaceExecution.cpp) gives each job private copies of both caches. The worker prepares its plan off the UI thread. The editor adopts the caches on completion, retaining evictions and completed work even when a newer edit has superseded the report. The next job waits for that handoff and checks the graph again.
 
 The report contains run phase, per-step status and timing, progress, diagnostics, primary `outputs`, and port-level `values`. The component report code summarizes inner step statuses and maps settled values and provisional outputs onto each instance's exposed ports. The scheduler skips consumers of failed steps while unrelated branches finish. A preview failure retracts the provisional view. [runner.h](../include/smartflow/runner.h), [runner.cpp](../src/flow/runner.cpp), [runnerReport.cpp](../src/flow/runnerReport.cpp)
 
@@ -208,13 +210,19 @@ sequenceDiagram
     participant Steps as Operation thread(s)
     User->>UI: Run pipeline
     UI->>UI: Check cached diagnostics and snapshot graph, registry, context
-    UI->>Coord: QtConcurrent worker calls execute()
-    Coord->>Coord: Validate, flatten, plan and check cache
+    UI->>Coord: Start QtConcurrent job with private caches
+    alt Graph and registration snapshot match
+        Coord->>Coord: Reuse immutable execution plan
+    else First run or changed graph or registry
+        Coord->>Coord: Validate, flatten and compile
+    end
+    Coord->>Coord: Start fresh run and check settled results
     Coord->>Steps: Invoke ready operations under policy
     Steps-->>Coord: Progress, previews and terminal events
     Coord-->>UI: Queue report snapshots
     UI-->>User: Update panels and emit signals
-    Coord-->>UI: Finished report
+    Coord-->>UI: Return caches and final report
+    UI->>UI: Adopt caches and discard superseded reports
 ```
 
 In sequential mode the coordinator itself invokes each step. Parallel mode uses the separate operation threads shown above. Ready steps start when their dependencies have settled and policy and budget permit them. The editor delivers signals on the UI thread through queued callbacks. Changes invalidate the displayed run and request cancellation. A subsequent job waits for the old job to finish. Live updates debounce changes by 80 ms. [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp), [runner.cpp](../src/flow/runner.cpp)

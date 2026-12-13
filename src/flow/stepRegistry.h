@@ -58,6 +58,7 @@ class Registry
     QString outputIssue(const QString& schema, const QJsonValue& value) const;
 
   private:
+    friend class ExecutionPlan;
     QMap<QString, Step> entries;
     QMap<QString, OutputValidator> outputValidators;
 };

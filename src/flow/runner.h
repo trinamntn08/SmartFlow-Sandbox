@@ -6,6 +6,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace smartflow
 {
@@ -30,6 +31,7 @@ class ExecutionPlan
 {
   public:
     ExecutionPlan(const Object& graph, const Registry& registry);
+    bool matches(const Object& graph, const Registry& registry) const;
     QStringList diagnostics() const;
     Object run(const Object& context, const std::atomic_bool& stop, Observer updates = {}, Cache* cache = nullptr,
                ExecutionOptions options = {}) const;
@@ -39,6 +41,16 @@ class ExecutionPlan
                           ExecutionOptions);
     struct Data;
     std::shared_ptr<const Data> data;
+};
+
+/// @brief Keeps the latest plan. Copies can independently prepare another graph on a worker.
+class ExecutionPlanCache
+{
+  public:
+    ExecutionPlan prepare(const Object& graph, const Registry& registry);
+
+  private:
+    std::optional<ExecutionPlan> current;
 };
 
 // The run has id, graph, phase, nodes {id:{status,readyMs,startedMs,finishedMs,fraction,reason,preview}},

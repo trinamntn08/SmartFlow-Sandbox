@@ -135,7 +135,7 @@ void WorkspaceExecution::begin(bool automatic)
             workspaceState.runState.manualPending = true;
         return;
     }
-    // Give this run a generation token and a private cache before starting background work.
+    // Give this run a generation token and private caches before starting background work.
     workspaceState.runState.liveTimer->stop(); // this run covers every change so far
     workspaceState.runState.livePending = workspaceState.runState.manualPending = false;
     quint64 token{++workspaceState.runState.generation};
@@ -145,18 +145,18 @@ void WorkspaceExecution::begin(bool automatic)
     workspaceState.runState.running = true;
     workspaceState.runState.report = {};
     workspaceState.view->refresh();
-    std::shared_ptr<Cache> localCache{std::make_shared<Cache>(workspaceState.runState.cache)};
+    auto caches{std::make_shared<WorkspaceState::RunState::Caches>(workspaceState.runState.caches)};
     QObject::connect(
         watcher, &QFutureWatcher<Object>::finished, workspaceState.ui,
-        [this, watcher, token, localCache]
+        [this, watcher, token, caches]
         {
             workspaceState.runState.jobs.removeIf([watcher](const WorkspaceState::RunState::Job& job)
                                                   { return job.watcher == watcher; });
             Object result{watcher->result()};
             watcher->deleteLater();
-            // Jobs run one at a time and each starts with this cache. Keep its evictions and settled
-            // results even when its report has been superseded or cancelled.
-            workspaceState.runState.cache = std::move(*localCache);
+            // Jobs run one at a time. Even a superseded job can leave a reusable plan, settled
+            // results and evictions. The next worker checks its graph before using the plan.
+            workspaceState.runState.caches = std::move(*caches);
             // A run that waited for this job starts from the event loop, after finished is delivered.
             auto resume{[this]
                         {
@@ -185,10 +185,11 @@ void WorkspaceExecution::begin(bool automatic)
     WorkflowWorkspaceWidget* receiver{workspaceState.ui};
     // Execute outside the UI thread and queue progress delivery back to the editor.
     watcher->setFuture(QtConcurrent::run(
-        [this, receiver, graph, registrySnapshot, context, stop, token, localCache, execution]
+        [this, receiver, graph, registrySnapshot, context, stop, token, caches, execution]
         {
-            return execute(
-                graph, registrySnapshot, context, *stop,
+            const ExecutionPlan plan{caches->plans.prepare(graph, registrySnapshot)};
+            return plan.run(
+                context, *stop,
                 [this, receiver, token](const Object& snapshot)
                 {
                     QMetaObject::invokeMethod(
@@ -204,7 +205,7 @@ void WorkspaceExecution::begin(bool automatic)
                         },
                         Qt::QueuedConnection);
                 },
-                localCache.get(), execution);
+                &caches->results, execution);
         }));
 }
 

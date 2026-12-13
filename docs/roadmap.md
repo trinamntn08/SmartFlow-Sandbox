@@ -212,7 +212,7 @@ Assign the engine to `domain-builder` and editor reuse to `ui-builder`. Begin in
 
 - [x] **4.1** Compile a graph into immutable step descriptions. Validate, apply component controls, flatten once, resolve operations and defaults, then map dependencies, ports, resource policies and scopes. Invalid graphs return diagnostics before invoking any callback.
 - [x] **4.2** Separate plan lifetime from run state. Retain a valid registry snapshot or owned callables throughout execution. Keep the graph-based `execute()` entry point as an adapter. Compare results and diagnostics, excluding variable IDs and timings. Verify sequential order and the dependency constraints on parallel runs.
-- [ ] **4.3** Reuse the plan across runs. Rebuild on topology, parameter, component or registration changes. View edits reuse it. Supply context and thread budget per run, and verify changed context still invalidates affected results. Test reuse during cancellation and graph switching.
+- [x] **4.3** Reuse the plan across runs. Rebuild on topology, parameter, component or registration changes. View edits reuse it. Supply context and thread budget per run, and verify changed context still invalidates affected results. Test reuse during cancellation and graph switching.
 
 ### Phase 5 — Decompose execution one responsibility at a time
 
@@ -339,8 +339,9 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 3.1, 3.2 | `a3358db` | Indexed edges and scoped checks passed focused core, both wide-version widget cases, all four suites in 37.49 s and 79 baseline CLI comparisons. Native menu, confirmation, update from 2147483648 to 2147483650, library removal and recovery retained the embedded version. Public int APIs are unchanged. |
 | 3.3 | `bdd82ba` | Fixed-registry validation reuse passed focused workspace and all four suites in 35.89 s. Review corrected the label-based test and JSON type comparisons. All 162 CLI reports matched. After another popup click timeout, the native test opened the list by mouse and selected by keyboard, verified focus and restored geometry twice. Measurements above. |
 | 4.1, 4.2 | `8bfdda6` | Compiled plans own the registry snapshot, validated declarations and flattened steps. Core passed after both changes, including replacing the last handle during observation. Joint verification with 6.1–6.3 passed all four suites in 34.99 s, 162 report comparisons, 12 tests on each Python, example 7/12, 11 standalone headers, plan snippet and Qt host. Paired timings above. |
-| 6.1, 6.2, 6.3 | **current** | Workspace passed after each extraction and both review fixes. Reproduced missing signals in nested Use mode, and silent overwrite of external versionless and unreadable files. Full checks shared with 4.1–4.2. Native edit, per-graph undo, explicit save/open, restart, stale warnings, oversized retry to 35 and named reload passed. The named menu needed a retry after an automation timeout. |
+| 6.1, 6.2, 6.3 | `ed927c9` | Workspace passed after each extraction and both review fixes. Reproduced missing signals in nested Use mode, and silent overwrite of external versionless and unreadable files. Full checks shared with 4.1–4.2. Native edit, per-graph undo, explicit save/open, restart, stale warnings, oversized retry to 35 and named reload passed. The named menu needed a retry after an automation timeout. |
+| 4.3 | **current** | One plan per editor worker handoff. Focused core and workspace passed, including concurrent runs. A temporary Release build logged seven preparations and four compilations (first run, parameter edit, two switches). Full CTest 4/4 in 35.77 s, 162 reports, installed Python 12/12 on both, examples, headers, CLI and Qt host passed. Native Cancel, live 9 to 27, graph switch and close in flight passed. Editor timers start after compilation. |
 
 ## Resume
 
-Next integrate 4.3 engine and editor plan reuse. Test cancellation, switches, context and registration changes before dispatching 5.1 and 6.4.
+Next extract 5.1 through 5.3 with a core check after each, in parallel with 6.4 run coordination. Follow with 5.4 through 5.6 alongside 6.5 and 6.6.

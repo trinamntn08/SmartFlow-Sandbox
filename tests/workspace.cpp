@@ -2452,6 +2452,76 @@ class WorkspaceTests : public QObject
         QCOMPARE(tallies.load(), 1);
     }
 
+    void editorPlanUsesCurrentRunSettingsAndGraph()
+    {
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        Object source{ref("context.source")};
+        source["title"] = "Context source";
+        source["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
+        Object algorithm{ref("offset")};
+        algorithm["title"] = "Add offset";
+        algorithm["parameters"] = Object{{"value", Object{{"default", 7}}}};
+        algorithm["execution"] = Object{{"reentrant", true}, {"threadLimit", 4}};
+        std::atomic_int budget{0};
+        std::atomic_int starts{0};
+        const auto offset{[&](const Invocation& c)
+                          {
+                              budget = c.threads;
+                              ++starts;
+                              if (c.context.value("wait").toBool())
+                              {
+                                  QElapsedTimer waited;
+                                  waited.start();
+                                  while (!c.cancelled() && waited.elapsed() < 10000)
+                                      QThread::msleep(2);
+                              }
+                              return c.params.value("value").toInt() + c.context.value("offset").toInt();
+                          }};
+        o.registry.add({source, {{algorithm, offset}}});
+        o.initialWorkflowData = twoGraphs(graphOf("first", {node("source", "context.source", "offset")}, {}));
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        const auto run{[&](int expected)
+                       {
+                           const qsizetype count{done.size()};
+                           e.start();
+                           QTRY_COMPARE_WITH_TIMEOUT(done.size(), count + 1, 5000);
+                           QCOMPARE(e.lastRun()["phase"].toString(), "complete");
+                           QCOMPARE(e.lastRun()["graph"].toObject(), e.graph());
+                           QCOMPARE(output(e, "source").toInt(), expected);
+                       }};
+        run(7);
+        QCOMPARE(budget.load(), 1);
+        QTest::keyClick(canvas(e), Qt::Key_Left);
+        run(7);
+        QCOMPARE(report(e.lastRun(), "source")["status"].toString(), "reused");
+        QCOMPARE(starts.load(), 1);
+
+        // The plan can stay, but a new context requires a fresh invocation with this run's budget.
+        e.setExecutionOptions({ExecutionOptions::Parallel, 3});
+        e.setInputContext({{"offset", 5}});
+        run(12);
+        QCOMPARE(starts.load(), 2);
+        QCOMPARE(budget.load(), 3);
+        setParam(e, "value", "8");
+        run(13);
+        QCOMPARE(starts.load(), 3);
+
+        // Switch while the worker still owns the old graph's plan. Both graphs use the same node ID.
+        e.setInputContext({{"wait", true}});
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(starts.load(), 4, 5000);
+        QVERIFY(e.setActiveGraph("second"));
+        run(5);
+        QCOMPARE(done.size(), 5);
+        QVERIFY(e.setActiveGraph("first"));
+        e.setInputContext({{"offset", 5}});
+        run(13);
+        QCOMPARE(report(e.lastRun(), "source")["status"].toString(), "reused");
+        QCOMPARE(starts.load(), 4);
+    }
+
     void cancelledRunKeepsSettledCacheEntries()
     {
         WorkflowWorkspaceWidgetOptions o{lab()};
