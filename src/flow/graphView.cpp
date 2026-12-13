@@ -1,5 +1,6 @@
 #include "graphView.h"
 #include "internal.h"
+#include <QtCore/QSet>
 
 namespace smartflow::detail
 {
@@ -30,10 +31,15 @@ GraphView::GraphView(const Object& graph) : document{graph}
         orderedEdges.append(GraphEdge::fromJson(edgeValue.toObject()));
 }
 
+qsizetype GraphView::nodeIndex(const NodeId& id) const
+{
+    return firstById.value(id, -1);
+}
+
 const NodeView* GraphView::findNode(const NodeId& id) const
 {
-    auto it{firstById.constFind(id)};
-    return it == firstById.cend() ? nullptr : &orderedNodes.at(it.value());
+    const qsizetype index{nodeIndex(id)};
+    return index < 0 ? nullptr : &orderedNodes.at(index);
 }
 
 static bool versioned(const VersionedReference& reference)
@@ -98,5 +104,75 @@ QString GraphView::structureIssue() const
         if (!validEndpoint(edge.from) || !validEndpoint(edge.to))
             return "Invalid connection endpoint.";
     return {};
+}
+
+GraphConnections::GraphConnections(const GraphView& graph) : edges{graph.edges()}
+{
+    firstByInput.reserve(edges.size());
+    for (qsizetype index{0}; index < edges.size(); ++index)
+    {
+        const GraphEdge& edge{edges.at(index)};
+        // Include endpoints of every edge, even when the node or port is unavailable.
+        adjacency[edge.from.node].outgoing.append(index);
+        adjacency[edge.to.node].incoming.append(index);
+        if (!firstByInput.contains(edge.to))
+            firstByInput.insert(edge.to, index);
+    }
+}
+
+qsizetype GraphConnections::firstIncomingEdge(const PortEndpoint& input) const
+{
+    return firstByInput.value(input, -1);
+}
+
+bool GraphConnections::reaches(const NodeId& from, const NodeId& to) const
+{
+    QList<NodeId> pending{from};
+    QSet<NodeId> visited;
+    while (!pending.isEmpty())
+    {
+        const NodeId id{pending.takeLast()};
+        if (id == to)
+            return true;
+        if (visited.contains(id))
+            continue;
+        visited.insert(id);
+        auto neighbors{adjacency.constFind(id)};
+        if (neighbors != adjacency.cend())
+            for (qsizetype index : neighbors->outgoing)
+                pending.append(edges.at(index).to.node);
+    }
+    return false;
+}
+
+QHash<NodeId, qsizetype> GraphConnections::stronglyConnectedComponents() const
+{
+    // Finish downstream traversals, then traverse upstream in reverse finish order to assign components.
+    QSet<NodeId> visited;
+    QList<NodeId> finishOrder;
+    const auto finish = [&](const auto& visit, const NodeId& id) -> void
+    {
+        if (visited.contains(id))
+            return;
+        visited.insert(id);
+        for (qsizetype index : adjacency.constFind(id)->outgoing)
+            visit(visit, edges.at(index).to.node);
+        finishOrder.append(id);
+    };
+    for (auto node{adjacency.constBegin()}; node != adjacency.constEnd(); ++node)
+        finish(finish, node.key());
+
+    QHash<NodeId, qsizetype> components;
+    const auto assign = [&](const auto& visit, const NodeId& id, qsizetype component) -> void
+    {
+        if (components.contains(id))
+            return;
+        components.insert(id, component);
+        for (qsizetype index : adjacency.constFind(id)->incoming)
+            visit(visit, edges.at(index).from.node, component);
+    };
+    for (qsizetype component{0}; !finishOrder.isEmpty(); ++component)
+        assign(assign, finishOrder.takeLast(), component);
+    return components;
 }
 } // namespace smartflow::detail

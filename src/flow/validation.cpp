@@ -5,12 +5,14 @@
 #include "stepDescriptors.h"
 #include "stepRegistry.h"
 #include <QSet>
+#include <utility>
 
 namespace smartflow
 {
 using detail::algorithmDescriptor;
 using detail::contractPorts;
 using detail::ContractPorts;
+using detail::GraphConnections;
 using detail::GraphEdge;
 using detail::GraphView;
 using detail::NodeId;
@@ -19,145 +21,221 @@ using detail::PortEndpoint;
 using detail::referenceKey;
 using detail::StepRegistration;
 
-static QString wireIssue(const GraphView& graph, const Registry& registry, const PortEndpoint& from,
-                         const PortEndpoint& to)
+static QString wireTypeIssue(const GraphEdge& edge, const ContractPorts& source, const ContractPorts& destination)
 {
-    const NodeView* source{graph.findNode(from.node)};
-    const NodeView* destination{graph.findNode(to.node)};
-    const ContractPorts sourcePorts{contractPorts(contractOf(registry, source ? source->json() : Object{}))};
-    const ContractPorts destinationPorts{
-        contractPorts(contractOf(registry, destination ? destination->json() : Object{}))};
-    const QJsonValue output{sourcePorts.outputs.value(from.port)};
-    const QJsonValue input{destinationPorts.inputs.value(to.port).schema};
+    const QJsonValue output{source.outputs.value(edge.from.port)};
+    const QJsonValue input{destination.inputs.value(edge.to.port).schema};
     if (!input.isString() || output != input)
         return QString("%1.%2 is incompatible with %3.%4. Choose matching port types.")
-            .arg(from.node.value, from.port, to.node.value, to.port);
-    // Search downstream from the destination to prevent a path back to the source.
-    QList<NodeId> pending{to.node};
-    QSet<NodeId> seen;
-    while (!pending.isEmpty())
-    {
-        const NodeId id{pending.takeLast()};
-        if (id == from.node)
-            return "This connection would form a cycle through " + id.value + ".";
-        if (seen.contains(id))
-            continue;
-        seen.insert(id);
-        for (const GraphEdge& edge : graph.edges())
-            if (edge.from.node == id)
-                pending.append(edge.to.node);
-    }
+            .arg(edge.from.node.value, edge.from.port, edge.to.node.value, edge.to.port);
     return {};
+}
+
+static QString cycleIssue(const NodeId& source)
+{
+    return "This connection would form a cycle through " + source.value + ".";
 }
 
 QString wireIssue(const Object& graph, const Registry& registry, Object from, Object to)
 {
-    return wireIssue(GraphView{graph}, registry, PortEndpoint::fromJson(from), PortEndpoint::fromJson(to));
+    const GraphView view{graph};
+    const GraphEdge proposed{PortEndpoint::fromJson(from), PortEndpoint::fromJson(to)};
+    const NodeView* source{view.findNode(proposed.from.node)};
+    const NodeView* destination{view.findNode(proposed.to.node)};
+    const ContractPorts sourcePorts{contractPorts(contractOf(registry, source ? source->json() : Object{}))};
+    const ContractPorts destinationPorts{
+        contractPorts(contractOf(registry, destination ? destination->json() : Object{}))};
+    const QString typeIssue{wireTypeIssue(proposed, sourcePorts, destinationPorts)};
+    if (!typeIssue.isEmpty())
+        return typeIssue;
+    if (GraphConnections{view}.reaches(proposed.to.node, proposed.from.node))
+        return cycleIssue(proposed.from.node);
+    return {};
+}
+
+struct NodeDeclarations
+{
+    ContractPorts ports;
+    StepRegistration registration;
+};
+
+static QList<NodeDeclarations> resolveDeclarations(const GraphView& graph, const Registry& registry)
+{
+    QList<NodeDeclarations> declarations;
+    declarations.reserve(graph.nodes().size());
+    for (const NodeView& node : graph.nodes())
+    {
+        NodeDeclarations declared;
+        if (isInstance(node.json()))
+            declared.ports = contractPorts(contractOf(registry, node.json()));
+        else
+        {
+            declared.registration = detail::resolveRegistration(registry, node.contract(), node.algorithm());
+            if (declared.registration.step)
+                declared.ports = contractPorts(declared.registration.step->descriptor);
+        }
+        declarations.append(std::move(declared));
+    }
+    return declarations;
+}
+
+static QStringList connectionIssues(const GraphView& graph, const GraphConnections& connections,
+                                    const QList<NodeDeclarations>& declarations, const ContractPorts& missingNodePorts,
+                                    const QString& scope)
+{
+    const QHash<NodeId, qsizetype> components{connections.stronglyConnectedComponents()};
+    const auto portsOf = [&](const NodeId& id) -> const ContractPorts&
+    {
+        const qsizetype index{graph.nodeIndex(id)};
+        return index < 0 ? missingNodePorts : declarations.at(index).ports;
+    };
+
+    QStringList errors;
+    for (qsizetype index{0}; index < graph.edges().size(); ++index)
+    {
+        const GraphEdge& edge{graph.edges().at(index)};
+        if (connections.firstIncomingEdge(edge.to) != index)
+            errors << "Multiple connections into " + scope + edge.to.node.value + "/" + edge.to.port;
+        const QString error{wireTypeIssue(edge, portsOf(edge.from.node), portsOf(edge.to.node))};
+        if (!error.isEmpty())
+            errors << scope + error;
+        else if (components.value(edge.from.node) == components.value(edge.to.node))
+            errors << scope + cycleIssue(edge.from.node);
+    }
+    return errors;
+}
+
+static QString registrationIssue(const NodeView& node, const StepRegistration& registration)
+{
+    if (!registration.step)
+        return "missing contract " + referenceKey(node.json()["contract"].toObject());
+    if (!registration.implementation || !registration.implementation->invoke)
+        return "missing algorithm " + referenceKey(node.json()["algorithm"].toObject());
+    return {};
+}
+
+static QString instanceIssue(const NodeView& node, const Object& component)
+{
+    const QString issue{componentIssue(component)};
+    if (!issue.isEmpty())
+        return issue;
+    if (node.contract().version != 1)
+        return "missing contract " + referenceKey(node.json()["contract"].toObject());
+    const auto algorithm{node.json()["algorithm"].toObject()};
+    if (algorithm["id"] != component["id"] || algorithm["version"] != component["version"])
+        return "component algorithm does not match its embedded definition.";
+    return {};
+}
+
+static QStringList interfaceIssues(const Object& component, const Registry& registry, const QString& prefix)
+{
+    QStringList errors;
+    const GraphView body{component["graph"].toObject()};
+    for (QString section : {"inputs", "outputs", "controls"})
+        for (const QJsonValue interfaceValue : component[section].toArray())
+        {
+            const auto entry{interfaceValue.toObject()};
+            const NodeView* inner{body.findNode(NodeId::fromJson(entry["node"]))};
+            if (!inner)
+                continue;
+            const bool control{section == "controls"};
+            const Object descriptor{control ? algorithmOf(registry, inner->json())
+                                            : contractOf(registry, inner->json())};
+            if (descriptor.isEmpty())
+                continue; // the body check reports the missing registration
+            const auto member{entry[control ? "param" : "port"].toString()};
+            bool declared;
+            if (control)
+                declared = algorithmDescriptor(descriptor).parameters.contains(member);
+            else if (section == "inputs")
+                declared = contractPorts(descriptor).inputs.contains(member);
+            else
+                declared = contractPorts(descriptor).outputs.contains(member);
+            if (!declared)
+                errors << prefix + "component " + section + " " + entry["id"].toString() + " refers to missing " +
+                              inner->id().value + "." + member + ".";
+        }
+    return errors;
+}
+
+static QStringList requiredInputIssues(const NodeId& id, const ContractPorts& ports,
+                                       const GraphConnections& connections, const QSet<PortEndpoint>& open,
+                                       const QString& prefix)
+{
+    QStringList errors;
+    for (auto input{ports.inputs.constBegin()}; input != ports.inputs.constEnd(); ++input)
+    {
+        const PortEndpoint target{id, input.key()};
+        if (!input.value().optional && connections.firstIncomingEdge(target) < 0 && !open.contains(target))
+            errors << prefix + "connect input " + input.key() + ".";
+    }
+    return errors;
+}
+
+static QStringList parameterIssues(const Object& algorithm, const Object& params, const QString& prefix)
+{
+    QStringList errors;
+    for (const QString& name : algorithmDescriptor(algorithm).invalidParameters(params))
+        errors << prefix + "invalid " + name + ".";
+    return errors;
 }
 
 // The issues of one level: the graph itself, or the body of a component, whose exposed inputs are open.
-static QStringList levelIssues(const GraphView& graph, const Registry& registry, const QSet<QString>& open,
+static QStringList levelIssues(const GraphView& graph, const Registry& registry, const QSet<PortEndpoint>& open,
                                const QString& scope)
 {
-    QStringList errors;
-    QSet<NodeId> ids;
-    QSet<QString> connected;
-    for (const GraphEdge& edge : graph.edges())
+    const GraphConnections connections{graph};
+    const QList<NodeDeclarations> declarations{resolveDeclarations(graph, registry)};
+    const ContractPorts missingNodePorts{contractPorts(contractOf(registry, {}))};
+    QStringList errors{connectionIssues(graph, connections, declarations, missingNodePorts, scope)};
+    for (qsizetype index{0}; index < graph.nodes().size(); ++index)
     {
-        const QString dest{edge.to.node.value + "/" + edge.to.port};
-        if (connected.contains(dest))
-            errors << "Multiple connections into " + scope + dest;
-        connected.insert(dest);
-        const QString error{wireIssue(graph, registry, edge.from, edge.to)};
-        if (!error.isEmpty())
-            errors << scope + error;
-    }
-    for (const NodeView& node : graph.nodes())
-    {
-        const Object& json{node.json()};
-        const QString& id{node.id().value};
-        if (ids.contains(node.id()))
-            errors << "Duplicate node ID " + scope + id;
-        ids.insert(node.id());
-        Object contract;
+        const NodeView& node{graph.nodes().at(index)};
+        const NodeDeclarations& declared{declarations.at(index)};
+        const QString prefix{scope + node.id().value + ": "};
+        if (graph.nodeIndex(node.id()) != index)
+            errors << "Duplicate node ID " + scope + node.id().value;
         Object algorithm;
-        if (isInstance(json))
+        if (isInstance(node.json()))
         {
-            const auto component{json["component"].toObject()};
-            const QString issue{componentIssue(component)};
+            const auto component{node.json()["component"].toObject()};
+            const QString issue{instanceIssue(node, component)};
             if (!issue.isEmpty())
             {
-                errors.prepend(scope + id + ": " + issue);
+                errors.prepend(prefix + issue);
                 continue;
             }
-            if (node.contract().version != 1)
-            {
-                errors.prepend(scope + id + ": missing contract " + referenceKey(json["contract"].toObject()));
-                continue;
-            }
-            const auto algorithmRef{json["algorithm"].toObject()};
-            if (algorithmRef["id"] != component["id"] || algorithmRef["version"] != component["version"])
-            {
-                errors.prepend(scope + id + ": component algorithm does not match its embedded definition.");
-                continue;
-            }
-            const GraphView body{component["graph"].toObject()};
-            for (QString section : {"inputs", "outputs", "controls"})
-                for (auto interfaceValue : component[section].toArray())
-                {
-                    const auto entry{interfaceValue.toObject()};
-                    const NodeView* inner{body.findNode(NodeId::fromJson(entry["node"]))};
-                    if (!inner)
-                        continue;
-                    const bool control{section == "controls"};
-                    const Object descriptor{control ? algorithmOf(registry, inner->json())
-                                                    : contractOf(registry, inner->json())};
-                    if (descriptor.isEmpty())
-                        continue; // the body check reports the missing registration
-                    const auto member{entry[control ? "param" : "port"].toString()};
-                    bool declared;
-                    if (control)
-                        declared = algorithmDescriptor(descriptor).parameters.contains(member);
-                    else if (section == "inputs")
-                        declared = contractPorts(descriptor).inputs.contains(member);
-                    else
-                        declared = contractPorts(descriptor).outputs.contains(member);
-                    if (!declared)
-                        errors << scope + id + ": component " + section + " " + entry["id"].toString() +
-                                      " refers to missing " + inner->id().value + "." + member + ".";
-                }
-            contract = contractOf(registry, json);
-            algorithm = algorithmOf(registry, json);
+            errors += interfaceIssues(component, registry, prefix);
+            algorithm = algorithmOf(registry, node.json());
         }
         else
         {
-            const StepRegistration registration{
-                detail::resolveRegistration(registry, node.contract(), node.algorithm())};
-            if (!registration.step)
+            const QString issue{registrationIssue(node, declared.registration)};
+            if (!issue.isEmpty())
             {
-                errors.prepend(scope + id + ": missing contract " + referenceKey(json["contract"].toObject()));
+                errors.prepend(prefix + issue);
                 continue;
             }
-            if (!registration.implementation || !registration.implementation->invoke)
-            {
-                errors.prepend(scope + id + ": missing algorithm " + referenceKey(json["algorithm"].toObject()));
-                continue;
-            }
-            contract = registration.step->descriptor;
-            algorithm = registration.implementation->descriptor;
+            algorithm = declared.registration.implementation->descriptor;
         }
-        // Check required inputs and parameter values against the resolved implementation.
-        const ContractPorts ports{contractPorts(contract)};
-        for (auto input{ports.inputs.constBegin()}; input != ports.inputs.constEnd(); ++input)
-        {
-            const QString target{id + "/" + input.key()};
-            if (!input.value().optional && !connected.contains(target) && !open.contains(target))
-                errors << scope + id + ": connect input " + input.key() + ".";
-        }
-        for (const QString& name : algorithmDescriptor(algorithm).invalidParameters(node.params()))
-            errors << scope + id + ": invalid " + name + ".";
+        errors += requiredInputIssues(node.id(), declared.ports, connections, open, prefix);
+        errors += parameterIssues(algorithm, node.params(), prefix);
     }
     return errors;
+}
+
+static GraphView componentBody(const Object& component, const Object& params)
+{
+    auto body{component["graph"].toObject()};
+    auto nodes{body["nodes"].toArray()};
+    for (qsizetype index{0}; index < nodes.size(); ++index)
+    {
+        auto inner{nodes.at(index).toObject()};
+        inner["params"] = detail::controlled(component, inner, params);
+        nodes[index] = inner;
+    }
+    body["nodes"] = nodes;
+    return GraphView{body};
 }
 
 // An instance counts as one node of its graph, so a connection may not loop through it. Its body is
@@ -181,25 +259,13 @@ QStringList validate(const Object& graph, const Registry& registry)
             ++steps;
             continue;
         }
-        QSet<QString> open;
+        QSet<PortEndpoint> open;
         for (const QJsonValue input : component["inputs"].toArray())
-        {
-            const PortEndpoint exposed{PortEndpoint::fromJson(input.toObject())};
-            open.insert(exposed.node.value + "/" + exposed.port);
-        }
+            open.insert(PortEndpoint::fromJson(input.toObject()));
         // Validate the component body with this instance's exposed control overrides applied.
-        auto body{component["graph"].toObject()};
-        auto bodyNodes{body["nodes"].toArray()};
-        const Object params{node.params()};
-        for (int i{0}; i < bodyNodes.size(); ++i)
-        {
-            auto inner{bodyNodes[i].toObject()};
-            inner["params"] = detail::controlled(component, inner, params);
-            bodyNodes[i] = inner;
-        }
-        body["nodes"] = bodyNodes;
-        steps += bodyNodes.size();
-        errors += levelIssues(GraphView{body}, registry, open, node.id().value + " / ");
+        const GraphView body{componentBody(component, node.params())};
+        steps += body.nodes().size();
+        errors += levelIssues(body, registry, open, node.id().value + " / ");
     }
     for (auto issueValue : flattened(graph)["issues"].toArray())
         errors << issueValue.toString();

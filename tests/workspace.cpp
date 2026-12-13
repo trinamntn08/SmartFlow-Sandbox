@@ -317,7 +317,7 @@ class WorkspaceTests : public QObject
     {
         QStringList ids;
         for (const QJsonValue& v : e.project()["components"].toArray())
-            ids << QString("%1@%2").arg(v.toObject()["id"].toString()).arg(v.toObject()["version"].toInt());
+            ids << QString("%1@%2").arg(v.toObject()["id"].toString()).arg(v.toObject()["version"].toInteger());
         return ids;
     }
 
@@ -712,6 +712,56 @@ class WorkspaceTests : public QObject
         QVERIFY(e.graph()["edges"].toArray().isEmpty());
         drag(c, {161, 71}, {191, 71});
         QCOMPARE(e.graph()["edges"], wires);
+    }
+
+    void addAndInspectWideVersions()
+    {
+        const Object contractReference{{"id", "wide.source"}, {"version", qint64{2147483648}}};
+        const Object firstReference{{"id", "wide"}, {"version", qint64{2147483649}}};
+        const Object secondReference{{"id", "wide"}, {"version", qint64{2147483650}}};
+        Object contract{contractReference};
+        contract["title"] = "Wide source";
+        contract["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
+        Object first{firstReference};
+        first["title"] = "Wide first";
+        Object second{secondReference};
+        second["title"] = "Wide second";
+
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        o.initialWorkflowData = graphOf("numbers", {node("source", "number.source", "constant")}, {});
+        o.registry.add(
+            {contract, {{first, [](const Invocation&) { return 7; }}, {second, [](const Invocation&) { return 13; }}}});
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+
+        QComboBox* choices{nullptr};
+        for (QComboBox* candidate : e.findChildren<QComboBox*>())
+            if (candidate->findText("Wide source") >= 0)
+                choices = candidate;
+        QVERIFY(choices);
+        choices->setCurrentText("Wide source");
+        QPushButton* add{button(e, "Add node")};
+        QVERIFY(add && add->isEnabled());
+        QTest::mouseClick(add, Qt::LeftButton);
+
+        Object wide{findNode(e.graph(), "wide-source")};
+        QCOMPARE(wide["contract"].toObject(), contractReference);
+        QCOMPARE(wide["algorithm"].toObject(), firstReference);
+        QComboBox* algorithm{combo(e, "Algorithm")};
+        QVERIFY(algorithm);
+        QCOMPARE(algorithm->currentText(), "Wide first");
+        algorithm->setFocus();
+        QTest::keyClick(algorithm, Qt::Key_Down);
+        QCOMPARE(findNode(e.graph(), "wide-source")["algorithm"].toObject(), secondReference);
+        e.undo();
+        QCOMPARE(findNode(e.graph(), "wide-source"), wide);
+        e.redo();
+        QCOMPARE(findNode(e.graph(), "wide-source")["algorithm"].toObject(), secondReference);
+
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 10000);
+        QCOMPARE(output(e, "wide-source").toInt(), 13);
     }
 
     void dragConnectedInputToDisconnect()
@@ -2859,6 +2909,51 @@ class WorkspaceTests : public QObject
         e.start();
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 10000);
         QCOMPARE(output(e, "tool").toInt(), 70);
+    }
+
+    void wideComponentVersions()
+    {
+        const QString file{profile()};
+        WorkflowWorkspaceWidgetOptions o{opts(file)};
+        o.initialWorkflowData = readFile(example("component.project.json"));
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        const Object original{e.graph()};
+        const qint64 earlierVersion{2147483648};
+        const qint64 latestVersion{2147483649};
+        Object earlier{readFile(example("scale-twice.component.json"))};
+        earlier["version"] = earlierVersion;
+        Object latest{earlier};
+        latest["version"] = latestVersion;
+        QVERIFY(e.addComponent(earlier));
+        QVERIFY(e.addComponent(latest));
+
+        const QString label{"Scale twice (scale-twice v2147483649)"};
+        QVERIFY(libraryAction(e, "componentInsert", label));
+        QVERIFY(libraryAction(e, "componentExport", label));
+        QAction* update{componentAction(e, "Update selected from library")};
+        QVERIFY(update && update->isEnabled());
+        update->trigger();
+        const Object updated{e.graph()};
+        const Object tool{findNode(updated, "tool")};
+        QCOMPARE(tool["component"].toObject(), latest);
+        QCOMPARE(tool["algorithm"].toObject()["version"].toInteger(), latestVersion);
+        QCOMPARE(updated["edges"], original["edges"]);
+        QVERIFY(!update->isEnabled());
+        e.undo();
+        QCOMPARE(e.graph(), original);
+        e.redo();
+        QCOMPARE(e.graph(), updated);
+
+        QAction* remove{libraryAction(e, "componentRemove", label)};
+        QVERIFY(remove);
+        answer(QMessageBox::Yes);
+        remove->trigger();
+        QCOMPARE(library(e), QStringList({"scale-twice@1", "scale-twice@2147483648"}));
+        QCOMPARE(e.graph(), updated);
+
+        WorkflowWorkspaceWidget reopened{opts(file)};
+        QCOMPARE(reopened.project(), e.project());
     }
 
     void componentImportExport()

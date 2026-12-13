@@ -35,7 +35,17 @@ struct PortEndpoint
     {
         return {NodeId::fromJson(endpoint["node"]), endpoint["port"].toString()};
     }
+
+    bool operator==(const PortEndpoint& other) const
+    {
+        return node == other.node && port == other.port;
+    }
 };
+
+inline size_t qHash(const PortEndpoint& endpoint, size_t seed) noexcept
+{
+    return qHashMulti(seed, endpoint.node, endpoint.port);
+}
 
 struct GraphEdge
 {

@@ -207,9 +207,11 @@ Object WorkspaceEditing::stepNode(const Object& contract, const Object& graph) c
     QString id{base};
     for (int i{2}; !findNode(graph, id).isEmpty(); ++i)
         id = base + "-" + QString::number(i);
+    const Object contractReference{{"id", contract["id"].toString()}, {"version", contract["version"].toInteger()}};
+    const Object algorithmReference{{"id", algorithm["id"].toString()}, {"version", algorithm["version"].toInteger()}};
     return {{"id", id},
-            {"contract", ref(contract.value("id").toString(), contract.value("version").toInt())},
-            {"algorithm", ref(algorithm.value("id").toString(), algorithm.value("version").toInt())},
+            {"contract", contractReference},
+            {"algorithm", algorithmReference},
             {"params", defaults(algorithm)}};
 }
 

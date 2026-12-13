@@ -138,6 +138,138 @@ static void graphViewRoundTrip()
                       [](const QString& issue) { return issue.contains("missing contract"); }));
 }
 
+static void indexedValidation()
+{
+    Registry registry;
+    Object descriptor{ref("ports")};
+    descriptor["inputs"] = Object{{"x", "number"}, {"y", "number"}};
+    descriptor["optional"] = Array{"x", "y"};
+    descriptor["outputs"] = Object{{"n", "number"}, {"label", "text"}};
+    registry.add({descriptor, {{ref("native"), [](const Invocation&) { return QJsonValue{}; }}}});
+
+    const auto node = [](const QString& id) {
+        return Object{{"id", id}, {"contract", ref("ports")}, {"algorithm", ref("native")}, {"params", Object{}}};
+    };
+    const auto wire = [](const QString& from, const QString& output, const QString& to, const QString& input) {
+        return Object{{"from", endpoint(from, output)}, {"to", endpoint(to, input)}};
+    };
+    Object graph{
+        {"schemaVersion", 1},
+        {"id", "indexed"},
+        {"nodes", Array{node("a"), node("b"), node("c"), node("tail"), node("end"), node("solo"), node("d")}},
+        {"edges", Array{wire("a", "n", "b", "x"), wire("b", "label", "c", "x"), wire("c", "n", "a", "x"),
+                        wire("tail", "n", "b", "x"), wire("a", "n", "end", "x"), wire("end", "label", "end", "y"),
+                        wire("solo", "n", "solo", "x"), wire("a", "n", "ghost", "x"), wire("ghost", "n", "d", "x"),
+                        wire("d", "n", "a", "y")}}};
+    // Incompatible edges and endpoints with no node still count toward reachability. A compatible
+    // edge gets its cycle message in saved order, and duplicates are reported before the wire itself.
+    check(validate(graph, registry) == QStringList{"This connection would form a cycle through a.",
+                                                   "b.label is incompatible with c.x. Choose matching port types.",
+                                                   "This connection would form a cycle through c.",
+                                                   "Multiple connections into b/x",
+                                                   "end.label is incompatible with end.y. Choose matching port types.",
+                                                   "This connection would form a cycle through solo.",
+                                                   "a.n is incompatible with ghost.x. Choose matching port types.",
+                                                   "ghost.n is incompatible with d.x. Choose matching port types.",
+                                                   "This connection would form a cycle through d."});
+
+    graph["edges"] = Array{wire("tail", "n", "b", "x")};
+    const Object from{endpoint("a", "n")};
+    const Object to{endpoint("b", "x")};
+    check(wireIssue(graph, registry, from, to).isEmpty());
+    graph["edges"] = Array{Object{{"from", endpoint("b", "n")}, {"to", Object{{"node", 42}, {"port", "x"}}}},
+                           wire("", "n", "a", "x")};
+    check(wireIssue(graph, registry, from, to) == "This connection would form a cycle through a.");
+    check(validate(graph, registry) == QStringList{"Invalid connection endpoint."});
+
+    Object body{{"schemaVersion", 1},
+                {"id", "body"},
+                {"nodes", Array{node("left"), node("right")}},
+                {"edges", Array{wire("left", "n", "right", "x"), wire("right", "n", "left", "x")}}};
+    const Object component{{"componentVersion", 1},
+                           {"id", "loop"},
+                           {"version", 1},
+                           {"title", "Loop"},
+                           {"graph", body},
+                           {"inputs", Array{Object{{"id", "in"}, {"node", "right"}, {"port", "y"}}}},
+                           {"outputs", Array{Object{{"id", "out"}, {"node", "left"}, {"port", "n"}}}}};
+    graph["nodes"] = Array{instanceNode(component, "tool"), node("tail")};
+    graph["edges"] = Array{wire("tool", "out", "tail", "x"), wire("tail", "n", "tool", "in")};
+    check(validate(graph, registry) == QStringList{"This connection would form a cycle through tool.",
+                                                   "This connection would form a cycle through tail.",
+                                                   "tool / This connection would form a cycle through left.",
+                                                   "tool / This connection would form a cycle through right."});
+}
+
+static void validationDiagnosticOrder()
+{
+    Registry registry;
+    Object pipe{ref("pipe")};
+    pipe["inputs"] = Object{{"a", "number"}, {"z", "number"}};
+    pipe["output"] = Object{{"port", "n"}, {"schema", "number"}};
+    Object native{ref("native")};
+    native["parameters"] =
+        Object{{"gain", Object{{"default", 1}, {"min", 0}, {"max", 2}}}, {"label", Object{{"default", ""}}}};
+    const auto invoke = [](const Invocation&) { return QJsonValue{}; };
+    registry.add({pipe, {{native, invoke}, {ref("disabled"), {}}}});
+    registry.add({ref("variant"), {{ref("native"), invoke}}});
+
+    const auto node = [](const QString& id, const QString& contract, const QString& algorithm = "native",
+                         const Object& params = {}) {
+        return Object{{"id", id}, {"contract", ref(contract)}, {"algorithm", ref(algorithm)}, {"params", params}};
+    };
+    const auto wire = [](const QString& from, const QString& output, const QString& to, const QString& input) {
+        return Object{{"from", endpoint(from, output)}, {"to", endpoint(to, input)}};
+    };
+    Object graph{{"schemaVersion", 1},
+                 {"id", "diagnostics"},
+                 {"nodes", Array{node("bad", "retired"), node("twice", "pipe", "native", {{"gain", -1}, {"label", 7}}),
+                                 node("twice", "variant"), node("off", "pipe", "disabled"),
+                                 node("algorithm", "pipe", "absent")}},
+                 {"edges", Array{wire("twice", "n", "off", "a"), wire("off", "invalid", "twice", "a"),
+                                 wire("bad", "n", "twice", "a")}}};
+    check(validate(graph, registry) ==
+          QStringList{"algorithm: missing algorithm absent@1", "off: missing algorithm disabled@1",
+                      "bad: missing contract retired@1", "This connection would form a cycle through twice.",
+                      "off.invalid is incompatible with twice.a. Choose matching port types.",
+                      "Multiple connections into twice/a",
+                      "bad.n is incompatible with twice.a. Choose matching port types.", "twice: connect input z.",
+                      "twice: invalid gain.", "twice: invalid label.", "Duplicate node ID twice"});
+
+    const Object body{{"schemaVersion", 1},
+                      {"id", "body"},
+                      {"nodes", Array{node("available", "pipe"), node("lost", "retired")}},
+                      {"edges", Array{}}};
+    const Object component{{"componentVersion", 1},
+                           {"id", "module"},
+                           {"version", 1},
+                           {"title", "Module"},
+                           {"graph", body},
+                           {"inputs", Array{Object{{"id", "in"}, {"node", "available"}, {"port", "missing"}},
+                                            Object{{"id", "offline"}, {"node", "lost"}, {"port", "x"}}}},
+                           {"outputs", Array{Object{{"id", "out"}, {"node", "available"}, {"port", "missing"}}}},
+                           {"controls", Array{Object{{"id", "alias"}, {"node", "available"}, {"param", "gain"}},
+                                              Object{{"id", "ghost"}, {"node", "available"}, {"param", "missing"}},
+                                              Object{{"id", "offline"}, {"node", "lost"}, {"param", "gain"}}}}};
+    Object instance{instanceNode(component, "tool", {{"alias", 3}})};
+    graph["nodes"] = Array{instance};
+    graph["edges"] = Array{};
+    const QStringList bodyIssues{"tool / lost: missing contract retired@1", "tool / available: connect input a.",
+                                 "tool / available: connect input z.", "tool / available: invalid gain."};
+    const QStringList instanceIssues{"tool: component inputs in refers to missing available.missing.",
+                                     "tool: component outputs out refers to missing available.missing.",
+                                     "tool: component controls ghost refers to missing available.missing.",
+                                     "tool: connect input in.",
+                                     "tool: connect input offline.",
+                                     "tool: invalid alias."};
+    check(validate(graph, registry) == instanceIssues + bodyIssues);
+
+    instance["contract"] = ref("smartflow.component", 2);
+    instance["algorithm"] = ref("old-module");
+    graph["nodes"] = Array{instance};
+    check(validate(graph, registry) == QStringList{"tool: missing contract smartflow.component@2"} + bodyIssues);
+}
+
 static void statefulModels()
 {
     Object graph{readFile(QString(FIXTURES) + "/../../examples/number.graph.json")};
@@ -1383,6 +1515,8 @@ int main()
 {
     graphTypes();
     graphViewRoundTrip();
+    indexedValidation();
+    validationDiagnosticOrder();
     projectFileSize();
     statefulModels();
     cachedDefaults();

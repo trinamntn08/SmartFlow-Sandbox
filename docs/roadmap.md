@@ -202,8 +202,8 @@ Assign this phase to `domain-builder`. Start in [graphData](../src/flow/graphDat
 
 Assign 3.1–3.2 to `domain-builder` and 3.3 to `ui-builder`. Use `core` and `workspace`.
 
-- [ ] **3.1** Index nodes, incoming and outgoing edges, producers, consumers and connected ports once per graph. In [validation.cpp](../src/flow/validation.cpp), use a graph-wide cycle pass for full validation. Keep `wireIssue()` for proposed connections, including replacement wires.
-- [ ] **3.2** Separate structural, registration, connection, parameter and component checks. Preserve diagnostic text and scopes at the public boundary. Cover duplicates, cycles through instances, missing ports, invalid controls and unavailable implementations.
+- [x] **3.1** Index nodes, incoming and outgoing edges, producers, consumers and connected ports once per graph. In [validation.cpp](../src/flow/validation.cpp), use a graph-wide cycle pass for full validation. Keep `wireIssue()` for proposed connections, including replacement wires.
+- [x] **3.2** Separate structural, registration, connection, parameter and component checks. Preserve diagnostic text and scopes at the public boundary. Cover duplicates, cycles through instances, missing ports, invalid controls and unavailable implementations.
 - [ ] **3.3** Reuse validation by graph and registry revision in [workspaceLayout.cpp](../src/workspace/ui/workspaceLayout.cpp) and [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). Verify selection, zoom, pan and panel changes skip validation, and semantic edits invalidate it. Remeasure 0.3. The proposed goal is under 10 ms for the 64-node chain.
 
 ### Phase 4 — Compile a reusable execution plan
@@ -321,8 +321,9 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 1.3a, 1.3b, 1.3c | `91ceae2` | Shared cache reproduced stale 7 instead of 9. Both targeted core checks passed. Review caught a 64-bit version alias, fixed and retested. Full CTest 4/4 in 32.41 s. Native desktop passed 21, 53%, dividers, panel swap and reopen on retry after a panel selection timeout. |
 | 2.1 | `dac75ad` | Typed references, edge parsing and first-match lookup passed core and all four CTest suites in 30.18 s. Rebuilt and ran the state-checked native measurement host against the original install. |
 | 2.2, 2.3 | `ed9b32a` | Ordered graph views, raw JSON round trips and typed descriptors passed all four suites in 33.52 s after separating saved JSON from default view initialization. Python checks cover optional ports, versioned parameter bounds and scheduling policies. |
-| 2.4 | **current** | Migrated graph consumers, preserved failed replacement and full component versions in Flow. All four suites passed in 35.69 s. A fresh install matched baseline reports for 79 CLI cases including cyclic and malformed graphs. |
+| 2.4 | `8c7caf3` | Migrated graph consumers, preserved failed replacement and full component versions in Flow. All four suites passed in 35.69 s. A fresh install matched baseline reports for 79 CLI cases including cyclic and malformed graphs. |
+| 3.1, 3.2 | **current** | Indexed edges and scoped checks passed focused core, both wide-version widget cases, all four suites in 37.49 s and 79 baseline CLI comparisons. Native menu, confirmation, update from 2147483648 to 2147483650, library removal and recovery retained the embedded version. Public int APIs are unchanged. |
 
 ## Resume
 
-Next implement 3.1 then 3.2 and 3.3. Review also identified a pre-existing int conversion in component menus and newest-version selection. Correct it on the editor track while retaining public int signatures.
+Next complete 3.3 and repeat the Flow and workspace probes before starting the parallel plan and editing tracks.

@@ -1,4 +1,5 @@
 #include "workspaceComponentCommands.h"
+#include "../flow/componentLibrary.h"
 #include "workspaceHelpers.h"
 #include "workspaceState.h"
 #include <smartflow/component.h>
@@ -57,7 +58,8 @@ Object WorkspaceComponentCommands::libraryUpdate(const Object& node) const
     const QJsonValue id{held.contains("id") ? held.value("id") : node["algorithm"].toObject().value("id")};
     Object latest;
     for (const Object& component : components())
-        if (component["id"] == id && (latest.isEmpty() || component["version"].toInt() > latest["version"].toInt()))
+        if (component["id"] == id &&
+            (latest.isEmpty() || component["version"].toInteger() > latest["version"].toInteger()))
             latest = component;
     return latest == held ? Object{} : latest;
 }
@@ -75,14 +77,13 @@ bool WorkspaceComponentCommands::addComponent(Object component)
     }
 }
 
-bool WorkspaceComponentCommands::removeComponent(QString id, int version)
+bool WorkspaceComponentCommands::removeComponent(QString id, qint64 version)
 {
-    bool held{false};
-    for (const QJsonValue& value : workspaceState.projectState.project.value("components").toArray())
-        held |= value.toObject()["id"] == id && value.toObject()["version"] == version;
-    if (!held)
+    const Object& project{workspaceState.projectState.project};
+    Object next{detail::withoutComponentVersion(project, id, version)};
+    if (next.value("components").toArray() == project.value("components").toArray())
         return workspaceState.refuse(QString("The library has no component %1 version %2.").arg(id).arg(version));
-    workspaceState.editing.setProject(withoutComponent(workspaceState.projectState.project, id, version));
+    workspaceState.editing.setProject(next);
     return true;
 }
 
@@ -234,7 +235,7 @@ bool WorkspaceComponentCommands::updateInstance(QString nodeId)
                     QString("The library's %1 version %2 has no matching %3 %4, which is connected "
                             "here. Disconnect it first.")
                         .arg(latest["id"].toString())
-                        .arg(latest["version"].toInt())
+                        .arg(latest["version"].toInteger())
                         .arg(QString(output ? "output" : "input"), port));
         }
     auto nodes{graph["nodes"].toArray()};

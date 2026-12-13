@@ -1,4 +1,5 @@
 #include "project.h"
+#include "componentLibrary.h"
 #include "graphData.h"
 #include "graphTypes.h"
 #include "internal.h"
@@ -196,12 +197,7 @@ Object withComponent(Object project, const Object& component)
 
 Object withoutComponent(Object project, QString id, int version)
 {
-    Array list;
-    for (auto component : project["components"].toArray())
-        if (component.toObject()["id"] != id || component.toObject()["version"] != version)
-            list.append(component);
-    project["components"] = list;
-    return project;
+    return detail::withoutComponentVersion(std::move(project), id, version);
 }
 
 Object withGraph(Object project, const Object& graph)

@@ -87,7 +87,7 @@ void WorkspaceComponents::refreshComponents()
                {
                    return QString("%1 (%2 v%3)")
                        .arg(component["title"].toString(), component["id"].toString())
-                       .arg(component["version"].toInt())
+                       .arg(component["version"].toInteger())
                        .replace("&", "&&");
                }};
     const QList<Object> entries{workspaceState.componentCommands.components()};
@@ -111,16 +111,16 @@ void WorkspaceComponents::refreshComponents()
             label(component), workspaceState.ui,
             [this, component]
             {
+                const qint64 version{component["version"].toInteger()};
                 QMessageBox::StandardButton answer{QMessageBox::question(
                     workspaceState.ui, "Remove from library",
                     QString("Remove %1 version %2 from the library? This cannot be undone. Nodes that use it keep "
                             "their own copy and keep working.")
                         .arg(component["title"].toString())
-                        .arg(component["version"].toInt()),
+                        .arg(version),
                     QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel)};
                 if (answer == QMessageBox::Yes)
-                    workspaceState.componentCommands.removeComponent(component["id"].toString(),
-                                                                     component["version"].toInt());
+                    workspaceState.componentCommands.removeComponent(component["id"].toString(), version);
             });
         workspaceUi.widgets.exportMenu->addAction(label(component), workspaceState.ui,
                                                   [this, component] { exportComponent(component); });

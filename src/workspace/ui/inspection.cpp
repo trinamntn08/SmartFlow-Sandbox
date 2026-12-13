@@ -221,9 +221,9 @@ void WorkspaceInspection::refreshInspector()
         layout->addWidget(box);
         for (const Implementation& implementation : step->algorithms)
         {
-            Object descriptor{implementation.descriptor};
-            box->addItem(descriptor["title"].toString(),
-                         ref(descriptor["id"].toString(), descriptor["version"].toInt()));
+            const Object& descriptor{implementation.descriptor};
+            const Object reference{{"id", descriptor["id"].toString()}, {"version", descriptor["version"].toInteger()}};
+            box->addItem(descriptor["title"].toString(), reference);
         }
         box->setCurrentIndex(box->findData(node["algorithm"].toObject()));
         QObject::connect(box, &QComboBox::activated, workspaceState.ui,

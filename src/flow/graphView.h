@@ -64,6 +64,7 @@ class GraphView
         return orderedEdges;
     }
 
+    qsizetype nodeIndex(const NodeId& id) const;
     const NodeView* findNode(const NodeId& id) const;
 
     // Check an input graph's version, ID and array bounds before constructing a view.
@@ -75,5 +76,29 @@ class GraphView
     QList<NodeView> orderedNodes;
     QList<GraphEdge> orderedEdges;
     QHash<NodeId, qsizetype> firstById;
+};
+
+/// @brief Adjacency and input producers for the edges of a graph snapshot.
+class GraphConnections
+{
+  public:
+    explicit GraphConnections(const GraphView& graph);
+
+    qsizetype firstIncomingEdge(const PortEndpoint& input) const;
+    bool reaches(const NodeId& from, const NodeId& to) const;
+
+    // Call after structural validation bounds the number of edges.
+    QHash<NodeId, qsizetype> stronglyConnectedComponents() const;
+
+  private:
+    struct Adjacency
+    {
+        QList<qsizetype> incoming;
+        QList<qsizetype> outgoing;
+    };
+
+    QList<GraphEdge> edges;
+    QHash<NodeId, Adjacency> adjacency;
+    QHash<PortEndpoint, qsizetype> firstByInput;
 };
 } // namespace smartflow::detail
