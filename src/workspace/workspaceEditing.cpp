@@ -4,6 +4,7 @@
 #include <smartflow/graphData.h>
 #include <smartflow/validation.h>
 #include <smartflow/project.h>
+#include <QPointer>
 #include <utility>
 
 namespace smartflow
@@ -80,8 +81,9 @@ void WorkspaceEditing::importWorkflow(Object graph, const QString& name)
     {
         libraryIssue = QString("Workflow opened. Could not update its library entry: ") + QString::fromUtf8(e.what());
     }
+    const QPointer<WorkflowWorkspaceWidget> editor{workspaceState.ui};
     acceptWorkspace(std::move(next), true, true);
-    if (!libraryIssue.isEmpty())
+    if (editor && !libraryIssue.isEmpty())
         workspaceState.showIssue(libraryIssue);
 }
 
@@ -115,13 +117,18 @@ void WorkspaceEditing::restore(Object project)
 }
 
 // Shows a loaded project or another active graph. This is not an undo step.
-void WorkspaceEditing::present(WorkspaceDocument next)
+void WorkspaceEditing::present(WorkspaceDocument next, bool replacingGraph)
 {
-    workspaceState.execution.invalidate();
+    workspaceState.execution.invalidate(replacingGraph);
     // A replacement workspace can use the same graph/tool IDs. Drafts in its predecessor's controls
     // must not survive the transition or commit when those controls lose focus.
     workspaceState.view->discardDrafts();
     publish(std::move(next), Publication::Replacement);
+}
+
+static bool graphIdChanged(const Object& previous, const Object& next)
+{
+    return previous.value("graph").toObject().value("id") != next.value("graph").toObject().value("id");
 }
 
 static WorkspaceView::Changes changedViews(const WorkspaceDocument& previous, const WorkspaceDocument& next)
@@ -163,8 +170,7 @@ void WorkspaceEditing::publish(WorkspaceDocument next, Publication publication)
         return;
     }
     const bool selectionChanged{document.workspace.value("selection") != next.workspace.value("selection") ||
-                                (replacement && document.workspace.value("graph").toObject().value("id") !=
-                                                    next.workspace.value("graph").toObject().value("id"))};
+                                (replacement && graphIdChanged(document.workspace, next.workspace))};
     document = std::move(next);
     if (publication == Publication::Startup)
         return;
@@ -177,18 +183,20 @@ void WorkspaceEditing::publish(WorkspaceDocument next, Publication publication)
         workspaceRevision = revision;
     if (selectionChanged)
         selectionRevision = revision;
+    // Both refresh and store can report a diagnostic. Any direct receiver can close the editor.
+    const QPointer<WorkflowWorkspaceWidget> editor{workspaceState.ui};
     workspaceState.view->refresh(changes);
-    if (revision == documentRevision)
+    if (editor && revision == documentRevision)
         workspaceState.files.store();
-    if (replacement && revision == projectRevision)
-        emit workspaceState.ui->projectChanged(document.project);
-    if (revision == workspaceRevision)
-        emit workspaceState.ui->workspaceChanged(document.workspace);
-    if (!replacement && revision == projectRevision)
-        emit workspaceState.ui->projectChanged(document.project);
-    if (revision == selectionRevision)
-        emit workspaceState.ui->selectionChanged(document.workspace.value("selection").toString());
-    if (revision == documentRevision)
+    if (editor && replacement && revision == projectRevision)
+        emit editor->projectChanged(document.project);
+    if (editor && revision == workspaceRevision)
+        emit editor->workspaceChanged(document.workspace);
+    if (editor && !replacement && revision == projectRevision)
+        emit editor->projectChanged(document.project);
+    if (editor && revision == selectionRevision)
+        emit editor->selectionChanged(document.workspace.value("selection").toString());
+    if (editor && revision == documentRevision)
         announceUse();
 }
 
@@ -226,7 +234,7 @@ void WorkspaceEditing::acceptWorkspace(WorkspaceDocument next, bool history, boo
     if (loading)
         workspaceState.view->discardDrafts();
     if (loading || previous.value("graph") != next.workspace.value("graph"))
-        workspaceState.execution.invalidate();
+        workspaceState.execution.invalidate(loading || graphIdChanged(previous, next.workspace));
     publish(std::move(next), loading ? Publication::Reload : Publication::Edit);
 }
 
@@ -421,9 +429,9 @@ bool WorkspaceEditing::removeGraph(QString id)
     {
         return workspaceState.refuse(QString::fromUtf8(e.what()));
     }
-    workspaceState.history.removeGraph(id, activeGraph(workspaceState.projectState.project()),
-                                       activeGraph(next.project));
-    present(std::move(next));
+    const QString current{activeGraph(workspaceState.projectState.project())};
+    workspaceState.history.removeGraph(id, current, activeGraph(next.project));
+    present(std::move(next), id == current);
     return true;
 }
 } // namespace smartflow

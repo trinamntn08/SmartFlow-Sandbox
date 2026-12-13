@@ -90,6 +90,22 @@ void WorkspaceUi::syncScheduling()
 
 void WorkspaceUi::showIssue(const QString& message)
 {
+    currentIssue = message;
+    refreshBanner();
+}
+
+void WorkspaceUi::showRecoveryIssue(const QString& message)
+{
+    recoveryIssue = message;
+    refreshBanner();
+}
+
+void WorkspaceUi::refreshBanner()
+{
+    QString message{currentIssue};
+    if (!message.isEmpty() && !recoveryIssue.isEmpty())
+        message += '\n';
+    message += recoveryIssue;
     widgets.banner->setText(message);
     widgets.banner->setVisible(!message.isEmpty());
 }

@@ -19,8 +19,9 @@ QString WorkspaceFiles::restoreFiles()
 void WorkspaceFiles::store()
 {
     const QString issue{workspaceState.recovery.store(workspaceState.projectState.project())};
+    workspaceState.view->showRecoveryIssue(issue);
     if (!issue.isEmpty())
-        workspaceState.showIssue(issue);
+        emit workspaceState.ui->diagnostic(issue);
 }
 
 // Open accepts a project, workspace or graph. Import accepts a graph and names it in the workflow library.

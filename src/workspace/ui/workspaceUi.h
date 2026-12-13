@@ -116,6 +116,7 @@ class WorkspaceUi final : public WorkspaceView
     void refreshMenus() override;
     void syncScheduling() override;
     void showIssue(const QString& message) override;
+    void showRecoveryIssue(const QString& message) override;
     void discardDrafts() override;
     void detach() override;
 
@@ -126,5 +127,10 @@ class WorkspaceUi final : public WorkspaceView
     WorkspaceUse use;
     WorkspaceInspection inspection;
     WorkspaceGantt gantt;
+
+  private:
+    void refreshBanner();
+    QString currentIssue;
+    QString recoveryIssue;
 };
 } // namespace smartflow

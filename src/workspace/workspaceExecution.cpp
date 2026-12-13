@@ -76,8 +76,11 @@ void WorkspaceExecution::startInitialLiveRun()
         deferLiveRun();
 }
 
-void WorkspaceExecution::invalidate()
+void WorkspaceExecution::invalidate(bool replacingGraph)
 {
+    // A queued manual request follows edits to its graph, but cannot start a replacement.
+    if (replacingGraph)
+        manualPending = false;
     ++generation;
     requestStop();
     status = Status::Idle;

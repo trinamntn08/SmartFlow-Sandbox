@@ -1302,6 +1302,47 @@ class WorkspaceTests : public QObject
         }
     }
 
+    void recoveryWarningSurvivesRunRefreshes()
+    {
+        const QString path{profile()};
+        WorkflowWorkspaceWidget e{opts(path)};
+        show(e);
+        QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
+        QSignalSpy finished{&e, &WorkflowWorkspaceWidget::finished};
+        // Another writer creates the recovery file after this window opens.
+        const Object newer{sourceGraph("other", 11)};
+        writeFile(path, newer);
+        e.setLiveUpdates(true);
+        QVERIFY(e.loadDocument(sourceGraph("current", 7)));
+        const QString warning{banner(e)};
+        QVERIFY(warning.contains("Save project"));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
+        QCOMPARE(banner(e), warning);
+        e.setInputContext({{"revision", 2}});
+        QCOMPARE(banner(e), warning);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 5000);
+        QCOMPARE(banner(e), warning);
+        QCOMPARE(diagnostics.size(), 1);
+        QCOMPARE(readFile(path), newer);
+
+        // A validation issue and a failed save are separate diagnostics, in that order.
+        Object invalid{opts().initialWorkflowData["graph"].toObject()};
+        invalid["edges"] = Array{};
+        QVERIFY(e.loadDocument(invalid));
+        QCOMPARE(diagnostics.size(), 3);
+        QVERIFY(diagnostics.at(1).first().toString().contains("connect input"));
+        QCOMPARE(diagnostics.at(2).first().toString(), warning);
+        QVERIFY(banner(e).contains("connect input") && banner(e).contains(warning));
+        QVERIFY(!e.findChild<QPushButton*>("run")->isEnabled());
+        // Restore the original file identity and retry with an edit that leaves validation unchanged.
+        QVERIFY(QFile::remove(path));
+        QTest::keyClick(canvas(e), Qt::Key_Left);
+        QCOMPARE(banner(e), diagnostics.at(1).first().toString());
+        QCOMPARE(workspaceOf(readFile(path)), e.workspace());
+        e.undo();
+        QVERIFY(banner(e).isEmpty());
+    }
+
     void unchangedVersionlessRecoveryMigrates()
     {
         const QString path{profile()};
@@ -2528,6 +2569,66 @@ class WorkspaceTests : public QObject
         QVERIFY(e.lastRun().isEmpty());
     }
 
+    void queuedManualRunStaysWithItsGraph_data()
+    {
+        QTest::addColumn<QString>("replacement");
+        QTest::newRow("switch") << QString{"switch"};
+        QTest::newRow("project-reusing-id") << QString{"project"};
+        QTest::newRow("load-graph") << QString{"graph"};
+        QTest::newRow("preset-reusing-id") << QString{"preset"};
+        QTest::newRow("same-graph-edit") << QString{"edit"};
+    }
+
+    void queuedManualRunStaysWithItsGraph()
+    {
+        QFETCH(QString, replacement);
+        WorkflowWorkspaceWidgetOptions o{lab()};
+        o.initialWorkflowData = twoGraphs(graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {}));
+        o.initialWorkflowData = withViewValue(o.initialWorkflowData, "extension", "saved");
+        Object preset{sourceGraph("held", 5)};
+        preset["extension"] = "preset";
+        o.presets.insert("Five", preset);
+        active = peak = calls = 0;
+        held = true;
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(active.load(), 1, 5000);
+        setParam(e, "value", "5");
+        e.start();
+        if (replacement == "switch")
+            QVERIFY(e.setActiveGraph("second"));
+        else if (replacement == "project")
+            QVERIFY(e.loadDocument(twoGraphs(sourceGraph("held", 5))));
+        else if (replacement == "preset")
+        {
+            QAction* action{entry(e.findChild<QMenu*>("workflowMenu"), "Five")};
+            QVERIFY(action);
+            action->trigger();
+            QCOMPARE(e.graph(), preset);
+            QCOMPARE(viewValue(e.project(), "extension").toString(), "saved");
+        }
+        else if (replacement == "edit")
+            setParam(e, "value", "6");
+        else
+            QVERIFY(e.loadDocument(sourceGraph("loaded", 5)));
+        held = false;
+        if (replacement == "edit")
+        {
+            QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
+            QCOMPARE(output(e, "hold").toInt(), 6);
+            return;
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(active.load(), 0, 5000);
+        QTest::qWait(200);
+        QCOMPARE(done.size(), 0);
+        QVERIFY(e.lastRun().isEmpty());
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
+        QCOMPARE(output(e, "source").toInt(), 5);
+    }
+
     void cancelStaysCancelledWithLiveUpdates()
     {
         WorkflowWorkspaceWidgetOptions o{lab()};
@@ -2558,6 +2659,47 @@ class WorkspaceTests : public QObject
         QCOMPARE(e.lastRun()["phase"].toString(), "complete");
         QCOMPARE(output(e, "hold").toInt(), 5);
         QCOMPARE(calls.load(), 2);
+    }
+
+    void hostCanDeleteEditorDuringPublication_data()
+    {
+        QTest::addColumn<QString>("signal");
+        QTest::newRow("project") << QString{"project"};
+        QTest::newRow("workspace") << QString{"workspace"};
+        QTest::newRow("selection") << QString{"selection"};
+        QTest::newRow("validation") << QString{"validation"};
+        QTest::newRow("save") << QString{"save"};
+    }
+
+    void hostCanDeleteEditorDuringPublication()
+    {
+        QFETCH(QString, signal);
+        const QString path{profile()};
+        auto e{std::make_unique<WorkflowWorkspaceWidget>(opts(path))};
+        QVERIFY(e->loadDocument(twoGraphs(e->graph())));
+        const auto closeEditor{[&] { e.reset(); }};
+        if (signal == "project")
+            connect(e.get(), &WorkflowWorkspaceWidget::projectChanged, this, closeEditor, Qt::DirectConnection);
+        else if (signal == "workspace")
+            connect(e.get(), &WorkflowWorkspaceWidget::workspaceChanged, this, closeEditor, Qt::DirectConnection);
+        else if (signal == "selection")
+            connect(e.get(), &WorkflowWorkspaceWidget::selectionChanged, this, closeEditor, Qt::DirectConnection);
+        else
+            connect(e.get(), &WorkflowWorkspaceWidget::diagnostic, this, closeEditor, Qt::DirectConnection);
+        // The host calls the public API directly, outside any event dispatched to a widget.
+        if (signal == "validation")
+        {
+            Object invalid{e->graph()};
+            invalid["edges"] = Array{};
+            QVERIFY(e->loadDocument(invalid));
+        }
+        else
+        {
+            if (signal == "save")
+                QVERIFY(QFile::remove(path));
+            QVERIFY(e->setActiveGraph("second"));
+        }
+        QVERIFY(!e);
     }
 
     void failureDiagnosticCanSupersedeTheRun()

@@ -24,9 +24,10 @@ class WorkspaceView
     virtual void refresh(Changes changes) = 0; // also updates history and the validation banner
     virtual void refreshRunState() = 0;        // starts, finishes, cancellation, and invalidation
     virtual void refreshProgress() = 0;        // reports and previews during a run
-    virtual void refreshMenus() = 0;   // the graph and workflow menus follow the project and the library
-    virtual void syncScheduling() = 0; // the run settings follow the execution options
-    virtual void showIssue(const QString& message) = 0; // an empty message hides the banner
+    virtual void refreshMenus() = 0;           // the graph and workflow menus follow the project and the library
+    virtual void syncScheduling() = 0;         // the run settings follow the execution options
+    virtual void showIssue(const QString& message) = 0;
+    virtual void showRecoveryIssue(const QString& message) = 0; // stays until a successful recovery write
     // A replaced document can have the same step and tool IDs. What was typed into the controls of
     // the previous one is dropped and the next refresh builds them again.
     virtual void discardDrafts() = 0;

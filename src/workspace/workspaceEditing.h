@@ -50,7 +50,7 @@ class WorkspaceEditing
 
     WorkspaceDocument prepareWorkspace(Object next, const Object& base = {}) const;
     void acceptWorkspace(WorkspaceDocument next, bool history, bool loading = false);
-    void present(WorkspaceDocument next);
+    void present(WorkspaceDocument next, bool replacingGraph = true);
     void publish(WorkspaceDocument next, Publication publication = Publication::Edit);
 
     WorkspaceState& workspaceState;

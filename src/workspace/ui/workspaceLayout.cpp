@@ -761,7 +761,7 @@ void WorkspaceLayout::refreshMenus()
                                  Object nextWorkspace{workspaceFor(graph)};
                                  for (const char* key : {"panels", "row", "column"})
                                      nextWorkspace[key] = workspaceState.projectState.workspace()[key];
-                                 workspaceState.editing.apply(nextWorkspace, true);
+                                 workspaceState.editing.load(nextWorkspace);
                              });
             workspaceUi.widgets.flows->insertAction(workspaceUi.widgets.workflowSeparator, item);
             workspaceUi.widgets.workflowActions << item;

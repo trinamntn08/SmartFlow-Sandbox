@@ -27,7 +27,7 @@ class WorkspaceExecution
     bool isCancelling() const;
 
     void startInitialLiveRun();
-    void invalidate();
+    void invalidate(bool replacingGraph = false);
     void setInputContext(Object next);
     void setExecution(ExecutionOptions);
     void setLive(bool);
