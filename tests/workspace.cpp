@@ -564,6 +564,8 @@ class WorkspaceTests : public QObject
         // Importing a graph whose ID another graph of the project uses changes nothing, the library included.
         QVERIFY(e.loadDocument(twoGraphs(original)));
         Object pair{e.project()};
+        const QString libraryPath{o.autosaveFile + ".workflows.json"};
+        const Object savedLibrary{readFile(libraryPath)};
         QString taken{tmp.filePath("Taken.json")};
         writeFile(taken, sourceGraph("second", 9));
         choose(taken);
@@ -571,6 +573,30 @@ class WorkspaceTests : public QObject
         QCOMPARE(e.project(), pair);
         QVERIFY(banner(e).contains("already has a graph"));
         QVERIFY(!action("Taken"));
+        QCOMPARE(readFile(libraryPath), savedLibrary);
+
+        // A failed library write leaves the imported graph usable and reports the library problem.
+        const QString temporary{tmp.filePath("Kept in memory.json")};
+        const Object withoutSavedName{sourceGraph("number-scale", 17)};
+        writeFile(temporary, withoutSavedName);
+        {
+            QFile library{libraryPath};
+            QVERIFY(library.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QCOMPARE(library.write("broken"), qint64{6});
+        }
+        choose(temporary);
+        import->trigger();
+        QCOMPARE(e.graph(), withoutSavedName);
+        QVERIFY(action("Kept in memory"));
+        QVERIFY(banner(e).contains("Could not update its library entry"));
+        QCOMPARE(workspaceOf(readFile(o.autosaveFile))["graph"].toObject(), withoutSavedName);
+        {
+            QFile library{libraryPath};
+            QVERIFY(library.open(QIODevice::ReadOnly));
+            QCOMPARE(library.readAll(), QByteArray("broken"));
+        }
+        writeFile(libraryPath, savedLibrary);
+
         QVERIFY(e.loadDocument(saved));
         WorkflowWorkspaceWidget reopened{o};
         show(reopened);
@@ -587,6 +613,51 @@ class WorkspaceTests : public QObject
         QCOMPARE(e.graph(), imported);
         QVERIFY(banner(e).contains("Another window saved a newer project"));
         QCOMPARE(readFile(o.autosaveFile), newerRecovery);
+    }
+
+    void memoryOnlyFiles()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString previous{QDir::currentPath()};
+        const auto restoreDirectory{qScopeGuard([&] { QDir::setCurrent(previous); })};
+        QVERIFY(QDir::setCurrent(directory.path()));
+
+        WorkflowWorkspaceWidget e{opts()};
+        show(e);
+        QMenu* workflows{e.findChild<QMenu*>("workflowMenu")};
+        QAction* import{entry(workflows, "Import graph JSON…")};
+        QPushButton* file{e.findChild<QPushButton*>("fileButton")};
+        QVERIFY(import && file);
+        QAction* save{entry(file->menu(), "Save project…")};
+        QVERIFY(save);
+
+        Object graph{sourceGraph("memory-demo", 17)};
+        graph["extension"] = Object{{"retained", true}};
+        const QString graphPath{directory.filePath("Transient workflow.json")};
+        writeFile(graphPath, graph);
+        chooseFile(graphPath);
+        import->trigger();
+        QCOMPARE(e.graph(), graph);
+        QVERIFY(entry(workflows, "Transient workflow"));
+        QVERIFY(banner(e).isEmpty());
+        e.undo();
+        e.redo();
+        QCOMPARE(e.graph(), graph);
+
+        const QString projectPath{directory.filePath("Explicit project.json")};
+        chooseFile(projectPath);
+        save->trigger();
+        QCOMPARE(readFile(projectPath), e.project());
+        QVERIFY(!readFile(projectPath).contains("autosaveRevision"));
+        const QStringList files{QDir(directory.path()).entryList(QDir::Files | QDir::Hidden)};
+        QCOMPARE(files.size(), 2);
+        QVERIFY(files.contains("Transient workflow.json") && files.contains("Explicit project.json"));
+
+        WorkflowWorkspaceWidget fresh{opts()};
+        QVERIFY(fresh.loadDocument(readFile(projectPath)));
+        QCOMPARE(fresh.graph(), graph);
+        QVERIFY(!entry(fresh.findChild<QMenu*>("workflowMenu"), "Transient workflow"));
     }
 
     void contextInsertDragDeleteUndo()
@@ -1036,6 +1107,10 @@ class WorkspaceTests : public QObject
         QVERIFY(recovered.findChild<QLabel*>("banner")->text().contains("restore"));
         QTest::keyClick(canvas(recovered), Qt::Key_Left);
         QCOMPARE(workspaceOf(readProject(readFile(file), false)), recovered.workspace());
+        QFile backup{file + ".unreadable"};
+        QVERIFY(backup.open(QIODevice::ReadOnly));
+        QCOMPARE(backup.readAll(), QByteArray("{"));
+        backup.close();
         // A readable file this build rejects is kept beside the recovery file before an edit replaces it.
         Object future{{"projectVersion", 2}, {"autosaveRevision", "later"}};
         writeFile(file, future);
@@ -1045,6 +1120,98 @@ class WorkspaceTests : public QObject
         QTest::keyClick(canvas(rejected), Qt::Key_Left);
         QCOMPARE(workspaceOf(readProject(readFile(file), false)), rejected.workspace());
         QCOMPARE(readFile(file + ".unreadable"), future);
+    }
+
+    void recoveryRejectsUnversionedChanges_data()
+    {
+        QTest::addColumn<QByteArray>("before");
+        QTest::addColumn<QByteArray>("after");
+        const QJsonDocument legacy{sourceGraph("legacy", 7)};
+        const QByteArray versionless{legacy.toJson(QJsonDocument::Compact)};
+        QTest::newRow("versionless-appeared") << QByteArray{} << versionless;
+        QTest::newRow("malformed-appeared") << QByteArray{} << QByteArray("{");
+        QTest::newRow("versionless-changed") << versionless << QByteArray(versionless + " ");
+        QTest::newRow("malformed-changed") << QByteArray("{x") << QByteArray("{y");
+        QTest::newRow("versionless-deleted") << versionless << QByteArray{};
+        QTest::newRow("malformed-deleted") << QByteArray("{") << QByteArray{};
+    }
+
+    void recoveryRejectsUnversionedChanges()
+    {
+        QFETCH(QByteArray, before);
+        QFETCH(QByteArray, after);
+        const QString path{profile()};
+        QFile file{path};
+        if (!before.isNull())
+        {
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(before), before.size());
+            file.close();
+        }
+
+        WorkflowWorkspaceWidget e{opts(path)};
+        show(e);
+        if (after.isNull())
+            QVERIFY(file.remove());
+        else
+        {
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QCOMPARE(file.write(after), after.size());
+            file.close();
+        }
+        const QJsonValue viewport{e.workspace()["viewport"]};
+        QTest::keyClick(canvas(e), Qt::Key_Left);
+        QVERIFY(e.workspace()["viewport"] != viewport);
+        QVERIFY(banner(e).contains("Save project"));
+        if (after.isNull())
+        {
+            QVERIFY(banner(e).contains("recovery file was removed"));
+            QVERIFY(!file.exists());
+        }
+        else
+        {
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), after);
+        }
+    }
+
+    void unchangedVersionlessRecoveryMigrates()
+    {
+        const QString path{profile()};
+        const Object legacy{readFile(QString(FIXTURES) + "/reference-edited.json")};
+        QVERIFY(!legacy.contains("autosaveRevision"));
+        writeFile(path, legacy);
+        WorkflowWorkspaceWidget e{opts(path)};
+        show(e);
+        QCOMPARE(e.workspace(), readWorkspace(legacy, false));
+        QTest::keyClick(canvas(e), Qt::Key_Left);
+        const Object migrated{readFile(path)};
+        QVERIFY(!migrated.value("autosaveRevision").toString().isEmpty());
+        QCOMPARE(workspaceOf(migrated), e.workspace());
+    }
+
+    void oversizedRecoveryKeepsPreviousBackup()
+    {
+        const QString path{profile()};
+        const qint64 size{16 * 1024 * 1024 + 1};
+        QFile oversized{path};
+        QVERIFY(oversized.open(QIODevice::WriteOnly));
+        QVERIFY(oversized.resize(size));
+        oversized.close();
+        QFile backup{path + ".unreadable"};
+        const QByteArray previous{"Previous recovery backup"};
+        QVERIFY(backup.open(QIODevice::WriteOnly));
+        QCOMPARE(backup.write(previous), previous.size());
+        backup.close();
+
+        WorkflowWorkspaceWidget e{opts(path)};
+        show(e);
+        QVERIFY(banner(e).contains("at most 16 MiB"));
+        QTest::keyClick(canvas(e), Qt::Key_Left);
+        QVERIFY(banner(e).contains("Save project"));
+        QCOMPARE(oversized.size(), size);
+        QVERIFY(backup.open(QIODevice::ReadOnly));
+        QCOMPARE(backup.readAll(), previous);
     }
 
     void projectGraphsAndMenu()
@@ -1119,6 +1286,135 @@ class WorkspaceTests : public QObject
         QCOMPARE(graphIds(e.project()), QStringList{"number-scale"});
     }
 
+    void nestedEditsSupersedePendingNotifications()
+    {
+        WorkflowWorkspaceWidget e{opts()};
+        show(e);
+        const Object first{e.graph()};
+        QVERIFY(e.loadDocument(twoGraphs(first)));
+        QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
+        QSignalSpy workspaces{&e, &WorkflowWorkspaceWidget::workspaceChanged};
+        QSignalSpy selections{&e, &WorkflowWorkspaceWidget::selectionChanged};
+
+        QMetaObject::Connection switchBack;
+        switchBack = connect(
+            &e, &WorkflowWorkspaceWidget::projectChanged, &e,
+            [&](const Object& snapshot)
+            {
+                if (activeGraph(snapshot) != "second")
+                    return;
+                disconnect(switchBack);
+                QVERIFY(e.setActiveGraph("number-scale"));
+            },
+            Qt::DirectConnection);
+        QVERIFY(e.setActiveGraph("second"));
+        QCOMPARE(e.graph(), first);
+        QCOMPARE(projects.size(), 2);
+        QCOMPARE(workspaces.size(), 1);
+        QCOMPARE(workspaces.first().first().toJsonObject(), e.workspace());
+        QCOMPARE(selections.size(), 1);
+        QCOMPARE(selections.first().first().toString(), "scale");
+
+        projects.clear();
+        workspaces.clear();
+        QMetaObject::Connection undoOnChange;
+        undoOnChange = connect(
+            &e, &WorkflowWorkspaceWidget::workspaceChanged, &e,
+            [&](const Object&)
+            {
+                disconnect(undoOnChange);
+                e.undo();
+            },
+            Qt::DirectConnection);
+        setParam(e, "factor", "9");
+        QCOMPARE(e.graph(), first);
+        QCOMPARE(workspaces.size(), 2);
+        QCOMPARE(projects.size(), 1);
+        QCOMPARE(projects.first().first().toJsonObject(), e.project());
+
+        // A diagnostic emitted from refresh can also replace the document before it reaches any
+        // document-changed listeners. Its stale banner and Run state must not outlive the undo.
+        projects.clear();
+        workspaces.clear();
+        QMetaObject::Connection undoOnDiagnostic;
+        undoOnDiagnostic = connect(
+            &e, &WorkflowWorkspaceWidget::diagnostic, &e,
+            [&](const QString&)
+            {
+                disconnect(undoOnDiagnostic);
+                e.undo();
+            },
+            Qt::DirectConnection);
+        Object disconnected{first};
+        disconnected["edges"] = Array{};
+        Object view{e.workspace()};
+        view["graph"] = disconnected;
+        QVERIFY(e.loadDocument(view));
+        QCOMPARE(e.graph(), first);
+        QCOMPARE(workspaces.size(), 1);
+        QCOMPARE(projects.size(), 1);
+        QVERIFY(e.findChild<QPushButton*>("run")->isEnabled());
+        QVERIFY(banner(e).isEmpty());
+    }
+
+    void nestedChangesKeepPendingNotifications()
+    {
+        const QString file{profile()};
+        WorkflowWorkspaceWidget e{opts(file)};
+        show(e);
+        QVERIFY(e.loadDocument(twoGraphs(e.graph())));
+        QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
+        QSignalSpy workspaces{&e, &WorkflowWorkspaceWidget::workspaceChanged};
+        QSignalSpy selections{&e, &WorkflowWorkspaceWidget::selectionChanged};
+        QSignalSpy modes{&e, &WorkflowWorkspaceWidget::useModeChanged};
+
+        // A host can choose Use mode while switching graphs. Only the project changes again.
+        QMetaObject::Connection enterUse;
+        enterUse = connect(
+            &e, &WorkflowWorkspaceWidget::projectChanged, &e,
+            [&]
+            {
+                disconnect(enterUse);
+                e.setUseMode(true);
+            },
+            Qt::DirectConnection);
+        QVERIFY(e.setActiveGraph("second"));
+        QVERIFY(e.useMode());
+        QCOMPARE(modes.size(), 1);
+        QCOMPARE(projects.size(), 2);
+        QCOMPARE(projects.last().first().toJsonObject(), e.project());
+        QCOMPARE(workspaces.size(), 1);
+        QCOMPARE(workspaces.first().first().toJsonObject(), e.workspace());
+        QCOMPARE(selections.size(), 1);
+        QCOMPARE(selections.first().first().toString(), "source");
+        Object saved{readFile(file)};
+        saved.remove("autosaveRevision");
+        QCOMPARE(saved, e.project());
+
+        // Changing the destination viewport supersedes its pending workspace, but not its selection.
+        projects.clear();
+        workspaces.clear();
+        selections.clear();
+        QMetaObject::Connection pan;
+        pan = connect(
+            &e, &WorkflowWorkspaceWidget::projectChanged, &e,
+            [&]
+            {
+                disconnect(pan);
+                QTest::keyClick(canvas(e), Qt::Key_Left);
+            },
+            Qt::DirectConnection);
+        QVERIFY(e.setActiveGraph("number-scale"));
+        QVERIFY(!e.useMode());
+        QCOMPARE(modes.size(), 2);
+        QCOMPARE(projects.size(), 2);
+        QCOMPARE(projects.last().first().toJsonObject(), e.project());
+        QCOMPARE(workspaces.size(), 1);
+        QCOMPARE(workspaces.first().first().toJsonObject(), e.workspace());
+        QCOMPARE(selections.size(), 1);
+        QCOMPARE(selections.first().first().toString(), "scale");
+    }
+
     void undoStaysWithItsGraph()
     {
         WorkflowWorkspaceWidget e{opts()};
@@ -1170,6 +1466,19 @@ class WorkspaceTests : public QObject
         e.undo();
         QCOMPARE(e.graph(), second);
         QCOMPARE(workspaceOf(e.project(), "number-scale")["graph"].toObject(), first);
+
+        // A new edit clears only the active graph's redo entries. A viewport change clears neither.
+        QVERIFY(redo->isEnabled());
+        QVERIFY(e.setActiveGraph("number-scale"));
+        QVERIFY(redo->isEnabled());
+        QTest::keyClick(canvas(e), Qt::Key_Left);
+        QVERIFY(redo->isEnabled());
+        QVERIFY(e.loadDocument(sourceGraph("number-scale", 11)));
+        QVERIFY(!redo->isEnabled());
+        QVERIFY(e.setActiveGraph("second"));
+        QVERIFY(redo->isEnabled());
+        e.redo();
+        QCOMPARE(e.graph(), changed);
     }
 
     void projectRecovery()
@@ -1333,9 +1642,36 @@ class WorkspaceTests : public QObject
         QVERIFY(!button(e, "Undo")->isEnabled());
         e.undo();
         QCOMPARE(e.project(), before);
+
+        QStringList notifications;
+        const auto checkDocument{[&]
+                                 {
+                                     QCOMPARE(workspaceOf(e.project()), e.workspace());
+                                     QCOMPARE(e.workspace()["graph"].toObject(), e.graph());
+                                     Object saved{readFile(o.autosaveFile)};
+                                     saved.remove("autosaveRevision");
+                                     QCOMPARE(saved, e.project());
+                                 }};
+        connect(&e, &WorkflowWorkspaceWidget::projectChanged, this,
+                [&](const Object& reported)
+                {
+                    notifications << "project";
+                    QCOMPARE(reported, e.project());
+                    checkDocument();
+                });
+        connect(&e, &WorkflowWorkspaceWidget::workspaceChanged, this,
+                [&](const Object& reported)
+                {
+                    notifications << "workspace";
+                    QCOMPARE(reported, e.workspace());
+                    checkDocument();
+                });
         // In the graph that owns the ID the same choice is an ordinary edit.
         QVERIFY(e.setActiveGraph("second"));
+        QCOMPARE(notifications, QStringList({"project", "workspace"}));
+        notifications.clear();
         preset()->trigger();
+        QCOMPARE(notifications, QStringList({"workspace", "project"}));
         QCOMPARE(e.graph(), taken);
         QCOMPARE(graphIds(e.project()), QStringList({"number-scale", "second"}));
         // Undo cannot bring back an ID that another graph took in the meantime.
@@ -1346,10 +1682,19 @@ class WorkspaceTests : public QObject
         QVERIFY(e.loadDocument(sourceGraph("second", 2)));
         QVERIFY(e.setActiveGraph("renamed"));
         before = e.project();
+        projects.clear();
+        workspaceChanges.clear();
         e.undo();
         QVERIFY(banner(e).contains("already has a graph with the ID second"));
         QCOMPARE(e.project(), before);
+        QCOMPARE(projects.size(), 0);
+        QCOMPARE(workspaceChanges.size(), 0);
         QVERIFY(button(e, "Undo")->isEnabled() && !button(e, "Redo")->isEnabled());
+        QVERIFY(e.removeGraph("second"));
+        e.undo();
+        QCOMPARE(e.graph(), taken);
+        e.redo();
+        QCOMPARE(e.graph(), renamed);
     }
 
     void referenceRoundTrip()
@@ -3330,6 +3675,10 @@ class WorkspaceTests : public QObject
         draft->setFocus();
         draft->selectAll();
         QTest::keyClicks(draft, "99");
+        QVERIFY(draft->isModified());
+        QVERIFY(!e.loadDocument(Object{{"projectVersion", 2}}));
+        QCOMPARE(useField(e, "first-factor"), draft);
+        QCOMPARE(draft->text(), "99");
         QVERIFY(draft->isModified());
         QVERIFY(e.setActiveGraph("second"));
         QCOMPARE(useField(e, "first-factor")->text(), "5");

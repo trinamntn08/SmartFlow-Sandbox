@@ -57,13 +57,16 @@ flowchart TB
     UI --> Storage[File and recovery handling]
     CLI[smartflow-run] --> Model
     CLI --> Exec
-    Exec --> Registry[Registry and implementations]
+    Exec --> Compiler[Plan compiler]
     Checks --> Validation[Indexed graph validation]
-    Exec --> Validation
+    Compiler --> Validation
     Validation --> Model
-    Validation --> Registry
-    Registry --> Native[Native callable]
-    Registry --> Bridge[Python operation bridge]
+    Validation --> Registry[Registry and implementations]
+    Compiler --> Plan[Immutable plan]
+    Registry --> Plan
+    Plan --> Run[Run state and scheduler]
+    Run --> Native[Native callable]
+    Run --> Bridge[Python operation bridge]
     Bridge --> Worker[Python worker and trusted module]
     SDK[Python SDK] --> CLI
 ```
@@ -120,7 +123,7 @@ Reference version-1 graphs and workspaces come from the SmartSmash behavioral re
 
 `WorkflowWorkspaceWidget` is a `QWidget` declared in [src/workspace/ui/workflowWorkspaceWidget.h](../src/workspace/ui/workflowWorkspaceWidget.h). Hosts, the app and the tests include the public [workflowWorkspaceWidget.h](../include/smartflow/workflowWorkspaceWidget.h), which forwards to it; the installed SDK carries a copy under `smartflow/detail/`. `WorkspaceState` holds the project, active workspace, history, recovery and run state, and owns the commands that change them: `WorkspaceEditing` for graph changes, `WorkspaceComponentCommands` for components, `WorkspaceFiles` for files and recovery, and `WorkspaceExecution` for runs. None of them includes a widget. They reach the interface only through the `WorkspaceView` interface, which `WorkspaceUi` implements. `WorkspaceUi` owns the widget pointers and the UI modules, such as `WorkspaceLayout` for the shell. Qt owns the child widgets through parentage. The editor detaches the view and shuts down its jobs before Qt destroys those children. [workflowWorkspaceWidget.cpp](../src/workspace/ui/workflowWorkspaceWidget.cpp), [workspaceState.h](../src/workspace/workspaceState.h), [workspaceView.h](../src/workspace/workspaceView.h), [workspaceUi.h](../src/workspace/ui/workspaceUi.h)
 
-Within `WorkspaceState`, `ProjectState` holds the project, active workspace, undo history and the last refusal. `FileState` holds the recovery file, its revision and the named workflow library. `RunState` holds execution settings, jobs and reports. Within `WorkspaceUi`, `WorkspaceWidgets` holds references to the controls, and each UI module keeps what it last displayed. A run reads the active graph, puts the latest report in `RunState`, and asks the view to refresh. The UI chooses file paths and passes them to `WorkspaceFiles`. [workspaceState.h](../src/workspace/workspaceState.h), [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp), [workspaceFiles.cpp](../src/workspace/workspaceFiles.cpp)
+Within `WorkspaceState`, `ProjectState` exposes the project and active workspace through read-only accessors. It keeps the last refusal. A separate `WorkspaceHistory` owns the undo and redo stacks. Recovery and the named workflow library have separate lifetimes and file locks. `RunState` holds execution settings, jobs and reports. Within `WorkspaceUi`, `WorkspaceWidgets` holds references to the controls, and each UI module keeps what it last displayed. A run reads the active graph, puts the latest report in `RunState`, and asks the view to refresh. The UI chooses file paths and passes them to `WorkspaceFiles`. [workspaceState.h](../src/workspace/workspaceState.h), [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp), [workspaceFiles.cpp](../src/workspace/workspaceFiles.cpp)
 
 The workspace builds the header and run settings, graph toolbar and dock layout. `CanvasWidget` draws the graph and handles pointer and keyboard edits. The inspection code builds parameter editors and renders the inspector, while the Gantt module renders execution timelines from runner reports. Component menus and dialogs and the Use panel each have their own implementation. All interface construction uses Qt Widgets in C++ code. [workspaceLayout.cpp](../src/workspace/ui/workspaceLayout.cpp), [canvasWidget.cpp](../src/workspace/ui/canvasWidget.cpp), [inspection.cpp](../src/workspace/ui/inspection.cpp), [gantt.cpp](../src/workspace/ui/gantt.cpp), [workspaceComponents.cpp](../src/workspace/ui/workspaceComponents.cpp), [workspaceUse.cpp](../src/workspace/ui/workspaceUse.cpp)
 
@@ -128,7 +131,7 @@ Build mode exposes graph editing. Use mode presents an instance's exposed contro
 
 ### Editing and validation
 
-`WorkspaceEditing::load` parses and checks replacement data before applying it. Loading a graph or workspace replaces the active graph as one undoable edit. Loading a project replaces all graphs and clears history. `activate` parks and restores separate undo/redo histories per graph and invalidates the displayed run. Component commands use the same edit path as node and wire edits. Collapse and expansion each form one graph undo step. Library and project graph-list changes have separate lifetimes from graph history. [workspaceEditing.cpp](../src/workspace/workspaceEditing.cpp), [workspaceComponentCommands.cpp](../src/workspace/workspaceComponentCommands.cpp), [Integration guide](integration.md)
+`WorkspaceEditing::load` checks replacement data before applying it. Loading a graph or workspace replaces the active graph as one undoable edit. Loading a project replaces all graphs and clears history. [WorkspaceHistory](../src/workspace/workspaceHistory.cpp) stores up to 100 undo entries per graph, each containing the graph and its node positions. It prepares the destination before advancing the undo or redo stack. Switching graphs exchanges histories and invalidates the displayed run. [Component commands](../src/workspace/workspaceComponentCommands.cpp) use the same edit path as nodes and wires. Collapse and expansion each form one undo step. Library and project graph-list changes have separate lifetimes from graph history.
 
 `wireIssue()` checks a proposed connection before it is applied. It tests the two ports and searches downstream from the destination for a path back to the source. Full validation indexes incoming and outgoing edges and the first producer of each input. A pair of traversals assigns strongly connected components. An edge within one such group participates in a cycle. The validator visits edges in document order when producing diagnostics, regardless of traversal order. A component instance counts as one node in the outer graph. Its body gets a separate check with exposed inputs open and control overrides applied. [Connections](../src/flow/graphView.cpp) · [Validation](../src/flow/validation.cpp)
 
@@ -136,11 +139,15 @@ The widget owns a fixed registry snapshot. [WorkspaceExecution](../src/workspace
 
 ### Persistence and recovery
 
-The standalone application stores recovery and named workflows in the local application data folder. `WorkspaceFiles::restoreFiles` reads them during startup. Recovery accepts project data and earlier version-1 workspaces. When possible, it copies unreadable recovery to an `.unreadable` file. `WorkspaceFiles::store` acquires a `QLockFile`, compares the file's `autosaveRevision` with the revision last seen by this editor, and refuses a stale write. `writeFile` uses `QSaveFile` for atomic replacement. The editor file commands also handle explicit open, save and export. An embedded editor can omit the autosave filename and remain memory-only. [workspaceFiles.cpp](../src/workspace/workspaceFiles.cpp), [workspaceData.cpp](../src/flow/workspaceData.cpp), [Integration guide](integration.md)
+[WorkspaceFiles](../src/workspace/workspaceFiles.cpp) coordinates explicit open, save, import and export. The standalone app places its recovery file in the local application data folder. Startup restores the project first, then loads [named workflows](../src/workspace/workspaceWorkflowLibrary.cpp) from a separate file. Import checks the replacement before adding the graph to the library. An embedded editor can omit the recovery path to keep both in memory.
+
+[WorkspaceRecovery](../src/workspace/workspaceRecovery.cpp) accepts current projects and earlier version-1 workspaces. It uses the original bytes for an atomic `.unreadable` backup if parsing or migration fails. A failed or oversized read leaves the existing backup untouched. Writes start after initialization. Under a `QLockFile`, recovery checks whether the file still exists as expected and compares the stored revision with the last one seen by this window. Legacy or malformed files without a revision use a SHA-256 digest of the bytes read at startup. The [JSON reader](../src/flow/jsonFile.cpp) caps that read at 16 MiB. A mismatch or an unverifiable file blocks the write. The window advances its revision only after the [atomic write](../src/flow/workspaceData.cpp) succeeds. Explicit save remains available after a recovery failure.
 
 ### Registry and execution
 
-`Registry::add` binds a contract descriptor to algorithm descriptors and C++ callables. [stepRegistry.cpp](../src/flow/stepRegistry.cpp) `execute()` validates, flattens components, builds a dependency plan, schedules ready steps, and returns a report. A node's effective parameters combine algorithm defaults with saved values. Sequential mode invokes operations on the `execute` calling thread; parallel mode gives each running step a scheduler thread, subject to the 1–64 thread budget, declared thread demand, reentrancy, and exclusive resources. The coordinating thread owns report and cache updates and observer calls. [runner.h](../include/smartflow/runner.h), [runner.cpp](../src/flow/runner.cpp)
+[`Registry::add`](../src/flow/stepRegistry.cpp) binds a contract to algorithms and C++ callables. The [plan compiler](../src/flow/executionPlan.cpp) takes a graph and registry snapshot. It validates the graph, flattens components with their control overrides, resolves each implementation and combines defaults with saved parameters. The resulting immutable steps record source ports, dependencies, consumers and resource policies. Component scopes map flattened IDs back to the original graph. Invalid plans retain diagnostics and run no operations.
+
+The [public runner API](../include/smartflow/runner.h) offers `execute()` for a single graph and `ExecutionPlan::run()` for repeated use. Each run takes its own context, cancellation flag, observer, cache and execution options. Sequential operations run on the calling thread. Parallel operations run on worker threads subject to the 1–64 thread budget, thread demand, reentrancy and exclusive resources. The coordinating thread owns report and cache updates and observer calls. [Runner](../src/flow/runner.cpp) · [Plan lifetime](integration.md#reuse-a-compiled-graph)
 
 The cache key hashes the flattened step ID, contract and algorithm IDs and versions, effective parameters, output declarations, settled inputs and full context. Hosts version their implementations and identify external state in context. The coordinator checks declared ports and registered schema validators before accepting a value, including a cache hit. Flow enforces finite numeric outputs. The demo supplies the image validator, keeping image decoding out of Flow. [Registry](../src/flow/stepRegistry.cpp) · [Host cache contract](integration.md#result-cache-identity)
 
@@ -172,16 +179,24 @@ sequenceDiagram
     Editor->>Disk: Read JSON
     Editor->>Model: Parse and validate structure
     Model-->>Editor: Project or active workspace
-    Editor->>Editor: Replace state or record undoable edit
+    Editor->>Editor: Publish project and active workspace together
     User->>Editor: Edit graph or view
-    Editor->>Editor: Validate edit and update state/history
-    Editor->>Disk: Lock, check revision, atomic recovery write
+    Editor->>Model: Prepare replacement document
+    alt Accepted
+        Editor->>Editor: Update history and publish both views of the document
+        opt Recovery enabled
+            Editor->>Disk: Lock, check revision, atomic recovery write
+        end
+        Editor-->>User: Report accepted change and any save warning
+    else Rejected
+        Editor-->>User: Explain refusal, keep document and history
+    end
     User->>Editor: Save project
     Editor->>Disk: Write project JSON
     Note over Editor,Disk: Later startup reads recovery and retains invalid data when possible
 ```
 
-The editor validates the loaded workflow data before replacing retained state. Committed changes update the project and, if configured, recovery. A stale revision prevents a recovery overwrite. Explicit save provides a way to keep a stale window's work elsewhere. [workspaceEditing.cpp](../src/workspace/workspaceEditing.cpp), [workspaceFiles.cpp](../src/workspace/workspaceFiles.cpp)
+`WorkspaceEditing` prepares a `WorkspaceDocument` containing the project and its active workspace. A refused edit leaves both intact. On success, the editor publishes the pair, refreshes the UI and attempts recovery before emitting document changes to hosts. Startup restores the same pair before constructing the view. A stale revision prevents a recovery overwrite. Explicit save lets a stale window keep its work elsewhere. [Editing](../src/workspace/workspaceEditing.cpp) · [File commands](../src/workspace/workspaceFiles.cpp)
 
 ### Validate and run
 
@@ -302,7 +317,7 @@ The verification report records Windows Release builds, CTest runs, installed Py
 | Public model and execution API | [Installed header map](integration.md#embed-the-editor-in-a-qt-application) |
 | Graph, workspace and project data | [workspaceData.cpp](../src/flow/workspaceData.cpp), [project.cpp](../src/flow/project.cpp) |
 | Components | [component.cpp](../src/flow/component.cpp), [component example](../examples/component.project.json) |
-| Validation, scheduling and component reports | [validation.cpp](../src/flow/validation.cpp), [runner.cpp](../src/flow/runner.cpp), [runnerReport.cpp](../src/flow/runnerReport.cpp) |
+| Validation, plans, scheduling and component reports | [validation.cpp](../src/flow/validation.cpp), [executionPlan.cpp](../src/flow/executionPlan.cpp), [runner.cpp](../src/flow/runner.cpp), [runnerReport.cpp](../src/flow/runnerReport.cpp) |
 | Editor façade, retained edits and run lifecycle | [workflowWorkspaceWidget.cpp](../src/workspace/ui/workflowWorkspaceWidget.cpp), [workspaceEditing.cpp](../src/workspace/workspaceEditing.cpp), [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp) |
 | Editor component commands and file handling | [workspaceComponentCommands.cpp](../src/workspace/workspaceComponentCommands.cpp), [workspaceFiles.cpp](../src/workspace/workspaceFiles.cpp) |
 | Canvas, shell, component menus and Use panel | [canvasWidget.cpp](../src/workspace/ui/canvasWidget.cpp), [workspaceLayout.cpp](../src/workspace/ui/workspaceLayout.cpp), [workspaceComponents.cpp](../src/workspace/ui/workspaceComponents.cpp), [workspaceUse.cpp](../src/workspace/ui/workspaceUse.cpp) |

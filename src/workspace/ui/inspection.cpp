@@ -153,6 +153,7 @@ QList<WorkspaceInspection::Field> WorkspaceInspection::buildFields(QVBoxLayout* 
 
 void WorkspaceInspection::discardDrafts()
 {
+    silence();
     inspectorGraph = {};
 }
 
@@ -164,7 +165,7 @@ void WorkspaceInspection::silence()
 
 void WorkspaceInspection::refreshInspector()
 {
-    auto id{workspaceState.projectState.activeWorkspace["selection"].toString()};
+    auto id{workspaceState.projectState.workspace()["selection"].toString()};
     Object graph{workspaceState.ui->graph()};
     Object node{findNode(graph, id)};
     if (inspectorGraph == graph && id == inspectorId)
@@ -392,7 +393,7 @@ void WorkspaceInspection::refreshRun()
                                         : phase.isEmpty()                  ? "Ready"
                                                                            : QString("Pipeline %1.").arg(phase));
     workspaceUi.widgets.status->setToolTip(workspaceUi.widgets.status->text());
-    auto id{workspaceState.projectState.activeWorkspace["selection"].toString()};
+    auto id{workspaceState.projectState.workspace()["selection"].toString()};
     auto report{reports.value(id).toObject()};
     if (workspaceUi.widgets.inspectReport)
     {

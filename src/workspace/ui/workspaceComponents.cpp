@@ -39,20 +39,20 @@ void WorkspaceComponents::buildComponents()
                         [this]
                         {
                             workspaceState.componentCommands.expandInstance(
-                                workspaceState.projectState.activeWorkspace.value("selection").toString());
+                                workspaceState.projectState.workspace().value("selection").toString());
                         });
     workspaceUi.widgets.updateAction =
         menu->addAction("Update selected from library", workspaceState.ui,
                         [this]
                         {
                             workspaceState.componentCommands.updateInstance(
-                                workspaceState.projectState.activeWorkspace.value("selection").toString());
+                                workspaceState.projectState.workspace().value("selection").toString());
                         });
     workspaceUi.widgets.copyAction = menu->addAction(
         "Edit a copy of selected…", workspaceState.ui,
         [this]
         {
-            const QString selection{workspaceState.projectState.activeWorkspace.value("selection").toString()};
+            const QString selection{workspaceState.projectState.workspace().value("selection").toString()};
             workspaceState.componentCommands.editCopy(
                 findNode(workspaceState.ui->graph(), selection).value("component").toObject());
         });
@@ -66,9 +66,10 @@ void WorkspaceComponents::buildComponents()
 
 void WorkspaceComponents::refreshComponents()
 {
-    const Object selected{findNode(workspaceState.ui->graph(),
-                                   workspaceState.projectState.activeWorkspace.value("selection").toString())};
-    const Object state{{"components", workspaceState.projectState.project.value("components")}, {"selected", selected}};
+    const Object selected{
+        findNode(workspaceState.ui->graph(), workspaceState.projectState.workspace().value("selection").toString())};
+    const Object state{{"components", workspaceState.projectState.project().value("components")},
+                       {"selected", selected}};
     if (state == componentsShown)
         return;
     componentsShown = state;
@@ -95,7 +96,7 @@ void WorkspaceComponents::refreshComponents()
         "Selected instance", workspaceState.ui,
         [this]
         {
-            const QString selection{workspaceState.projectState.activeWorkspace.value("selection").toString()};
+            const QString selection{workspaceState.projectState.workspace().value("selection").toString()};
             exportComponent(findNode(workspaceState.ui->graph(), selection).value("component").toObject());
         })};
     held->setEnabled(instance);
@@ -196,7 +197,7 @@ void WorkspaceComponents::openComponentDialog()
     steps->setAccessibleName("Steps to package");
     labelled("&Steps to package", steps, 1);
     const Object graph{workspaceState.ui->graph()};
-    auto selection{workspaceState.projectState.activeWorkspace.value("selection").toString()};
+    auto selection{workspaceState.projectState.workspace().value("selection").toString()};
     for (const QJsonValue& nodeValue : graph["nodes"].toArray())
     {
         const auto node{nodeValue.toObject()};

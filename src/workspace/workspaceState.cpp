@@ -5,14 +5,15 @@
 
 namespace smartflow
 {
-WorkspaceState::ProjectState::ProjectState(Object workflowData)
-    : project(readProject(std::move(workflowData))), activeWorkspace(workspaceOf(project))
+WorkspaceState::ProjectState::ProjectState(Object workflowData) : document{readProject(std::move(workflowData)), {}}
 {
+    document.workspace = workspaceOf(document.project);
 }
 
 WorkspaceState::WorkspaceState(WorkflowWorkspaceWidget* workspace, WorkflowWorkspaceWidgetOptions startupOptions)
     : ui(workspace), registry(std::move(startupOptions.registry)), presets(std::move(startupOptions.presets)),
-      projectState{std::move(startupOptions.initialWorkflowData)}, fileState{std::move(startupOptions.autosaveFile)},
+      projectState{std::move(startupOptions.initialWorkflowData)}, recovery{startupOptions.autosaveFile},
+      workflowLibrary{startupOptions.autosaveFile},
       runState{std::move(startupOptions.context), WorkspaceExecution::boundedExecution(startupOptions.execution),
                startupOptions.liveUpdates},
       editing(*this), execution(*this), files(*this), componentCommands(*this)

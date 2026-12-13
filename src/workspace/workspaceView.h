@@ -16,8 +16,7 @@ class WorkspaceView
     virtual void showIssue(const QString& message) = 0; // an empty message hides the banner
     // A replaced document can have the same step and tool IDs. What was typed into the controls of
     // the previous one is dropped and the next refresh builds them again.
-    virtual void discardInspectorDrafts() = 0;
-    virtual void discardUseDrafts() = 0;
+    virtual void discardDrafts() = 0;
     // Called before the state goes away: widget callbacks stop reaching it.
     virtual void detach() = 0;
 };

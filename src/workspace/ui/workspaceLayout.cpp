@@ -264,7 +264,7 @@ QMenu#graphMenu::item, QMenu#graphMenu QMenu::item {padding:4px 20px 4px 19px;}
     shortcut(QKeySequence::Undo, [this] { workspaceState.ui->undo(); });
     shortcut(QKeySequence::Redo, [this] { workspaceState.ui->redo(); });
     workspaceState.projectState.announcedUse = workspaceState.ui->useMode(); // the initial mode is not a change
-    workspaceState.fileState.constructing = false;
+    workspaceState.recovery.enableWrites();
     refresh();
     if (!initialIssue.isEmpty())
         workspaceState.showIssue(initialIssue);
@@ -337,7 +337,7 @@ void WorkspaceLayout::buildHeader(QVBoxLayout* root)
         "Remove graph", workspaceState.ui,
         [this]
         {
-            QString id{activeGraph(workspaceState.projectState.project)};
+            QString id{activeGraph(workspaceState.projectState.project())};
             QMessageBox::StandardButton answer{
                 QMessageBox::question(workspaceState.ui, "Remove graph",
                                       QString("Remove the graph %1 from this project? This cannot be undone.").arg(id),
@@ -534,7 +534,7 @@ void WorkspaceLayout::buildDock(QVBoxLayout* root)
         QPushButton* close{button(row, QString::fromUtf8("×"),
                                   [=]
                                   {
-                                      Object next{workspaceState.projectState.activeWorkspace};
+                                      Object next{workspaceState.projectState.workspace()};
                                       auto panels{next["panels"].toArray()};
                                       if (panels.size() > 1)
                                       {
@@ -549,7 +549,7 @@ void WorkspaceLayout::buildDock(QVBoxLayout* root)
                          [=](int index)
                          {
                              auto choice{select->itemData(index).toString()};
-                             Object next{workspaceState.projectState.activeWorkspace};
+                             Object next{workspaceState.projectState.workspace()};
                              auto panels{next["panels"].toArray()};
                              int slot{static_cast<int>(panels.toVariantList().indexOf(id))};
                              if (choice.startsWith("+"))
@@ -578,9 +578,9 @@ void WorkspaceLayout::buildDock(QVBoxLayout* root)
             if (vertical && shown.size() == 5)
                 space -= qBound(180, int(space * .21), 368) + 7;
             QString key{vertical ? "column" : "row"};
-            double value{delta ? workspaceState.projectState.activeWorkspace[key].toDouble() + delta
+            double value{delta ? workspaceState.projectState.workspace()[key].toDouble() + delta
                                : 100. * pixel / qMax(1, space)};
-            Object next{workspaceState.projectState.activeWorkspace};
+            Object next{workspaceState.projectState.workspace()};
             next[key] = qBound(vertical ? 27. : 30., value, vertical ? 73. : 75.);
             workspaceState.editing.apply(next);
         };
@@ -602,8 +602,8 @@ void WorkspaceLayout::buildGraph()
         button(tools, "Add node",
                [this]
                {
-                   const auto pos{workspaceState.projectState.activeWorkspace.value("positions").toObject()};
-                   const QString selection{workspaceState.projectState.activeWorkspace.value("selection").toString()};
+                   const auto pos{workspaceState.projectState.workspace().value("positions").toObject()};
+                   const QString selection{workspaceState.projectState.workspace().value("selection").toString()};
                    const auto origin{pos[selection].toObject()};
                    QPointF position{origin["x"].toDouble(16), origin["y"].toDouble(20) + 156};
                    workspaceState.editing.add(workspaceUi.widgets.choices->currentData().toJsonObject(),
@@ -614,7 +614,7 @@ void WorkspaceLayout::buildGraph()
                      [=](int i) { addButton->setEnabled(i > 0); });
     workspaceUi.widgets.undoButton = button(tools, "Undo", [this] { workspaceState.ui->undo(); });
     workspaceUi.widgets.redoButton = button(tools, "Redo", [this] { workspaceState.ui->redo(); });
-    workspaceUi.widgets.canvas = new CanvasWidget(workspaceState.registry, workspaceState.projectState.activeWorkspace);
+    workspaceUi.widgets.canvas = new CanvasWidget(workspaceState.registry, workspaceState.projectState.workspace());
     layout->addWidget(workspaceUi.widgets.canvas, 1);
     workspaceUi.widgets.canvas->select = [this](QString id) { workspaceState.editing.select(id); };
     workspaceUi.widgets.canvas->remove = [this](QString id) { workspaceState.editing.erase(id); };
@@ -626,7 +626,7 @@ void WorkspaceLayout::buildGraph()
     { workspaceState.editing.connectPorts(from, to, previous); };
     workspaceUi.widgets.canvas->moveNode = [this](QString id, QPointF pt)
     {
-        Object next{workspaceState.projectState.activeWorkspace};
+        Object next{workspaceState.projectState.workspace()};
         auto positions{next["positions"].toObject()};
         positions[id] = Object{{"x", pt.x()}, {"y", pt.y()}};
         next["positions"] = positions;
@@ -656,8 +656,8 @@ void WorkspaceLayout::layoutDock()
     int gap{7};
     int side{count == 5 ? qBound(180, int(w * .21), 368) : 0};
     int main{w - (side ? side + gap : 0)};
-    int left{qRound((main - gap) * workspaceState.projectState.activeWorkspace["column"].toDouble() / 100)};
-    int top{qRound((h - gap) * workspaceState.projectState.activeWorkspace["row"].toDouble() / 100)};
+    int left{qRound((main - gap) * workspaceState.projectState.workspace()["column"].toDouble() / 100)};
+    int top{qRound((h - gap) * workspaceState.projectState.workspace()["row"].toDouble() / 100)};
     auto put{[&](int i, int x, int y, int width, int height)
              {
                  if (i < count)
@@ -677,7 +677,7 @@ void WorkspaceLayout::layoutDock()
 
 void WorkspaceLayout::arrange()
 {
-    const auto panels{workspaceState.projectState.activeWorkspace["panels"].toArray()};
+    const auto panels{workspaceState.projectState.workspace()["panels"].toArray()};
     const bool use{workspaceState.ui->useMode()};
     if (panels != arranged || use != arrangedUse)
     {
@@ -711,8 +711,8 @@ void WorkspaceLayout::arrange()
 
 void WorkspaceLayout::refreshMenus()
 {
-    const QString activeId{activeGraph(workspaceState.projectState.project)};
-    const QStringList ids{graphIds(workspaceState.projectState.project)};
+    const QString activeId{activeGraph(workspaceState.projectState.project())};
+    const QStringList ids{graphIds(workspaceState.projectState.project())};
     QStringList listed;
     for (QAction* action : workspaceUi.widgets.graphChoices->actions())
         listed << action->data().toString();
@@ -740,7 +740,8 @@ void WorkspaceLayout::refreshMenus()
     workspaceUi.widgets.flows->menuAction()->setVisible(build);
     workspaceUi.widgets.componentMenu->menuAction()->setVisible(build);
     QMap<QString, Object> entries{workspaceState.presets};
-    for (auto i{workspaceState.fileState.library.begin()}; i != workspaceState.fileState.library.end(); ++i)
+    const QMap<QString, Object>& saved{workspaceState.workflowLibrary.entries()};
+    for (auto i{saved.cbegin()}; i != saved.cend(); ++i)
         entries[i.key()] = i.value();
     if (entries != workflowsShown)
     {
@@ -764,7 +765,7 @@ void WorkspaceLayout::refreshMenus()
                                      return;
                                  Object nextWorkspace{workspaceFor(graph)};
                                  for (const char* key : {"panels", "row", "column"})
-                                     nextWorkspace[key] = workspaceState.projectState.activeWorkspace[key];
+                                     nextWorkspace[key] = workspaceState.projectState.workspace()[key];
                                  workspaceState.editing.apply(nextWorkspace, true);
                              });
             workspaceUi.widgets.flows->insertAction(workspaceUi.widgets.workflowSeparator, item);
@@ -779,15 +780,14 @@ void WorkspaceLayout::refresh()
 {
     arrange();
     workspaceUi.widgets.canvas->update();
-    const double scale{workspaceState.projectState.activeWorkspace["viewport"].toObject()["scale"].toDouble()};
+    const double scale{workspaceState.projectState.workspace()["viewport"].toObject()["scale"].toDouble()};
     workspaceUi.widgets.zoomLabel->setText(QString::number(qRound(scale * 100)) + "%");
-    workspaceUi.widgets.undoButton->setEnabled(!workspaceState.projectState.activeHistory.undoEntries.isEmpty());
-    workspaceUi.widgets.redoButton->setEnabled(!workspaceState.projectState.activeHistory.redoEntries.isEmpty());
-    workspaceUi.widgets.removeGraphAction->setEnabled(graphIds(workspaceState.projectState.project).size() > 1);
+    workspaceUi.widgets.undoButton->setEnabled(workspaceState.history.canUndo());
+    workspaceUi.widgets.redoButton->setEnabled(workspaceState.history.canRedo());
+    workspaceUi.widgets.removeGraphAction->setEnabled(graphIds(workspaceState.projectState.project()).size() > 1);
     refreshMenus();
     workspaceUi.componentsMenu.refreshComponents();
     const QString issue{workspaceState.execution.validationMessage(workspaceState.ui->graph())};
-    workspaceState.showIssue(issue);
     workspaceUi.use.refreshUse(issue);
     workspaceUi.widgets.runButton->setEnabled(!workspaceState.runState.cancelling &&
                                               (workspaceState.runState.running || issue.isEmpty()));
@@ -797,6 +797,7 @@ void WorkspaceLayout::refresh()
     workspaceUi.widgets.runButton->setAccessibleName(workspaceUi.widgets.runButton->text());
     workspaceUi.inspection.refreshInspector();
     workspaceUi.inspection.refreshRun();
+    workspaceState.showIssue(issue);
 }
 
 // Open accepts a project, workspace or graph. Import accepts a graph and names it in the workflow library.
@@ -828,14 +829,14 @@ void WorkspaceLayout::exportFile(bool workspace)
 void WorkspaceLayout::saveProject()
 {
     QString path{QFileDialog::getSaveFileName(workspaceState.ui, "Save project",
-                                              workspaceState.projectState.project["id"].toString() + ".project.json",
+                                              workspaceState.projectState.project()["id"].toString() + ".project.json",
                                               "JSON (*.json)")};
     workspaceState.files.saveProject(path);
 }
 
 void WorkspaceLayout::newGraph()
 {
-    QStringList ids{graphIds(workspaceState.projectState.project)};
+    QStringList ids{graphIds(workspaceState.projectState.project())};
     bool ok{false};
     QString id{QInputDialog::getText(
                    workspaceState.ui, "New graph", "Graph ID (letters, digits, '.', '_' and '-')", QLineEdit::Normal,

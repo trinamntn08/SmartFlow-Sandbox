@@ -1,8 +1,8 @@
 #include "workspaceData.h"
 #include "graphView.h"
 #include "internal.h"
+#include "jsonFile.h"
 #include "validation.h"
-#include <QFile>
 #include <QJsonDocument>
 #include <QSaveFile>
 #include <QSet>
@@ -12,12 +12,8 @@ namespace smartflow
 {
 using detail::fail;
 using detail::GraphView;
+using detail::maxJsonFileBytes;
 using detail::NodeView;
-
-namespace
-{
-constexpr qsizetype maxJsonFileBytes{16 * 1024 * 1024}; // a project holds up to 64 graphs
-}
 
 Object workspaceFor(Object graph)
 {
@@ -97,16 +93,7 @@ Object readWorkspace(Object workspace, bool imported)
 
 Object readFile(const QString& path)
 {
-    QFile file{path};
-    if (!file.open(QIODevice::ReadOnly))
-        fail(file.errorString());
-    if (file.size() > maxJsonFileBytes)
-        fail("Choose a JSON file of at most 16 MiB.");
-    QJsonParseError err;
-    QJsonDocument parsedJson{QJsonDocument::fromJson(file.readAll(), &err)};
-    if (!parsedJson.isObject())
-        fail("Unreadable JSON file: " + err.errorString());
-    return parsedJson.object();
+    return detail::parseJsonObject(detail::readJsonBytes(path));
 }
 
 void writeFile(const QString& path, const Object& data)

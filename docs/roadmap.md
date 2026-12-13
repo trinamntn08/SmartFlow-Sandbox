@@ -229,9 +229,9 @@ Assign this phase to `domain-builder`. Work from [runner.cpp](../src/flow/runner
 
 Assign this phase to `ui-builder`. Start from [WorkspaceState](../src/workspace/workspaceState.h) and [WorkspaceView](../src/workspace/workspaceView.h). Verify each change through `workspace` and the affected native journey.
 
-- [ ] **6.1** In [workspaceEditing.cpp](../src/workspace/workspaceEditing.cpp), encapsulate project, active graph and view mutations. Prepare and validate the replacement before publishing a single accepted edit. Verify a refused edit emits no document change.
-- [ ] **6.2** Encapsulate per-graph history. Test switching, document replacement, component collapse and expansion, Use mode controls and discarded drafts.
-- [ ] **6.3** Separate explicit project I/O, named workflows and recovery in [workspaceFiles.cpp](../src/workspace/workspaceFiles.cpp). Preserve startup order, legacy migration, atomic writes, stale-window refusal and memory-only hosts.
+- [x] **6.1** In [workspaceEditing.cpp](../src/workspace/workspaceEditing.cpp), encapsulate project, active graph and view mutations. Prepare and validate the replacement before publishing a single accepted edit. Verify a refused edit emits no document change.
+- [x] **6.2** Encapsulate per-graph history. Test switching, document replacement, component collapse and expansion, Use mode controls and discarded drafts.
+- [x] **6.3** Separate explicit project I/O, named workflows and recovery in [workspaceFiles.cpp](../src/workspace/workspaceFiles.cpp). Preserve startup order, legacy migration, atomic writes, stale-window refusal and memory-only hosts.
 - [ ] **6.4** Encapsulate run generations, timers, pending requests and cache merging in [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). Test live edits, queued manual runs, cancellation and widget destruction.
 - [ ] **6.5** Route selection, viewport, document and progress changes to the affected panels through the view interface. Verify focus, undo, menus, Viewer and Gantt updates in the native app.
 - [ ] **6.6** Evaluate background recovery writes using 0.3. If warranted, specify ordering, revision checks, failure reporting and close-time flushing before implementing them.
@@ -338,8 +338,9 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 2.4 | `8c7caf3` | Migrated graph consumers, preserved failed replacement and full component versions in Flow. All four suites passed in 35.69 s. A fresh install matched baseline reports for 79 CLI cases including cyclic and malformed graphs. |
 | 3.1, 3.2 | `a3358db` | Indexed edges and scoped checks passed focused core, both wide-version widget cases, all four suites in 37.49 s and 79 baseline CLI comparisons. Native menu, confirmation, update from 2147483648 to 2147483650, library removal and recovery retained the embedded version. Public int APIs are unchanged. |
 | 3.3 | `bdd82ba` | Fixed-registry validation reuse passed focused workspace and all four suites in 35.89 s. Review corrected the label-based test and JSON type comparisons. All 162 CLI reports matched. After another popup click timeout, the native test opened the list by mouse and selected by keyboard, verified focus and restored geometry twice. Measurements above. |
-| 4.1, 4.2 | **current** | Compiled plans own the registry snapshot, validated declarations and flattened steps. Core passed after both changes, including replacing the last handle during observation. Joint verification with 6.1–6.3 passed all four suites in 34.99 s, 162 report comparisons, 12 tests on each Python, example 7/12, 11 standalone headers, plan snippet and Qt host. Paired timings above. |
+| 4.1, 4.2 | `8bfdda6` | Compiled plans own the registry snapshot, validated declarations and flattened steps. Core passed after both changes, including replacing the last handle during observation. Joint verification with 6.1–6.3 passed all four suites in 34.99 s, 162 report comparisons, 12 tests on each Python, example 7/12, 11 standalone headers, plan snippet and Qt host. Paired timings above. |
+| 6.1, 6.2, 6.3 | **current** | Workspace passed after each extraction and both review fixes. Reproduced missing signals in nested Use mode, and silent overwrite of external versionless and unreadable files. Full checks shared with 4.1–4.2. Native edit, per-graph undo, explicit save/open, restart, stale warnings, oversized retry to 35 and named reload passed. The named menu needed a retry after an automation timeout. |
 
 ## Resume
 
-The companion workspace changes through 6.3 have passed the combined checks. Publish that part of the batch before 4.3.
+Next integrate 4.3 engine and editor plan reuse. Test cancellation, switches, context and registration changes before dispatching 5.1 and 6.4.

@@ -43,14 +43,10 @@ void WorkspaceUi::showIssue(const QString& message)
     widgets.banner->setVisible(!message.isEmpty());
 }
 
-void WorkspaceUi::discardInspectorDrafts()
-{
-    inspection.discardDrafts();
-}
-
-void WorkspaceUi::discardUseDrafts()
+void WorkspaceUi::discardDrafts()
 {
     use.discardDrafts();
+    inspection.discardDrafts();
 }
 
 // The inspector and the Use panel are silenced, and the scheduling controls stop reporting changes.

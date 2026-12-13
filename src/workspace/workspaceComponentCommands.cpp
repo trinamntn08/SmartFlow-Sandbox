@@ -43,7 +43,7 @@ WorkspaceComponentCommands::WorkspaceComponentCommands(WorkspaceState& workspace
 QList<Object> WorkspaceComponentCommands::components() const
 {
     QList<Object> valid;
-    for (const QJsonValue& componentValue : workspaceState.projectState.project.value("components").toArray())
+    for (const QJsonValue& componentValue : workspaceState.projectState.project().value("components").toArray())
         if (componentIssue(componentValue.toObject()).isEmpty())
             valid << componentValue.toObject();
     return valid;
@@ -68,7 +68,7 @@ bool WorkspaceComponentCommands::addComponent(Object component)
 {
     try
     {
-        workspaceState.editing.setProject(withComponent(workspaceState.projectState.project, component));
+        workspaceState.editing.setProject(withComponent(workspaceState.projectState.project(), component));
         return true;
     }
     catch (const std::exception& e)
@@ -79,7 +79,7 @@ bool WorkspaceComponentCommands::addComponent(Object component)
 
 bool WorkspaceComponentCommands::removeComponent(QString id, qint64 version)
 {
-    const Object& project{workspaceState.projectState.project};
+    const Object& project{workspaceState.projectState.project()};
     Object next{detail::withoutComponentVersion(project, id, version)};
     if (next.value("components").toArray() == project.value("components").toArray())
         return workspaceState.refuse(QString("The library has no component %1 version %2.").arg(id).arg(version));
@@ -97,7 +97,7 @@ QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString t
         if (nodes.isEmpty())
             throw std::runtime_error("Choose the steps the component replaces.");
         QStringList stored;
-        for (const QJsonValue& value : workspaceState.projectState.project.value("components").toArray())
+        for (const QJsonValue& value : workspaceState.projectState.project().value("components").toArray())
             stored << value.toObject()["id"].toString();
         QString base{slug(title, "component")};
         QString id{unusedId(base, [&](const QString& candidate) { return stored.contains(candidate); })};
@@ -105,7 +105,7 @@ QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString t
         QString nodeId{unusedId(base, nodeTaken(graph))};
         const Object packed{collapsed(graph, nodes, component, nodeId)};
         // The instance stands where the first of the replaced steps stood.
-        auto positions{workspaceState.projectState.activeWorkspace.value("positions").toObject()};
+        auto positions{workspaceState.projectState.workspace().value("positions").toObject()};
         QJsonValue first(QJsonValue::Undefined);
         for (const QJsonValue& value : graph["nodes"].toArray())
         {
@@ -117,11 +117,11 @@ QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString t
             positions.remove(replaced);
         }
         positions[nodeId] = first.isObject() ? first : QJsonValue(spot({16, 20}));
-        Object next{workspaceState.projectState.activeWorkspace};
+        Object next{workspaceState.projectState.workspace()};
         next["graph"] = packed;
         next["positions"] = positions;
         next["selection"] = nodeId;
-        return workspaceState.editing.apply(next, true, withComponent(workspaceState.projectState.project, component))
+        return workspaceState.editing.apply(next, true, withComponent(workspaceState.projectState.project(), component))
                    ? nodeId
                    : QString();
     }
@@ -156,8 +156,8 @@ QStringList WorkspaceComponentCommands::insertComponent(Object definition, bool 
                 added << ids[value.toObject()["id"].toString()].toString();
         }
         // The new cards go below the selected step, side by side.
-        auto positions{workspaceState.projectState.activeWorkspace.value("positions").toObject()};
-        const QString selection{workspaceState.projectState.activeWorkspace.value("selection").toString()};
+        auto positions{workspaceState.projectState.workspace().value("positions").toObject()};
+        const QString selection{workspaceState.projectState.workspace().value("selection").toString()};
         QPointF at{freeSpot(positions, placed(positions, selection) + QPointF(0, 156), int(added.size()))};
         for (int i{0}; i < added.size(); ++i)
             positions[added[i]] = spot(at + QPointF(226 * i, 0));
@@ -178,7 +178,7 @@ bool WorkspaceComponentCommands::expandInstance(QString nodeId)
         Object ids;
         const Object next{expanded(graph, nodeId, &ids)};
         // The first step takes the place of the instance and the others follow to its right.
-        auto positions{workspaceState.projectState.activeWorkspace.value("positions").toObject()};
+        auto positions{workspaceState.projectState.workspace().value("positions").toObject()};
         QPointF origin{placed(positions, nodeId)};
         positions.remove(nodeId);
         QStringList steps;
@@ -187,7 +187,7 @@ bool WorkspaceComponentCommands::expandInstance(QString nodeId)
             steps << ids[value.toObject()["id"].toString()].toString();
         for (int i{0}; i < steps.size(); ++i)
             positions[steps[i]] = spot(freeSpot(positions, origin + QPointF(226 * i, 0)));
-        auto selected{workspaceState.projectState.activeWorkspace.value("selection").toString()};
+        auto selected{workspaceState.projectState.workspace().value("selection").toString()};
         return workspaceState.editing.editGraph(next, positions, selected == nodeId ? steps.value(0) : selected);
     }
     catch (const std::exception& e)
@@ -245,8 +245,8 @@ bool WorkspaceComponentCommands::updateInstance(QString nodeId)
     Object changed{graph};
     changed["nodes"] = nodes;
     return workspaceState.editing.editGraph(changed,
-                                            workspaceState.projectState.activeWorkspace.value("positions").toObject(),
-                                            workspaceState.projectState.activeWorkspace.value("selection").toString());
+                                            workspaceState.projectState.workspace().value("positions").toObject(),
+                                            workspaceState.projectState.workspace().value("selection").toString());
 }
 
 // The steps of a component as one more graph of the project, to change them and package them again.
@@ -256,7 +256,7 @@ bool WorkspaceComponentCommands::editCopy(Object definition)
     QString issue{componentIssue(component)};
     if (!issue.isEmpty())
         return workspaceState.refuse(issue);
-    QStringList ids{graphIds(workspaceState.projectState.project)};
+    QStringList ids{graphIds(workspaceState.projectState.project())};
     Object body{component["graph"].toObject()};
     body["id"] = unusedId(component["id"].toString().left(60),
                           [&](const QString& candidate) { return ids.contains(candidate); });

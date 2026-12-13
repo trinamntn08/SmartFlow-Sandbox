@@ -31,6 +31,7 @@ add_library(Flow STATIC
   src/flow/internal.cpp
   src/flow/stepDescriptors.cpp
   src/flow/stepRegistry.cpp
+  src/flow/jsonFile.cpp
   src/flow/workspaceData.cpp
   src/flow/project.cpp
   src/flow/validation.cpp
@@ -62,8 +63,11 @@ add_library(WorkflowWorkspaceWidget STATIC
   src/workspace/ui/workflowWorkspaceWidget.cpp
   src/workspace/workspaceState.cpp
   src/workspace/workspaceEditing.cpp
+  src/workspace/workspaceHistory.cpp
   src/workspace/workspaceComponentCommands.cpp
   src/workspace/workspaceFiles.cpp
+  src/workspace/workspaceRecovery.cpp
+  src/workspace/workspaceWorkflowLibrary.cpp
   src/workspace/workspaceExecution.cpp
   src/workspace/workspaceHelpers.cpp
   src/workspace/ui/workspaceLayout.cpp

@@ -4,7 +4,10 @@
 #include "workspaceEditing.h"
 #include "workspaceExecution.h"
 #include "workspaceFiles.h"
+#include "workspaceHistory.h"
+#include "workspaceRecovery.h"
 #include "workspaceView.h"
+#include "workspaceWorkflowLibrary.h"
 #include <memory>
 
 QT_BEGIN_NAMESPACE
@@ -24,39 +27,35 @@ struct WorkspaceState
     // The editor's widgets. The UI attaches them after constructing the state and before building them.
     std::unique_ptr<WorkspaceView> view;
 
-    /// @brief Holds the project, the active graph's workspace, and undo/redo history for each graph.
-    struct ProjectState
+    /// @brief Holds the current project and the active graph's workspace.
+    class ProjectState
     {
+      public:
         explicit ProjectState(Object workflowData);
 
-        Object project;
-        // The active graph's workspace view. Accepted edits keep this in sync with the project.
-        Object activeWorkspace;
-
-        struct History
+        const Object& project() const
         {
-            QList<Object> undoEntries;
-            QList<Object> redoEntries;
-        };
+            return document.project;
+        }
 
-        History activeHistory;
-        QMap<QString, History> inactiveHistories; // keyed by graph ID
-        QString refusal;                          // why the last refused change was refused
-        bool announcedUse{false};                 // the Use mode useModeChanged last reported
+        const Object& workspace() const
+        {
+            return document.workspace;
+        }
+
+        QString refusal;          // why the last refused change was refused
+        bool announcedUse{false}; // the Use mode useModeChanged last reported
+
+      private:
+        friend class WorkspaceEditing;
+        WorkspaceDocument document;
     };
 
     ProjectState projectState;
+    WorkspaceHistory history;
 
-    /// @brief Holds the recovery file, the revision this window last wrote to it, and the named workflows.
-    struct FileState
-    {
-        QString autosaveFile;
-        QString autosaveRevision;
-        QMap<QString, Object> library; // named workflows, saved beside the recovery file
-        bool constructing{true};       // nothing is written until the restored project is shown
-    };
-
-    FileState fileState;
+    WorkspaceRecovery recovery;
+    WorkspaceWorkflowLibrary workflowLibrary;
 
     /// @brief Holds the current run settings, report, and background jobs.
     struct RunState

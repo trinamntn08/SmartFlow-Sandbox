@@ -1,0 +1,56 @@
+#include "workspaceWorkflowLibrary.h"
+#include <smartflow/workspaceData.h>
+#include <smartflow/graphData.h>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QLockFile>
+#include <stdexcept>
+
+namespace smartflow
+{
+WorkspaceWorkflowLibrary::WorkspaceWorkflowLibrary(const QString& recoveryPath)
+    : path{recoveryPath.isEmpty() ? QString{} : recoveryPath + ".workflows.json"}
+{
+}
+
+QString WorkspaceWorkflowLibrary::restore()
+{
+    if (path.isEmpty() || !QFile::exists(path))
+        return {};
+    try
+    {
+        const Object saved{readFile(path)};
+        for (const QString& name : saved.keys())
+        {
+            const auto graph{saved.value(name).toObject()};
+            if (structureIssue(graph).isEmpty())
+                workflows[name] = graph;
+        }
+    }
+    catch (const std::exception& e)
+    {
+        return QString::fromUtf8(e.what());
+    }
+    return {};
+}
+
+void WorkspaceWorkflowLibrary::remember(const QString& name, const Object& graph)
+{
+    if (name.trimmed().isEmpty())
+        return;
+    workflows[name] = graph;
+    if (path.isEmpty())
+        return;
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QLockFile lock{path + ".lock"};
+    if (!lock.tryLock(200))
+        throw std::runtime_error("Workflow library is busy.");
+    // Merge against the latest file while locked so another window's entries survive.
+    Object saved;
+    if (QFile::exists(path))
+        saved = readFile(path);
+    saved[name] = graph;
+    writeFile(path, saved);
+}
+} // namespace smartflow

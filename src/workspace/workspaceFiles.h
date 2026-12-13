@@ -5,7 +5,7 @@ namespace smartflow
 {
 struct WorkspaceState;
 
-/// @brief Opens, saves, and restores projects and workflow files. The UI chooses the paths.
+/// @brief Handles explicit document files and starts workspace recovery. The UI chooses paths.
 class WorkspaceFiles
 {
   public:
@@ -23,15 +23,12 @@ class WorkspaceFiles
 
     QString restoreFiles();
     void store();
-    void remember(QString, Object);
     void open(const QString& path, bool any); // an empty path does nothing
     Export exportChoice(bool workspace) const;
     void save(const QString& path, const Export& choice);
     void saveProject(const QString& path);
 
   private:
-    QString libraryPath() const;
-
     WorkspaceState& workspaceState;
 };
 } // namespace smartflow

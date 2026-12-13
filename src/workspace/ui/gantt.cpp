@@ -93,7 +93,7 @@ void WorkspaceGantt::refreshGantt()
 {
     const auto reports{workspaceState.runState.report.value("nodes").toObject()};
     const auto scopes{workspaceState.runState.report.value("scopes").toObject()};
-    const auto id{workspaceState.projectState.activeWorkspace["selection"].toString()};
+    const auto id{workspaceState.projectState.workspace()["selection"].toString()};
     // Show the empty state until a run has produced step reports.
     workspaceUi.widgets.gantt->setVisible(!reports.isEmpty());
     workspaceUi.widgets.ganttPanel->findChild<QWidget*>("timelineTools")->setVisible(!reports.isEmpty());

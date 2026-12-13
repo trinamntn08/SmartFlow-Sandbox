@@ -24,17 +24,17 @@ WorkflowWorkspaceWidget::~WorkflowWorkspaceWidget() = default;
 
 Object WorkflowWorkspaceWidget::workspace() const
 {
-    return state->projectState.activeWorkspace;
+    return state->projectState.workspace();
 }
 
 Object WorkflowWorkspaceWidget::graph() const
 {
-    return state->projectState.activeWorkspace["graph"].toObject();
+    return state->projectState.workspace()["graph"].toObject();
 }
 
 Object WorkflowWorkspaceWidget::project() const
 {
-    return state->projectState.project;
+    return state->projectState.project();
 }
 
 Object WorkflowWorkspaceWidget::lastRun() const
@@ -89,7 +89,7 @@ bool WorkflowWorkspaceWidget::expandInstance(QString nodeId)
 
 bool WorkflowWorkspaceWidget::useMode() const
 {
-    return viewValue(state->projectState.project, "use").toObject().value("mode") == "use";
+    return viewValue(state->projectState.project(), "use").toObject().value("mode") == "use";
 }
 
 void WorkflowWorkspaceWidget::setUseMode(bool on)

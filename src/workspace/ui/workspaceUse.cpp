@@ -159,12 +159,12 @@ void WorkspaceUse::refreshUse(const QString& issue)
         workspaceUi.widgets.modeSelector->setCurrentIndex(on ? 1 : 0);
     }
     workspaceUi.widgets.usePanel->setVisible(on);
-    workspaceUi.widgets.useUndo->setEnabled(!workspaceState.projectState.activeHistory.undoEntries.isEmpty());
-    workspaceUi.widgets.useRedo->setEnabled(!workspaceState.projectState.activeHistory.redoEntries.isEmpty());
+    workspaceUi.widgets.useUndo->setEnabled(workspaceState.history.canUndo());
+    workspaceUi.widgets.useRedo->setEnabled(workspaceState.history.canRedo());
     if (!on)
         return;
     const Object graph{workspaceState.ui->graph()};
-    const Object saved{viewValue(workspaceState.projectState.project, "use").toObject()};
+    const Object saved{viewValue(workspaceState.projectState.project(), "use").toObject()};
     QList<Object> tools;
     QStringList labels;
     QStringList ids;

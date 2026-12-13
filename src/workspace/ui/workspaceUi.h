@@ -115,8 +115,7 @@ class WorkspaceUi final : public WorkspaceView
     void refreshMenus() override;
     void syncScheduling() override;
     void showIssue(const QString& message) override;
-    void discardInspectorDrafts() override;
-    void discardUseDrafts() override;
+    void discardDrafts() override;
     void detach() override;
 
     WorkspaceState& workspaceState;

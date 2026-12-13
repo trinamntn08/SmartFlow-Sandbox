@@ -4,181 +4,223 @@
 #include <smartflow/graphData.h>
 #include <smartflow/validation.h>
 #include <smartflow/project.h>
+#include <utility>
 
 namespace smartflow
 {
-static Object historyEntry(Object workspace)
-{
-    return {{"graph", workspace["graph"]}, {"positions", workspace["positions"]}};
-}
-
-static Object restoreEntry(Object workspace, Object entry)
-{
-    workspace["graph"] = entry["graph"];
-    workspace["positions"] = entry["positions"];
-    auto graph{entry["graph"].toObject()};
-    if (findNode(graph, workspace["selection"].toString()).isEmpty())
-        workspace["selection"] = graph["nodes"].toArray().first().toObject()["id"];
-    return workspace;
-}
-
 WorkspaceEditing::WorkspaceEditing(WorkspaceState& workspaceState) : workspaceState(workspaceState) {}
 
 void WorkspaceEditing::travel(bool back)
 {
-    WorkspaceState::ProjectState::History& history{workspaceState.projectState.activeHistory};
-    QList<Object>& from{back ? history.undoEntries : history.redoEntries};
-    QList<Object>& to{back ? history.redoEntries : history.undoEntries};
-    if (from.isEmpty())
+    const WorkspaceHistory::Direction direction{back ? WorkspaceHistory::Direction::Undo
+                                                     : WorkspaceHistory::Direction::Redo};
+    const Object& current{workspaceState.projectState.workspace()};
+    Object destination{workspaceState.history.destination(current, direction)};
+    if (destination.isEmpty())
         return;
-    Object entry{from.takeLast()};
-    to.append(historyEntry(workspaceState.projectState.activeWorkspace));
-    if (!apply(restoreEntry(workspaceState.projectState.activeWorkspace, entry)))
+    WorkspaceDocument next;
+    try
     {
-        to.removeLast();
-        from.append(entry);
+        next = prepareWorkspace(std::move(destination));
     }
+    catch (const std::exception& e)
+    {
+        workspaceState.refuse(QString::fromUtf8(e.what()));
+        return;
+    }
+    workspaceState.history.advance(current, direction);
+    acceptWorkspace(std::move(next), false);
 }
 
 bool WorkspaceEditing::load(Object workflowData)
 {
+    // A graph or workspace replaces only the active graph; a project replaces all graphs.
+    WorkspaceDocument next;
+    const bool project{workflowData.contains("projectVersion")};
     try
     {
-        // A graph or workspace replaces only the active graph; a project replaces all graphs.
-        if (!workflowData.contains("projectVersion"))
+        if (project)
         {
-            Object next{readWorkspace(workflowData)};
-            withWorkspace(workspaceState.projectState.project,
-                          next); // throws before anything changes when another graph has this ID
-            workspaceState.view->discardUseDrafts();
-            workspaceState.execution.invalidate();
-            workspaceState.view->discardInspectorDrafts();
-            if (next != workspaceState.projectState.activeWorkspace)
-                return apply(next, true);
-            workspaceState.view->refresh();
-            return true;
+            workflowData.remove("autosaveRevision");
+            next.project = readProject(workflowData);
+            next.workspace = workspaceOf(next.project);
         }
-        workflowData.remove("autosaveRevision");
-        Object next{readProject(workflowData)};
-        Object view{workspaceOf(next)};
-        workspaceState.execution.invalidate();
-        workspaceState.projectState.activeHistory = {};
-        workspaceState.projectState.inactiveHistories.clear();
-        present(next, view);
-        return true;
+        else
+            next = prepareWorkspace(readWorkspace(workflowData));
     }
     catch (const std::exception& e)
     {
         workspaceState.showIssue(QString::fromUtf8(e.what()));
         return false;
     }
+    if (project)
+    {
+        workspaceState.history.clear();
+        present(std::move(next));
+    }
+    else
+        acceptWorkspace(std::move(next), true, true);
+    return true;
+}
+
+void WorkspaceEditing::importWorkflow(Object graph, const QString& name)
+{
+    Object view{workspaceFor(std::move(graph))};
+    const Object& previous{workspaceState.projectState.workspace()};
+    for (const char* key : {"panels", "row", "column"})
+        view[key] = previous[key];
+    WorkspaceDocument next{prepareWorkspace(std::move(view))};
+
+    QString libraryIssue;
+    try
+    {
+        workspaceState.workflowLibrary.remember(name, next.workspace.value("graph").toObject());
+    }
+    catch (const std::exception& e)
+    {
+        libraryIssue = QString("Workflow opened. Could not update its library entry: ") + QString::fromUtf8(e.what());
+    }
+    acceptWorkspace(std::move(next), true, true);
+    if (!libraryIssue.isEmpty())
+        workspaceState.showIssue(libraryIssue);
 }
 
 bool WorkspaceEditing::activate(QString id)
 {
-    Object next;
-    Object view;
+    WorkspaceDocument next;
     try
     {
-        next = withActiveGraph(workspaceState.projectState.project, id);
-        view = workspaceOf(next);
+        next.project = withActiveGraph(workspaceState.projectState.project(), id);
+        next.workspace = workspaceOf(next.project);
     }
     catch (const std::exception& e)
     {
         workspaceState.showIssue(QString::fromUtf8(e.what()));
         return false;
     }
-    QString current{activeGraph(workspaceState.projectState.project)};
+    QString current{activeGraph(workspaceState.projectState.project())};
     if (id == current)
         return true;
     // Each graph keeps its own undo history when the active graph changes.
-    workspaceState.execution.invalidate();
-    workspaceState.projectState.inactiveHistories[current] = workspaceState.projectState.activeHistory;
-    workspaceState.projectState.activeHistory = workspaceState.projectState.inactiveHistories.take(id);
-    present(next, view);
+    workspaceState.history.switchGraph(current, id);
+    present(std::move(next));
     return true;
 }
 
-// Shows a loaded project or another active graph. This is not an undo step.
-void WorkspaceEditing::present(Object nextProject, Object view)
+void WorkspaceEditing::restore(Object project)
 {
+    Object restored{readProject(std::move(project), false)};
+    Object view{workspaceOf(restored)};
+    publish({std::move(restored), std::move(view)}, Publication::Startup);
+}
+
+// Shows a loaded project or another active graph. This is not an undo step.
+void WorkspaceEditing::present(WorkspaceDocument next)
+{
+    workspaceState.execution.invalidate();
     // A replacement workspace can use the same graph/tool IDs. Drafts in its predecessor's controls
     // must not survive the transition or commit when those controls lose focus.
-    workspaceState.view->discardUseDrafts();
-    Object old{workspaceState.projectState.activeWorkspace};
-    bool changed{workspaceState.projectState.project != nextProject};
-    workspaceState.projectState.project = nextProject;
-    workspaceState.projectState.activeWorkspace = view;
-    workspaceState.view->discardInspectorDrafts();
-    workspaceState.view->refresh();
-    if (changed)
+    workspaceState.view->discardDrafts();
+    publish(std::move(next), Publication::Replacement);
+}
+
+void WorkspaceEditing::publish(WorkspaceDocument next, Publication publication)
+{
+    WorkspaceDocument& document{workspaceState.projectState.document};
+    const bool projectChanged{document.project != next.project};
+    const bool workspaceChanged{document.workspace != next.workspace};
+    if (!projectChanged && !workspaceChanged)
     {
-        workspaceState.files.store();
-        emit workspaceState.ui->projectChanged(workspaceState.projectState.project);
+        if (publication != Publication::Startup)
+            workspaceState.view->refresh();
+        return;
     }
-    if (old != workspaceState.projectState.activeWorkspace)
-        emit workspaceState.ui->workspaceChanged(workspaceState.projectState.activeWorkspace);
-    if (old["selection"] != workspaceState.projectState.activeWorkspace["selection"] ||
-        old["graph"].toObject()["id"] != workspaceState.projectState.activeWorkspace["graph"].toObject()["id"])
-        emit workspaceState.ui->selectionChanged(workspaceState.projectState.activeWorkspace["selection"].toString());
-    announceUse();
+    const bool replacement{publication == Publication::Replacement};
+    const bool selectionChanged{document.workspace.value("selection") != next.workspace.value("selection") ||
+                                (replacement && document.workspace.value("graph").toObject().value("id") !=
+                                                    next.workspace.value("graph").toObject().value("id"))};
+    document = std::move(next);
+    if (publication == Publication::Startup)
+        return;
+    // A direct callback can publish a newer edit. It takes over the save and only the
+    // notifications it changes, e.g. switching Use mode leaves a pending selection intact.
+    const quint64 revision{++documentRevision};
+    if (projectChanged)
+        projectRevision = revision;
+    if (workspaceChanged)
+        workspaceRevision = revision;
+    if (selectionChanged)
+        selectionRevision = revision;
+    workspaceState.view->refresh();
+    if (revision == documentRevision)
+        workspaceState.files.store();
+    if (replacement && revision == projectRevision)
+        emit workspaceState.ui->projectChanged(document.project);
+    if (revision == workspaceRevision)
+        emit workspaceState.ui->workspaceChanged(document.workspace);
+    if (!replacement && revision == projectRevision)
+        emit workspaceState.ui->projectChanged(document.project);
+    if (revision == selectionRevision)
+        emit workspaceState.ui->selectionChanged(document.workspace.value("selection").toString());
+    if (revision == documentRevision)
+        announceUse();
 }
 
 bool WorkspaceEditing::apply(Object next, bool history, Object base)
 {
-    if (next == workspaceState.projectState.activeWorkspace && base.isEmpty())
+    if (next == workspaceState.projectState.workspace() && base.isEmpty())
         return true;
     // Compose and validate the replacement before changing retained editor state.
-    Object composed;
+    WorkspaceDocument prepared;
     try
     {
-        composed = withWorkspace(base.isEmpty() ? workspaceState.projectState.project : base, next);
+        prepared = prepareWorkspace(std::move(next), base);
     }
     catch (const std::exception& e)
     {
         return workspaceState.refuse(QString::fromUtf8(e.what()));
     }
-    if (history)
-    {
-        workspaceState.projectState.activeHistory.undoEntries.append(
-            historyEntry(workspaceState.projectState.activeWorkspace));
-        if (workspaceState.projectState.activeHistory.undoEntries.size() > 100)
-            workspaceState.projectState.activeHistory.undoEntries.removeFirst();
-        workspaceState.projectState.activeHistory.redoEntries.clear();
-    }
-    if (workspaceState.projectState.activeWorkspace["graph"] != next["graph"])
-        workspaceState.execution.invalidate();
-    // Publish the accepted workspace to views, recovery, and host listeners together.
-    Object old{workspaceState.projectState.activeWorkspace};
-    workspaceState.projectState.activeWorkspace = next;
-    workspaceState.projectState.project = composed;
-    workspaceState.view->refresh();
-    workspaceState.files.store();
-    emit workspaceState.ui->workspaceChanged(workspaceState.projectState.activeWorkspace);
-    emit workspaceState.ui->projectChanged(workspaceState.projectState.project);
-    if (old["selection"] != workspaceState.projectState.activeWorkspace["selection"])
-        emit workspaceState.ui->selectionChanged(workspaceState.projectState.activeWorkspace["selection"].toString());
-    announceUse();
+    acceptWorkspace(std::move(prepared), history);
     return true;
+}
+
+WorkspaceDocument WorkspaceEditing::prepareWorkspace(Object next, const Object& base) const
+{
+    const Object& project{workspaceState.projectState.project()};
+    if (base.isEmpty() && next == workspaceState.projectState.workspace())
+        return {project, std::move(next)};
+    return {withWorkspace(base.isEmpty() ? project : base, next), std::move(next)};
+}
+
+void WorkspaceEditing::acceptWorkspace(WorkspaceDocument next, bool history, bool loading)
+{
+    const Object& previous{workspaceState.projectState.workspace()};
+    if (history && previous != next.workspace)
+        workspaceState.history.record(previous);
+    if (loading)
+        workspaceState.view->discardDrafts();
+    if (loading || previous.value("graph") != next.workspace.value("graph"))
+        workspaceState.execution.invalidate();
+    publish(std::move(next));
 }
 
 void WorkspaceEditing::select(QString id)
 {
-    Object next{workspaceState.projectState.activeWorkspace};
+    Object next{workspaceState.projectState.workspace()};
     next["selection"] = id;
     apply(next);
 }
 
 void WorkspaceEditing::setView(Object view)
 {
-    Object next{workspaceState.projectState.activeWorkspace};
+    Object next{workspaceState.projectState.workspace()};
     next["viewport"] = view;
     apply(next);
 }
 
 bool WorkspaceEditing::editGraph(Object graph, Object positions, QString selection)
 {
-    Object nextWorkspace{workspaceState.projectState.activeWorkspace};
+    Object nextWorkspace{workspaceState.projectState.workspace()};
     nextWorkspace["graph"] = graph;
     nextWorkspace["positions"] = positions;
     nextWorkspace["selection"] = selection;
@@ -193,7 +235,7 @@ void WorkspaceEditing::updateNode(Object node)
         if (nodes[i].toObject()["id"] == node["id"])
             nodes[i] = node;
     graph["nodes"] = nodes;
-    editGraph(graph, workspaceState.projectState.activeWorkspace["positions"].toObject(), node["id"].toString());
+    editGraph(graph, workspaceState.projectState.workspace()["positions"].toObject(), node["id"].toString());
 }
 
 // A new node of a registered step with its first algorithm and an ID the graph does not use yet.
@@ -230,7 +272,7 @@ void WorkspaceEditing::add(Object contract, QPointF position)
     auto id{node.value("id").toString()};
     nodes.append(node);
     graph["nodes"] = nodes;
-    auto positions{workspaceState.projectState.activeWorkspace["positions"].toObject()};
+    auto positions{workspaceState.projectState.workspace()["positions"].toObject()};
     positions[id] = Object{{"x", position.x()}, {"y", position.y()}};
     editGraph(graph, positions, id);
 }
@@ -254,9 +296,9 @@ void WorkspaceEditing::erase(QString id)
     }
     graph["nodes"] = nodes;
     graph["edges"] = edges;
-    auto positions{workspaceState.projectState.activeWorkspace["positions"].toObject()};
+    auto positions{workspaceState.projectState.workspace()["positions"].toObject()};
     positions.remove(id);
-    auto selected{workspaceState.projectState.activeWorkspace["selection"].toString()};
+    auto selected{workspaceState.projectState.workspace()["selection"].toString()};
     editGraph(graph, positions, selected == id ? nodes.first().toObject()["id"].toString() : selected);
 }
 
@@ -287,31 +329,26 @@ void WorkspaceEditing::connectPorts(Object from, Object to, Object previous)
         edges.append(Object{{"from", from}, {"to", to}});
         graph["edges"] = edges;
     }
-    editGraph(graph, workspaceState.projectState.activeWorkspace["positions"].toObject(), to["node"].toString());
+    editGraph(graph, workspaceState.projectState.workspace()["positions"].toObject(), to["node"].toString());
 }
 
 void WorkspaceEditing::setProject(Object next)
 {
-    if (next == workspaceState.projectState.project)
-        return;
-    workspaceState.projectState.project = next;
-    workspaceState.view->refresh();
-    workspaceState.files.store();
-    emit workspaceState.ui->projectChanged(workspaceState.projectState.project);
-    announceUse();
+    if (next != workspaceState.projectState.project())
+        publish({std::move(next), workspaceState.projectState.workspace()});
 }
 
 void WorkspaceEditing::setUse(QString key, QJsonValue value)
 {
     // Read through a constant object: what else the view keeps under "use" stays as it is.
-    const auto saved{viewValue(workspaceState.projectState.project, "use").toObject()};
+    const auto saved{viewValue(workspaceState.projectState.project(), "use").toObject()};
     if (saved.value(key) == value)
         return;
     Object next{saved};
     next[key] = value;
     try
     {
-        setProject(withViewValue(workspaceState.projectState.project, "use", next));
+        setProject(withViewValue(workspaceState.projectState.project(), "use", next));
     }
     catch (const std::exception& e)
     {
@@ -330,46 +367,37 @@ void WorkspaceEditing::announceUse()
 
 bool WorkspaceEditing::addGraph(Object graph)
 {
-    Object next;
-    Object view;
+    WorkspaceDocument next;
     try
     {
-        next = withGraph(workspaceState.projectState.project, graph);
-        view = workspaceOf(next);
-        next = withWorkspace(next, view); // the new graph starts with a stored view, like a loaded one
+        next.project = withGraph(workspaceState.projectState.project(), graph);
+        next.workspace = workspaceOf(next.project);
+        next.project = withWorkspace(next.project, next.workspace); // the new graph starts with a stored view
     }
     catch (const std::exception& e)
     {
         return workspaceState.refuse(QString::fromUtf8(e.what()));
     }
-    workspaceState.execution.invalidate();
-    workspaceState.projectState.inactiveHistories[activeGraph(workspaceState.projectState.project)] =
-        workspaceState.projectState.activeHistory;
-    workspaceState.projectState.activeHistory = {};
-    present(next, view);
+    workspaceState.history.switchGraph(activeGraph(workspaceState.projectState.project()), activeGraph(next.project));
+    present(std::move(next));
     return true;
 }
 
 bool WorkspaceEditing::removeGraph(QString id)
 {
-    Object next;
-    Object view;
+    WorkspaceDocument next;
     try
     {
-        next = withoutGraph(workspaceState.projectState.project, id);
-        view = workspaceOf(next);
+        next.project = withoutGraph(workspaceState.projectState.project(), id);
+        next.workspace = workspaceOf(next.project);
     }
     catch (const std::exception& e)
     {
         return workspaceState.refuse(QString::fromUtf8(e.what()));
     }
-    workspaceState.execution.invalidate();
-    if (id == activeGraph(workspaceState.projectState.project))
-        workspaceState.projectState.activeHistory =
-            workspaceState.projectState.inactiveHistories.take(activeGraph(next));
-    else
-        workspaceState.projectState.inactiveHistories.remove(id);
-    present(next, view);
+    workspaceState.history.removeGraph(id, activeGraph(workspaceState.projectState.project()),
+                                       activeGraph(next.project));
+    present(std::move(next));
     return true;
 }
 } // namespace smartflow
