@@ -193,7 +193,7 @@ Assign Flow and file work to `domain-builder` and workspace changes to `ui-build
 
 Assign this phase to `domain-builder`. Start in [graphData](../src/flow/graphData.h), [stepRegistry](../src/flow/stepRegistry.h) and [component](../src/flow/component.h). Run `core` and the installed host checks for any public surface changes.
 
-- [ ] **2.1** Introduce private representations for node IDs, port endpoints, edges and versioned contract and algorithm references. Migrate one lookup or traversal and compare results with the existing helpers.
+- [x] **2.1** Introduce private representations for node IDs, port endpoints, edges and versioned contract and algorithm references. Migrate one lookup or traversal and compare results with the existing helpers.
 - [ ] **2.2** Build typed node and graph views. Keep the original JSON available for lossless serialization. Round-trip both fixtures, unavailable steps, embedded definitions and unknown keys in a multi-graph project.
 - [ ] **2.3** Resolve port declarations, parameter defaults and bounds, algorithm descriptors and execution policies centrally. Exercise single and multiple outputs and optional inputs.
 - [ ] **2.4** Migrate remaining graph consumers one at a time through adapters. Retain the existing `Project`, `WorkspaceData` and `Component` entry points. Confirm rejected replacements preserve the previous model.
@@ -269,6 +269,15 @@ All measurements use Windows x64 Release, MSVC 19.37 and Qt 6.11.1. The baseline
 
 The initial selection and factor probes checked saved values. The first pan and zoom probes timed message delivery but a rerun showed that delivery did not reliably change the viewport. Those samples have been withdrawn. The baseline refresh path calls `validate` once per accepted edit by inspection. These measurements do not isolate disk or paint time.
 
+The [native Qt host](../tools/measure-workspace/README.md) replaces the Windows input timings for comparisons. It checks the resulting field, signal count and recovery revision on every file-backed edit. The baseline used a visible 1080 × 720 editor and the number project with a native multiplier. Small edits used three warm-ups and ten samples. Large edits used 64 independent sources, a 36,432-byte file, one warm-up and five samples.
+
+| Median ms | Initial probe | Committed probe on baseline |
+| --- | ---: | ---: |
+| Selection / zoom / pan | 10.540 / 8.477 / 8.451 | 10.315 / 6.065 / 5.748 |
+| Column divider / commit factor | 8.320 / 13.424 | 6.115 / 10.854 |
+| Large pan with recovery / memory only | 12.224 / 3.618 | 10.014 / 2.262 |
+| Standalone write / in-process restore to exposed canvas | 3.133 / 93.075 | 2.538 / 66.350 |
+
 The [headless probe](../tools/measure-flow/README.md) ran on a Ryzen 5 5500U. Each chain had a native constant and native multipliers. After one warm-up, the three means of 20 validations each were 0.130 / 0.152 / 0.142 ms for two nodes, 17.074 / 16.064 / 16.152 ms for 32, and 89.982 / 79.324 / 76.027 ms for 64.
 
 Execution medians use five samples after one warm-up per variant. Planning includes the first observer snapshot. Dispatch measures the gap to the first callback. Parallel execution used four threads. Both component multipliers used native callbacks. Each empty run invoked all steps and each primed run reused all steps. The groups ran in order, so timing drift limits comparisons.
@@ -309,8 +318,9 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | --- | --- | --- |
 | 1.1, 1.2a | `a4b9a24` | Red near-limit reopen and Python seven → 0 in both modes. All four CTest suites passed in 30.78 s including exact and oversize UTF-8 saves, cache repair and stale recovery. |
 | 0.3, 1.2b | `be3cd64` | Baseline probes above. Registered validators and oversized recovery retry passed all four suites in 29.67 s. Fixed warning loss on Open and Import after review. Fresh install passed 11 tests on each Python, example 7/12 and Qt host. Native warning, unchanged bytes, retry and reopen to 35. |
-| 1.3a, 1.3b, 1.3c | **current** | Shared cache reproduced stale 7 instead of 9. Both targeted core checks passed. Review caught a 64-bit version alias, fixed and retested. Full CTest 4/4 in 32.41 s. Native desktop passed 21, 53%, dividers, panel swap and reopen on retry after a panel selection timeout. |
+| 1.3a, 1.3b, 1.3c | `91ceae2` | Shared cache reproduced stale 7 instead of 9. Both targeted core checks passed. Review caught a 64-bit version alias, fixed and retested. Full CTest 4/4 in 32.41 s. Native desktop passed 21, 53%, dividers, panel swap and reopen on retry after a panel selection timeout. |
+| 2.1 | **current** | Typed references, edge parsing and first-match lookup passed core and all four CTest suites in 30.18 s. Rebuilt and ran the state-checked native measurement host against the original install. |
 
 ## Resume
 
-M1 implementation complete. Proceed with 2.1 using 64-bit reference versions, then assign 2.2 and 2.3 in parallel. Replace withdrawn 0.3 viewport samples with state-checked native Qt measurements against the retained baseline before 3.3.
+Next assign 2.2 graph views and 2.3 descriptor resolution in parallel. Keep JSON as the serialization source. Integrate both before migrating remaining consumers in 2.4.

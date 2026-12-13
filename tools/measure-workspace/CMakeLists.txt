@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.23)
+project(QtMeasure LANGUAGES CXX)
+find_package(SmartFlow CONFIG REQUIRED)
+find_package(Qt6 REQUIRED COMPONENTS Test)
+add_executable(qtmeasure main.cpp)
+target_link_libraries(qtmeasure PRIVATE SmartFlow::WorkflowWorkspaceWidget Qt6::Test)

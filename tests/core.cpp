@@ -1,3 +1,4 @@
+#include "../src/flow/graphTypes.h"
 #include "../src/flow/resultCache.h"
 #include <smartflow/component.h>
 #include <smartflow/workspaceData.h>
@@ -42,6 +43,44 @@ template <typename F> static bool throws(F action)
         return true;
     }
     return false;
+}
+
+static void graphTypes()
+{
+    constexpr qint64 version{9'007'199'254'740'993};
+    const Object contract{{"id", "unknown-contract"}, {"version", version}, {"extra", "retained"}};
+    const Object algorithm{{"id", "unknown-algorithm"}, {"version", version + 1}};
+    const Object first{{"id", "first"}, {"contract", contract}, {"algorithm", algorithm}, {"params", Object{}}};
+    Object duplicate{first};
+    duplicate["extra"] = true;
+    const Object from{endpoint("first", "out")};
+    const Object to{endpoint("other", "in")};
+    const Object connection{{"from", from}, {"to", to}, {"extra", "retained"}};
+    const Object graph{
+        {"schemaVersion", 1}, {"id", "typed"}, {"nodes", Array{first, duplicate}}, {"edges", Array{connection}}};
+    check(structureIssue(graph).isEmpty());
+    check(findNode(graph, "first") == first && findNode(graph, "other").isEmpty());
+    const detail::GraphEdge edge{detail::GraphEdge::fromJson(connection)};
+    check(endpoint(edge.from.node.value, edge.from.port) == from);
+    check(endpoint(edge.to.node.value, edge.to.port) == to);
+    const detail::VersionedReference typedContract{detail::VersionedReference::fromJson(contract)};
+    const detail::VersionedReference typedAlgorithm{detail::VersionedReference::fromJson(algorithm)};
+    check(typedContract.id == contract["id"] && typedContract.version == version);
+    check(typedAlgorithm.id == algorithm["id"] && typedAlgorithm.version == version + 1);
+    check(readProject(graph)["graphs"].toArray().first() == graph);
+
+    Object malformed{graph};
+    const Object emptyId{{"id", ""}, {"extra", true}};
+    malformed["nodes"] = Array{Object{{"id", 1}}, Object{{"extra", false}}, emptyId};
+    check(findNode(malformed, QString{}) == emptyId && findNode(malformed, "1").isEmpty());
+
+    malformed = graph;
+    malformed["edges"] = Array{Object{{"from", from}, {"to", Object{{"node", "other"}, {"port", 1}}}}};
+    check(structureIssue(malformed) == "Invalid connection endpoint.");
+    Object badVersion{first};
+    badVersion["algorithm"] = Object{{"id", "unknown-algorithm"}, {"version", 1.5}};
+    malformed["nodes"] = Array{badVersion};
+    check(structureIssue(malformed) == "Invalid node identity, version or parameters.");
 }
 
 static void statefulModels()
@@ -1237,6 +1276,7 @@ static void components()
 
 int main()
 {
+    graphTypes();
     projectFileSize();
     statefulModels();
     cachedDefaults();

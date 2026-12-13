@@ -1,9 +1,14 @@
 #include "graphData.h"
+#include "graphTypes.h"
 #include "internal.h"
 
 namespace smartflow
 {
+using detail::GraphEdge;
 using detail::identifier;
+using detail::NodeId;
+using detail::PortEndpoint;
+using detail::VersionedReference;
 
 Object endpoint(QString node, QString port)
 {
@@ -12,15 +17,25 @@ Object endpoint(QString node, QString port)
 
 Object findNode(const Object& graph, QString id)
 {
+    const NodeId wanted{id};
     for (auto nodeValue : graph["nodes"].toArray())
-        if (nodeValue.toObject()["id"] == id)
-            return nodeValue.toObject();
+    {
+        const auto node{nodeValue.toObject()};
+        const QJsonValue nodeId{node["id"]};
+        if (nodeId.isString() && NodeId::fromJson(nodeId) == wanted)
+            return node;
+    }
     return {};
 }
 
-static bool versioned(Object reference)
+static bool versioned(const VersionedReference& reference)
 {
-    return identifier(reference["id"]) && reference["version"].toInteger() > 0;
+    return identifier(reference.id) && reference.version > 0;
+}
+
+static bool validEndpoint(const PortEndpoint& endpoint)
+{
+    return identifier(endpoint.node.value) && identifier(endpoint.port);
 }
 
 static bool boundedJson(QJsonValue value, int depth = 0)
@@ -60,17 +75,17 @@ QString structureIssue(const Object& graph)
     for (auto nodeValue : nodes)
     {
         auto node{nodeValue.toObject()};
-        if (!identifier(node["id"]) || !versioned(node["contract"].toObject()) ||
-            !versioned(node["algorithm"].toObject()) || !node["params"].isObject() || !boundedJson(node["params"]))
+        if (!identifier(node["id"]) || !versioned(VersionedReference::fromJson(node["contract"].toObject())) ||
+            !versioned(VersionedReference::fromJson(node["algorithm"].toObject())) || !node["params"].isObject() ||
+            !boundedJson(node["params"]))
             return "Invalid node identity, version or parameters.";
     }
     for (auto edgeValue : edges)
-        for (auto endpointName : {"from", "to"})
-        {
-            auto endpoint{edgeValue.toObject()[endpointName].toObject()};
-            if (!identifier(endpoint["node"]) || !identifier(endpoint["port"]))
-                return "Invalid connection endpoint.";
-        }
+    {
+        const GraphEdge edge{GraphEdge::fromJson(edgeValue.toObject())};
+        if (!validEndpoint(edge.from) || !validEndpoint(edge.to))
+            return "Invalid connection endpoint.";
+    }
     return {};
 }
 } // namespace smartflow

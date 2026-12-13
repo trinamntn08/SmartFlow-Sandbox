@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "graphTypes.h"
 #include "stepRegistry.h"
 #include <QRegularExpression>
 #include <stdexcept>
@@ -28,7 +29,8 @@ QString detail::port(const Object& endpoint)
 
 QString detail::referenceKey(const Object& reference)
 {
-    return reference["id"].toString() + "@" + QString::number(reference["version"].toInteger());
+    const VersionedReference typed{VersionedReference::fromJson(reference)};
+    return typed.id + "@" + QString::number(typed.version);
 }
 
 // A single output uses the whole value. An outputs declaration uses the value keyed by port.
