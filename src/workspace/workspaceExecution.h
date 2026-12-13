@@ -1,5 +1,6 @@
 #pragma once
 #include <smartflow/runner.h>
+#include <optional>
 
 namespace smartflow
 {
@@ -12,6 +13,7 @@ class WorkspaceExecution
     explicit WorkspaceExecution(WorkspaceState& workspaceState);
 
     static ExecutionOptions boundedExecution(ExecutionOptions);
+    QString validationMessage(const Object& graph);
     void setupLiveTimer();
     void stopRuns();
     void invalidate();
@@ -24,6 +26,13 @@ class WorkspaceExecution
   private:
     void runLive();
 
+    struct GraphValidation
+    {
+        Object graph;
+        QString message;
+    };
+
     WorkspaceState& workspaceState;
+    std::optional<GraphValidation> validated;
 };
 } // namespace smartflow

@@ -1,7 +1,7 @@
 #pragma once
 #include "inspection.h"
 #include <smartflow/types.h>
-#include <QStringList>
+#include <QString>
 #include <memory>
 
 QT_BEGIN_NAMESPACE
@@ -20,7 +20,7 @@ class WorkspaceUse
     WorkspaceUse(WorkspaceState& workspaceState, WorkspaceUi& workspaceUi);
 
     void buildUse(QHBoxLayout* middle);
-    void refreshUse(const QStringList& issues);
+    void refreshUse(const QString& issue);
     void discardDrafts(); // the controls stop committing and the next refresh builds them again
     void silence();       // the controls stop committing
 

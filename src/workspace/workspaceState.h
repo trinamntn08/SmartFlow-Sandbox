@@ -19,7 +19,7 @@ namespace smartflow
 struct WorkspaceState
 {
     WorkflowWorkspaceWidget* ui;
-    Registry registry;
+    const Registry registry;
     QMap<QString, Object> presets;
     // The editor's widgets. The UI attaches them after constructing the state and before building them.
     std::unique_ptr<WorkspaceView> view;

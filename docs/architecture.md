@@ -52,19 +52,23 @@ flowchart LR
 flowchart TB
     App[Standalone app / embedded host] --> UI[Editor, canvas, inspector, panels]
     UI --> Model[Workspace and component model]
-    UI --> Exec[Validation and runner]
+    UI --> Checks[Editor validation]
+    UI --> Exec[Runner]
     UI --> Storage[File and recovery handling]
     CLI[smartflow-run] --> Model
     CLI --> Exec
     Exec --> Registry[Registry and implementations]
-    Exec --> Model
+    Checks --> Validation[Indexed graph validation]
+    Exec --> Validation
+    Validation --> Model
+    Validation --> Registry
     Registry --> Native[Native callable]
     Registry --> Bridge[Python operation bridge]
     Bridge --> Worker[Python worker and trusted module]
     SDK[Python SDK] --> CLI
 ```
 
-The `Flow` static library implements JSON-based workspace and component functions, validation, execution, and the Python bridge. It links Qt Core. The `WorkflowWorkspaceWidget` static library adds Qt Widgets and uses Qt Concurrent to run work away from the UI thread; it depends on Flow. The standalone app and CLI use the demo registry. CMake exports `SmartFlow::Flow` and `SmartFlow::WorkflowWorkspaceWidget` for hosts. Qt supplies the UI, JSON, process and concurrency primitives; Python's standard library implements the worker and SDK transport. C++17 and CMake define the build. These roles follow directly from [CMakeLists.txt](../CMakeLists.txt); no additional reason for the technology choices is asserted here.
+The `Flow` static library links Qt Core. It contains document operations, validation, execution and the Python bridge. The `WorkflowWorkspaceWidget` library adds Qt Widgets and uses Qt Concurrent to run Flow jobs off the UI thread. The desktop app and CLI select the demo registry. [CMake](../CMakeLists.txt) exports `SmartFlow::Flow` and `SmartFlow::WorkflowWorkspaceWidget` for C++17 hosts.
 
 The model is retained as Qt JSON objects rather than a database. The editor coordinates a current project and active workspace; the runner takes graph, registry, context, cancellation state, observer, and optional cache as arguments. Python access adds a CLI process between the host and runner, and each Python operation adds a worker process. See [flow.h](../include/smartflow/flow.h), [workspaceState.h](../src/workspace/workspaceState.h), and [Python SDK](../python/smartflow/__init__.py).
 
@@ -128,6 +132,8 @@ Build mode exposes graph editing. Use mode presents an instance's exposed contro
 
 `wireIssue()` checks a proposed connection before it is applied. It tests the two ports and searches downstream from the destination for a path back to the source. Full validation indexes incoming and outgoing edges and the first producer of each input. A pair of traversals assigns strongly connected components. An edge within one such group participates in a cycle. The validator visits edges in document order when producing diagnostics, regardless of traversal order. A component instance counts as one node in the outer graph. Its body gets a separate check with exposed inputs open and control overrides applied. [Connections](../src/flow/graphView.cpp) · [Validation](../src/flow/validation.cpp)
 
+The widget owns a fixed registry snapshot. [WorkspaceExecution](../src/workspace/workspaceExecution.cpp) retains the last graph and its validation message, including an empty message on success. A refresh or a run request compares the active graph with that snapshot. Selection, viewport, panels and run context live outside the graph. They can reuse this check. Graph edits and switches replace the entry on the next check. Proposed wires still use their own port and reachability check.
+
 ### Persistence and recovery
 
 The standalone application stores recovery and named workflows in the local application data folder. `WorkspaceFiles::restoreFiles` reads them during startup. Recovery accepts project data and earlier version-1 workspaces. When possible, it copies unreadable recovery to an `.unreadable` file. `WorkspaceFiles::store` acquires a `QLockFile`, compares the file's `autosaveRevision` with the revision last seen by this editor, and refuses a stale write. `writeFile` uses `QSaveFile` for atomic replacement. The editor file commands also handle explicit open, save and export. An embedded editor can omit the autosave filename and remain memory-only. [workspaceFiles.cpp](../src/workspace/workspaceFiles.cpp), [workspaceData.cpp](../src/flow/workspaceData.cpp), [Integration guide](integration.md)
@@ -186,7 +192,7 @@ sequenceDiagram
     participant Coord as Runner coordinator
     participant Steps as Operation thread(s)
     User->>UI: Run pipeline
-    UI->>UI: Validate and snapshot graph, registry, context
+    UI->>UI: Check cached diagnostics and snapshot graph, registry, context
     UI->>Coord: QtConcurrent worker calls execute()
     Coord->>Coord: Validate, flatten, plan and check cache
     Coord->>Steps: Invoke ready operations under policy

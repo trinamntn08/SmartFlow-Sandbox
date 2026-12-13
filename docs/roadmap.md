@@ -204,7 +204,7 @@ Assign 3.1–3.2 to `domain-builder` and 3.3 to `ui-builder`. Use `core` and `wo
 
 - [x] **3.1** Index nodes, incoming and outgoing edges, producers, consumers and connected ports once per graph. In [validation.cpp](../src/flow/validation.cpp), use a graph-wide cycle pass for full validation. Keep `wireIssue()` for proposed connections, including replacement wires.
 - [x] **3.2** Separate structural, registration, connection, parameter and component checks. Preserve diagnostic text and scopes at the public boundary. Cover duplicates, cycles through instances, missing ports, invalid controls and unavailable implementations.
-- [ ] **3.3** Reuse validation by graph and registry revision in [workspaceLayout.cpp](../src/workspace/ui/workspaceLayout.cpp) and [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). Verify selection, zoom, pan and panel changes skip validation, and semantic edits invalidate it. Remeasure 0.3. The proposed goal is under 10 ms for the 64-node chain.
+- [x] **3.3** Reuse validation by graph and registry revision in [workspaceLayout.cpp](../src/workspace/ui/workspaceLayout.cpp) and [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). Verify selection, zoom, pan and panel changes skip validation, and semantic edits invalidate it. Remeasure 0.3. The proposed goal is under 10 ms for the 64-node chain.
 
 ### Phase 4 — Compile a reusable execution plan
 
@@ -271,16 +271,20 @@ The initial selection and factor probes checked saved values. The first pan and 
 
 The [native Qt host](../tools/measure-workspace/README.md) replaces the Windows input timings for comparisons. It checks the resulting field, signal count and recovery revision on every file-backed edit. The baseline used a visible 1080 × 720 editor and the number project with a native multiplier. Small edits used three warm-ups and ten samples. Large edits used 64 independent sources, a 36,432-byte file, one warm-up and five samples.
 
-| Median ms | Initial probe | Committed probe on baseline |
-| --- | ---: | ---: |
-| Selection / zoom / pan | 10.540 / 8.477 / 8.451 | 10.315 / 6.065 / 5.748 |
-| Column divider / commit factor | 8.320 / 13.424 | 6.115 / 10.854 |
-| Large pan with recovery / memory only | 12.224 / 3.618 | 10.014 / 2.262 |
-| Standalone write / in-process restore to exposed canvas | 3.133 / 93.075 | 2.538 / 66.350 |
+| Median ms | Initial probe | Committed probe on baseline | Phase 3 |
+| --- | ---: | ---: | ---: |
+| Selection / zoom / pan | 10.540 / 8.477 / 8.451 | 10.315 / 6.065 / 5.748 | 10.832 / 6.175 / 6.186 |
+| Column divider / commit factor | 8.320 / 13.424 | 6.115 / 10.854 | 6.775 / 13.332 |
+| Large pan with recovery / memory only | 12.224 / 3.618 | 10.014 / 2.262 | 9.008 / 1.167 |
+| Standalone write / in-process restore to exposed canvas | 3.133 / 93.075 | 2.538 / 66.350 | 2.830 / 64.541 |
 
 The [headless probe](../tools/measure-flow/README.md) ran on a Ryzen 5 5500U. Each chain had a native constant and native multipliers. After one warm-up, the three means of 20 validations each were 0.130 / 0.152 / 0.142 ms for two nodes, 17.074 / 16.064 / 16.152 ms for 32, and 89.982 / 79.324 / 76.027 ms for 64.
 
 Execution medians use five samples after one warm-up per variant. Planning includes the first observer snapshot. Dispatch measures the gap to the first callback. Parallel execution used four threads. Both component multipliers used native callbacks. Each empty run invoked all steps and each primed run reused all steps. The groups ran in order, so timing drift limits comparisons.
+
+After indexing and editor validation reuse, the 64-node chain met the 10 ms target. On the same kit, the three means were 0.099 / 0.093 / 0.067 ms for two nodes, 0.949 / 0.940 / 0.992 ms for 32, and 1.742 / 1.790 / 1.638 ms for 64.
+
+The editor probes show a smaller benefit. The median large pan fell by about 1 ms with and without recovery. Small edits were flat or slower in this sample, particularly the factor edit. These paths include UI refreshes and persistence. The 64-node pan uses independent sources, while the validation probe uses a chain.
 
 | Baseline workload | Plan | Dispatch | Total | Primed plan | Primed total | Primed hits |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -322,8 +326,9 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 2.1 | `dac75ad` | Typed references, edge parsing and first-match lookup passed core and all four CTest suites in 30.18 s. Rebuilt and ran the state-checked native measurement host against the original install. |
 | 2.2, 2.3 | `ed9b32a` | Ordered graph views, raw JSON round trips and typed descriptors passed all four suites in 33.52 s after separating saved JSON from default view initialization. Python checks cover optional ports, versioned parameter bounds and scheduling policies. |
 | 2.4 | `8c7caf3` | Migrated graph consumers, preserved failed replacement and full component versions in Flow. All four suites passed in 35.69 s. A fresh install matched baseline reports for 79 CLI cases including cyclic and malformed graphs. |
-| 3.1, 3.2 | **current** | Indexed edges and scoped checks passed focused core, both wide-version widget cases, all four suites in 37.49 s and 79 baseline CLI comparisons. Native menu, confirmation, update from 2147483648 to 2147483650, library removal and recovery retained the embedded version. Public int APIs are unchanged. |
+| 3.1, 3.2 | `a3358db` | Indexed edges and scoped checks passed focused core, both wide-version widget cases, all four suites in 37.49 s and 79 baseline CLI comparisons. Native menu, confirmation, update from 2147483648 to 2147483650, library removal and recovery retained the embedded version. Public int APIs are unchanged. |
+| 3.3 | **current** | Fixed-registry validation reuse passed focused workspace and all four suites in 35.89 s. Review corrected the label-based test and JSON type comparisons. All 162 CLI reports matched. After another popup click timeout, the native test opened the list by mouse and selected by keyboard, verified focus and restored geometry twice. Measurements above. |
 
 ## Resume
 
-Next complete 3.3 and repeat the Flow and workspace probes before starting the parallel plan and editing tracks.
+M2 complete. Run 4.1 then 4.2 in parallel with 6.1 through 6.3. Keep plan snapshots immutable and jobs off the UI thread. Integrate both before 4.3.

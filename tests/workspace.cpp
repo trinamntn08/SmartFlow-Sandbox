@@ -764,6 +764,82 @@ class WorkspaceTests : public QObject
         QCOMPARE(output(e, "wide-source").toInt(), 13);
     }
 
+    void validationFollowsGraphEdits()
+    {
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        Object disconnected{o.initialWorkflowData["graph"].toObject()};
+        disconnected["edges"] = Array{};
+        Object workspace{o.initialWorkflowData};
+        workspace["graph"] = disconnected;
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
+        const auto lastDiagnostic{[&] { return diagnostics.last().first().toString(); }};
+        QVERIFY(e.loadDocument(workspace));
+        QCOMPARE(diagnostics.size(), 1);
+        QPushButton* run{e.findChild<QPushButton*>("run")};
+        QVERIFY(run && !run->isEnabled());
+        const QString original{lastDiagnostic()};
+        QCOMPARE(original, "scale: connect input number.");
+
+        // A validation pass constructs fresh diagnostic text. Retained copies make sharing visible
+        // through the existing signal, even when a new validation pass produces the same text.
+        const auto reusesValidation{[&](const auto& change)
+                                    {
+                                        const qsizetype count{diagnostics.size()};
+                                        change();
+                                        QCOMPARE(diagnostics.size(), count + 1);
+                                        const QString message{lastDiagnostic()};
+                                        QCOMPARE(message, original);
+                                        QVERIFY(message.isSharedWith(original));
+                                    }};
+
+        QWidget* c{canvas(e)};
+        reusesValidation([&] { QTest::mouseClick(c, Qt::LeftButton, {}, QPoint(45, 35)); });
+        QCOMPARE(e.workspace()["selection"].toString(), "source");
+        reusesValidation([&] { wheel(c, {250, 140}); });
+        reusesValidation([&] { QTest::keyClick(c, Qt::Key_Left); });
+        QComboBox* panel{combo(e, "Viewer display")};
+        QVERIFY(panel);
+        const int shown{panel->findData("inspector")};
+        QVERIFY(shown >= 0);
+        reusesValidation([&] { emit panel->activated(shown); });
+        QCOMPARE(e.workspace()["panels"].toArray()[1].toString(), "inspector");
+        reusesValidation([&] { e.setInputContext({{"offset", 4}}); });
+        reusesValidation([&] { e.setUseMode(true); });
+        reusesValidation([&] { e.setUseMode(false); });
+        reusesValidation([&] { e.start(); });
+        QVERIFY(e.lastRun().isEmpty());
+
+        diagnostics.clear();
+        setParam(e, "value", "11");
+        QCOMPARE(findNode(e.graph(), "source")["params"].toObject()["value"].toInt(), 11);
+        QCOMPARE(diagnostics.size(), 1);
+        const QString edited{lastDiagnostic()};
+        QCOMPARE(edited, original);
+        QVERIFY(!edited.isSharedWith(original));
+        e.undo();
+        QCOMPARE(e.graph(), disconnected);
+        QCOMPARE(diagnostics.size(), 2);
+        const QString undone{lastDiagnostic()};
+        QCOMPARE(undone, original);
+        QVERIFY(!undone.isSharedWith(edited));
+
+        QVERIFY(e.addGraph(sourceGraph("second", 5)));
+        QVERIFY(run->isEnabled());
+        QVERIFY(banner(e).isEmpty());
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 10000);
+        QCOMPARE(output(e, "source").toInt(), 5);
+        diagnostics.clear();
+        QVERIFY(e.setActiveGraph("number-scale"));
+        QVERIFY(!run->isEnabled());
+        QCOMPARE(diagnostics.size(), 1);
+        QCOMPARE(lastDiagnostic(), original);
+        QVERIFY(!lastDiagnostic().isSharedWith(undone));
+    }
+
     void dragConnectedInputToDisconnect()
     {
         WorkflowWorkspaceWidgetOptions o{opts()};

@@ -35,6 +35,14 @@ def capture(window, path):
     image.save(path)
 
 
+def check_panel_positions(window):
+    inspector = window.child_window(title="Step inspector display", control_type="ComboBox")
+    viewer = window.child_window(title="Viewer display", control_type="ComboBox")
+    inspector.wait("visible")
+    viewer.wait("visible")
+    wait(lambda: inspector.rectangle().top < viewer.rectangle().top)
+
+
 def exercise(exe, images):
     images.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as local_app_data:
@@ -58,7 +66,7 @@ def exercise(exe, images):
             state = json.loads(path.read_text(encoding="utf-8")).get("workspace", {})
             view = state.get("graphs", {}).get(state.get("active"), {})
             return {"viewport": view.get("viewport", {}), "column": state.get("column"),
-                    "row": state.get("row"), "panels": state.get("panels", [None]*4)}
+                    "row": state.get("row"), "panels": state.get("panels")}
 
         proc, window = launch()
         try:
@@ -77,8 +85,10 @@ def exercise(exe, images):
                 win32gui.SendMessage(window.handle, win32con.WM_MOUSEWHEEL, win32api.MAKELONG(0, -120 & 0xffff), coords)
                 time.sleep(.1)
             wait(lambda: round(saved().get("viewport", {}).get("scale", 0)*100) == 53)
+            before_pan = saved()["viewport"]["x"]
             canvas.set_focus()
             canvas.type_keys("{LEFT}")
+            wait(lambda: abs(saved()["viewport"]["x"] - before_pan - 45) < 1e-8)
             split = window.child_window(title="Resize columns")
             split.set_focus()
             split.type_keys("{RIGHT}")
@@ -89,16 +99,23 @@ def exercise(exe, images):
             wait(lambda: saved().get("row") == 60)
             selector = window.child_window(title="Viewer display", control_type="ComboBox")
             selector.click_input()
-            time.sleep(.2)
             popup = Desktop(backend="uia").window(process=proc.pid, class_name="QComboBoxPrivateContainer")
-            popup.child_window(title="Step inspector", control_type="ListItem").click_input()
-            wait(lambda: saved().get("panels", [None]*4)[1] == "inspector")
+            inspector = popup.child_window(title="Step inspector", control_type="ListItem")
+            inspector.wait("visible")
+            # Keep focus on the popup list and confirm the highlighted item before activating it.
+            choices = [item.window_text() for item in popup.descendants(control_type="ListItem")]
+            popup.type_keys("{HOME}" + "{DOWN}" * choices.index("Step inspector"), set_foreground=False)
+            wait(inspector.has_keyboard_focus)
+            popup.type_keys("{ENTER}", set_foreground=False)
+            wait(lambda: saved().get("panels") == ["graph", "inspector", "gantt", "viewer"])
+            check_panel_positions(window)
             expected = saved()
             capture(window, images / "native-edited.png")
             window.close()
             assert proc.wait(timeout=8) == 0
             proc, window = launch()
             wait(lambda: window.child_window(title="53%", control_type="Text").exists(timeout=0))
+            check_panel_positions(window)
             assert saved() == expected
             window.child_window(title="Run pipeline", control_type="Button").invoke()
             wait(lambda: window.child_window(title="21", control_type="Text").exists(timeout=0))

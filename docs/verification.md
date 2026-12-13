@@ -64,6 +64,8 @@ The installed image demo showed three contours and the expected pixels after fiv
 
 ## Reproduce the checks
 
+For a compatibility comparison, keep the baseline installation in a separate directory and run `python tools/compare_reports.py build/refactor-baseline/install out` from the checkout. The [comparison tool](../tools/compare_reports.py) sends the same 81 graphs to both installed runners in sequential and parallel modes. It checks all report fields except the generated run ID and elapsed, ready, start and finish times. Cases include a component with a Python step, independent branches, invalid registrations, duplicate nodes and wires, bad interfaces and 60 seeded cyclic graphs.
+
 Run the Release configure, build, CTest and install commands in the [README](../README.md). CTest runs `core`, `workspace`, `python-host`, and `cpp-headers`. The Qt suite uses the offscreen platform so it can also run unattended. The following commands exercise the installed package:
 
 ```powershell

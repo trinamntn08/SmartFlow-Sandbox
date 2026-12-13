@@ -6,7 +6,6 @@
 #include "../workspaceHelpers.h"
 #include <smartflow/workspaceData.h>
 #include <smartflow/graphData.h>
-#include <smartflow/validation.h>
 #include <smartflow/project.h>
 #include <QActionGroup>
 #include <QApplication>
@@ -787,11 +786,11 @@ void WorkspaceLayout::refresh()
     workspaceUi.widgets.removeGraphAction->setEnabled(graphIds(workspaceState.projectState.project).size() > 1);
     refreshMenus();
     workspaceUi.componentsMenu.refreshComponents();
-    QStringList issues{validate(workspaceState.ui->graph(), workspaceState.registry)};
-    workspaceState.showIssue(issues.join("\n"));
-    workspaceUi.use.refreshUse(issues);
+    const QString issue{workspaceState.execution.validationMessage(workspaceState.ui->graph())};
+    workspaceState.showIssue(issue);
+    workspaceUi.use.refreshUse(issue);
     workspaceUi.widgets.runButton->setEnabled(!workspaceState.runState.cancelling &&
-                                              (workspaceState.runState.running || issues.isEmpty()));
+                                              (workspaceState.runState.running || issue.isEmpty()));
     workspaceUi.widgets.runButton->setText(workspaceState.runState.cancelling ? "Cancelling…"
                                            : workspaceState.runState.running  ? "Cancel pipeline"
                                                                               : "Run pipeline");

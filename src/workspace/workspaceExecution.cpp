@@ -20,6 +20,14 @@ ExecutionOptions WorkspaceExecution::boundedExecution(ExecutionOptions execution
     return executionOptions;
 }
 
+QString WorkspaceExecution::validationMessage(const Object& graph)
+{
+    // The registry is fixed for this workspace. The graph excludes the view and run settings.
+    if (!validated || validated->graph != graph)
+        validated = GraphValidation{graph, validate(graph, workspaceState.registry).join("\n")};
+    return validated->message;
+}
+
 void WorkspaceExecution::setupLiveTimer()
 {
     workspaceState.runState.liveTimer = new QTimer(workspaceState.ui);
@@ -109,11 +117,11 @@ void WorkspaceExecution::begin(bool automatic)
     if (workspaceState.runState.running)
         return;
     Object graph{workspaceState.ui->graph()};
-    QStringList issues{validate(graph, workspaceState.registry)};
-    if (!issues.isEmpty())
+    const QString issue{validationMessage(graph)};
+    if (!issue.isEmpty())
     {
         if (!automatic)
-            workspaceState.showIssue(issues.join("\n"));
+            workspaceState.showIssue(issue);
         return;
     }
     if (!workspaceState.runState.jobs.isEmpty())

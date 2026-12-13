@@ -151,7 +151,7 @@ static void choose(QComboBox* box, const QStringList& labels, const QStringList&
     box->setCurrentIndex(ids.isEmpty() ? -1 : qMax(0, int(ids.indexOf(wanted))));
 }
 
-void WorkspaceUse::refreshUse(const QStringList& issues)
+void WorkspaceUse::refreshUse(const QString& issue)
 {
     const bool on{workspaceState.ui->useMode()};
     {
@@ -253,8 +253,7 @@ void WorkspaceUse::refreshUse(const QStringList& issues)
         portLabels << (schemas[id].isString() ? id + " (" + schemas[id].toString() + ")" : id);
     }
     choose(workspaceUi.widgets.useOutput, portLabels, ports, saved.value("output").toString());
-    workspaceUi.widgets.useIssue->setText(issues.isEmpty() ? QString()
-                                                           : "This graph cannot run yet.\n" + issues.join("\n"));
-    workspaceUi.widgets.useIssue->setVisible(!issues.isEmpty());
+    workspaceUi.widgets.useIssue->setText(issue.isEmpty() ? QString() : "This graph cannot run yet.\n" + issue);
+    workspaceUi.widgets.useIssue->setVisible(!issue.isEmpty());
 }
 } // namespace smartflow
