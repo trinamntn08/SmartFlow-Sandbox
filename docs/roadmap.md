@@ -1,0 +1,198 @@
+# SmartFlow Sandbox refactoring plan
+
+## Baseline and acceptance
+
+Start on `codex/refactorization`. The verified application baseline is **`b388e9d`**. It includes the desktop entry point cleanup and [runner request handling](../src/app/runner/runnerRequest.cpp). This plan is the handoff for the next changes. Check the current branch tip before each assignment. Later tasks build on the latest integrated work.
+
+**Start with task 1.1 to make saved files reopenable.** The first three fixes have independent reproducers. Assign them in order because they share [core tests](../tests/core.cpp). The performance measurements in phase 0 can run alongside 1.1 on the baseline.
+
+The goal is a single workflow engine that the desktop editor, embedded Qt hosts and headless C++ and Python hosts can use independently. Keep each step releasable. See the [current architecture](architecture.md), [host contracts](integration.md) and [verification guide](verification.md).
+
+| Milestone | Phases | Completion condition |
+| --- | --- | --- |
+| M1 · Reliability | 0–1 | Repeatable baseline, readable saves, checked outputs and correct cache reuse |
+| M2 · Domain | 2–3 | Typed graph operations, indexed validation and responsive view changes |
+| M3 · Execution | 4–5 | Reusable plans and independently testable scheduling, previews, reporting and caching |
+| M4 · Workspace | 6 | Explicit ownership of edits, history, recovery, run state and view updates |
+| M5 · SDK | 7 | External hosts use the installed engine independently of the sample application |
+| M6 · Performance | 8 | Measured decision on Python startup, concurrency and payload handling |
+
+### Target architecture
+
+The arrows trace a request from each host to the operations it runs. The editor and the command-line runner link the same Flow library. Each run gets a new execution session, even when it reuses a plan.
+
+```mermaid
+flowchart LR
+    Desktop[Desktop app] --> Widget[Qt workspace]
+    Host[C++ host] --> Widget
+    Widget --> Editor[Workspace controller]
+    Editor --> Document[Document and history]
+    Document --> Files[Project files and recovery]
+    Editor --> Runs[Execution controller]
+    Runs --> Flow
+    Host --> Flow
+    Python[Python SDK] --> CLI[smartflow-run]
+    CLI --> Flow
+    subgraph Engine[Flow library]
+        Flow[Graph execution API] --> Compiler[Validation and compilation]
+        Compiler --> Plan[Immutable plan]
+        Plan --> Session[Run session and scheduler]
+        Session --> Cache[Result cache]
+        Session --> Reports[Previews and reports]
+    end
+    Session --> Native[Native callable]
+    Session --> Bridge[Python bridge]
+    Bridge --> Worker[Python worker process]
+```
+
+### Compatibility requirements
+
+- Preserve version-1 graphs, workspaces and projects. Round-trip the [reference fixtures](../tests/fixtures), unknown project keys and unavailable registrations. Report missing implementations before executing any node.
+- Preserve node IDs, wiring, positions, graph-specific undo and redo, and selection. Rejected edits leave the retained document and history intact. Keep embedded components self-contained, preserve scoped step IDs and reject nesting.
+- Keep recovery atomic, retain revision checks under the file lock and support legacy recovery files. Preserve memory-only embedded sessions.
+- Keep execution off the UI thread and Qt signals on it. Respect callback lifetimes, widget ownership, cooperative cancellation, scheduling limits and the distinction between previews and settled values.
+- Preserve public C++ headers, CMake targets, Python SDK calls, report fields and UTF-8 JSON transport. Only the trusted host registry supplies executable paths and named Python functions.
+
+## Ownership and steps
+
+Read [AGENTS.md](../AGENTS.md), the [shared workflow](agents/workflow.md) and [C++ style guide](coding-style.md) before editing. Assign **one numbered item at a time**. Use the phase's paths and test suite unless the item narrows them. Start from the named modules and reuse existing classes. Proposed names describe responsibilities and can be adapted to fit the code.
+
+| Owner | Exclusive scope for an assignment |
+| --- | --- |
+| `domain-builder` | Assigned Flow, runner, Python, demo or headless persistence modules and their behavior tests |
+| `ui-builder` | Assigned workspace, desktop and editor tests, including any user-facing changes |
+| Primary | Shared contracts, cross-module decisions, build files, documentation, integration, final verification and publication |
+| `change-reviewer` | Read-only review of the specified diff, compatibility risks and verification evidence |
+
+The primary assigns one writer per file, including shared test files. Coordinate new headers, schema changes, shared editor state and build dependencies before splitting work. Workers return changed paths, commands, results and gaps. The primary records the integrated commit and next task in [Resume](#resume) and follows the repository Git workflow.
+
+**Dependency order.** Complete phases 1, 2 and 3 in sequence. After phase 3, phases 4–5 and phase 6 can proceed in parallel with separate file ownership. Coordinate the plan reuse interface before integrating the editor. Phase 7 follows both tracks. Phase 8 depends on measured need.
+
+### Phase 0 — Establish a repeatable baseline
+
+Primary owns the record. Use the [Windows build instructions](../README.md#build-and-launch-on-windows) and the [installed checks](verification.md#reproduce-the-checks).
+
+- [x] **0.1** Review and commit the pending runner and desktop work. Confirm the application baseline and clean tree.
+- [x] **0.2** Build Release, run full CTest, install into a fresh prefix and exercise the desktop, Python SDK and external Qt host. Record the results below.
+- [ ] **0.3** Capture timings before changing each affected subsystem. Record the commit, kit, graph, warm-up, sample count and results. Compare equivalent workloads on the same machine.
+
+| Workload | What to measure |
+| --- | --- |
+| Linear graphs of 2, 32 and 64 native nodes | Time for `validate()` alone. Repeat 20 calls per sample and report several sample means. |
+| Independent branches, repeated runs and embedded components | Planning time, dispatch time, cache hits, operation counts and total run time |
+| Python steps and the image demo | Startup, imports, JSON transfer, peak memory and step duration |
+| Selection, pan, zoom, parameter edits and large projects | Validation count, UI latency, save time and recovery time |
+
+The initial Release probe measured about 0.08–0.11 ms, 10–16 ms and 77–112 ms respectively for the three chain sizes. These local observations are a starting point for phase 3. Keep timing targets out of correctness tests.
+
+### Phase 1 — Correct the three reproduced failures
+
+Assign each item to `domain-builder` and use the `core` suite. Start with a regression that fails on the affected baseline, then fix only that behavior.
+
+#### 1.1 — Guarantee readable saves
+
+- [ ] **1.1** Own [workspaceData.cpp](../src/flow/workspaceData.cpp) and [tests/core.cpp](../tests/core.cpp). Keep the existing file API. Use a temporary directory for the tests.
+
+1. Reproduce the failure with a valid compact project 128 bytes below 16 MiB. Pad an unknown metadata field in memory. In the original probe, saving the same project expanded 16,777,088 bytes to 16,778,534 bytes and reopening failed.
+2. Share one byte limit between reading and writing. Check the actual UTF-8 bytes that will be written. If indentation alone exceeds the limit, try compact JSON. If the compact form is too large, report the error before replacing the destination.
+3. Keep `QSaveFile` atomic replacement. Cover the exact limit, an oversized compact document, multibyte text and a pre-existing valid destination. Compare parsed content after reopening and the original bytes after a rejected write.
+4. Verify recovery through the `workspace` suite. A failed write must leave the last successful revision usable. Assign any editor-side correction separately to `ui-builder`.
+
+**Done when** every successful write in the boundary cases reopens with equivalent data and a failed save preserves the prior file.
+
+#### 1.2 — Validate settled output values
+
+- [ ] **1.2a** In [internal.cpp](../src/flow/internal.cpp) and [runner.cpp](../src/flow/runner.cpp), reproduce a producer declaring `number@1` and returning `"seven"`. The native multiplier currently reports success with `0`. Validate settled values by port before forwarding or caching them, including cache hits. Identify the producer and port, skip its consumers and let independent branches finish.
+- [ ] **1.2b** Coordinate schema validators with [stepRegistry.h](../src/flow/stepRegistry.h). Cover single and multiple outputs, known numeric and image schemas, host-defined validators and existing opaque schemas. Reuse image checks in the demo layer to keep Flow independent of Qt GUI. Exercise the Python boundary in [test_python_host.py](../tests/test_python_host.py). Preserve partial previews and exposed component aliases.
+
+#### 1.3 — Make cache identity match the invocation
+
+- [ ] **1.3a** In [runner.cpp](../src/flow/runner.cpp), share one cache between two registries with the same IDs and versions, an omitted parameter and defaults of 7 then 9. The second run previously reused 7. Compute effective parameters before lookup. Test that the second result is 9 and an equivalent repeat reuses it.
+- [ ] **1.3b** Define how a host identifies a changed implementation. Cover version changes, context changes, explicit overrides, per-step component reuse and outputs whose declarations change. Only settled successes enter the cache. Record the identity contract in [integration.md](integration.md).
+- [ ] **1.3c** Centralize the 256-entry capacity and eviction policy used by Flow and [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). The primary coordinates the two owners. Verify reuse of completed steps after cancellation or supersession and the bound after merging caches.
+
+### Phase 2 — Introduce typed domain models incrementally
+
+Assign this phase to `domain-builder`. Start in [graphData](../src/flow/graphData.h), [stepRegistry](../src/flow/stepRegistry.h) and [component](../src/flow/component.h). Run `core` and the installed host checks for any public surface changes.
+
+- [ ] **2.1** Introduce private representations for node IDs, port endpoints, edges and versioned contract and algorithm references. Migrate one lookup or traversal and compare results with the existing helpers.
+- [ ] **2.2** Build typed node and graph views. Keep the original JSON available for lossless serialization. Round-trip both fixtures, unavailable steps, embedded definitions and unknown keys in a multi-graph project.
+- [ ] **2.3** Resolve port declarations, parameter defaults and bounds, algorithm descriptors and execution policies centrally. Exercise single and multiple outputs and optional inputs.
+- [ ] **2.4** Migrate remaining graph consumers one at a time through adapters. Retain the existing `Project`, `WorkspaceData` and `Component` entry points. Confirm rejected replacements preserve the previous model.
+
+### Phase 3 — Index validation and avoid repeated work
+
+Assign 3.1–3.2 to `domain-builder` and 3.3 to `ui-builder`. Use `core` and `workspace`.
+
+- [ ] **3.1** Index nodes, incoming and outgoing edges, producers, consumers and connected ports once per graph. In [validation.cpp](../src/flow/validation.cpp), use a graph-wide cycle pass for full validation. Keep `wireIssue()` for proposed connections, including replacement wires.
+- [ ] **3.2** Separate structural, registration, connection, parameter and component checks. Preserve diagnostic text and scopes at the public boundary. Cover duplicates, cycles through instances, missing ports, invalid controls and unavailable implementations.
+- [ ] **3.3** Reuse validation by graph and registry revision in [workspaceLayout.cpp](../src/workspace/ui/workspaceLayout.cpp) and [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). Verify selection, zoom, pan and panel changes skip validation, and semantic edits invalidate it. Remeasure 0.3. The proposed goal is under 10 ms for the 64-node chain.
+
+### Phase 4 — Compile a reusable execution plan
+
+Assign the engine to `domain-builder` and editor reuse to `ui-builder`. Begin in [runner.cpp](../src/flow/runner.cpp), [validation.cpp](../src/flow/validation.cpp) and [component.cpp](../src/flow/component.cpp).
+
+- [ ] **4.1** Compile a graph into immutable step descriptions. Validate, apply component controls, flatten once, resolve operations and defaults, then map dependencies, ports, resource policies and scopes. Invalid graphs return diagnostics before invoking any callback.
+- [ ] **4.2** Separate plan lifetime from run state. Retain a valid registry snapshot or owned callables throughout execution. Keep the graph-based `execute()` entry point as an adapter. Compare results and diagnostics, excluding variable IDs and timings. Verify sequential order and the dependency constraints on parallel runs.
+- [ ] **4.3** Reuse the plan across runs. Rebuild on topology, parameter, component or registration changes. View edits reuse it. Supply context and thread budget per run, and verify changed context still invalidates affected results. Test reuse during cancellation and graph switching.
+
+### Phase 5 — Decompose execution one responsibility at a time
+
+Assign this phase to `domain-builder`. Work from [runner.cpp](../src/flow/runner.cpp) and [runnerReport.cpp](../src/flow/runnerReport.cpp). Run `core` after each extraction and verify progress and cancellation through `workspace` and `python-host`.
+
+- [ ] **5.1** Extract lookup, insertion and eviction using the policy from 1.3. Verify identical reuse and failure behavior.
+- [ ] **5.2** Extend the existing report builder to own snapshots, timings, diagnostics and component projection. Compare intermediate and terminal reports, including unsettled component outputs.
+- [ ] **5.3** Move mutable step states, the event queue and stop handling into one execution session per run. Verify separate runs of one plan cannot share transient state.
+- [ ] **5.4** Extract provisional value propagation. Test retraction, failed previews, downstream aliases and final inputs.
+- [ ] **5.5** Extract readiness and scheduling. Test sequential order, parallel budgets, reentrancy, exclusive resources, failure isolation and observer thread affinity.
+- [ ] **5.6** Consolidate cancellation, joining workers and cleanup. Exercise exceptions and shutdown with work in flight. Leave `execute()` responsible for coordinating compilation and a session.
+
+### Phase 6 — Clarify workspace ownership
+
+Assign this phase to `ui-builder`. Start from [WorkspaceState](../src/workspace/workspaceState.h) and [WorkspaceView](../src/workspace/workspaceView.h). Verify each change through `workspace` and the affected native journey.
+
+- [ ] **6.1** In [workspaceEditing.cpp](../src/workspace/workspaceEditing.cpp), encapsulate project, active graph and view mutations. Prepare and validate the replacement before publishing a single accepted edit. Verify a refused edit emits no document change.
+- [ ] **6.2** Encapsulate per-graph history. Test switching, document replacement, component collapse and expansion, Use mode controls and discarded drafts.
+- [ ] **6.3** Separate explicit project I/O, named workflows and recovery in [workspaceFiles.cpp](../src/workspace/workspaceFiles.cpp). Preserve startup order, legacy migration, atomic writes, stale-window refusal and memory-only hosts.
+- [ ] **6.4** Encapsulate run generations, timers, pending requests and cache merging in [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). Test live edits, queued manual runs, cancellation and widget destruction.
+- [ ] **6.5** Route selection, viewport, document and progress changes to the affected panels through the view interface. Verify focus, undo, menus, Viewer and Gantt updates in the native app.
+- [ ] **6.6** Evaluate background recovery writes using 0.3. If warranted, specify ordering, revision checks, failure reporting and close-time flushing before implementing them.
+
+### Phase 7 — Separate runtime, SDK and demo dependencies
+
+Assign runtime code to `domain-builder`. The primary owns [CMake](../CMakeLists.txt), packaging and integration. Run the full installed checks.
+
+- [ ] **7.1** Extract trusted Python registration and runtime discovery from [demo.cpp](../src/app/demo/demo.cpp). Exercise [runner requests](../src/app/runner/runnerRequest.cpp) with bundled and external interpreters.
+- [ ] **7.2** Choose built-in operations at application startup. Preserve the desktop examples, CLI defaults and host precedence for image contracts. Verify a headless C++ host can register its own operation with Flow alone.
+- [ ] **7.3** Enforce dependency direction in build targets. Keep `SmartFlow::Flow` and `SmartFlow::WorkflowWorkspaceWidget` consumable from a fresh install. Check public headers, both host examples and the native app.
+- [ ] **7.4** Move files only where the established boundaries justify it. The proposed source groups are domain, execution, runtime, persistence, workspace and application entry points. Update header mappings, ownership guidance and navigation links together.
+
+### Phase 8 — Measure Python scalability before selecting an optimization
+
+Assign this phase to `domain-builder`. Start with [pythonOperation.cpp](../src/flow/pythonOperation.cpp), [worker.py](../python/smartflow/worker.py) and the [Python SDK](../python/smartflow/__init__.py).
+
+- [ ] **8.1** Separate process startup, imports, serialization, payload transfer and operation time. Measure repeated short steps, the image demo and parallel workers against phase 0.
+- [ ] **8.2** Compare the existing process per invocation with persistent workers or a worker pool if startup dominates. Evaluate shared memory if payload transfer dominates. Record throughput, latency, memory, complexity and the chosen approach. Retaining the existing worker is a valid outcome.
+- [ ] **8.3** Only pursue an optimization with a demonstrated benefit. Verify state reset, updated modules, worker crashes, cancellation, trusted registration, UTF-8 payloads, preview order and shutdown. Repeat the same measurements and installed checks.
+
+## Verification
+
+Use the [Release build commands](../README.md#build-and-launch-on-windows). Run the relevant focused suite during development and `ctest --test-dir build -C Release --output-on-failure` before completing each application change. For editor work, use an isolated `SMARTFLOW_TEST_DATA_DIR`. For public API, packaging or host changes, repeat the [installed checks](verification.md#reproduce-the-checks) and [external Qt host verification](integration.md#embed-the-editor-in-a-qt-application). Review staged and unstaged diffs and whitespace. Record any unavailable checks.
+
+### Application baseline at `b388e9d`
+
+| Check | Result and evidence |
+| --- | --- |
+| Windows x64 Release build and full CTest | MSVC 19.37, Qt 6.11.1. All four suites passed in 28.27 s. |
+| Fresh install under `build/refactor-baseline/install` | Nine Python host tests passed with each of the system and bundled interpreters. The example returned source 7 and offset 12. |
+| Installed `smartflow-run` | Three valid scheduling requests returned 21. Six invalid requests exited with code 2 and diagnostics on stderr. |
+| External Qt host | Configured against the fresh install, built in Release and exited with code 0 under `--verify`. |
+| Installed desktop via [desktop.py](../tests/desktop.py) | Result 21, zoom 53%, dividers 59/60, inspector swap, close, reopen and rerun passed. Local captures are in `build/refactor-baseline/desktop`. |
+
+## Resume
+
+**Ready for 1.1.** The baseline is verified. Implementation of phases 1–8 is pending. The broader performance measurements in 0.3 remain open. Update this section after each integrated task with its commit, verification, any outstanding issues and the next assignment.
+
+### First assignment for `domain-builder`
+
+> Read `AGENTS.md`, `docs/coding-style.md` and task 1.1 in `docs/roadmap.md`. Start from the current verified branch tip. Work only in `src/flow/workspaceData.cpp` and `tests/core.cpp`. Reproduce the near-limit save and reopen failure, implement the smallest compatible fix, then run the Release build and the core and workspace suites. Return changed files, the failing and passing evidence, and any remaining gap. Leave integration and commits to the primary.
