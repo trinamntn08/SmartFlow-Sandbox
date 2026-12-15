@@ -1,0 +1,25 @@
+# What SmartFlow saves
+
+This part of Flow reads, checks, and writes the JSON that describes graphs and their editor views. It gives the editor a project it can work with. When you open a single graph or workspace, `readProject()` wraps that data as an in-memory project with one graph.
+
+## Compare the three number files
+
+| File | What it stores | What to look for |
+| --- | --- | --- |
+| [number.graph.json](../../../examples/number.graph.json) | The workflow steps, settings, and wiring | `nodes` holds the source value `7` and factor `3`. `edges` sends `source.number` to `scale.number`. |
+| [number.workspace.json](../../../examples/number.workspace.json) | One graph and the way it was displayed | `graph` is the same workflow. `positions` places the nodes, `selection` picks `scale`, and `viewport.scale` opens the canvas at 75%. `panels`, `column`, and `row` describe the panel layout. |
+| [number.project.json](../../../examples/number.project.json) | One or more graphs, a component library, and saved views | `graphs` holds the same number graph. `components` is empty in this example. `workspace.active` selects the graph, `workspace.graphs` stores the view for each graph, and the panel layout is shared. |
+
+Changing the factor changes the graph. Moving a box changes its saved position. Running the graph produces `21` in a run report held by the editor. Choose **File → Export diagnostics…** to save a report separately.
+
+## Where recovery fits
+
+The desktop app normally keeps `workspace.json` in its local app-data directory. Despite the filename, current recovery uses the project shape and adds an `autosaveRevision` so an older window can detect a newer save. The editor saves after accepted changes and reads the file at startup. The write replaces the previous file only after the new data is ready. Older single-workspace recovery files can also be opened. [Desktop options](../../app/desktop/desktopOptions.cpp) · [Recovery](../../workspace/workspaceRecovery.cpp)
+
+## Start reading here
+
+- [`workspaceData.cpp`](workspaceData.cpp) has `readWorkspace()` for filling in display settings and `writeFile()` for saving a complete replacement file.
+- [`project.cpp`](project.cpp) has `readProject()` for opening any of these three shapes and `workspaceOf()` for reading one graph with its saved view.
+- [`jsonFile.cpp`](jsonFile.cpp) shows how the reader checks the file size and parses JSON.
+
+[Beginner architecture guide](../../../docs/architecture-for-beginners.md) · [Workspace state](../../workspace/README.md)
