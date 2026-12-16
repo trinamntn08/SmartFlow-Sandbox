@@ -16,7 +16,7 @@ class WorkspaceComponentCommands
     Object libraryUpdate(const Object& node) const; // the library's other definition of an instance
     bool addComponent(Object component);
     bool removeComponent(QString id, qint64 version);
-    QString createComponent(QStringList nodes, QString title, Object choice);
+    QString createComponent(QStringList nodes, QString title, Object choice, QString* refusal = nullptr);
     QStringList insertComponent(Object component, bool asInstance);
     bool expandInstance(QString nodeId);
     bool updateInstance(QString nodeId);

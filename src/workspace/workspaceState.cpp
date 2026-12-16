@@ -38,10 +38,11 @@ void WorkspaceState::showIssue(QString message)
         emit diagnostic(message);
 }
 
-bool WorkspaceState::refuse(QString message)
+bool WorkspaceState::refuse(QString message, QString* reason)
 {
-    projectState.refusal = message;
-    showIssue(message);
+    if (reason)
+        *reason = message;
+    showIssue(std::move(message));
     return false;
 }
 } // namespace smartflow

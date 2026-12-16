@@ -7,6 +7,7 @@
 #include <smartflow/validation.h>
 #include <smartflow/project.h>
 #include <stdexcept>
+#include <utility>
 
 namespace smartflow
 {
@@ -87,7 +88,7 @@ bool WorkspaceComponentCommands::removeComponent(QString id, qint64 version)
     return true;
 }
 
-QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString title, Object choice)
+QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString title, Object choice, QString* refusal)
 {
     const Object graph{workspaceState.graph()};
     try
@@ -121,13 +122,12 @@ QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString t
         next["graph"] = packed;
         next["positions"] = positions;
         next["selection"] = nodeId;
-        return workspaceState.editing.apply(next, true, withComponent(workspaceState.projectState.project(), component))
-                   ? nodeId
-                   : QString();
+        Object updated{withComponent(workspaceState.projectState.project(), component)};
+        return workspaceState.editing.apply(std::move(next), true, std::move(updated), refusal) ? nodeId : QString();
     }
     catch (const std::exception& e)
     {
-        workspaceState.refuse(QString::fromUtf8(e.what()));
+        workspaceState.refuse(QString::fromUtf8(e.what()), refusal);
         return {};
     }
 }

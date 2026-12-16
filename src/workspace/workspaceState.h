@@ -39,7 +39,6 @@ struct WorkspaceState final : QObject
             return document.workspace;
         }
 
-        QString refusal;          // why the last refused change was refused
         bool announcedUse{false}; // the Use mode useModeChanged last reported
 
       private:
@@ -62,7 +61,7 @@ struct WorkspaceState final : QObject
     Object graph() const;
     bool useMode() const;
     void showIssue(QString);
-    bool refuse(QString);
+    bool refuse(QString message, QString* reason = nullptr);
 
   signals:
     void workspaceUpdated(WorkspaceChanges changes);

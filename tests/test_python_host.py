@@ -41,6 +41,12 @@ def interpreter_path(inputs, params, context):
 def isolated_step(inputs, params, context):
     if context.get("crash"):
         os._exit(23)
+    if context.get("exit_without_value"):
+        os._exit(0)
+    if context.get("noisy_failure"):
+        print("discarded prefix", file=sys.stderr)
+        print("数" * 32768, file=sys.stderr)
+        raise RuntimeError("Final traceback: Échelle 数値")
     fresh = not hasattr(sys, "smartflow_step_ran")
     sys.smartflow_step_ran = True
     return fresh
@@ -149,15 +155,33 @@ class PythonHostTests(unittest.TestCase):
         contract = {"id": "test.isolated", "version": 1}
         algorithm = {"id": "python", "version": 1}
         descriptor = dict(contract, inputs={}, output={"port": "value", "schema": "test.flag@1"})
-        self.registry.register(descriptor, [(algorithm, isolated_step)])
+        self.registry.register(descriptor, [(dict(algorithm, execution={"reentrant": True}), isolated_step)])
         node = {"id": "first", "contract": contract, "algorithm": algorithm, "params": {}}
         graph = {"schemaVersion": 1, "id": "isolation", "nodes": [node], "edges": []}
-        failed = self.registry.run(graph, {"crash": True})
-        self.assertEqual((failed["phase"], failed["nodes"]["first"]["status"], failed["outputs"]),
-                         ("failed", "failed", {}))
         graph["nodes"].append(dict(node, id="second"))
-        result = self.registry.run(graph)
-        self.assertEqual(result["outputs"], {"first": True, "second": True}, result)
+        for parallel in (False, True):
+            with self.subTest(parallel=parallel):
+                failed = self.registry.run(graph, {"crash": True}, parallel=parallel)
+                self.assertEqual((failed["phase"], failed["nodes"]["first"]["status"], failed["outputs"]),
+                                 ("failed", "failed", {}))
+                reason = failed["nodes"]["first"]["reason"]
+                self.assertIn("exit code 23", reason)
+                self.assertIn(f"first: {reason}", failed["diagnostics"])
+
+                incomplete = self.registry.run(graph, {"exit_without_value": True}, parallel=parallel)
+                self.assertEqual(incomplete["nodes"]["first"]["reason"],
+                                 "Python worker returned an invalid response.")
+
+                noisy = self.registry.run(graph, {"noisy_failure": True}, parallel=parallel)
+                reason = noisy["nodes"]["first"]["reason"]
+                self.assertIn("RuntimeError: Final traceback: Échelle 数値", reason)
+                self.assertNotIn("discarded prefix", reason)
+                self.assertNotIn("\ufffd", reason)
+                self.assertLessEqual(len(reason.encode("utf-8")), 4096)
+                self.assertEqual(noisy["outputs"], {})
+
+                result = self.registry.run(graph, parallel=parallel)
+                self.assertEqual(result["outputs"], {"first": True, "second": True}, result)
 
     def test_trusted_registration_uses_requested_or_bundled_interpreter(self):
         contract = {"id": "test.interpreter", "version": 1}

@@ -8,8 +8,10 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QtMath>
 #include <cmath>
+#include <utility>
 
 namespace smartflow
 {
@@ -206,19 +208,17 @@ bool CanvasWidget::event(QEvent* event)
             Object part{parts[focusedPart]};
             bool out{part.take("output").toBool()};
             if (!part.contains("port"))
-                select(part["node"].toString());
+                selectNode(part["node"].toString());
             else if (out)
             {
                 source = part;
                 previous = {};
-                message("Choose a compatible input.");
+                update();
+                const std::function<void(QString)> report{message};
+                report("Choose a compatible input.");
             }
             else if (!source.isEmpty())
-            {
-                wire(source, part, previous);
-                source = previous = {};
-            }
-            update();
+                connectTo(std::move(part));
             return true;
         }
     }
@@ -345,7 +345,25 @@ void CanvasWidget::paintEvent(QPaintEvent*)
 
 void CanvasWidget::commitView(QPointF viewOffset, double zoomLevel)
 {
-    setView({{"x", viewOffset.x()}, {"y", viewOffset.y()}, {"scale", zoomLevel}});
+    const std::function<void(Object)> commit{setView};
+    commit({{"x", viewOffset.x()}, {"y", viewOffset.y()}, {"scale", zoomLevel}});
+}
+
+void CanvasWidget::selectNode(QString id)
+{
+    update();
+    const std::function<void(QString)> choose{select};
+    choose(std::move(id));
+}
+
+void CanvasWidget::connectTo(Object target)
+{
+    Object from{std::exchange(source, {})};
+    Object oldTarget{std::exchange(previous, {})};
+    update();
+    // The edit can synchronously close the editor or load another document.
+    const std::function<void(Object, Object, Object)> connectPorts{wire};
+    connectPorts(std::move(from), std::move(target), std::move(oldTarget));
 }
 
 void CanvasWidget::zoom(double factor, QPointF center)
@@ -386,7 +404,10 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event)
     if (gesture != Idle && (event->buttons() & ~event->button()))
         return;
     focusedPart = -1;
+    const QPointer<CanvasWidget> alive{this};
     setFocus();
+    if (!alive)
+        return;
     last = start = event->position();
     gestureButton = event->button();
     QPointF graphPoint{world(start)};
@@ -406,9 +427,7 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event)
         {
             if (!source.isEmpty())
             {
-                wire(source, in, previous);
-                source = previous = {};
-                update();
+                connectTo(std::move(in));
                 return;
             }
             for (const QJsonValue& edgeValue : workspace["graph"].toObject()["edges"].toArray())
@@ -423,7 +442,7 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event)
                     return;
                 }
             }
-            select(in["node"].toString());
+            selectNode(in["node"].toString());
             return;
         }
         moving = hitNode(graphPoint);
@@ -431,7 +450,7 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event)
         {
             origin = offset = position(moving);
             gesture = Move;
-            select(moving);
+            selectNode(moving);
             return;
         }
     }
@@ -455,42 +474,56 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event)
     if (gesture == Idle || event->button() != gestureButton)
         return;
     mouseMoveEvent(event);
-    Gesture old{gesture};
-    gesture = Idle;
-    if (old == Move && offset != origin)
-        moveNode(moving, offset);
-    if (old == Pan)
-        commitView(offset, panScale);
-    if (old == Wire)
-    {
-        const QPointF cursor{world(last)};
-        const QPoint pixel{qFloor(last.x()), qFloor(last.y())};
-        const bool onCanvas{rect().contains(pixel) && !childAt(pixel)};
-        const Object dst{onCanvas ? hitPort(cursor, false) : Object{}};
-        const bool dragged{(last - start).manhattanLength() > 5};
-        if (!dst.isEmpty())
-        {
-            if (!samePort(dst, previous))
-                wire(source, dst, previous);
-        }
-        else if (dragged)
-        {
-            if (!previous.isEmpty() && onCanvas && hitNode(cursor).isEmpty() && hitPort(cursor, true).isEmpty())
-                wire({}, previous, {});
-            else
-                message("Drop on a compatible input port.");
-        }
-        // Only a click on an output may leave a source armed for the next input click.
-        if (!dst.isEmpty() || dragged || !previous.isEmpty() || !onCanvas)
-            source = previous = {};
-    }
+    const Gesture old{std::exchange(gesture, Idle)};
     update();
+    if (old == Move)
+    {
+        if (offset != origin)
+        {
+            const std::function<void(QString, QPointF)> move{moveNode};
+            move(moving, offset);
+        }
+        return;
+    }
+    if (old == Pan)
+    {
+        commitView(offset, panScale);
+        return;
+    }
+
+    const QPointF cursor{world(last)};
+    const QPoint pixel{qFloor(last.x()), qFloor(last.y())};
+    const bool onCanvas{rect().contains(pixel) && !childAt(pixel)};
+    Object target{onCanvas ? hitPort(cursor, false) : Object{}};
+    const bool dragged{(last - start).manhattanLength() > 5};
+    // Only a click on an output may leave a source armed for the next input click.
+    if (target.isEmpty() && !dragged && previous.isEmpty() && onCanvas)
+        return;
+    if (!target.isEmpty() && !samePort(target, previous))
+    {
+        connectTo(std::move(target));
+        return;
+    }
+    const Object oldTarget{std::exchange(previous, {})};
+    source = {};
+    if (!target.isEmpty() || !dragged)
+        return;
+    if (!oldTarget.isEmpty() && onCanvas && hitNode(cursor).isEmpty() && hitPort(cursor, true).isEmpty())
+    {
+        const std::function<void(Object, Object, Object)> connectPorts{wire};
+        connectPorts({}, oldTarget, {});
+    }
+    else
+    {
+        const std::function<void(QString)> report{message};
+        report("Drop on a compatible input port.");
+    }
 }
 
 void CanvasWidget::wheelEvent(QWheelEvent* event)
 {
-    zoom(event->angleDelta().y() > 0 ? 1.12 : 1 / 1.12, event->position());
     event->accept();
+    zoom(event->angleDelta().y() > 0 ? 1.12 : 1 / 1.12, event->position());
 }
 
 void CanvasWidget::keyPressEvent(QKeyEvent* event)
@@ -517,7 +550,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* event)
         return;
     case Qt::Key_Delete:
         if (!event->isAutoRepeat())
-            remove(workspace["selection"].toString());
+        {
+            const std::function<void(QString)> erase{remove};
+            erase(workspace["selection"].toString());
+        }
         return;
     default:
         QWidget::keyPressEvent(event);
@@ -535,20 +571,37 @@ void CanvasWidget::keyPressEvent(QKeyEvent* event)
 void CanvasWidget::contextMenuEvent(QContextMenuEvent* event)
 {
     QPoint local{event->reason() == QContextMenuEvent::Keyboard ? rect().center() : event->pos()};
-    QPointF pt{world(local)};
-    QMenu menu{this};
+    const QPointF pt{world(local)};
+    const QPointer<QMenu> menu{new QMenu(this)};
     for (const Step& step : registry.steps())
     {
-        Object descriptor{step.descriptor};
-        menu.addAction(descriptor["title"].toString(), [=] { add(descriptor, pt); });
+        const Object& descriptor{step.descriptor};
+        menu->addAction(descriptor["title"].toString())->setData(descriptor);
     }
-    QString target{hitNode(pt)};
+    const QString target{hitNode(pt)};
+    QAction* removeAction{nullptr};
     if (!target.isEmpty())
     {
-        menu.addSeparator();
-        menu.addAction("Remove node", [=] { remove(target); })
-            ->setEnabled(workspace["graph"].toObject()["nodes"].toArray().size() > 1);
+        menu->addSeparator();
+        removeAction = menu->addAction("Remove node");
+        removeAction->setEnabled(workspace["graph"].toObject()["nodes"].toArray().size() > 1);
     }
-    menu.exec(mapToGlobal(local));
+    const Object graph{workspace["graph"].toObject()};
+    QAction* action{menu->exec(mapToGlobal(local))};
+    if (!menu)
+        return;
+    menu->deleteLater();
+    if (!action || graph != workspace["graph"].toObject())
+        return;
+    if (action == removeAction)
+    {
+        const std::function<void(QString)> erase{remove};
+        erase(target);
+    }
+    else
+    {
+        const std::function<void(Object, QPointF)> insert{add};
+        insert(action->data().toJsonObject(), pt);
+    }
 }
 } // namespace smartflow

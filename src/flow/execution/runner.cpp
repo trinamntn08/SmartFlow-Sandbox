@@ -34,7 +34,8 @@ Object ExecutionPlan::Data::run(const QElapsedTimer& clock, const Object& contex
     detail::RunnerReport report{reportPlan, static_cast<qsizetype>(steps.size()), clock, updates};
     if (!reportPlan.diagnostics.isEmpty())
         return report.snapshot();
-    detail::RunSession session{steps, registry, context, stop, report, cache, options};
+    const Object runContext{context};
+    detail::RunSession session{steps, registry, runContext, stop, report, cache, options};
     return session.run();
 }
 } // namespace smartflow

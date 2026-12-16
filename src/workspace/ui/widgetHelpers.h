@@ -2,6 +2,8 @@
 #include <QFont>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <functional>
@@ -47,5 +49,19 @@ inline QPushButton* button(QHBoxLayout* layout, QString title, std::function<voi
     layout->addWidget(button);
     QObject::connect(button, &QPushButton::clicked, button, action);
     return button;
+}
+
+inline bool confirmRemoval(QWidget* parent, const QString& title, const QString& message)
+{
+    const QPointer<QMessageBox> dialog{
+        new QMessageBox(QMessageBox::Question, title, {}, QMessageBox::Yes | QMessageBox::Cancel, parent)};
+    dialog->setTextFormat(Qt::PlainText);
+    dialog->setText(message);
+    dialog->setDefaultButton(QMessageBox::Cancel);
+    const int answer{dialog->exec()};
+    if (!dialog)
+        return false;
+    delete dialog.data();
+    return answer == QMessageBox::Yes;
 }
 } // namespace smartflow::widget_helpers

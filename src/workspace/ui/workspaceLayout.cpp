@@ -19,9 +19,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
-#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPointer>
 #include <QScreen>
 #include <QScrollArea>
 #include <QShortcut>
@@ -58,7 +58,8 @@ class Divider final : public QWidget
         if (event->buttons() & Qt::LeftButton)
         {
             QPoint position{mapToParent(event->position().toPoint())};
-            change(vertical ? position.x() : position.y(), 0);
+            const std::function<void(int, int)> commit{change};
+            commit(vertical ? position.x() : position.y(), 0);
         }
     }
 
@@ -66,9 +67,15 @@ class Divider final : public QWidget
     {
         int key{event->key()};
         if (key == (vertical ? Qt::Key_Left : Qt::Key_Up))
-            change(0, -3);
+        {
+            const std::function<void(int, int)> commit{change};
+            commit(0, -3);
+        }
         else if (key == (vertical ? Qt::Key_Right : Qt::Key_Down))
-            change(0, 3);
+        {
+            const std::function<void(int, int)> commit{change};
+            commit(0, 3);
+        }
     }
 
     void paintEvent(QPaintEvent*) override
@@ -310,12 +317,10 @@ void WorkspaceLayout::buildHeader(QVBoxLayout* root)
         "Remove graph", &workspaceUi.editor,
         [this]
         {
+            const QPointer<WorkflowWorkspaceWidget> owner{&workspaceUi.editor};
             QString id{activeGraph(workspaceState.projectState.project())};
-            QMessageBox::StandardButton answer{
-                QMessageBox::question(&workspaceUi.editor, "Remove graph",
-                                      QString("Remove the graph %1 from this project? This cannot be undone.").arg(id),
-                                      QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel)};
-            if (answer == QMessageBox::Yes)
+            const QString message{QString("Remove the graph %1 from this project? This cannot be undone.").arg(id)};
+            if (widget_helpers::confirmRemoval(owner, "Remove graph", message) && owner)
                 workspaceState.editing.removeGraph(id);
         });
     workspaceUi.widgets.graphs->addSeparator();
@@ -418,8 +423,10 @@ void WorkspaceLayout::buildRunSettings(QHBoxLayout* header)
                                            qMax(available.top(),
                                                 available.bottom() - workspaceUi.widgets.runSettings->height() + 1)));
                          workspaceUi.widgets.runSettings->move(point);
+                         const QPointer<QComboBox> mode{workspaceUi.widgets.modeBox};
                          workspaceUi.widgets.runSettings->show();
-                         workspaceUi.widgets.modeBox->setFocus(Qt::PopupFocusReason);
+                         if (mode)
+                             mode->setFocus(Qt::PopupFocusReason);
                      });
     QObject::connect(workspaceUi.widgets.modeBox, &QComboBox::currentIndexChanged, &workspaceUi.editor,
                      [this](int index)
@@ -814,46 +821,53 @@ void WorkspaceLayout::refreshRunButton(const QString& issue)
 // Open accepts a project, workspace or graph. Import accepts a graph and names it in the workflow library.
 void WorkspaceLayout::openFile(bool any)
 {
-    QString path{QFileDialog::getOpenFileName(
-        &workspaceUi.editor, any ? "Open project, workspace or graph" : "Import graph", {}, "JSON (*.json)")};
-    workspaceState.files.open(path, any);
+    const QPointer<WorkflowWorkspaceWidget> owner{&workspaceUi.editor};
+    QString path{QFileDialog::getOpenFileName(owner, any ? "Open project, workspace or graph" : "Import graph", {},
+                                              "JSON (*.json)")};
+    if (owner)
+        workspaceState.files.open(path, any);
 }
 
 void WorkspaceLayout::exportFile(bool workspace)
 {
+    const QPointer<WorkflowWorkspaceWidget> owner{&workspaceUi.editor};
     WorkspaceFiles::Export choice{workspaceState.files.exportChoice(workspace)};
     if (choice.askName)
     {
         bool ok{false};
-        choice.name = QInputDialog::getText(&workspaceUi.editor, "Export graph JSON", "Workflow name", QLineEdit::Normal,
-                                            choice.name, &ok)
-                          .trimmed();
-        if (!ok || choice.name.isEmpty())
+        choice.name =
+            QInputDialog::getText(owner, "Export graph JSON", "Workflow name", QLineEdit::Normal, choice.name, &ok)
+                .trimmed();
+        if (!owner || !ok || choice.name.isEmpty())
             return;
     }
-    QString path{QFileDialog::getSaveFileName(&workspaceUi.editor, workspace ? "Export workspace" : "Export graph",
+    QString path{QFileDialog::getSaveFileName(owner, workspace ? "Export workspace" : "Export graph",
                                               choice.name + (workspace ? ".workspace.json" : ".json"),
                                               "JSON (*.json)")};
-    workspaceState.files.save(path, choice);
+    if (owner)
+        workspaceState.files.save(path, choice);
 }
 
 void WorkspaceLayout::saveProject()
 {
-    QString path{QFileDialog::getSaveFileName(&workspaceUi.editor, "Save project",
+    const QPointer<WorkflowWorkspaceWidget> owner{&workspaceUi.editor};
+    QString path{QFileDialog::getSaveFileName(owner, "Save project",
                                               workspaceState.projectState.project()["id"].toString() + ".project.json",
                                               "JSON (*.json)")};
-    workspaceState.files.saveProject(path);
+    if (owner)
+        workspaceState.files.saveProject(path);
 }
 
 void WorkspaceLayout::newGraph()
 {
+    const QPointer<WorkflowWorkspaceWidget> owner{&workspaceUi.editor};
     QStringList ids{graphIds(workspaceState.projectState.project())};
     bool ok{false};
-    QString id{QInputDialog::getText(
-                   &workspaceUi.editor, "New graph", "Graph ID (letters, digits, '.', '_' and '-')", QLineEdit::Normal,
-                   unusedId("graph", [&](const QString& candidate) { return ids.contains(candidate); }), &ok)
-                   .trimmed()};
-    if (!ok)
+    QString id{
+        QInputDialog::getText(owner, "New graph", "Graph ID (letters, digits, '.', '_' and '-')", QLineEdit::Normal,
+                              unusedId("graph", [&](const QString& candidate) { return ids.contains(candidate); }), &ok)
+            .trimmed()};
+    if (!owner || !ok)
         return;
     // One node makes the graph valid at startup: the first registered step that needs
     // no input, so the graph can run as it is, or else the first step.

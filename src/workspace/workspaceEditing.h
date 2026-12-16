@@ -24,7 +24,7 @@ class WorkspaceEditing
     void importWorkflow(Object graph, const QString& name);
     bool activate(QString graphId);
     void restore(Object project); // startup, before the views are built
-    bool apply(Object next, bool history = false, Object base = {});
+    bool apply(Object next, bool history = false, Object base = {}, QString* refusal = nullptr);
     void select(QString);
     void setView(Object);
     bool editGraph(Object graph, Object positions, QString selection);

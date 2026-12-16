@@ -200,7 +200,7 @@ void WorkspaceEditing::publish(WorkspaceDocument next, Publication publication)
         announceUse();
 }
 
-bool WorkspaceEditing::apply(Object next, bool history, Object base)
+bool WorkspaceEditing::apply(Object next, bool history, Object base, QString* refusal)
 {
     if (next == workspaceState.projectState.workspace() && base.isEmpty())
         return true;
@@ -212,7 +212,7 @@ bool WorkspaceEditing::apply(Object next, bool history, Object base)
     }
     catch (const std::exception& e)
     {
-        return workspaceState.refuse(QString::fromUtf8(e.what()));
+        return workspaceState.refuse(QString::fromUtf8(e.what()), refusal);
     }
     acceptWorkspace(std::move(prepared), history);
     return true;

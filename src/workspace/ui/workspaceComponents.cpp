@@ -14,11 +14,12 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
-#include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QVBoxLayout>
+#include <utility>
 
 namespace smartflow
 {
@@ -114,20 +115,15 @@ void WorkspaceComponents::refreshComponents()
             label(component), &workspaceUi.editor,
             [this, component]
             {
+                const QPointer<WorkflowWorkspaceWidget> owner{&workspaceUi.editor};
                 const qint64 version{component["version"].toInteger()};
-                QMessageBox confirmation{QMessageBox::Question,
-                                         "Remove from library",
-                                         {},
-                                         QMessageBox::Yes | QMessageBox::Cancel,
-                                         &workspaceUi.editor};
-                confirmation.setTextFormat(Qt::PlainText);
-                confirmation.setText(
+                const QString id{component["id"].toString()};
+                const QString message{
                     QString("Remove %1 version %2 from the library? This cannot be undone. Nodes that use it keep "
                             "their own copy and keep working.")
-                        .arg(component["title"].toString(), QString::number(version)));
-                confirmation.setDefaultButton(QMessageBox::Cancel);
-                if (confirmation.exec() == QMessageBox::Yes)
-                    workspaceState.componentCommands.removeComponent(component["id"].toString(), version);
+                        .arg(component["title"].toString(), QString::number(version))};
+                if (widget_helpers::confirmRemoval(owner, "Remove from library", message) && owner)
+                    workspaceState.componentCommands.removeComponent(id, version);
             });
         workspaceUi.widgets.exportMenu->addAction(label(component), &workspaceUi.editor,
                                                   [this, component] { exportComponent(component); });
@@ -139,8 +135,9 @@ void WorkspaceComponents::refreshComponents()
 
 void WorkspaceComponents::importComponent()
 {
-    QString path{QFileDialog::getOpenFileName(&workspaceUi.editor, "Import component", {}, "JSON (*.json)")};
-    if (path.isEmpty())
+    const QPointer<WorkflowWorkspaceWidget> owner{&workspaceUi.editor};
+    QString path{QFileDialog::getOpenFileName(owner, "Import component", {}, "JSON (*.json)")};
+    if (!owner || path.isEmpty())
         return;
     try
     {
@@ -154,9 +151,10 @@ void WorkspaceComponents::importComponent()
 
 void WorkspaceComponents::exportComponent(Object component)
 {
-    QString path{QFileDialog::getSaveFileName(&workspaceUi.editor, "Export component",
+    const QPointer<WorkflowWorkspaceWidget> owner{&workspaceUi.editor};
+    QString path{QFileDialog::getSaveFileName(owner, "Export component",
                                               component.value("id").toString() + ".component.json", "JSON (*.json)")};
-    if (path.isEmpty())
+    if (!owner || path.isEmpty())
         return;
     try
     {
@@ -172,10 +170,11 @@ void WorkspaceComponents::exportComponent(Object component)
 // reason shown in it, while the choice is refused.
 void WorkspaceComponents::openComponentDialog()
 {
-    if (workspaceUi.widgets.componentDialog)
+    if (const QPointer<QDialog> existing{workspaceUi.widgets.componentDialog})
     {
-        workspaceUi.widgets.componentDialog->raise();
-        workspaceUi.widgets.componentDialog->activateWindow();
+        existing->raise();
+        if (existing)
+            existing->activateWindow();
         return;
     }
     auto dialog{new QDialog(&workspaceUi.editor)};
@@ -346,8 +345,15 @@ void WorkspaceComponents::openComponentDialog()
                          QString reason;
                          if (workspaceState.graph() != graph)
                              reason = "The graph changed while this dialog was open. Close it and start again.";
-                         else if (workspaceUi.editor.createComponent(chosen(), title->text(), choice).isEmpty())
-                             reason = workspaceState.projectState.refusal;
+                         else
+                         {
+                             const QPointer<WorkflowWorkspaceWidget> owner{&workspaceUi.editor};
+                             const QPointer<QDialog> open{dialog};
+                             workspaceState.componentCommands.createComponent(chosen(), title->text(),
+                                                                              std::move(choice), &reason);
+                             if (!owner || !open || !open->isVisible())
+                                 return;
+                         }
                          if (reason.isEmpty())
                          {
                              dialog->accept();
@@ -366,7 +372,9 @@ void WorkspaceComponents::openComponentDialog()
                              workspaceUi.refresh({});
                      });
     fill();
+    const QPointer<QDialog> open{dialog};
     title->setFocus();
-    dialog->open();
+    if (open)
+        open->open();
 }
 } // namespace smartflow

@@ -65,5 +65,7 @@ class CanvasWidget final : public QWidget
     Object hitPort(QPointF, bool) const;
     QString hitNode(QPointF) const;
     void commitView(QPointF, double);
+    void selectNode(QString);
+    void connectTo(Object target);
 };
 } // namespace smartflow

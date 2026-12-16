@@ -756,6 +756,72 @@ static void planRunIsolation()
     check(secondBudget == 1 && changed["outputs"] == Object{{"source", 11}} && secondCache.size() == 2);
 }
 
+static void runContextSnapshot()
+{
+    Object sourceContract{ref("source")};
+    sourceContract["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
+    Object sinkContract{ref("sink")};
+    sinkContract["inputs"] = Object{{"input", "number@1"}};
+    sinkContract["output"] = sourceContract.value("output");
+    Object algorithm{ref("read")};
+    algorithm["execution"] = Object{{"reentrant", true}};
+    const auto revision = [](const Invocation& call) { return call.context.value("revision"); };
+    Registry registry;
+    registry.add({sourceContract,
+                  {{algorithm, [revision](const Invocation& call)
+                    {
+                        call.publish(10);
+                        return revision(call);
+                    }}}});
+    registry.add({sinkContract, {{algorithm, revision, [revision](const Invocation& call) {
+                                      return call.inputs.value("input").toInt() + revision(call).toInt();
+                                  }}}});
+    const Object source{
+        {"id", "source"}, {"contract", ref("source")}, {"algorithm", ref("read")}, {"params", Object{}}};
+    const Object sink{{"id", "sink"}, {"contract", ref("sink")}, {"algorithm", ref("read")}, {"params", Object{}}};
+    const Object graph{
+        {"schemaVersion", 1},
+        {"id", "context-snapshot"},
+        {"nodes", Array{source, sink}},
+        {"edges", Array{Object{{"from", endpoint("source", "value")}, {"to", endpoint("sink", "input")}}}}};
+    const ExecutionPlan plan{graph, registry};
+    check(plan.diagnostics().isEmpty());
+    const std::atomic_bool stop{false};
+    const Object original{{"revision", 1}};
+    const Object originalOutputs{{"source", 1}, {"sink", 1}};
+    for (const ExecutionOptions::Mode mode : {ExecutionOptions::Sequential, ExecutionOptions::Parallel})
+    {
+        const ExecutionOptions options{mode, 2};
+        for (const bool mutateAtStart : {true, false})
+        {
+            Object supplied{original};
+            Cache cache;
+            bool sawPreview{false};
+            const auto update = [&](const Object& snapshot)
+            {
+                if (mutateAtStart || snapshot.value("outputs").toObject().contains("source"))
+                    supplied["revision"] = 2;
+                const QJsonValue preview{status(snapshot, "sink").value("preview")};
+                if (!preview.isUndefined())
+                {
+                    check(preview == 11);
+                    sawPreview = true;
+                }
+            };
+            const Object first{mutateAtStart ? execute(graph, registry, supplied, stop, update, &cache, options)
+                                             : plan.run(supplied, stop, update, &cache, options)};
+            check(supplied.value("revision") == 2 && sawPreview && first.value("outputs") == originalOutputs);
+            const Object reused{plan.run(original, stop, {}, &cache, options)};
+            check(reused.value("outputs") == originalOutputs && status(reused, "source").value("status") == "reused" &&
+                  status(reused, "sink").value("status") == "reused");
+            const Object next{plan.run(supplied, stop, {}, &cache, options)};
+            check(next.value("outputs") == Object{{"source", 2}, {"sink", 2}} &&
+                  status(next, "source").value("status") == "complete" &&
+                  status(next, "sink").value("status") == "complete");
+        }
+    }
+}
+
 static void cachedDefaults()
 {
     Object contract{ref("default-source")};
@@ -2178,6 +2244,7 @@ int main()
     planLifetime();
     planCacheIdentity();
     planRunIsolation();
+    runContextSnapshot();
     cachedDefaults();
     cachedIdentity();
     cachedResultsStayBounded();

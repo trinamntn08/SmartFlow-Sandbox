@@ -115,6 +115,8 @@ if (issues.isEmpty())
 
 Compilation checks the graph and its embedded definitions, resolves operations and defaults and records dependencies. It invokes no operation. An invalid plan retains the diagnostics and returns a failed report when run. Every run creates its own progress, previews and settled values. Context, cancellation, observer, result cache and thread budget belong to the run.
 
+The runner snapshots JSON context before the first observer notification. Operations, previews and cache lookups use that snapshot throughout the run. Changes the observer makes to the caller's context take effect on the next run. Synchronize concurrent mutations of the caller's context with run startup.
+
 The plan keeps its registry snapshot alive. A later registration leaves existing plans unchanged. Objects captured by reference in a callable still belong to the host and must outlive every invocation, including background jobs. Give concurrent runs independent mutable caches and stop flags. Coordinate shared host resources across runs since scheduling limits apply within one run.
 
 If a host edits the graph between runs, keep an `ExecutionPlanCache` per coordinator. Call `plans.prepare(graph, registry)` to get an immutable plan by value. The cache keeps one entry. It reuses that entry when `plan.matches(graph, registry)` finds an equal graph and the same registration snapshot, including output validators. A copied registry initially shares that snapshot. Adding a registration or constructing a new registry with different callables requires compilation even when the descriptor text is identical. Replacing the entry leaves handles already in use valid.

@@ -20,6 +20,21 @@ Operation pythonOperation(QString interpreter, QString worker, QString moduleFil
                         .toJson(QJsonDocument::Compact));
         child.closeWriteChannel();
         QJsonValue terminal{QJsonValue::Undefined};
+        constexpr qsizetype stderrLimit{4096};
+        QByteArray stderrTail;
+        const auto drainStderr{[&]
+                               {
+                                   const QByteArray bytes{child.readAllStandardError()};
+                                   if (bytes.size() >= stderrLimit)
+                                       stderrTail = bytes.last(stderrLimit);
+                                   else
+                                   {
+                                       const qsizetype excess{stderrTail.size() + bytes.size() - stderrLimit};
+                                       if (excess > 0)
+                                           stderrTail.remove(0, excess);
+                                       stderrTail.append(bytes);
+                                   }
+                               }};
         // Dispatch provisional events as they arrive and retain the final settled value.
         auto receive{[&]
                      {
@@ -44,10 +59,23 @@ Operation pythonOperation(QString interpreter, QString worker, QString moduleFil
                 child.waitForFinished();
                 return {};
             }
+            drainStderr();
             receive();
         }
+        drainStderr();
         if (child.exitStatus() != QProcess::NormalExit || child.exitCode() != 0)
-            throw std::runtime_error(child.readAllStandardError().right(4096).toStdString());
+        {
+            // A clipped tail may start with continuation bytes from a split UTF-8 character.
+            qsizetype start{0};
+            while (start < stderrTail.size() && (static_cast<unsigned char>(stderrTail.at(start)) & 0xC0) == 0x80)
+                ++start;
+            const QString reason{QString::fromUtf8(stderrTail.sliced(start)).trimmed()};
+            if (!reason.isEmpty())
+                throw std::runtime_error(reason.toStdString());
+            const QString status{child.exitStatus() == QProcess::CrashExit ? "crashed" : "exited"};
+            throw std::runtime_error(
+                QString("Python worker %1 (exit code %2).").arg(status).arg(child.exitCode()).toStdString());
+        }
         receive();
         if (terminal.isUndefined())
             throw std::runtime_error("Python worker returned an invalid response.");

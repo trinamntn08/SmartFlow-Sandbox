@@ -2849,6 +2849,153 @@ class WorkspaceTests : public QObject
         QVERIFY(!e);
     }
 
+    void hostCanDeleteEditorDuringCanvasInteraction_data()
+    {
+        QTest::addColumn<QString>("interaction");
+        QTest::newRow("click") << QString{"click"};
+        QTest::newRow("keyboard-select") << QString{"keyboard-select"};
+        QTest::newRow("delete") << QString{"delete"};
+        QTest::newRow("move") << QString{"move"};
+        QTest::newRow("wire") << QString{"wire"};
+        QTest::newRow("invalid-drop") << QString{"invalid-drop"};
+    }
+
+    void hostCanDeleteEditorDuringCanvasInteraction()
+    {
+        QFETCH(QString, interaction);
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        if (interaction == "wire")
+        {
+            auto graph{options.initialWorkflowData["graph"].toObject()};
+            graph["edges"] = Array{};
+            options.initialWorkflowData["graph"] = graph;
+        }
+        auto editor{std::make_unique<WorkflowWorkspaceWidget>(std::move(options))};
+        show(*editor);
+        QWidget* graphCanvas{canvas(*editor)};
+        const auto closeEditor{[&] { editor.reset(); }};
+        if (interaction == "click" || interaction == "keyboard-select")
+            connect(editor.get(), &WorkflowWorkspaceWidget::selectionChanged, this, closeEditor, Qt::DirectConnection);
+        else if (interaction == "invalid-drop")
+            connect(editor.get(), &WorkflowWorkspaceWidget::diagnostic, this, closeEditor, Qt::DirectConnection);
+        else
+            connect(editor.get(), &WorkflowWorkspaceWidget::workspaceChanged, this, closeEditor, Qt::DirectConnection);
+
+        const auto mouse{[graphCanvas](QEvent::Type type, QPointF point, Qt::MouseButtons buttons)
+                         {
+                             QMouseEvent event{type,           point,   graphCanvas->mapToGlobal(point.toPoint()),
+                                               Qt::LeftButton, buttons, Qt::NoModifier};
+                             QCoreApplication::sendEvent(graphCanvas, &event);
+                         }};
+        if (interaction == "click")
+            mouse(QEvent::MouseButtonPress, {45, 37}, Qt::LeftButton);
+        else if (interaction == "keyboard-select" || interaction == "delete")
+        {
+            if (interaction == "keyboard-select")
+                QTest::keyClick(graphCanvas, Qt::Key_Tab);
+            QKeyEvent event{QEvent::KeyPress, interaction == "delete" ? Qt::Key_Delete : Qt::Key_Space, Qt::NoModifier};
+            QCoreApplication::sendEvent(graphCanvas, &event);
+        }
+        else
+        {
+            const QPointF source{interaction == "move" ? QPointF{210, 37} : QPointF{161, 71}};
+            const QPointF target{interaction == "wire" ? QPointF{190, 71} : QPointF{115, 145}};
+            mouse(QEvent::MouseButtonPress, source, Qt::LeftButton);
+            QVERIFY(editor);
+            mouse(QEvent::MouseButtonRelease, target, Qt::NoButton);
+        }
+        QVERIFY(!editor);
+    }
+
+    void hostCanDeleteEditorDuringComponentDialog_data()
+    {
+        QTest::addColumn<bool>("valid");
+        QTest::newRow("accepted") << true;
+        QTest::newRow("refused") << false;
+    }
+
+    void hostCanDeleteEditorDuringComponentDialog()
+    {
+        QFETCH(bool, valid);
+        auto editor{std::make_unique<WorkflowWorkspaceWidget>(opts())};
+        show(*editor);
+        componentAction(*editor, "Create component…")->trigger();
+        QPointer<QDialog> dialog{componentDialog(*editor)};
+        QVERIFY(dialog && dialog->isVisible());
+        const auto closeEditor{[&] { editor.reset(); }};
+        if (valid)
+        {
+            dialog->findChild<QLineEdit*>("componentTitle")->setText("Scale tool");
+            connect(editor.get(), &WorkflowWorkspaceWidget::workspaceChanged, this, closeEditor, Qt::DirectConnection);
+        }
+        else
+            connect(editor.get(), &WorkflowWorkspaceWidget::diagnostic, this, closeEditor, Qt::DirectConnection);
+        QVERIFY(QMetaObject::invokeMethod(dialog->findChild<QDialogButtonBox*>(), "accepted", Qt::DirectConnection));
+        QVERIFY(!editor);
+        QVERIFY(!dialog);
+    }
+
+    void componentDialogKeepsItsOwnRefusal()
+    {
+        WorkflowWorkspaceWidget editor{opts()};
+        show(editor);
+        componentAction(editor, "Create component…")->trigger();
+        QDialog* dialog{componentDialog(editor)};
+        QVERIFY(dialog);
+        bool nested{false};
+        connect(
+            &editor, &WorkflowWorkspaceWidget::diagnostic, this,
+            [&]
+            {
+                if (nested)
+                    return;
+                nested = true;
+                editor.createComponent({}, "Another request", {});
+            },
+            Qt::DirectConnection);
+        dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        QVERIFY(nested);
+        QLabel* issue{dialog->findChild<QLabel*>("componentIssue")};
+        QVERIFY(issue && issue->isVisible());
+        QCOMPARE(issue->text(), "Enter a title for the component.");
+        QVERIFY(editor.project()["components"].toArray().isEmpty());
+    }
+
+    void canvasCompletesOnlyItsOwnWireDuringReplacement()
+    {
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        auto graph{options.initialWorkflowData["graph"].toObject()};
+        graph["edges"] = Array{};
+        options.initialWorkflowData["graph"] = graph;
+        Object replacement{options.initialWorkflowData};
+        graph["id"] = "replacement";
+        replacement["graph"] = graph;
+        WorkflowWorkspaceWidget editor{std::move(options)};
+        show(editor);
+        QWidget* graphCanvas{canvas(editor)};
+        const QPoint source{161, 71};
+        const QPoint input{190, 71};
+        int replacements{0};
+        connect(
+            &editor, &WorkflowWorkspaceWidget::workspaceChanged, this,
+            [&]
+            {
+                if (replacements || editor.graph()["edges"].toArray().isEmpty())
+                    return;
+                ++replacements;
+                QVERIFY(editor.loadDocument(replacement));
+                QTest::mouseClick(graphCanvas, Qt::LeftButton, {}, source);
+            },
+            Qt::DirectConnection);
+        QTest::mouseClick(graphCanvas, Qt::LeftButton, {}, source);
+        QTest::mouseClick(graphCanvas, Qt::LeftButton, {}, input);
+        QCOMPARE(replacements, 1);
+        QCOMPARE(editor.graph()["id"].toString(), "replacement");
+        QVERIFY(editor.graph()["edges"].toArray().isEmpty());
+        QTest::mouseClick(graphCanvas, Qt::LeftButton, {}, input);
+        QCOMPARE(editor.graph()["edges"].toArray(), Array{wire("source", "number", "scale")});
+    }
+
     void hostCanDeleteEditorDuringRunNotification_data()
     {
         QTest::addColumn<bool>("duringProgress");
