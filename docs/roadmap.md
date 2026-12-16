@@ -2,7 +2,7 @@
 
 ## Baseline and acceptance
 
-The project started on `codex/refactorization` at **`5f0755b`**. Only this plan changed after the verified application baseline **`b388e9d`**. All 38 tasks across Phases 0–8 are complete. See [Resume](#resume) for the final state and [integrated checkpoints](#integrated-checkpoints) for the commit and verification record.
+This roadmap records the December 13 milestones. The work started on `codex/refactorization` at `5f0755b` and used `b388e9d` as its verified application baseline. All 38 tasks across Phases 0–8 are complete. The December 16 follow-up has its own 26-card implementation and verification record. [Integrated checkpoints](#integrated-checkpoints) · [Workspace follow-up](agents/workspace-follow-up.md)
 
 The goal is a single workflow engine that the desktop editor, embedded Qt hosts and headless C++ and Python hosts can use independently. Keep each step releasable. See the [current architecture](architecture.md), [host contracts](integration.md) and [verification guide](verification.md).
 
@@ -17,7 +17,7 @@ The goal is a single workflow engine that the desktop editor, embedded Qt hosts 
 
 ### Implemented architecture
 
-The arrows trace a request from each host to the operations it runs. The editor and the command-line runner link the same Flow library. Each run gets a new execution session, even when it reuses a plan.
+This diagram traces requests through the architecture at the December 13 closeout. The current module diagram also shows how the widget connects workspace state and UI. [Current architecture](architecture.md#2-high-level-architecture)
 
 ```mermaid
 flowchart LR
@@ -417,6 +417,6 @@ Independent reviews covered the cumulative changes from `5f0755b`, the worker pa
 
 ## Resume
 
-M1 through M6 closed on 2026-12-13. `badf4a7` is the final implementation checkpoint and `31d7b0a` records the closeout. No roadmap task remains open. [Current architecture](architecture.md) · [Final verification](verification.md#refactoring-verification-2026-12-13)
+M1 through M6 closed on 2026-12-13. `badf4a7` is the implementation checkpoint for those milestones and `31d7b0a` records their closeout. The December 16 implementation is at `5e67828`, with measurements and verification recorded at `8e54bf6`. [Current architecture](architecture.md) · [December 13 verification](verification.md#refactoring-verification-2026-12-13) · [December 16 follow-up](agents/workspace-follow-up.md)
 
-The final Python run used `build/road/release8/install`. The Flow and native editor measurements used `build/road/final/install` with byte-identical C++ binaries. These are local, ignored outputs. The measured choices retain synchronous recovery, fresh Python processes and JSON pipes. Revisit those decisions if representative storage, operation or payload sizes change.
+The December 13 Python run used `build/road/release8/install`. The Flow and native editor measurements for that review used `build/road/final/install` with byte-identical C++ binaries. These are local, ignored outputs. The measured choices retain synchronous recovery, fresh Python processes and JSON pipes.

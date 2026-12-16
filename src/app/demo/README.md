@@ -6,7 +6,7 @@ The demo code supplies workflows you can try as soon as the app opens. It reads 
 
 ## Start reading here
 
-- [`desktopDemo.cpp`](desktopDemo.cpp) has `createDesktopWorkspace()`. Look at which file sets the initial editor state and which files become presets.
+- [`desktopDemo.cpp`](desktopDemo.cpp) has `createDesktopWorkspace()`. Look at which file sets the initial editor state, which files become presets, and how the factory guards the Viewer until the editor adopts it.
 - [`demo.cpp`](demo.cpp) has `addNumberSteps()`. Compare how the C++ multiply callable and the Python adapter are registered under the same contract.
 - [`imageDemo.cpp`](imageDemo.cpp) has `addImageSteps()`. Look for the `image.contours` registration and its named image and count outputs.
 

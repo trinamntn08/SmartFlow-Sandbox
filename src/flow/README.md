@@ -6,10 +6,12 @@ For example, `scale` in the [number graph](../../examples/number.graph.json) ask
 
 In [component.project.json](../../examples/component.project.json), the graph shows `source` feeding a single **Scale twice** node with ID `tool`. The node carries a copy of the component's definition. During a run, `tool.first` multiplies `7` by `3` in C++ and `tool.second` multiplies `21` by `2` in Python. The report exposes `42` under `tool`, and the timeline can show the two inner steps. The saved graph still contains the single component node.
 
+Contraction refuses a cycle involving the new instance. Expansion preserves mapped wires and their annotations and refuses the edit if it cannot map an exposed connection. Edges identify their endpoints by node ID and port name. Algorithm and component identities use exact versions. [Component transforms](component.cpp) · [Typed graph references](graphTypes.h)
+
 ## Start reading here
 
 - [`stepRegistry.cpp`](stepRegistry.cpp) shows how `Registry::add()` stores a contract with its implementations.
 - [`validation.cpp`](validation.cpp) has `validate()` for the complete graph and `wireIssue()` for checking a proposed connection in the editor.
-- [`component.cpp`](component.cpp) has `flattened()`, which turns component instances into runnable steps and records which instance each step belongs to.
+- [`component.cpp`](component.cpp) has `collapsed()` and `expanded()` for editing a graph and `flattened()` for preparing runnable steps with their component scopes.
 
 [Beginner architecture guide](../../docs/architecture-for-beginners.md) · [Flow execution](execution/README.md) · [Saved documents](persistence/README.md)

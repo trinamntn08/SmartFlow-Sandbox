@@ -1,6 +1,6 @@
 # Finding Python and connecting it to Flow
 
-The app and runner need to know where their installed files live. Runtime starts from the folder containing the executable, goes up from `bin` to the install folder, and builds paths to `libexec/python/python.exe` and `python/smartflow/worker.py`.
+Runtime starts at the executable's parent prefix, which is the install folder above `bin` or the build tree above `Release`. It locates `libexec/python/python.exe` and `python/smartflow/worker.py` under that prefix. CMake stages the selected interpreter and its source and bytecode together when the interpreter or staging recipe changes. [Runtime paths](runtime.cpp) · [Python stage](../../cmake/package_python.py)
 
 For **Number scale**, the [demo registration](../app/demo/demo.cpp) uses those paths to connect `multiply-python` to `scale()` in the installed example. For a Python host, `addPython()` receives the host's contract, algorithm, module path, function name, and interpreter. It wraps each registered function in a callable Flow can use. The graph selects a registered contract and algorithm by ID and version. The host registration supplies the Python file and function.
 

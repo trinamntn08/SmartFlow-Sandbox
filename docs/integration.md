@@ -18,6 +18,8 @@ Omit `--verify` to interact with the host. A deployed host must provide a matchi
 
 In your project, call `find_package(SmartFlow CONFIG REQUIRED)` and link to `SmartFlow::WorkflowWorkspaceWidget`. The default package request loads both libraries. To explicitly request the editor, use `find_package(SmartFlow CONFIG REQUIRED COMPONENTS WorkflowWorkspaceWidget)`. This loads Flow and finds Qt Widgets and Concurrent.
 
+If your app can run without the editor, request `COMPONENTS Flow OPTIONAL_COMPONENTS WorkflowWorkspaceWidget` and check for the `SmartFlow::WorkflowWorkspaceWidget` target before linking it. Flow is available with Qt Core alone.
+
 Headless hosts can consume the installed Flow library with Qt Core alone. Register operations in your application and call `validate` and `execute`, or prepare an `ExecutionPlan` for repeated runs of the same graph. The headless probe builds a registry and runs native callbacks against a fresh installation. [Headless probe](../tools/measure-flow/README.md) · [Compiled graph reuse](#reuse-a-compiled-graph)
 
 ```cmake
@@ -93,11 +95,15 @@ Editor controls use the application's Qt widget style and inherit the surroundin
 | `useMode()`, `setUseMode()`, `useModeChanged(bool)` | Present one component instance of the active graph as a tool with exposed controls and a chosen output. Run still executes the whole graph. Control edits share the graph's undo history; the per-graph view key `use` stores `mode` (`build` or `use`), `tool` (instance node ID) and `output` (exposed output ID). Switching graphs restores their choices. The Viewer and Results widgets remain visible when included in the saved panel layout; the graph and inspector are hidden. The standalone app's `--use` flag selects Use mode after opening a file or restoring recovery. |
 | Qt signals | Connect to `workspaceChanged`, `projectChanged`, `selectionChanged`, `progress`, `finished`, `lastRunInvalidated`, and `diagnostic`. `workspaceChanged` carries the active graph's workspace and `projectChanged` the whole project. Editor signals arrive on the UI thread. A host viewer can extract the selected node's provisional value from the report or its settled value from `outputs`. |
 
-`lastRunInvalidated()` tells viewers when a previously available report is cleared. At delivery, `lastRun()` is empty and the active workspace reflects the change. It also covers equal workspace or project reloads and starting a fresh run. Clear displayed values and discard any pending image decode when handling it.
+`lastRunInvalidated()` tells viewers when a previously available report is cleared. At delivery, `lastRun()` is empty and the active workspace reflects the change. It also covers equal workspace or project reloads and starting a fresh run. Clear displayed values and discard pending image decoding in the receiver. A direct receiver can request a run, and its progress and completion wait for invalidation delivery to finish. Host signal blocking suppresses these public notifications. Query `lastRun()` to resynchronize a host view after unblocking the editor.
 
 `cancel()` stops a running job cooperatively and clears pending manual and Live requests, including during the Live debounce. Later graph or input edits can schedule a new run while Live updates remain enabled.
 
+Use `setExecutionOptions()` to change scheduling and the thread budget, and `setLiveUpdates()` to control automatic runs. Changing execution options during a run cancels it and schedules a rerun when Live updates are enabled. These settings belong to the editor session.
+
 Undoing a workspace load restores the fields changed by that load. For each shared panel layout field, undo restores the prior value only if the field still matches the value written by the load. Redo applies the same check in the other direction. Removing an inactive graph preserves the active graph, its undo history and its current run.
+
+A graph can retain endpoint annotations and unavailable registrations for inspection. The editor identifies connections by node and port and refuses edits that address duplicate node IDs. Component contraction refuses a cycle involving the new instance, and expansion refuses a wire it cannot map.
 
 For a Python implementation in a C++ host, include `smartflow/pythonOperation.h` and register `pythonOperation(interpreter, workerScript, moduleFile, functionName)` as the operation. For the shipped runtime, the interpreter is `libexec/python/python.exe` and the bridge script is `python/smartflow/worker.py`, both relative to the install prefix. The module path and entry point are supplied by the trusted host registry. Imported graphs reference a registered ID and version. Worker failures retain up to 4 KiB of diagnostic text from stderr. When stderr is empty, the report includes the worker's exit status and code.
 
@@ -166,9 +172,18 @@ When importing a registered `.py` step, the worker reads its source directly, in
 
 ### Call the runner directly
 
-`smartflow-run.exe` reads one UTF-8 JSON object from standard input with either a `graph` or a `project` object. With a project, an optional nonempty `graphId` selects which graph to run. The optional `steps` field is an array, `context` and `options` are objects, and `interpreter` is a nonempty string. Omitting these fields uses the built-in registrations, empty context, sequential execution and the bundled interpreter.
+`smartflow-run.exe` reads one UTF-8 JSON object from standard input with either a `graph` or a `project` object. With a project, an optional nonempty `graphId` selects which graph to run. The optional `steps` array supplies trusted host registrations, `context` and `options` are objects, and `interpreter` is a nonempty string. The runner defaults to the built-in registrations, empty context, sequential execution and the bundled interpreter for custom Python registrations. Set `options.mode` to `"sequential"` or `"parallel"` and `options.threads` to an integer from 1 to 64. The direct runner defaults to one thread. The Python SDK chooses its own default thread budget and supplies the calling interpreter for custom registrations.
 
 A malformed request or an error selecting a project graph reports the problem on stderr and exits with status 2. A request that reaches graph execution writes one JSON report to stdout and exits with status 0. Check the report's `phase` for graph validation and execution failures.
+
+For example, run Number scale from PowerShell after installation. The last line prints `21`.
+
+```powershell
+$graph = Get-Content examples/number.graph.json -Raw | ConvertFrom-Json
+$request = @{ graph = $graph } | ConvertTo-Json -Depth 20 -Compress
+$report = $request | & .\out\bin\smartflow-run.exe | ConvertFrom-Json
+$report.outputs.scale
+```
 
 ### Run the image demo headlessly
 

@@ -17,7 +17,7 @@ Open [number.graph.json](../examples/number.graph.json). The `nodes` list descri
 ```mermaid
 flowchart LR
     Desktop[Qt desktop app] -->|Registry, examples and Viewer| Editor[Workflow editor]
-    Editor -->|Graph, registered operations and run settings| Flow[C++ Flow engine]
+    Editor -->|Graph, registry, context and run settings| Flow[C++ Flow engine]
     Flow -->|Progress and results| Editor
     Flow -->|JSON inputs, settings and context| Python[Python worker process]
     Python -->|JSON events and return value| Flow
@@ -56,11 +56,11 @@ sequenceDiagram
     Note over Viewer: Read the scale output and display 21
 ```
 
-1. **The button starts a run.** The **Run pipeline** handler calls the widget's `start()` method. The workspace checks the active graph, then sends a snapshot of the graph and registry to a background job so the window stays responsive. [Button handler](../src/workspace/ui/workspaceLayout.cpp) · [`WorkflowWorkspaceWidget::start()`](../src/workspace/ui/workflowWorkspaceWidget.cpp) · [`WorkspaceExecution::begin()`](../src/workspace/workspaceExecution.cpp)
+1. **The button starts a run.** The **Run pipeline** handler calls the widget's `start()` method. The workspace checks the active graph, clears a previous report if one is displayed, then sends snapshots of the graph, registry and input context to a background job. [Button handler](../src/workspace/ui/workspaceLayout.cpp) · [`WorkflowWorkspaceWidget::start()`](../src/workspace/ui/workflowWorkspaceWidget.cpp) · [`WorkspaceExecution::begin()`](../src/workspace/workspaceExecution.cpp)
 2. **Flow prepares the order of work.** The plan checks the nodes against registered contracts and algorithms, checks that required inputs are connected and port types agree, and rejects cycles. It records that `scale` needs `source` to finish first. [Plan construction](../src/flow/execution/executionPlan.cpp#L7) · [`validateGraph()`](../src/flow/validation.cpp#L232)
 3. **The source provides `7`.** The `constant` C++ operation returns the node's `value` setting. The run reads that settled output through the wire and supplies it to `scale` under the input name `number`. [`addNumberSteps()`](../src/app/demo/demo.cpp#L32) · [`RunSession::run()`](../src/flow/execution/runSession.cpp#L83)
 4. **Python multiplies by `3`.** The C++ adapter starts the worker and sends JSON containing `inputs`, `params`, and `context`. The worker loads the registered `scale()` function, calls it, and sends back `{"value": 21}`. Flow checks the number and records it as a settled output. [`pythonOperation()`](../src/flow/pythonOperation.cpp#L8) · [Worker `main()`](../python/smartflow/worker.py#L62) · [`scale()`](../examples/scale.py#L1) · [`RunSession::finish()`](../src/flow/execution/runSession.cpp#L21)
-5. **Qt updates the Viewer.** The workspace publishes progress and completion reports on the UI thread. The standalone Viewer listens to those signals and refreshes from the latest report. For this graph, it reads `lastRun()["outputs"]["scale"]` and shows `21`. [Report delivery](../src/workspace/workspaceExecution.cpp) · [Viewer signal connections and `refreshRun()`](../src/app/desktop/imageViewerWidget.cpp)
+5. **Qt updates the Viewer.** The workspace publishes progress and completion on the UI thread. The Viewer reads `lastRun()["outputs"]["scale"]` and shows `21`. When a new run, input change or document replacement clears that report, `lastRunInvalidated()` tells the Viewer to clear the old result. [Report delivery](../src/workspace/workspaceExecution.cpp) · [Viewer signal connections and `refreshRun()`](../src/app/desktop/imageViewerWidget.cpp)
 
 ## Read the code in this order
 
@@ -68,7 +68,7 @@ Start at the **Run pipeline** handler. Follow the first three guides down to the
 
 | Order | Guide | What to look for |
 | --- | --- | --- |
-| 1 | [Workspace UI](../src/workspace/ui/README.md) | Canvas, inspector, and the Run button |
+| 1 | [Workspace UI](../src/workspace/ui/README.md) | Canvas, inspector, dock and run controls |
 | 2 | [Workspace state](../src/workspace/README.md) | Editing, undo, and starting work in the background |
 | 3 | [Flow execution](../src/flow/execution/README.md) | Plan, step order, cache, and run reports |
 | 4 | [Python SDK and worker](../python/smartflow/README.md) | What crosses the process boundary |

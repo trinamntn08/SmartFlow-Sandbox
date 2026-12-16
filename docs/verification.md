@@ -11,7 +11,7 @@ The SmartFlow Sandbox window opens with a 1080 × 720 client area, and [tests/de
 | Default | [Default reference screenshot](images/reference-default.png) | [Default native screenshot](images/native-default.png) |
 | Edited | [Edited reference screenshot](images/reference-edited.png) | [Edited native screenshot with completed run](images/native-edited.png) |
 
-## Checks performed on Windows
+## Earlier Windows checks
 
 | Area | Evidence |
 | --- | --- |
@@ -50,9 +50,9 @@ The installed six-test Python suite, installed Python host example, and external
 
 Installed native observation confirmed the compact header, long-name elision, titlebar/header icons, Graph menu grouping and selection of the Number scale workflow. Run settings retained its form while the execution dropdown opened and closed with Escape; Parallel selection, committing Threads 4, and outside-click dismissal were observed. Captures are under `build/compact-toolbar/native-{main,settings,graph-menu}.png`. The automation helper made native owner-button dismissal and focus-return edge checks inconclusive; these are covered by offscreen regressions and are not claimed as passed natively. The experimental app was closed. Original comparison screenshots and clean-machine/other-platform checks were not repeated.
 
-## Workspace refactor WIP (2026-12-05)
+## Workspace refactor checkpoint (2026-12-05)
 
-The Release build and all four CTest suites passed on Windows with MSVC 19.37 and Qt 6.11.1. The source checks passed for the C++ header pairs, agent setup and documentation links. The [workspace refactor handoff](agents/workspace-refactor-wip.md) has the current source map and walkthrough starting point.
+The Release build and all four CTest suites passed on Windows with MSVC 19.37 and Qt 6.11.1. The source checks passed for the C++ header pairs, agent setup and documentation links. [December 5 walkthrough checkpoint](agents/workspace-refactor-wip.md)
 
 The installed app produced `21` in the Number scale demo. The desktop test verified 53% canvas zoom, divider changes, an inspector panel swap, recovery after reopening, and a successful rerun. The external Qt host built against the installed SDK and passed `--verify`. All nine installed Python host tests passed, and the installed Python example returned `{"offset": 12, "source": 7}`.
 
@@ -82,7 +82,7 @@ These are local Windows checks. They do not establish clean-machine deployment, 
 
 ## Workspace refactor follow-up (2026-12-16)
 
-The follow-up started from `a178228`. The Windows x64 Release build passed all five CTest suites with MSVC 19.37 and Qt 6.11.1. The fresh installation passed the native layout and restart journey, 20 installed Python tests under each interpreter, and the external Qt host. The direct runner comparison matched 162 stable reports against the retained baseline. The task record maps the 26 cards to their behavior and evidence. [Workspace follow-up](agents/workspace-follow-up.md)
+The follow-up started from `a178228` and its application changes landed at `5e67828`. The Windows x64 Release build passed all five CTest suites with MSVC 19.37 and Qt 6.11.1. The fresh installation passed the native layout and restart journey, 20 installed Python tests under each interpreter, and the external Qt host. Eleven public headers compiled independently, and seven CMake discovery cases passed from the relocated SDK. The direct runner comparison matched 162 stable reports against the retained baseline. The task record maps the 26 cards to their behavior, evidence and stress measurements. [Workspace follow-up](agents/workspace-follow-up.md)
 
 ## Reproduce the checks
 
@@ -96,6 +96,8 @@ python tests/test_python_host.py out -v
 $env:PYTHONPATH = (Resolve-Path out/python).Path
 python out/examples/python_host.py
 ```
+
+For a source-only check from a configured build, run `ctest --test-dir build -C Release -R '^(cpp-headers|boundaries)$' --output-on-failure`. The boundary check uses the configured Qt kit to recognize Qt headers and inspects the SDK export declarations. The installed consumer checks still exercise the actual package.
 
 Build and run the external host with the commands in [host integration](integration.md). To repeat the installed desktop check in an interactive Windows session, use a project-local Python environment:
 

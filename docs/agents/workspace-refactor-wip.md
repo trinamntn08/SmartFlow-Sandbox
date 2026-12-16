@@ -1,8 +1,8 @@
-# Workspace refactor WIP
+# December 5 workspace refactor checkpoint
 
 ## Baseline and acceptance
 
-The manual refactor is on `codex/refactorization`, based on `f8bca28`. This checkpoint records the current source layout, desktop startup, and C++ SDK names for resuming the walkthrough.
+The manual walkthrough started on `codex/refactorization` from `f8bca28`. This checkpoint records the source split and the walkthrough at that stage. For the current structure and completed follow-up, use the architecture guide and the December 16 record. [Current source map](../architecture.md#9-architecture-navigation-guide) · [Workspace follow-up](workspace-follow-up.md)
 
 ## Source map
 
@@ -18,7 +18,7 @@ The manual refactor is on `codex/refactorization`, based on `f8bca28`. This chec
 
 See the [Windows verification report](../verification.md) for reproduction commands and checkpoint results.
 
-## Resume
+## Walkthrough checkpoint
 
 The walkthrough reached `smartflow::execute()` in [runner.cpp](../../src/flow/execution/runner.cpp) after following `WorkflowWorkspaceWidget::start()` into [WorkspaceExecution::begin](../../src/workspace/workspaceExecution.cpp).
 

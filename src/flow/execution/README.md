@@ -6,7 +6,7 @@ A run starts with steps that have no upstream dependencies. In Number scale, `so
 
 The engine reports step status, timing, and results. A step that supplies an intermediate value can show **Preview 7** in the inspector while it is still running. Once its checked final value is available, the inspector can show **complete · 21**, and downstream steps can use `21`. The [Python progress test](../../../tests/workspace.cpp) exercises this with a slower scale implementation. The bundled `scale.py` returns its result directly.
 
-The workspace also keeps a cache of settled outputs. Run Number scale twice with the same settings and you can see `reused` in the timeline. Changing just the factor lets `source` reuse `7` while `scale` computes a new result. The cache matches the step, operation versions, effective parameters, input values, output declarations, and host context. Previews never enter it.
+The workspace also keeps a cache of settled outputs. Run Number scale twice with the same settings and you can see `reused` in the timeline. Changing just the factor lets `source` reuse `7` while `scale` computes a new result. The cache matches the step, operation versions, effective parameters, input values, output declarations, and host context. The runner snapshots context before the first observer notification. Operations, previews and cache lookups see that same context throughout the run. [Run entry point](runner.cpp)
 
 ## Start reading here
 

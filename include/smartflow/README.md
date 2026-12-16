@@ -2,7 +2,7 @@
 
 These are the public headers another application includes to use SmartFlow. A **host** is the application that calls into SmartFlow. It supplies its graph and a registry of operations. It can embed the editor in a window or run the graph without an editor.
 
-To **embed the editor**, include [`smartflow/workflowWorkspaceWidget.h`](workflowWorkspaceWidget.h) and link `SmartFlow::WorkflowWorkspaceWidget`. Fill in `WorkflowWorkspaceWidgetOptions` with a registry and starting workflow data. The [Qt host example](../../examples/qt-host/main.cpp) also supplies its own Viewer label and some context. It displays the greeting returned by its step when the editor emits `finished`.
+To **embed the editor**, include `smartflow/workflowWorkspaceWidget.h` and link `SmartFlow::WorkflowWorkspaceWidget`. Fill in `WorkflowWorkspaceWidgetOptions` with a registry and starting workflow data. The Qt host example supplies its own Viewer label and displays a greeting on `finished`. If your host displays a saved result, also connect `lastRunInvalidated()` to clear it when a report is replaced. [Widget header](workflowWorkspaceWidget.h) · [Qt host example](../../examples/qt-host/main.cpp)
 
 To **run a graph without opening a window**, include [`smartflow/flow.h`](flow.h) and link `SmartFlow::Flow`. This library uses Qt Core. Register the operations the graph names, then call `validate()` to check it and `execute()` to get a run report. For repeated runs of the same graph, prepare an `ExecutionPlan` and reuse it.
 
@@ -11,5 +11,6 @@ To **run a graph without opening a window**, include [`smartflow/flow.h`](flow.h
 - [`workflowWorkspaceWidget.h`](workflowWorkspaceWidget.h) leads to the widget options and signals, including `finished`.
 - [`flow.h`](flow.h) collects the headless headers so you can find the registry, graph, and validation entry points together.
 - [`runner.h`](runner.h) leads to `execute()` and `ExecutionPlan`. Look at how a graph, registry, context, and cancellation flag enter a run.
+- [`project.h`](project.h) leads to the project model, including `removeComponentVersion()` and `withoutComponentVersion()` for exact `qint64` library versions.
 
 [Beginner architecture guide](../../docs/architecture-for-beginners.md) · [Host integration and build commands](../../docs/integration.md) · [Flow execution](../../src/flow/execution/README.md)

@@ -1,13 +1,13 @@
 # Running a workflow from the command line
 
-`smartflow-run.exe` lets another program run a workflow without opening the editor. It reads a JSON request from standard input. The request supplies a graph or project, optional host registrations, context, and execution settings. With a project, the runner uses the active graph unless the request names another one. It then builds the registry, calls the shared Flow engine, and writes a JSON report to standard output.
+`smartflow-run.exe` reads one UTF-8 JSON object from standard input. Supply either a `graph` or a `project`. For a project, optional `graphId` selects a graph and omission selects the active one. The runner validates the request, builds the registry, and calls the shared Flow engine. A run report goes to stdout with exit status 0, including reports with `phase: "failed"`. Request errors go to stderr with exit status 2. [Request fields and PowerShell example](../../../docs/integration.md#call-the-runner-directly)
 
 If the [Python SDK](../../../python/smartflow/README.md) sends [number.graph.json](../../../examples/number.graph.json), the runner registers the bundled number steps. The engine executes the same `source` and `scale` operations as the editor. The SDK receives the report and can read `run["outputs"]["scale"]` to get `21`. The runner handles the full workflow request. Flow can start a separate worker for each Python step that needs to run.
 
 ## Start reading here
 
 - [`main.cpp`](main.cpp) shows the three steps in one invocation. It reads a request, runs the workflow, and writes the report.
-- [`runnerRequest.cpp`](runnerRequest.cpp) has `registryFor()` for the supplied operations, `graphFor()` for selecting a graph, and `executeRequest()` for passing them to Flow.
+- [`runnerRequest.cpp`](runnerRequest.cpp) has `readRequest()` and `validateRequest()` for transport and envelope validation, `graphFor()` for project selection, and `executeRequest()` for calling Flow.
 - [`runner.cpp`](../../flow/execution/runner.cpp) shows how the public `execute()` function prepares and runs the plan.
 
 [Beginner architecture guide](../../../docs/architecture-for-beginners.md) · [Runtime paths](../../runtime/README.md) · [Flow execution](../../flow/execution/README.md)

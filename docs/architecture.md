@@ -1,6 +1,6 @@
 # SmartFlow Sandbox: system design and architecture
 
-This document describes the standalone application, its embeddable editor and the shared Flow library. All six refactoring milestones closed on 2026-12-13. The final implementation checkpoint is `badf4a7`. It retains version-1 documents, adds reusable execution plans, separates workspace ownership and lets headless C++ hosts consume Flow with Qt Core alone. [Refactoring closeout](roadmap.md#final-architecture-review) · [Windows verification](verification.md#refactoring-verification-2026-12-13)
+This document describes the standalone application, the embeddable editor and the shared Flow library through the December 16 workspace follow-up. Flow retains version-1 documents and reusable execution plans. The editor builds a private state target and an exported Qt widget library. Headless C++ hosts consume Flow with Qt Core alone. [Refactoring history](roadmap.md#resume) · [Workspace follow-up](agents/workspace-follow-up.md) · [Windows verification](verification.md#workspace-refactor-follow-up-2026-12-16)
 
 ## 1. Executive overview
 
@@ -59,12 +59,16 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    App[Standalone app / embedded host] --> UI[Editor, canvas, inspector, panels]
-    UI --> Model[Workspace and component model]
-    UI --> Checks[Editor validation]
-    UI --> Coordinator[Workspace execution coordinator]
+    App[Standalone app / embedded host] --> Widget[WorkflowWorkspaceWidget]
+    Widget --> UI[Shell, canvas, dock, inspector and run settings]
+    Widget --> State[Workspace state and commands]
+    UI -->|Edit and run requests| State
+    State -->|State signals through the widget| UI
+    State --> Model[Flow document and component model]
+    State --> Checks[Editor validation]
+    State --> Coordinator[Workspace execution coordinator]
     Coordinator --> Exec[Flow execution API]
-    UI --> Storage[File and recovery handling]
+    State --> Storage[File and recovery handling]
     CLI[smartflow-run] --> Model
     CLI --> Exec
     Exec --> Compiler[Plan compiler]
@@ -105,7 +109,7 @@ The model is retained as Qt JSON objects rather than a database. The editor coor
 | Workspace | A graph plus view state such as positions, selection, viewport and panel layout. |
 | Project | Version-1 wrapper with one or more graphs, a component library, an active graph, per-graph view state and shared panel layout. |
 
-Definitions and accessors are in [graphData.h](../include/smartflow/graphData.h), [workspaceData.h](../include/smartflow/workspaceData.h), and [project.h](../include/smartflow/project.h). [Graph operations](../src/flow/graphData.cpp) delegate structural checks to [GraphView](../src/flow/graphView.cpp). Bounded JSON reads and parsing live in [jsonFile.cpp](../src/flow/persistence/jsonFile.cpp). Workspace parsing, atomic writes and public file entry points are in [workspaceData.cpp](../src/flow/persistence/workspaceData.cpp). Project parsing, active-graph selection, composition and library operations are in [project.cpp](../src/flow/persistence/project.cpp). `readProject` also wraps a graph or workspace as a project. Loading and saving retain unknown keys and unavailable registrations. Registry-aware checks in [validation.cpp](../src/flow/validation.cpp) report unavailable registrations before execution. Structural errors leave the current editor project intact. [Integration guide](integration.md)
+Graph operations delegate structural checks to `GraphView`. The persistence code reads bounded JSON, normalizes workspace views and writes whole files atomically. `readProject` also wraps a graph or workspace as a project. Graph and project objects retain unknown keys. Workspace normalization keeps opaque fields in the viewport and in positions for surviving node IDs. Unavailable registrations stay in saved documents and produce diagnostics before execution. Structural parse errors leave the retained editor project intact. [Graph view](../src/flow/graphView.cpp) · [JSON limits](../src/flow/persistence/jsonFile.cpp) · [Workspace persistence](../src/flow/persistence/workspaceData.cpp) · [Project persistence](../src/flow/persistence/project.cpp) · [Validation](../src/flow/validation.cpp)
 
 Flow reads version-1 JSON into a private [graph view](../src/flow/graphView.h). It preserves the original graph and node objects, including unknown fields, and exposes ordered nodes and edges. An index returns the first matching node, so duplicate IDs remain visible to validation. [Typed endpoints and references](../src/flow/graphTypes.h) carry node IDs, ports and 64-bit versions. [Step descriptors](../src/flow/stepDescriptors.h) interpret port declarations, parameter defaults and bounds, and scheduling policies. None of these private views defines a new file format.
 
@@ -150,7 +154,9 @@ Build mode exposes graph editing. Use mode presents an instance's exposed contro
 
 ### Editing and validation
 
-`WorkspaceEditing::load` checks replacement data before applying it. Loading a graph or workspace replaces the active graph as one undoable edit. Loading a project replaces all graphs and clears history. [WorkspaceHistory](../src/workspace/workspaceHistory.cpp) stores up to 100 undo entries per graph, each containing the graph and its node positions. It prepares the destination before advancing the undo or redo stack. Switching graphs exchanges histories and invalidates the displayed run. A manual run waiting for another job can follow edits to the same graph. Changing the active graph or loading a replacement withdraws that request, even if the replacement has the same ID. Live updates can still schedule the new graph. [Component commands](../src/workspace/workspaceComponentCommands.cpp) use the same edit path as nodes and wires. Collapse and expansion each form one undo step. Library and project graph-list changes have separate lifetimes from graph history.
+`WorkspaceEditing::load` checks replacement data before applying it. Loading a graph or workspace replaces the active graph as one undoable edit. Loading a project replaces all graphs and clears history. Each graph keeps up to 100 undo entries. Ordinary edits record changed graph data and node positions. A workspace replacement also records changed selection, viewport and layout fields it applied. Undo or redo restores a shared layout field only if its current value matches the expected value in the history entry. The editor prepares the destination before moving the entry between stacks. Switching graphs exchanges histories and clears the displayed run. Removing an inactive graph drops only that graph's history and preserves the active run and editor draft. Collapse and expansion each form one undoable edit. Library and graph-list changes are tracked outside graph history. [Editing](../src/workspace/workspaceEditing.cpp) · [History](../src/workspace/workspaceHistory.cpp) · [Component commands](../src/workspace/workspaceComponentCommands.cpp)
+
+The inspector, canvas and edit commands compare connections by node ID and port and algorithms by ID and exact version. Re-selecting a logical connection keeps its annotations. An edit that addresses a duplicate node ID is refused while the graph remains available for inspection or export. Replacing the document clears armed wires and captured gestures even when the new graph uses the same IDs. [Typed references](../src/flow/graphTypes.h) · [Canvas](../src/workspace/ui/canvasWidget.cpp) · [Inspector](../src/workspace/ui/inspection.cpp)
 
 `wireIssue()` checks a proposed connection before it is applied. It tests the two ports and searches downstream from the destination for a path back to the source. Full validation indexes incoming and outgoing edges and the first producer of each input. A pair of traversals assigns strongly connected components. An edge within one such group participates in a cycle. The validator visits edges in document order when producing diagnostics, regardless of traversal order. A component instance counts as one node in the outer graph. Its body gets a separate check with exposed inputs open and control overrides applied. [Connections](../src/flow/graphView.cpp) · [Validation](../src/flow/validation.cpp)
 
@@ -160,7 +166,7 @@ The widget owns a fixed registry snapshot. [WorkspaceExecution](../src/workspace
 
 ### Persistence and recovery
 
-[WorkspaceFiles](../src/workspace/workspaceFiles.cpp) coordinates explicit open, save, import and export. The standalone app places its recovery file in the local application data folder. Startup restores the project first, then loads [named workflows](../src/workspace/workspaceWorkflowLibrary.cpp) from a separate file. Import checks the replacement before adding the graph to the library. An embedded editor can omit the recovery path to keep both in memory.
+`WorkspaceFiles` coordinates explicit open, save, import and export. The standalone app places its recovery file in the local application data folder. Startup restores the project first, then loads named workflows from a separate file. The editor checks an imported graph before opening it. If the optional named-library write fails, the graph remains open with a diagnostic. When exporting, the graph file can succeed independently of naming it in the library. A file-backed library publishes an entry to the session after the locked write succeeds. An embedded editor can omit the recovery path to keep the project and library in memory. [File commands](../src/workspace/workspaceFiles.cpp) · [Workflow library](../src/workspace/workspaceWorkflowLibrary.cpp)
 
 `WorkspaceRecovery` accepts current projects and earlier version-1 workspaces. It attempts an atomic `.unreadable` backup of the original bytes if parsing or migration fails. A failed or oversized read leaves the existing backup untouched. Recovery writes are synchronous after initialization. Under a `QLockFile`, recovery checks whether the file still exists as expected and compares the stored revision with the last one seen by this window. Legacy or malformed files without a revision use a SHA-256 digest of the bytes read at startup. The JSON reader caps the read at 16 MiB. A mismatch or an unverifiable file blocks the write. The window advances its revision only after the atomic write succeeds. The editor keeps the recovery warning separate from library, validation and run diagnostics. Context changes and runs can update those diagnostics while the recovery warning stays visible until a successful recovery write. Explicit save remains available after a recovery failure. [Recovery](../src/workspace/workspaceRecovery.cpp) · [JSON size limit](../src/flow/persistence/jsonFile.cpp) · [Banner state](../src/workspace/ui/workspaceUi.cpp) · [Recovery measurements](roadmap.md#recovery-decision-after-the-workspace-changes)
 
@@ -168,7 +174,7 @@ The widget owns a fixed registry snapshot. [WorkspaceExecution](../src/workspace
 
 [`Registry::add`](../src/flow/stepRegistry.cpp) binds a contract to algorithms and C++ callables. The [plan compiler](../src/flow/execution/executionPlan.cpp) takes a graph and registry snapshot. It validates the graph, flattens components with their control overrides, resolves each implementation and combines defaults with saved parameters. The resulting immutable steps record source ports, dependencies, consumers and resource policies. Component scopes map flattened IDs back to the original graph. Invalid plans retain diagnostics and run no operations.
 
-The [public runner API](../include/smartflow/runner.h) offers `execute()` for a single graph and `ExecutionPlan::run()` for repeated use. Each run takes its own context, cancellation flag, observer, cache and execution options. Sequential operations run on the calling thread. Parallel operations run on worker threads subject to the 1–64 thread budget, thread demand, reentrancy and exclusive resources. The coordinating thread owns report and cache updates and observer calls. [Runner](../src/flow/execution/runner.cpp) · [Plan lifetime](integration.md#reuse-a-compiled-graph)
+The public runner API offers `execute()` for a single graph and `ExecutionPlan::run()` for repeated use. The runner snapshots context before the first observer notification and uses that copy for operations, previews and cache lookups. Sequential operations run on the calling thread. Parallel operations run on worker threads subject to the 1–64 thread budget, thread demand, reentrancy and exclusive resources. The coordinating thread owns report and cache updates and observer calls. [Runner API](../include/smartflow/runner.h) · [Runner](../src/flow/execution/runner.cpp) · [Plan lifetime](integration.md#reuse-a-compiled-graph)
 
 [ResultCache](../src/flow/execution/resultCache.cpp) hashes the flattened step ID, contract and algorithm IDs and versions, effective parameters, output declarations, settled inputs and full context. Hosts version their implementations and identify external state in context. Both fresh and cached values pass the same port and schema checks. A rejected cache hit is removed before the step runs again. Flow enforces finite numeric outputs. The demo supplies the image validator, keeping image decoding out of Flow. [Registry](../src/flow/stepRegistry.cpp) · [Host cache contract](integration.md#result-cache-identity)
 
@@ -186,7 +192,7 @@ The editor keeps one [compiled plan](../src/flow/execution/executionPlan.cpp) an
 
 ### Native and Python operations
 
-The [packager](../cmake/package_python.py) uses the selected CPython interpreter to compile the private standard library. The ZIP pairs each source with bytecode generated from that source. Importing it avoids recompiling the same modules in every child. Those modules can report a `.pyc` path and a ZIP-relative source filename. The SDK, worker and registered operations remain outside the ZIP. The [worker comparison](roadmap.md#python-worker-decision) covers import time, process isolation, memory, throughput and image transport.
+The packager uses the selected CPython interpreter to compile the private standard library. The ZIP pairs each source with its compiled bytecode. CMake keys the stage by interpreter path, version and recipe. Changing the interpreter assembles a complete runtime before replacing the stage that the executable uses. Deploy a different Python version into a fresh install prefix. The SDK, worker and registered operations live outside the ZIP. [Packager](../cmake/package_python.py) · [Build rules](../CMakeLists.txt) · [Worker measurements](roadmap.md#python-worker-decision)
 
 An `Invocation` supplies inputs, effective parameters, context, cancellation, progress, publication and a thread allowance. Native operations must poll cancellation during long work. The invocation and callbacks must not outlive the operation. [stepRegistry.h](../include/smartflow/stepRegistry.h), [Integration guide](integration.md)
 
@@ -239,6 +245,9 @@ sequenceDiagram
     participant Steps as Operation thread(s)
     User->>UI: Run pipeline
     UI->>UI: Check cached diagnostics and snapshot graph, registry, context
+    opt Previous run report is visible
+        UI->>UI: Clear report and deliver lastRunInvalidated
+    end
     UI->>Coord: Start QtConcurrent job with private caches
     alt Graph and registration snapshot match
         Coord->>Coord: Reuse immutable execution plan
@@ -254,7 +263,7 @@ sequenceDiagram
     UI->>UI: Adopt caches and discard superseded reports
 ```
 
-In sequential mode the coordinator itself invokes each step. Parallel mode uses the separate operation threads shown above. Ready steps start when their dependencies have settled and policy and budget permit them. The editor delivers signals on the UI thread through queued callbacks. A graph or input change invalidates the displayed run and requests cancellation. A manual request or a live update can wait for the active job to finish. Live updates debounce changes by 80 ms. The execution coordinator stops the timer and joins outstanding work before releasing the callback context. [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp), [runner.cpp](../src/flow/execution/runner.cpp)
+In Sequential mode the coordinator invokes each step. Parallel mode uses separate operation threads. The editor delivers worker snapshots on the UI thread. A replacement, graph edit or input change clears the displayed report and requests cancellation of superseded work. Direct receivers of `lastRunInvalidated()` can read an empty report before replacement progress arrives, including when a receiver processes nested Qt events. Manual and Live requests can wait for the current worker to finish, with manual requests taking priority. An active-graph switch or document replacement withdraws a manual request for the previous document. Live changes debounce for 80 ms. User cancellation clears queued requests, and later edits can schedule new Live work. Teardown stops the timer and joins an active worker before releasing its callback context. [Workspace execution](../src/workspace/workspaceExecution.cpp) · [Runner](../src/flow/execution/runner.cpp)
 
 Progress advances in increments of at least one percent. [RunPreviews](../src/flow/execution/runPreviews.cpp) tracks provisional outputs from running steps separately from values derived by lightweight preview callbacks. A failed preview retracts dependent values. When a producer settles, old derived values can remain visible until replaced, but no longer feed new calculations. Final operations consume settled inputs only. Native callbacks must cooperate with cancellation. The [editor coordinator](../src/workspace/workspaceExecution.cpp) waits for jobs on shutdown.
 
@@ -278,7 +287,7 @@ sequenceDiagram
     CLI-->>Host: JSON report
 ```
 
-The first and last CLI hops apply to the Python SDK; a C++ editor host can register the bridge directly. Worker stdout carries the protocol, while operation stdout is redirected to stderr. Payloads must be JSON-compatible and UTF-8; worker exceptions include diagnostic output. [worker.py](../python/smartflow/worker.py), [Python SDK](../python/smartflow/__init__.py), [pythonOperation.cpp](../src/flow/pythonOperation.cpp)
+The CLI hops apply to the Python SDK. A C++ host can register the bridge directly. Worker stdout carries the protocol, and the worker redirects operation stdout to stderr. Requests and events carry UTF-8 JSON. On failure, the adapter retains a bounded stderr tail or reports the process exit status and code. [Worker](../python/smartflow/worker.py) · [Python SDK](../python/smartflow/__init__.py) · [Python bridge](../src/flow/pythonOperation.cpp)
 
 ### Component creation and execution
 
@@ -301,7 +310,7 @@ sequenceDiagram
     Runner-->>Editor: Per-step report and instance summary
 ```
 
-Connections crossing the chosen boundary must be exposed. Each inner step can be cached independently. Undoing creation restores the graph but leaves the definition in the library. Expand performs the inverse graph transformation with control values applied. [component.cpp](../src/flow/component.cpp), [Integration guide](integration.md)
+Connections crossing the chosen boundary must be exposed, and contraction refuses a cycle through the proposed instance. Each inner step can be cached independently. Undoing creation restores the graph while retaining the definition in the library. Expansion applies the instance's control values and remaps external wires. If a wire cannot be mapped, the editor refuses the edit before replacing the graph. [Component transformations](../src/flow/component.cpp) · [Host contracts](integration.md)
 
 ## 6. Interfaces and integration contracts
 
@@ -314,7 +323,7 @@ Connections crossing the chosen boundary must be exposed. Each inner step can be
 | [workflowWorkspaceWidget.h](../include/smartflow/workflowWorkspaceWidget.h) | Qt widget, project and graph operations, execution controls, state snapshots and UI-thread signals. The editor owns supplied Viewer and Results widgets through Qt parenting. |
 | [pythonOperation.h](../include/smartflow/pythonOperation.h) | Binds a trusted interpreter, worker, module file and function to a native operation. |
 | [Python SDK](../python/smartflow/__init__.py) | `Registry.register`, synchronous `Registry.run`, `Progress`, and `instance`. Registered functions must be importable, named module-level functions. |
-| [CLI](../src/app/runner/main.cpp) | Reads a request from stdin, builds a registry and executes a graph or selected project graph; emits the run report as JSON. |
+| [CLI](../src/app/runner/main.cpp) | Reads one JSON request from stdin and executes a graph or selected project graph. Run reports go to stdout. Request-level errors go to stderr with exit status 2. |
 
 Contract and algorithm IDs and versions in graph data select host-registered implementations. Graphs do not choose arbitrary executable module paths. This does not make registered code untrusted-safe: registered native and Python code executes with the host's available OS permissions. Callbacks and invocation data must not be used after the operation returns; reentrant callbacks need to tolerate parallel execution. See [integration contracts](integration.md).
 
@@ -342,9 +351,10 @@ These are source-supported design properties and limitations, not independent pe
 | Editor interactions, undo, recovery, run updates and Use mode | [tests/workspace.cpp](../tests/workspace.cpp), which CMake runs with Qt's offscreen platform. |
 | Python registration, transport, errors, parallel workers and installed host | [tests/test_python_host.py](../tests/test_python_host.py), [tests/slow_step.py](../tests/slow_step.py). |
 | Installed native desktop journey | [tests/desktop.py](../tests/desktop.py) and the historical Windows observations in [VERIFICATION](verification.md). |
-| External host and packaging | [examples/qt-host](../examples/qt-host/main.cpp), [examples/python_host.py](../examples/python_host.py), and the install checks in [INTEGRATION](integration.md). |
+| External host and packaging | [examples/qt-host](../examples/qt-host/main.cpp), [examples/python_host.py](../examples/python_host.py), and the install checks in [Host integration](integration.md). |
+| Source include direction and public exports | [Boundary checker](../tools/check_boundaries.py) and the separate installed SDK consumer checks in the [follow-up record](agents/workspace-follow-up.md). |
 
-The final Windows Release record covers all four CTest suites, baseline report comparisons, both installed Python environments, eleven installed C++ headers, external Qt and Flow-only hosts, and native editor journeys. The earlier refactor handoff records the initial source split. The reference's optional overlapping streaming-consumer scheduler is outside this implementation. [Final verification](verification.md#refactoring-verification-2026-12-13) · [Earlier refactor handoff](agents/architecture-refactor.md)
+The December 16 Windows Release record covers five CTest suites, 162 baseline report comparisons, both installed Python environments, eleven installed C++ headers, relocated Qt and Flow-only consumers, and native editor journeys. It also records editor and Flow stress measurements. [Windows verification](verification.md#workspace-refactor-follow-up-2026-12-16) · [Workspace follow-up](agents/workspace-follow-up.md)
 
 ## 9. Architecture navigation guide
 
@@ -358,7 +368,8 @@ The final Windows Release record covers all four CTest suites, baseline report c
 | Run state, scheduling and reports | [runSession.cpp](../src/flow/execution/runSession.cpp), [runScheduler.cpp](../src/flow/execution/runScheduler.cpp), [runWorkers.cpp](../src/flow/execution/runWorkers.cpp), [runPreviews.cpp](../src/flow/execution/runPreviews.cpp), [runnerReport.cpp](../src/flow/execution/runnerReport.cpp) |
 | Editor façade, retained edits and run lifecycle | [workflowWorkspaceWidget.cpp](../src/workspace/ui/workflowWorkspaceWidget.cpp), [workspaceEditing.cpp](../src/workspace/workspaceEditing.cpp), [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp) |
 | Editor component commands, file handling and recovery | [workspaceComponentCommands.cpp](../src/workspace/workspaceComponentCommands.cpp), [workspaceFiles.cpp](../src/workspace/workspaceFiles.cpp), [workspaceRecovery.cpp](../src/workspace/workspaceRecovery.cpp) |
-| Canvas, shell, component menus and Use panel | [canvasWidget.cpp](../src/workspace/ui/canvasWidget.cpp), [workspaceLayout.cpp](../src/workspace/ui/workspaceLayout.cpp), [workspaceComponents.cpp](../src/workspace/ui/workspaceComponents.cpp), [workspaceUse.cpp](../src/workspace/ui/workspaceUse.cpp) |
+| Canvas, shell and panels | [canvasWidget.cpp](../src/workspace/ui/canvasWidget.cpp), [workspaceLayout.cpp](../src/workspace/ui/workspaceLayout.cpp), [workspaceDock.cpp](../src/workspace/ui/workspaceDock.cpp), [workspaceRunSettings.cpp](../src/workspace/ui/workspaceRunSettings.cpp) |
+| Component menus and Use mode | [workspaceComponents.cpp](../src/workspace/ui/workspaceComponents.cpp), [workspaceUse.cpp](../src/workspace/ui/workspaceUse.cpp) |
 | Inspector | [inspection.cpp](../src/workspace/ui/inspection.cpp) |
 | Gantt timeline | [gantt.cpp](../src/workspace/ui/gantt.cpp) and [report timing](../src/flow/execution/runnerReport.cpp) |
 | Image demo registry and standalone Viewer | [imageDemo.cpp](../src/app/demo/imageDemo.cpp), [imageViewerWidget.cpp](../src/app/desktop/imageViewerWidget.cpp), [imagePreviewWidget.cpp](../src/app/desktop/imagePreviewWidget.cpp), [image-contours.graph.json](../examples/image-contours.graph.json) |
@@ -372,4 +383,4 @@ Start with the README and the numeric graph example, then use the integration gu
 
 - The repository documents no verified clean-machine installation or non-Windows deployment; behavior in those environments remains to be established.
 - The repository does not specify a formal security isolation guarantee for host-provided operations. The architecture should not be used as evidence of one.
-- Performance ceilings for large graphs, high-volume preview traffic, and long-running host operations are not established by the inspected documentation or this analysis.
+- The recorded stress runs cover synthetic bursts and one local Windows kit. Performance ceilings for larger graphs, more sustained preview traffic and long-running host operations remain open. [Stress measurements](agents/workspace-follow-up.md#measurements-and-decisions)
