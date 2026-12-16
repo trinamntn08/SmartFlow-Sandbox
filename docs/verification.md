@@ -80,11 +80,15 @@ Final verification covers implementation through `badf4a7`. It used Windows x64,
 
 These are local Windows checks. They do not establish clean-machine deployment, runtime behavior on Python 3.9 or performance on other systems. The installed desktop check below repeats the core layout and recovery journey. Additional native observations used isolated profiles and local automation. The comparison and measurement tools are linked from the roadmap.
 
+## Workspace refactor follow-up (2026-12-16)
+
+The follow-up started from `a178228`. The Windows x64 Release build passed all five CTest suites with MSVC 19.37 and Qt 6.11.1. The fresh installation passed the native layout and restart journey, 20 installed Python tests under each interpreter, and the external Qt host. The direct runner comparison matched 162 stable reports against the retained baseline. The task record maps the 26 cards to their behavior and evidence. [Workspace follow-up](agents/workspace-follow-up.md)
+
 ## Reproduce the checks
 
 For a compatibility comparison, keep the baseline installation in a separate directory and run `python tools/compare_reports.py build/refactor-baseline/install out` from the checkout. The [comparison tool](../tools/compare_reports.py) sends the same 81 graphs to both installed runners in sequential and parallel modes. It checks all report fields except the generated run ID and elapsed, ready, start and finish times. Cases include a component with a Python step, independent branches, invalid registrations, duplicate nodes and wires, bad interfaces and 60 seeded cyclic graphs.
 
-Run the Release configure, build, CTest and install commands in the [README](../README.md). CTest runs `core`, `workspace`, `python-host`, and `cpp-headers`. The Qt suite uses the offscreen platform so it can also run unattended. The following commands exercise the installed package:
+Run the Release configure, build, CTest and install commands in the [README](../README.md). CTest runs `core`, `workspace`, `python-host`, `cpp-headers` and `boundaries`. The Qt suite uses the offscreen platform so it can also run unattended. The following commands exercise the installed package:
 
 ```powershell
 python tests/test_python_host.py out -v

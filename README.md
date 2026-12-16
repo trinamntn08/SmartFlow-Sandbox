@@ -83,6 +83,8 @@ Start with the [beginner architecture guide](docs/architecture-for-beginners.md)
 
 All six refactoring milestones are complete. The closeout records the decisions to keep synchronous recovery and fresh Python workers with JSON pipes, and the measurements behind those decisions. [Refactoring closeout](docs/roadmap.md#final-architecture-review) · [Final verification](docs/verification.md#refactoring-verification-2026-12-13)
 
+The workspace follow-up covers editor lifetime, graph identity, undo, run notifications, Python failure handling, and the state and widget build boundary. [Workspace follow-up](docs/agents/workspace-follow-up.md)
+
 The [source map](docs/architecture.md#9-architecture-navigation-guide) starts in `src/flow/` for the domain model, with `execution/` for plans and runs and `persistence/` for documents. `src/workspace/` coordinates editor state and `src/workspace/ui/` holds the canvas and panels. The desktop and CLI under `src/app/` use `src/runtime/` for Python registration and paths. Public headers for embedding are in `include/smartflow/`.
 
 ## C++ formatting

@@ -56,3 +56,46 @@ five samples. Each series starts with a separate empty result cache.
   are empty.
 - The probe checks graph validity, terminal results, operation counts and cache
   hits. It sets no timing thresholds.
+
+## Execution event backlog probe
+
+Configure the optional Windows probe with a current installed SDK. It requires
+`ExecutionPlan` and runs without Qt Widgets. Keep the machine idle while it
+runs. Use a fresh build directory per SDK revision.
+
+```powershell
+$prefix = (Resolve-Path out).Path
+$qtKit = 'C:/Qt/6.11.1/msvc2022_64'
+$probe = "$PWD/build/measure-flow-events"
+cmake -S tools/measure-flow -B $probe -G 'Visual Studio 17 2022' -A x64 "-DCMAKE_PREFIX_PATH=$prefix;$qtKit" -DMEASURE_EVENTS=ON
+cmake --build $probe --config Release --target measure-flow-events
+$previousPath = $env:PATH
+try {
+    $env:PATH = "$prefix/bin;$previousPath"
+    $run = Start-Process "$probe/Release/measure-flow-events.exe" -ArgumentList '7' -WindowStyle Hidden -Wait -PassThru `
+        -RedirectStandardOutput "$probe/samples.csv" -RedirectStandardError "$probe/cancellation.txt"
+    if ($run.ExitCode -ne 0) { throw "Event probe failed with exit code $($run.ExitCode)" }
+    python -B tools/measure-flow/summarize_events.py "$probe/samples.csv" "$probe/cancellation.txt"
+} finally {
+    $env:PATH = $previousPath
+}
+```
+
+- The direct workload publishes 32 previews per branch, the helper-thread
+  workload 256, and the slow-observer workload 160 with a requested 1 ms delay
+  per snapshot. The scoped workload publishes 128 previews per branch inside
+  a component with four independent eight-step chains.
+- The probe checks every provisional event's per-branch sequence in the
+  downstream preview callback. A separate preflight checks progress ordering,
+  preview withdrawal, cancellation, and propagation of observer exceptions
+  after operations stop.
+- A cold run clears its result cache before each invocation. A warm run primes
+  that cache once. Both reuse a precompiled plan and the same inputs within a
+  workload. The executable takes the sample count, defaulting to seven.
+- Peak outstanding counts previews offered by the producers that have yet to
+  reach the downstream preview callback. It is sampled at submission and
+  includes in-flight work. Observer counts refer to published snapshots.
+  Working set is sampled from the host process at observer entry.
+- Cancellation is elapsed time from the observer's stop request to the
+  returned cancelled report. Qt editor delivery and Python process buffers
+  are outside this probe's scope.

@@ -1,10 +1,14 @@
+#include <smartflow/component.h>
 #include <smartflow/project.h>
 #include <smartflow/workflowWorkspaceWidget.h>
 #include <QtTest>
 #include <QtWidgets>
 #include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
+#include <utility>
 
 using namespace smartflow;
 using Editor = WorkflowWorkspaceWidget;
@@ -15,7 +19,7 @@ static void check(bool passed, const char* message)
         throw std::runtime_error(message);
 }
 
-static Registry numberRegistry()
+static Registry numberRegistry(Operation burst = {})
 {
     auto contract{[](QString id, QString title, Object inputs)
                   {
@@ -34,8 +38,11 @@ static Registry numberRegistry()
                                      {"execution", Object{{"reentrant", true}}}};
                    }};
     Registry registry;
-    registry.add({contract("number.source", "Number source", {}),
-                  {{algorithm("constant", "value", 7), [](const Invocation& c) { return c.params.value("value"); }}}});
+    Step source{contract("number.source", "Number source", {}),
+                {{algorithm("constant", "value", 7), [](const Invocation& c) { return c.params.value("value"); }}}};
+    if (burst)
+        source.algorithms.append({algorithm("burst", "value", 7), std::move(burst)});
+    registry.add(std::move(source));
     registry.add({contract("number.scale", "Scale number", {{"number", "number@1"}}),
                   {{algorithm("multiply-native", "factor", 3), [](const Invocation& c)
                     { return c.inputs.value("number").toDouble() * c.params.value("factor").toDouble(); }}}});
@@ -260,11 +267,138 @@ static void largeEdits(Measurements& measurements, WorkflowWorkspaceWidgetOption
         pan(measurements, memory, canvas, {}, "pan_memory_64", i);
 }
 
+static Object burstProject(const Object& project, const Registry& registry)
+{
+    const Object large{projectFor(project, 64)};
+    Object workspace{workspaceOf(large)};
+    auto graph{workspace.value("graph").toObject()};
+    auto nodes{graph.value("nodes").toArray()};
+    auto first{nodes.first().toObject()};
+    first["algorithm"] = Object{{"id", "burst"}, {"version", 1}};
+    nodes[0] = first;
+    graph["nodes"] = nodes;
+    QStringList chosen;
+    for (const QJsonValue& node : nodes)
+        chosen.append(node.toObject().value("id").toString());
+    const Object choice{{"outputs", Array{Object{{"id", "number"}, {"node", "n00"}, {"port", "number"}}}}};
+    const Object definition{makeComponent(graph, registry, chosen, "burst-group", "Burst group", choice)};
+    workspace["graph"] = collapsed(graph, chosen, definition, "group");
+    return withWorkspace(large, workspace);
+}
+
+static void measureRun(Measurements& measurements, Editor& editor, QTreeWidget& gantt, const QString& name, int sample)
+{
+    QElapsedTimer rebuild;
+    QElapsedTimer run;
+    int progressCount{0};
+    int rebuilt{0};
+    QObject context;
+    QObject::connect(gantt.model(), &QAbstractItemModel::modelAboutToBeReset, &context, [&] { rebuild.start(); });
+    QObject::connect(&editor, &Editor::progress, &context,
+                     [&](const Object&)
+                     {
+                         ++progressCount;
+                         if (rebuild.isValid())
+                         {
+                             ++rebuilt;
+                             measurements.record(name + "_gantt_to_progress", sample, rebuild.nsecsElapsed() / 1e6);
+                             rebuild.invalidate();
+                         }
+                     });
+    QSignalSpy finished{&editor, &Editor::finished};
+    run.start();
+    editor.start();
+    check(finished.count() == 1 || finished.wait(20000), "burst did not finish");
+    measurements.record(name + "_run", sample, run.nsecsElapsed() / 1e6);
+    check(finished.count() == 1 && progressCount > 0 && rebuilt > 0, "missing run delivery or Gantt refresh");
+    const Object report{editor.lastRun()};
+    const auto values{report.value("values").toObject()};
+    check(report.value("phase") == "complete" && values.value("group").toObject().value("number") == 7 &&
+              gantt.topLevelItemCount() == 64,
+          "burst changed the settled result or Gantt rows");
+}
+
+static void measureCancellation(Measurements& measurements, Editor& editor, QWidget& canvas, int sample)
+{
+    auto run{editor.findChild<QPushButton*>("run")};
+    Object workspace{editor.workspace()};
+    workspace["selection"] = QJsonValue::Null;
+    check(editor.loadDocument(workspace), "could not clear the selection for the held run");
+    QSignalSpy progress{&editor, &Editor::progress};
+    QSignalSpy finished{&editor, &Editor::finished};
+    editor.setInputContext({{"hold", true}});
+    QTest::mouseClick(run, Qt::LeftButton);
+    QElapsedTimer deadline;
+    deadline.start();
+    const auto held = [&]
+    {
+        const auto nodes{editor.lastRun().value("nodes").toObject()};
+        return nodes.value("group.n00").toObject().value("fraction").toDouble() >= .25;
+    };
+    while (!held() && deadline.elapsed() < 5000)
+        progress.wait(200);
+    check(held() && run->text() == "Cancel pipeline", "producer did not reach the held step");
+    const auto before{editor.workspace().value("viewport").toObject()};
+    canvas.setFocus();
+    QTest::keyClick(&canvas, Qt::Key_Tab);
+    QTest::keyClick(&canvas, Qt::Key_Space);
+    check(editor.workspace().value("selection") == "group", "keyboard selection did not reach the held run's canvas");
+    QTest::keyClick(&canvas, Qt::Key_Left);
+    check(editor.workspace().value("viewport") != before, "keyboard pan did not reach the canvas during execution");
+    QElapsedTimer cancel;
+    cancel.start();
+    QTest::mouseClick(run, Qt::LeftButton);
+    check(finished.count() == 1 || finished.wait(5000), "held run did not cancel");
+    measurements.record("cancel_to_idle", sample, cancel.nsecsElapsed() / 1e6);
+    check(finished.count() == 1 && editor.lastRun().value("phase") == "cancelled" && run->text() == "Run pipeline",
+          "cancellation did not settle once and restore the Run button");
+}
+
+static void burstRuns(Measurements& measurements, WorkflowWorkspaceWidgetOptions options, const Object& project)
+{
+    options.registry = numberRegistry(
+        [](const Invocation& call) -> QJsonValue
+        {
+            if (call.context.value("hold").toBool())
+            {
+                call.progress(.25);
+                while (!call.cancelled())
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                return {};
+            }
+            for (int i{1}; i <= 64 && !call.cancelled(); ++i)
+            {
+                call.publish(i);
+                call.progress(i / 100.);
+            }
+            return call.params.value("value");
+        });
+    options.initialWorkflowData = burstProject(project, options.registry);
+    options.autosaveFile.clear();
+    Editor editor{options};
+    QWidget* canvas{expose(editor)};
+    auto gantt{editor.findChild<QTreeWidget*>("ganttRows")};
+    check(gantt, "missing Gantt widget");
+    for (const ExecutionOptions::Mode mode : {ExecutionOptions::Sequential, ExecutionOptions::Parallel})
+    {
+        editor.setExecutionOptions({mode, 4});
+        const QString name{mode == ExecutionOptions::Parallel ? "parallel" : "sequential"};
+        for (int sample{-1}; sample < 5; ++sample)
+        {
+            editor.setInputContext({{"scenario", name}, {"sample", sample}});
+            measureRun(measurements, editor, *gantt, name + "_cold", sample);
+            measureRun(measurements, editor, *gantt, name + "_warm", sample);
+        }
+    }
+    for (int sample{-1}; sample < 5; ++sample)
+        measureCancellation(measurements, editor, *canvas, sample);
+}
+
 int main(int argc, char** argv)
 {
-    if (argc != 3)
+    if (argc < 3 || argc > 4)
     {
-        std::cerr << "Usage: qtmeasure <number.project.json> <existing profile parent directory>\n";
+        std::cerr << "Usage: qtmeasure <number.project.json> <existing profile parent directory> [--burst]\n";
         return 2;
     }
     try
@@ -274,7 +408,8 @@ int main(int argc, char** argv)
         check(qputenv("SMARTFLOW_TEST_DATA_DIR", directory.path().toUtf8()), "cannot set test profile");
         QApplication app{argc, argv};
         check(app.platformName() == "windows", "native windows required");
-        check(app.arguments().size() == 3, "expected project file and profile parent directory");
+        const bool burst{app.arguments().size() == 4 && app.arguments().last() == "--burst"};
+        check(burst || app.arguments().size() == 3, "expected project file and profile parent directory");
         app.setQuitOnLastWindowClosed(false);
         const Object project{readProject(readFile(app.arguments()[1]))};
         WorkflowWorkspaceWidgetOptions options;
@@ -282,8 +417,13 @@ int main(int argc, char** argv)
         options.initialWorkflowData = projectFor(project, 2);
         options.autosaveFile = directory.filePath("workspace.json");
         Measurements measurements;
-        smallEdits(measurements, options);
-        largeEdits(measurements, options, projectFor(project, 64));
+        if (burst)
+            burstRuns(measurements, options, project);
+        else
+        {
+            smallEdits(measurements, options);
+            largeEdits(measurements, options, projectFor(project, 64));
+        }
         std::cout << QJsonDocument(measurements.summary()).toJson().constData();
         return 0;
     }
