@@ -95,7 +95,7 @@ void WorkspaceExecution::setInputContext(Object next)
         return;
     invalidate();
     context = std::move(next);
-    workspaceState.view->refreshRunState();
+    emit workspaceState.runStateChanged();
 }
 
 // Changing how steps are scheduled cancels the current run. Live updates then run it again.
@@ -104,7 +104,7 @@ void WorkspaceExecution::setExecution(ExecutionOptions next)
     next = boundedExecution(next);
     const bool changed{next.mode != settings.mode || next.maxThreads != settings.maxThreads};
     settings = next;
-    workspaceState.view->syncScheduling();
+    emit workspaceState.schedulingChanged();
     if (!changed || status != Status::Running)
         return;
     const QPointer<QTimer> alive{&pendingTimer};
@@ -117,7 +117,7 @@ void WorkspaceExecution::setLive(bool on)
 {
     const bool changed{on != liveEnabled};
     liveEnabled = on;
-    workspaceState.view->syncScheduling();
+    emit workspaceState.schedulingChanged();
     if (!on)
     {
         livePending = false;
@@ -197,7 +197,7 @@ void WorkspaceExecution::begin(bool automatic)
     status = Status::Running;
     displayedReport = {};
     const QPointer<QTimer> alive{&pendingTimer};
-    workspaceState.view->refreshRunState();
+    emit workspaceState.runStateChanged();
     if (!alive)
         return;
 
@@ -235,7 +235,7 @@ void WorkspaceExecution::finish(quint64 token, Caches& completedCaches)
     displayedReport = result;
     status = Status::Idle;
     const QPointer<QTimer> alive{&pendingTimer};
-    workspaceState.view->refreshRunState();
+    emit workspaceState.runStateChanged();
     if (!alive)
         return;
     const auto issues{result.value("diagnostics").toArray()};
@@ -256,7 +256,7 @@ void WorkspaceExecution::publishProgress(quint64 token, const Object& snapshot)
         return;
     displayedReport = snapshot;
     const QPointer<QTimer> alive{&pendingTimer};
-    workspaceState.view->refreshProgress();
+    emit workspaceState.runProgressChanged();
     if (alive && token == generation && isRunning())
         emit workspaceState.progress(snapshot);
 }
@@ -274,7 +274,7 @@ void WorkspaceExecution::cancelRun()
     if (isRunning())
     {
         status = Status::Cancelling;
-        workspaceState.view->refreshRunState();
+        emit workspaceState.runStateChanged();
     }
 }
 } // namespace smartflow

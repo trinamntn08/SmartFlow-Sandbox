@@ -1,11 +1,11 @@
 #pragma once
+#include "workspaceChanges.h"
 #include "workspaceComponentCommands.h"
 #include "workspaceEditing.h"
 #include "workspaceExecution.h"
 #include "workspaceFiles.h"
 #include "workspaceHistory.h"
 #include "workspaceRecovery.h"
-#include "workspaceView.h"
 #include "workspaceWorkflowLibrary.h"
 #include <smartflow/stepRegistry.h>
 #include <QMap>
@@ -16,14 +16,12 @@ namespace smartflow
 struct WorkflowWorkspaceWidgetOptions;
 
 /// @brief Holds project data, undo history, recovery files and runs, and coordinates edits, runs, and recovery.
-/// The widgets are reached through view.
 struct WorkspaceState final : QObject
 {
     Q_OBJECT
   public:
     const Registry registry;
     QMap<QString, Object> presets;
-    WorkspaceView* view{nullptr}; // borrowed from the editor, attached before the controls are built
 
     /// @brief Holds the current project and the active graph's workspace.
     class ProjectState
@@ -67,6 +65,15 @@ struct WorkspaceState final : QObject
     bool refuse(QString);
 
   signals:
+    void workspaceUpdated(WorkspaceChanges changes);
+    void workspaceAboutToBeReplaced(); // discard drafts before replacing controls, even when IDs match
+    void runStateChanged();
+    void runProgressChanged();
+    void schedulingChanged();
+    void workflowExported();
+    void issueChanged(const QString& message);
+    void recoveryIssueChanged(const QString& message);
+
     void workspaceChanged(QJsonObject workspace);
     void projectChanged(QJsonObject project);
     void useModeChanged(bool on);

@@ -9,6 +9,7 @@
 #include "imageDemo.h"
 #include "imagePreviewWidget.h"
 #include "imageViewerWidget.h"
+#include <QSignalBlocker>
 #include <QtTest>
 #include <QtWidgets>
 #include <chrono>
@@ -1040,6 +1041,30 @@ class WorkspaceTests : public QObject
         QCOMPARE(diagnostics.size(), 1);
         QCOMPARE(lastDiagnostic(), original);
         QVERIFY(!lastDiagnostic().isSharedWith(undone));
+    }
+
+    void blockedHostSignalsStillRefreshEditor()
+    {
+        WorkflowWorkspaceWidget editor{opts()};
+        QPushButton* run{editor.findChild<QPushButton*>("run")};
+        QVERIFY(run && run->isEnabled());
+        QSignalSpy changes{&editor, &WorkflowWorkspaceWidget::workspaceChanged};
+        QSignalSpy diagnostics{&editor, &WorkflowWorkspaceWidget::diagnostic};
+        Object disconnected{editor.graph()};
+        disconnected["edges"] = Array{};
+        {
+            const QSignalBlocker blocked{&editor};
+            QVERIFY(editor.loadDocument(disconnected));
+            QCOMPARE(banner(editor), "scale: connect input number.");
+            QVERIFY(!run->isEnabled());
+            QCOMPARE(changes.size(), 0);
+            QCOMPARE(diagnostics.size(), 0);
+        }
+
+        editor.undo();
+        QVERIFY(banner(editor).isEmpty());
+        QVERIFY(run->isEnabled());
+        QCOMPARE(changes.size(), 1);
     }
 
     void dragConnectedInputToDisconnect()

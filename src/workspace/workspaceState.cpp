@@ -1,6 +1,7 @@
 #include "workspaceState.h"
 #include <smartflow/project.h>
 #include <smartflow/workflowWorkspaceWidget.h>
+#include <QPointer>
 #include <utility>
 
 namespace smartflow
@@ -31,8 +32,9 @@ bool WorkspaceState::useMode() const
 
 void WorkspaceState::showIssue(QString message)
 {
-    view->showIssue(message);
-    if (!message.isEmpty())
+    const QPointer<WorkspaceState> alive{this};
+    emit issueChanged(message);
+    if (alive && !message.isEmpty())
         emit diagnostic(message);
 }
 

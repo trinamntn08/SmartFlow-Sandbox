@@ -38,8 +38,21 @@ WorkflowWorkspaceWidget::WorkflowWorkspaceWidget(WorkflowWorkspaceWidgetOptions 
     connect(&state, &WorkspaceState::finished, this, &WorkflowWorkspaceWidget::finished);
     connect(&state, &WorkspaceState::diagnostic, this, &WorkflowWorkspaceWidget::diagnostic);
     impl->view = std::make_unique<WorkspaceUi>(state, *this, std::move(viewerTitle), viewer, results);
-    state.view = impl->view.get();
-    impl->view->layout.build();
+    WorkspaceUi* view{impl->view.get()};
+    // Apply each UI update before state continues the edit or run notification.
+    connect(&state, &WorkspaceState::workspaceUpdated, this, [view](WorkspaceChanges changes) { view->refresh(changes); },
+            Qt::DirectConnection);
+    connect(&state, &WorkspaceState::workspaceAboutToBeReplaced, this, [view] { view->discardDrafts(); },
+            Qt::DirectConnection);
+    connect(&state, &WorkspaceState::runStateChanged, this, [view] { view->refreshRunState(); }, Qt::DirectConnection);
+    connect(&state, &WorkspaceState::runProgressChanged, this, [view] { view->refreshProgress(); }, Qt::DirectConnection);
+    connect(&state, &WorkspaceState::schedulingChanged, this, [view] { view->syncScheduling(); }, Qt::DirectConnection);
+    connect(&state, &WorkspaceState::workflowExported, this, [view] { view->refreshMenus(); }, Qt::DirectConnection);
+    connect(&state, &WorkspaceState::issueChanged, this, [view](const QString& message) { view->showIssue(message); },
+            Qt::DirectConnection);
+    connect(&state, &WorkspaceState::recoveryIssueChanged, this,
+            [view](const QString& message) { view->showRecoveryIssue(message); }, Qt::DirectConnection);
+    view->layout.build();
     state.execution.startInitialLiveRun();
 }
 

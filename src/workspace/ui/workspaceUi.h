@@ -1,5 +1,5 @@
 #pragma once
-#include "../workspaceView.h"
+#include "../workspaceChanges.h"
 #include "gantt.h"
 #include "inspection.h"
 #include "workspaceComponents.h"
@@ -106,20 +106,21 @@ struct WorkspaceWidgets
 };
 
 /// @brief Builds the editor's widgets and keeps them in step with the workspace state.
-class WorkspaceUi final : public WorkspaceView
+class WorkspaceUi final
 {
   public:
     WorkspaceUi(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& editor, QString viewerTitle, QWidget* viewer,
                 QWidget* results);
 
-    void refresh(Changes changes) override;
-    void refreshRunState() override;
-    void refreshProgress() override;
-    void refreshMenus() override;
-    void syncScheduling() override;
-    void showIssue(const QString& message) override;
-    void showRecoveryIssue(const QString& message) override;
-    void discardDrafts() override;
+    void refresh(WorkspaceChanges changes);
+    void refreshRunState();
+    void refreshProgress();
+    void refreshMenus();
+    void syncScheduling();
+    void showIssue(const QString& message);
+    void showRecoveryIssue(const QString& message);
+    // Replacement documents can reuse step and tool IDs. Drop old drafts before rebuilding their controls.
+    void discardDrafts();
     void detach();
 
     WorkspaceState& workspaceState;

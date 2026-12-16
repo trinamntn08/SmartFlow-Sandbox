@@ -19,16 +19,17 @@ WorkspaceUi::WorkspaceUi(WorkspaceState& workspaceState, WorkflowWorkspaceWidget
 {
 }
 
-void WorkspaceUi::refresh(Changes changes)
+void WorkspaceUi::refresh(WorkspaceChanges changes)
 {
-    const bool document{changes.testFlag(Document)};
-    const bool useView{changes.testFlag(UseView)};
-    const bool selection{changes.testFlag(Selection)};
-    if (document || useView || changes.testFlag(Panels))
+    const bool document{changes.testFlag(WorkspaceChange::Document)};
+    const bool useView{changes.testFlag(WorkspaceChange::UseView)};
+    const bool selection{changes.testFlag(WorkspaceChange::Selection)};
+    const bool canvas{changes.testFlag(WorkspaceChange::Canvas)};
+    if (document || useView || changes.testFlag(WorkspaceChange::Panels))
         layout.refreshPanels();
-    if (document || changes.testFlag(Canvas))
+    if (document || canvas)
         layout.refreshZoom();
-    if (!document && (selection || changes.testFlag(Canvas)))
+    if (!document && (selection || canvas))
         widgets.canvas->update();
 
     const bool canUndo{workspaceState.history.canUndo()};
@@ -39,7 +40,7 @@ void WorkspaceUi::refresh(Changes changes)
     widgets.useRedo->setEnabled(canRedo);
     if (document || useView)
         layout.refreshMenus();
-    if (document || selection || changes.testFlag(ComponentLibrary))
+    if (document || selection || changes.testFlag(WorkspaceChange::ComponentLibrary))
         componentsMenu.refreshComponents();
 
     const QString issue{workspaceState.execution.validationMessage(workspaceState.graph())};

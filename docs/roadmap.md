@@ -227,7 +227,7 @@ Assign this phase to `domain-builder`. Work from [runner.cpp](../src/flow/execut
 
 ### Phase 6 — Clarify workspace ownership
 
-Assign this phase to `ui-builder`. Start from [WorkspaceState](../src/workspace/workspaceState.h) and [WorkspaceView](../src/workspace/workspaceView.h). Verify each change through `workspace` and the affected native journey.
+Assign this phase to `ui-builder`. Start from [WorkspaceState](../src/workspace/workspaceState.h) and [the widget's signal connections](../src/workspace/ui/workflowWorkspaceWidget.cpp). Verify each change through `workspace` and the affected native journey.
 
 - [x] **6.1** In [workspaceEditing.cpp](../src/workspace/workspaceEditing.cpp), encapsulate project, active graph and view mutations. Prepare and validate the replacement before publishing a single accepted edit. Verify a refused edit emits no document change.
 - [x] **6.2** Encapsulate per-graph history. Test switching, document replacement, component collapse and expansion, Use mode controls and discarded drafts.

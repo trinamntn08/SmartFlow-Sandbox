@@ -2,6 +2,7 @@
 #include "workspaceState.h"
 #include <smartflow/workspaceData.h>
 #include <QFileInfo>
+#include <QPointer>
 #include <exception>
 #include <utility>
 
@@ -16,9 +17,10 @@ WorkspaceFiles::RestoreIssues WorkspaceFiles::restoreFiles()
 
 void WorkspaceFiles::showRecoveryIssue(const QString& issue)
 {
-    workspaceState.view->showRecoveryIssue(issue);
-    if (!issue.isEmpty())
-        emit workspaceState.diagnostic(issue);
+    const QPointer<WorkspaceState> alive{&workspaceState};
+    emit workspaceState.recoveryIssueChanged(issue);
+    if (alive && !issue.isEmpty())
+        emit alive->diagnostic(issue);
 }
 
 void WorkspaceFiles::store()
@@ -66,7 +68,7 @@ void WorkspaceFiles::save(const QString& path, const Export& choice)
         writeFile(path, choice.workspace ? workspaceState.projectState.workspace() : choice.graph);
         if (!choice.workspace && !choice.preset)
             workspaceState.workflowLibrary.remember(choice.name, choice.graph);
-        workspaceState.view->refreshMenus();
+        emit workspaceState.workflowExported();
     }
     catch (const std::exception& e)
     {

@@ -122,7 +122,7 @@ void WorkspaceEditing::present(WorkspaceDocument next, bool replacingGraph)
     workspaceState.execution.invalidate(replacingGraph);
     // A replacement workspace can use the same graph/tool IDs. Drafts in its predecessor's controls
     // must not survive the transition or commit when those controls lose focus.
-    workspaceState.view->discardDrafts();
+    emit workspaceState.workspaceAboutToBeReplaced();
     publish(std::move(next), Publication::Replacement);
 }
 
@@ -131,26 +131,26 @@ static bool graphIdChanged(const Object& previous, const Object& next)
     return previous.value("graph").toObject().value("id") != next.value("graph").toObject().value("id");
 }
 
-static WorkspaceView::Changes changedViews(const WorkspaceDocument& previous, const WorkspaceDocument& next)
+static WorkspaceChanges changedViews(const WorkspaceDocument& previous, const WorkspaceDocument& next)
 {
     const Object& oldView{previous.workspace};
     const Object& newView{next.workspace};
     if (oldView.value("graph") != newView.value("graph"))
-        return WorkspaceView::Document;
+        return WorkspaceChange::Document;
 
-    WorkspaceView::Changes changes;
+    WorkspaceChanges changes;
     if (oldView.value("selection") != newView.value("selection"))
-        changes |= WorkspaceView::Selection;
+        changes |= WorkspaceChange::Selection;
     if (oldView.value("positions") != newView.value("positions") ||
         oldView.value("viewport") != newView.value("viewport"))
-        changes |= WorkspaceView::Canvas;
+        changes |= WorkspaceChange::Canvas;
     if (oldView.value("panels") != newView.value("panels") || oldView.value("row") != newView.value("row") ||
         oldView.value("column") != newView.value("column"))
-        changes |= WorkspaceView::Panels;
+        changes |= WorkspaceChange::Panels;
     if (previous.project.value("components") != next.project.value("components"))
-        changes |= WorkspaceView::ComponentLibrary;
+        changes |= WorkspaceChange::ComponentLibrary;
     if (oldView == newView && viewValue(previous.project, "use") != viewValue(next.project, "use"))
-        changes |= WorkspaceView::UseView;
+        changes |= WorkspaceChange::UseView;
     return changes;
 }
 
@@ -160,13 +160,13 @@ void WorkspaceEditing::publish(WorkspaceDocument next, Publication publication)
     const bool projectChanged{document.project != next.project};
     const bool workspaceChanged{document.workspace != next.workspace};
     const bool replacement{publication == Publication::Replacement};
-    const WorkspaceView::Changes changes{replacement || publication == Publication::Reload
-                                             ? WorkspaceView::Changes{WorkspaceView::Document}
-                                             : changedViews(document, next)};
+    const WorkspaceChanges changes{replacement || publication == Publication::Reload
+                                       ? WorkspaceChanges{WorkspaceChange::Document}
+                                       : changedViews(document, next)};
     if (!projectChanged && !workspaceChanged)
     {
         if (publication != Publication::Startup)
-            workspaceState.view->refresh(changes);
+            emit workspaceState.workspaceUpdated(changes);
         return;
     }
     const bool selectionChanged{document.workspace.value("selection") != next.workspace.value("selection") ||
@@ -185,7 +185,7 @@ void WorkspaceEditing::publish(WorkspaceDocument next, Publication publication)
         selectionRevision = revision;
     // Both refresh and store can report a diagnostic. Any direct receiver can close the editor.
     const QPointer<WorkspaceState> alive{&workspaceState};
-    workspaceState.view->refresh(changes);
+    emit workspaceState.workspaceUpdated(changes);
     if (alive && revision == documentRevision)
         workspaceState.files.store();
     if (alive && replacement && revision == projectRevision)
@@ -232,7 +232,7 @@ void WorkspaceEditing::acceptWorkspace(WorkspaceDocument next, bool history, boo
     if (history && previous != next.workspace)
         workspaceState.history.record(previous);
     if (loading)
-        workspaceState.view->discardDrafts();
+        emit workspaceState.workspaceAboutToBeReplaced();
     if (loading || previous.value("graph") != next.workspace.value("graph"))
         workspaceState.execution.invalidate(loading || graphIdChanged(previous, next.workspace));
     publish(std::move(next), loading ? Publication::Reload : Publication::Edit);

@@ -237,7 +237,7 @@ void WorkspaceLayout::build()
     shortcut(QKeySequence::Redo, false);
     workspaceState.projectState.announcedUse = workspaceState.useMode(); // the initial mode is not a change
     workspaceState.recovery.enableWrites();
-    workspaceUi.refresh(WorkspaceView::Document);
+    workspaceUi.refresh(WorkspaceChange::Document);
     if (!issues.recovery.isEmpty())
         workspaceState.files.showRecoveryIssue(issues.recovery);
     if (!issues.library.isEmpty())
