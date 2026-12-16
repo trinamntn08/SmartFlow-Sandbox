@@ -1,6 +1,7 @@
 #include "gantt.h"
 #include "../workspaceState.h"
 #include "workspaceUi.h"
+#include <smartflow/workflowWorkspaceWidget.h>
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -62,7 +63,7 @@ void WorkspaceGantt::buildGantt()
         {
             auto button{new QPushButton(label)};
             row->addWidget(button);
-            QObject::connect(button, &QPushButton::clicked, workspaceState.ui,
+            QObject::connect(button, &QPushButton::clicked, &workspaceUi.editor,
                              [=]
                              {
                                  timelineZoom = factor == 0 ? 1 : qBound(1., timelineZoom * factor, 8.);
@@ -83,10 +84,10 @@ void WorkspaceGantt::buildGantt()
     layout->addWidget(workspaceUi.widgets.gantt, 1);
     workspaceUi.widgets.contents["gantt"] = workspaceUi.widgets.ganttPanel;
     // A row carries the node it selects: its own step, or the instance a component's step belongs to.
-    QObject::connect(workspaceUi.widgets.gantt, &QTreeWidget::itemClicked, workspaceState.ui,
+    QObject::connect(workspaceUi.widgets.gantt, &QTreeWidget::itemClicked, &workspaceUi.editor,
                      [this](QTreeWidgetItem* item, int)
                      { workspaceState.editing.select(item->data(0, Qt::UserRole).toString()); });
-    QObject::connect(workspaceUi.widgets.gantt, &QTreeWidget::itemActivated, workspaceState.ui,
+    QObject::connect(workspaceUi.widgets.gantt, &QTreeWidget::itemActivated, &workspaceUi.editor,
                      [this](QTreeWidgetItem* item, int)
                      { workspaceState.editing.select(item->data(0, Qt::UserRole).toString()); });
 }
@@ -144,7 +145,7 @@ void WorkspaceGantt::refreshGantt()
     };
 
     QList<Row> rows;
-    for (const QJsonValue& nodeValue : workspaceState.ui->graph()["nodes"].toArray())
+    for (const QJsonValue& nodeValue : workspaceState.graph()["nodes"].toArray())
     {
         const auto node{nodeValue.toObject()};
         auto name{node["id"].toString()};

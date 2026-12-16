@@ -23,6 +23,7 @@ This file is the source of truth for SmartFlow Sandbox C++ style. Add or refine 
 
 - [workspaceState.h](../src/workspace/workspaceState.h) holds what does not depend on widgets: the retained document and the last refusal in `ProjectState`, execution state in [WorkspaceExecution](../src/workspace/workspaceExecution.h), and the editing and file commands. [History](../src/workspace/workspaceHistory.h), [recovery](../src/workspace/workspaceRecovery.h) and [named workflows](../src/workspace/workspaceWorkflowLibrary.h) encapsulate their own state. Editing, execution, file and component commands live next to it and include no `ui/` header or Qt dialog.
 - Those commands reach the widgets only through the `WorkspaceView` interface in [workspaceView.h](../src/workspace/workspaceView.h): refreshes, the banner, scheduling controls, discarding drafts and detaching. Add a method there rather than including a widget. The UI chooses file paths and names and passes them to `WorkspaceFiles`.
+- Publish host notifications through `WorkspaceState` signals. The public widget forwards those signals on the UI thread. A direct host receiver can delete the editor. Guard any continued publication or state access with a lifetime check after emitting.
 - `WorkspaceUi` in [workspaceUi.h](../src/workspace/ui/workspaceUi.h) implements `WorkspaceView`. It owns `WorkspaceWidgets`, which holds widget pointers only, and the UI collaborators. Each collaborator keeps what it last displayed, such as the inspector's graph or the panel arrangement, as its own private members.
 
 ## Qt widgets

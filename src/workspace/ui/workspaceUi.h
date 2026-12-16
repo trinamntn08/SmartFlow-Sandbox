@@ -27,6 +27,7 @@ QT_END_NAMESPACE
 namespace smartflow
 {
 class CanvasWidget;
+class WorkflowWorkspaceWidget;
 struct WorkspaceState;
 
 /// @brief References the editor's Qt controls. What they display is tracked by the collaborator that
@@ -108,7 +109,8 @@ struct WorkspaceWidgets
 class WorkspaceUi final : public WorkspaceView
 {
   public:
-    WorkspaceUi(WorkspaceState& workspaceState, QString viewerTitle, QWidget* viewer, QWidget* results);
+    WorkspaceUi(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& editor, QString viewerTitle, QWidget* viewer,
+                QWidget* results);
 
     void refresh(Changes changes) override;
     void refreshRunState() override;
@@ -121,6 +123,7 @@ class WorkspaceUi final : public WorkspaceView
     void detach() override;
 
     WorkspaceState& workspaceState;
+    WorkflowWorkspaceWidget& editor; // parent and connection context for the controls
     WorkspaceWidgets widgets;
     WorkspaceLayout layout;
     WorkspaceComponents componentsMenu;

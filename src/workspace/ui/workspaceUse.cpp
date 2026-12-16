@@ -2,6 +2,7 @@
 #include "../workspaceState.h"
 #include "workspaceUi.h"
 #include "widgetHelpers.h"
+#include <smartflow/workflowWorkspaceWidget.h>
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
 #include <smartflow/validation.h>
@@ -102,22 +103,22 @@ void WorkspaceUse::buildUse(QHBoxLayout* middle)
     auto history{new QHBoxLayout};
     history->setSpacing(6);
     layout->addLayout(history);
-    workspaceUi.widgets.useUndo = button(history, "Undo", [this] { workspaceState.ui->undo(); });
+    workspaceUi.widgets.useUndo = button(history, "Undo", [this] { workspaceUi.editor.undo(); });
     workspaceUi.widgets.useUndo->setObjectName("useUndo");
-    workspaceUi.widgets.useRedo = button(history, "Redo", [this] { workspaceState.ui->redo(); });
+    workspaceUi.widgets.useRedo = button(history, "Redo", [this] { workspaceUi.editor.redo(); });
     workspaceUi.widgets.useRedo->setObjectName("useRedo");
     history->addStretch();
     scroll->setWidget(page);
     middle->insertWidget(0, workspaceUi.widgets.usePanel, 1);
     emphasize(*workspaceUi.widgets.useResult);
-    QObject::connect(workspaceUi.widgets.useTool, &QComboBox::currentIndexChanged, workspaceState.ui,
+    QObject::connect(workspaceUi.widgets.useTool, &QComboBox::currentIndexChanged, &workspaceUi.editor,
                      [this](int index)
                      {
                          if (index >= 0)
                              workspaceState.editing.setUse("tool",
                                                            workspaceUi.widgets.useTool->itemData(index).toString());
                      });
-    QObject::connect(workspaceUi.widgets.useOutput, &QComboBox::currentIndexChanged, workspaceState.ui,
+    QObject::connect(workspaceUi.widgets.useOutput, &QComboBox::currentIndexChanged, &workspaceUi.editor,
                      [this](int index)
                      {
                          if (index >= 0)
@@ -160,7 +161,7 @@ static void choose(QComboBox* box, const QStringList& labels, const QStringList&
 
 void WorkspaceUse::refreshUse(const QString& issue)
 {
-    const bool on{workspaceState.ui->useMode()};
+    const bool on{workspaceState.useMode()};
     {
         QSignalBlocker quiet{workspaceUi.widgets.modeSelector};
         workspaceUi.widgets.modeSelector->setCurrentIndex(on ? 1 : 0);
@@ -168,7 +169,7 @@ void WorkspaceUse::refreshUse(const QString& issue)
     workspaceUi.widgets.usePanel->setVisible(on);
     if (!on)
         return;
-    const Object graph{workspaceState.ui->graph()};
+    const Object graph{workspaceState.graph()};
     const Object saved{viewValue(workspaceState.projectState.project(), "use").toObject()};
     QList<Object> tools;
     QStringList labels;
@@ -219,7 +220,7 @@ void WorkspaceUse::refreshUse(const QString& issue)
                 workspaceUi.inspection.buildFields(fields, algorithm, params, "use-", live,
                                                    [=](QString name, QJsonValue value, bool)
                                                    {
-                                                       Object current{findNode(workspaceState.ui->graph(), tool)};
+                                                       Object current{findNode(workspaceState.graph(), tool)};
                                                        if (!isInstance(current))
                                                            return;
                                                        auto settings{current.value("params").toObject()};

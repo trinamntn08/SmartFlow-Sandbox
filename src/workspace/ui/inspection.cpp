@@ -3,6 +3,7 @@
 #include "workspaceUi.h"
 #include "canvasWidget.h"
 #include "widgetHelpers.h"
+#include <smartflow/workflowWorkspaceWidget.h>
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
 #include <smartflow/validation.h>
@@ -100,7 +101,7 @@ WorkspaceInspection::buildFields(QVBoxLayout* layout, const Object& algorithm, c
             layout->addWidget(check);
             check->setAccessibleName(label);
             check->setObjectName(prefix + name);
-            QObject::connect(check, &QCheckBox::toggled, workspaceState.ui,
+            QObject::connect(check, &QCheckBox::toggled, &workspaceUi.editor,
                              [=](bool checked)
                              {
                                  if (*live)
@@ -209,7 +210,7 @@ void WorkspaceInspection::travelFromKeyboard(bool back)
         }
         focusAfterCommit = field->objectName();
     }
-    const QPointer<WorkflowWorkspaceWidget> owner{workspaceState.ui};
+    const QPointer<WorkflowWorkspaceWidget> owner{&workspaceUi.editor};
     workspaceState.editing.travel(back);
     if (owner)
         focusAfterCommit.clear();
@@ -218,7 +219,7 @@ void WorkspaceInspection::travelFromKeyboard(bool back)
 void WorkspaceInspection::refreshInspector()
 {
     auto id{workspaceState.projectState.workspace()["selection"].toString()};
-    Object graph{workspaceState.ui->graph()};
+    Object graph{workspaceState.graph()};
     Object node{findNode(graph, id)};
     if (inspectorGraph == graph && id == inspectorId)
         return;
@@ -280,7 +281,7 @@ void WorkspaceInspection::refreshInspector()
             box->addItem(descriptor["title"].toString(), reference);
         }
         box->setCurrentIndex(box->findData(node["algorithm"].toObject()));
-        QObject::connect(box, &QComboBox::activated, workspaceState.ui,
+        QObject::connect(box, &QComboBox::activated, &workspaceUi.editor,
                          [=](int index)
                          {
                              if (!*live)
@@ -301,7 +302,7 @@ void WorkspaceInspection::refreshInspector()
         buildFields(layout, algorithm, node["params"].toObject(), "param-", live,
                     [=](QString name, QJsonValue fieldValue, bool keepFocus)
                     {
-                        Object current{findNode(workspaceState.ui->graph(), id)};
+                        Object current{findNode(workspaceState.graph(), id)};
                         if (current != node)
                             return;
                         auto settings{current["params"].toObject()};
@@ -309,7 +310,7 @@ void WorkspaceInspection::refreshInspector()
                         current["params"] = settings;
                         if (keepFocus)
                             focusAfterCommit = "param-" + name;
-                        const QPointer<WorkflowWorkspaceWidget> owner{workspaceState.ui};
+                        const QPointer<WorkflowWorkspaceWidget> owner{&workspaceUi.editor};
                         workspaceState.editing.updateNode(current);
                         if (owner)
                             focusAfterCommit.clear();
@@ -350,7 +351,7 @@ void WorkspaceInspection::refreshInspector()
             }
             choice->setCurrentIndex(qMax(0, idx));
             layout->addWidget(choice);
-            QObject::connect(choice, &QComboBox::activated, workspaceState.ui,
+            QObject::connect(choice, &QComboBox::activated, &workspaceUi.editor,
                              [=](int i)
                              {
                                  if (*live)
@@ -366,7 +367,7 @@ void WorkspaceInspection::refreshInspector()
     auto remove{new QPushButton("Remove node")};
     remove->setEnabled(graph["nodes"].toArray().size() > 1);
     layout->addWidget(remove);
-    QObject::connect(remove, &QPushButton::clicked, workspaceState.ui,
+    QObject::connect(remove, &QPushButton::clicked, &workspaceUi.editor,
                      [=]
                      {
                          if (*live)
@@ -482,7 +483,7 @@ void WorkspaceInspection::refreshRun()
     refreshSelectedRun();
     if (workspaceUi.widgets.defaultViewer)
     {
-        auto ns{workspaceState.ui->graph()["nodes"].toArray()};
+        auto ns{workspaceState.graph()["nodes"].toArray()};
         auto key{ns.last().toObject()["id"].toString()};
         QString text{outputs.contains(key) ? display(outputs[key]) : "Run the pipeline to view its output"};
         workspaceUi.widgets.defaultViewer->setText(text);

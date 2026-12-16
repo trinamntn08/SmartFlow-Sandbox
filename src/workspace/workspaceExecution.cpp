@@ -247,7 +247,7 @@ void WorkspaceExecution::finish(quint64 token, Caches& completedCaches)
     }
     resumePending();
     if (token == generation)
-        emit workspaceState.ui->finished(result);
+        emit workspaceState.finished(result);
 }
 
 void WorkspaceExecution::publishProgress(quint64 token, const Object& snapshot)
@@ -258,7 +258,7 @@ void WorkspaceExecution::publishProgress(quint64 token, const Object& snapshot)
     const QPointer<QTimer> alive{&pendingTimer};
     workspaceState.view->refreshProgress();
     if (alive && token == generation && isRunning())
-        emit workspaceState.ui->progress(snapshot);
+        emit workspaceState.progress(snapshot);
 }
 
 void WorkspaceExecution::requestStop()

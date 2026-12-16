@@ -1,5 +1,6 @@
 #include "workspaceState.h"
 #include <smartflow/project.h>
+#include <smartflow/workflowWorkspaceWidget.h>
 #include <utility>
 
 namespace smartflow
@@ -9,8 +10,8 @@ WorkspaceState::ProjectState::ProjectState(Object workflowData) : document{readP
     document.workspace = workspaceOf(document.project);
 }
 
-WorkspaceState::WorkspaceState(WorkflowWorkspaceWidget* workspace, WorkflowWorkspaceWidgetOptions startupOptions)
-    : ui(workspace), registry(std::move(startupOptions.registry)), presets(std::move(startupOptions.presets)),
+WorkspaceState::WorkspaceState(WorkflowWorkspaceWidgetOptions startupOptions)
+    : registry(std::move(startupOptions.registry)), presets(std::move(startupOptions.presets)),
       projectState{std::move(startupOptions.initialWorkflowData)}, recovery{startupOptions.autosaveFile},
       workflowLibrary{startupOptions.autosaveFile}, editing(*this),
       execution{*this, std::move(startupOptions.context), startupOptions.execution, startupOptions.liveUpdates},
@@ -32,11 +33,16 @@ Object WorkspaceState::graph() const
     return projectState.workspace()["graph"].toObject();
 }
 
+bool WorkspaceState::useMode() const
+{
+    return viewValue(projectState.project(), "use").toObject().value("mode") == "use";
+}
+
 void WorkspaceState::showIssue(QString message)
 {
     view->showIssue(message);
     if (!message.isEmpty())
-        emit ui->diagnostic(message);
+        emit diagnostic(message);
 }
 
 bool WorkspaceState::refuse(QString message)

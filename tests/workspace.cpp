@@ -2784,6 +2784,7 @@ class WorkspaceTests : public QObject
         QTest::newRow("project") << QString{"project"};
         QTest::newRow("workspace") << QString{"workspace"};
         QTest::newRow("selection") << QString{"selection"};
+        QTest::newRow("use-mode") << QString{"use-mode"};
         QTest::newRow("validation") << QString{"validation"};
         QTest::newRow("save") << QString{"save"};
     }
@@ -2801,6 +2802,8 @@ class WorkspaceTests : public QObject
             connect(e.get(), &WorkflowWorkspaceWidget::workspaceChanged, this, closeEditor, Qt::DirectConnection);
         else if (signal == "selection")
             connect(e.get(), &WorkflowWorkspaceWidget::selectionChanged, this, closeEditor, Qt::DirectConnection);
+        else if (signal == "use-mode")
+            connect(e.get(), &WorkflowWorkspaceWidget::useModeChanged, this, closeEditor, Qt::DirectConnection);
         else
             connect(e.get(), &WorkflowWorkspaceWidget::diagnostic, this, closeEditor, Qt::DirectConnection);
         // The host calls the public API directly, outside any event dispatched to a widget.
@@ -2810,6 +2813,8 @@ class WorkspaceTests : public QObject
             invalid["edges"] = Array{};
             QVERIFY(e->loadDocument(invalid));
         }
+        else if (signal == "use-mode")
+            e->setUseMode(true);
         else
         {
             if (signal == "save")
@@ -2817,6 +2822,28 @@ class WorkspaceTests : public QObject
             QVERIFY(e->setActiveGraph("second"));
         }
         QVERIFY(!e);
+    }
+
+    void hostCanDeleteEditorDuringRunNotification_data()
+    {
+        QTest::addColumn<bool>("duringProgress");
+        QTest::newRow("progress") << true;
+        QTest::newRow("finished") << false;
+    }
+
+    void hostCanDeleteEditorDuringRunNotification()
+    {
+        QFETCH(bool, duringProgress);
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        options.initialWorkflowData = sourceGraph("run", 7);
+        auto editor{std::make_unique<WorkflowWorkspaceWidget>(std::move(options))};
+        const auto closeEditor{[&] { editor.reset(); }};
+        if (duringProgress)
+            connect(editor.get(), &WorkflowWorkspaceWidget::progress, this, closeEditor, Qt::DirectConnection);
+        else
+            connect(editor.get(), &WorkflowWorkspaceWidget::finished, this, closeEditor, Qt::DirectConnection);
+        editor->start();
+        QTRY_VERIFY_WITH_TIMEOUT(!editor, 5000);
     }
 
     void failureDiagnosticCanSupersedeTheRun()

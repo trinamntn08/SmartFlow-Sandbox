@@ -11,10 +11,11 @@
 
 namespace smartflow
 {
-WorkspaceUi::WorkspaceUi(WorkspaceState& workspaceState, QString viewerTitle, QWidget* viewer, QWidget* results)
-    : workspaceState(workspaceState), widgets{viewer, results}, layout(workspaceState, *this, std::move(viewerTitle)),
-      componentsMenu(workspaceState, *this), use(workspaceState, *this), inspection(workspaceState, *this),
-      gantt(workspaceState, *this)
+WorkspaceUi::WorkspaceUi(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& editor, QString viewerTitle,
+                         QWidget* viewer, QWidget* results)
+    : workspaceState(workspaceState), editor(editor), widgets{viewer, results},
+      layout(workspaceState, *this, std::move(viewerTitle)), componentsMenu(workspaceState, *this),
+      use(workspaceState, *this), inspection(workspaceState, *this), gantt(workspaceState, *this)
 {
 }
 
@@ -41,7 +42,7 @@ void WorkspaceUi::refresh(Changes changes)
     if (document || selection || changes.testFlag(ComponentLibrary))
         componentsMenu.refreshComponents();
 
-    const QString issue{workspaceState.execution.validationMessage(workspaceState.ui->graph())};
+    const QString issue{workspaceState.execution.validationMessage(workspaceState.graph())};
     if (document || useView)
         use.refreshUse(issue);
     if (document || selection)
@@ -66,7 +67,7 @@ void WorkspaceUi::refresh(Changes changes)
 
 void WorkspaceUi::refreshRunState()
 {
-    const QString issue{workspaceState.execution.validationMessage(workspaceState.ui->graph())};
+    const QString issue{workspaceState.execution.validationMessage(workspaceState.graph())};
     layout.refreshRunButton(issue);
     refreshProgress();
     workspaceState.showIssue(issue);

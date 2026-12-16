@@ -81,9 +81,9 @@ void WorkspaceEditing::importWorkflow(Object graph, const QString& name)
     {
         libraryIssue = QString("Workflow opened. Could not update its library entry: ") + QString::fromUtf8(e.what());
     }
-    const QPointer<WorkflowWorkspaceWidget> editor{workspaceState.ui};
+    const QPointer<WorkspaceState> alive{&workspaceState};
     acceptWorkspace(std::move(next), true, true);
-    if (editor && !libraryIssue.isEmpty())
+    if (alive && !libraryIssue.isEmpty())
         workspaceState.showIssue(libraryIssue);
 }
 
@@ -184,19 +184,19 @@ void WorkspaceEditing::publish(WorkspaceDocument next, Publication publication)
     if (selectionChanged)
         selectionRevision = revision;
     // Both refresh and store can report a diagnostic. Any direct receiver can close the editor.
-    const QPointer<WorkflowWorkspaceWidget> editor{workspaceState.ui};
+    const QPointer<WorkspaceState> alive{&workspaceState};
     workspaceState.view->refresh(changes);
-    if (editor && revision == documentRevision)
+    if (alive && revision == documentRevision)
         workspaceState.files.store();
-    if (editor && replacement && revision == projectRevision)
-        emit editor->projectChanged(document.project);
-    if (editor && revision == workspaceRevision)
-        emit editor->workspaceChanged(document.workspace);
-    if (editor && !replacement && revision == projectRevision)
-        emit editor->projectChanged(document.project);
-    if (editor && revision == selectionRevision)
-        emit editor->selectionChanged(document.workspace.value("selection").toString());
-    if (editor && revision == documentRevision)
+    if (alive && replacement && revision == projectRevision)
+        emit alive->projectChanged(document.project);
+    if (alive && revision == workspaceRevision)
+        emit alive->workspaceChanged(document.workspace);
+    if (alive && !replacement && revision == projectRevision)
+        emit alive->projectChanged(document.project);
+    if (alive && revision == selectionRevision)
+        emit alive->selectionChanged(document.workspace.value("selection").toString());
+    if (alive && revision == documentRevision)
         announceUse();
 }
 
@@ -392,11 +392,11 @@ void WorkspaceEditing::setUse(QString key, QJsonValue value)
 
 void WorkspaceEditing::announceUse()
 {
-    bool on{workspaceState.ui->useMode()};
+    const bool on{workspaceState.useMode()};
     if (on == workspaceState.projectState.announcedUse)
         return;
     workspaceState.projectState.announcedUse = on;
-    emit workspaceState.ui->useModeChanged(on);
+    emit workspaceState.useModeChanged(on);
 }
 
 bool WorkspaceEditing::addGraph(Object graph)

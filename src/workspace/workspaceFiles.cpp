@@ -18,7 +18,7 @@ void WorkspaceFiles::showRecoveryIssue(const QString& issue)
 {
     workspaceState.view->showRecoveryIssue(issue);
     if (!issue.isEmpty())
-        emit workspaceState.ui->diagnostic(issue);
+        emit workspaceState.diagnostic(issue);
 }
 
 void WorkspaceFiles::store()

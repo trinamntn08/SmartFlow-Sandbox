@@ -1,7 +1,6 @@
 #include "workflowWorkspaceWidget.h"
 #include "../workspaceState.h"
 #include "workspaceUi.h"
-#include <smartflow/project.h>
 #include <utility>
 
 namespace smartflow
@@ -13,8 +12,15 @@ WorkflowWorkspaceWidget::WorkflowWorkspaceWidget(WorkflowWorkspaceWidgetOptions 
     QString viewerTitle{options.viewerTitle};
     QWidget* viewer{options.viewer};
     QWidget* results{options.results};
-    state = std::make_unique<WorkspaceState>(this, std::move(options));
-    auto view{std::make_unique<WorkspaceUi>(*state, std::move(viewerTitle), viewer, results)};
+    state = std::make_unique<WorkspaceState>(std::move(options));
+    connect(state.get(), &WorkspaceState::workspaceChanged, this, &WorkflowWorkspaceWidget::workspaceChanged);
+    connect(state.get(), &WorkspaceState::projectChanged, this, &WorkflowWorkspaceWidget::projectChanged);
+    connect(state.get(), &WorkspaceState::useModeChanged, this, &WorkflowWorkspaceWidget::useModeChanged);
+    connect(state.get(), &WorkspaceState::selectionChanged, this, &WorkflowWorkspaceWidget::selectionChanged);
+    connect(state.get(), &WorkspaceState::progress, this, &WorkflowWorkspaceWidget::progress);
+    connect(state.get(), &WorkspaceState::finished, this, &WorkflowWorkspaceWidget::finished);
+    connect(state.get(), &WorkspaceState::diagnostic, this, &WorkflowWorkspaceWidget::diagnostic);
+    auto view{std::make_unique<WorkspaceUi>(*state, *this, std::move(viewerTitle), viewer, results)};
     WorkspaceUi& built{*view};
     state->view = std::move(view);
     built.layout.build();
@@ -90,7 +96,7 @@ bool WorkflowWorkspaceWidget::expandInstance(QString nodeId)
 
 bool WorkflowWorkspaceWidget::useMode() const
 {
-    return viewValue(state->projectState.project(), "use").toObject().value("mode") == "use";
+    return state->useMode();
 }
 
 void WorkflowWorkspaceWidget::setUseMode(bool on)
