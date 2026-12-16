@@ -7,19 +7,19 @@ import tempfile
 import zipfile
 
 
-def stage(destination):
+def write_runtime(destination):
     root = Path(sys.base_prefix)
-    dest = Path(destination)
-    dest.mkdir(parents=True, exist_ok=True)
     tag = f"python{sys.version_info.major}{sys.version_info.minor}"
-    for source in [root / "python.exe", root / (tag + ".dll"), root / "python3.dll",
-                   root / "LICENSE.txt", *root.glob("vcruntime*.dll")]:
+    for name in ("python.exe", tag + ".dll", "python3.dll"):
+        shutil.copy2(root / name, destination)
+    for source in [root / "LICENSE.txt", *root.glob("vcruntime*.dll")]:
         if source.exists():
-            shutil.copy2(source, dest)
-    shutil.copytree(root / "DLLs", dest / "DLLs", dirs_exist_ok=True)
+            shutil.copy2(source, destination)
+    shutil.copytree(root / "DLLs", destination / "DLLs")
     lib = root / "Lib"
+    archive_path = destination / (tag + ".zip")
     with tempfile.TemporaryDirectory() as scratch, zipfile.ZipFile(
-        dest / (tag + ".zip"), "w", zipfile.ZIP_DEFLATED
+        archive_path, "w", zipfile.ZIP_DEFLATED
     ) as archive:
         bytecode = Path(scratch) / "module.pyc"
         for path in lib.rglob("*"):
@@ -35,9 +35,43 @@ def stage(destination):
                         invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH,
                     )
                     archive.write(bytecode, rel.with_suffix(".pyc"))
-    (dest / (tag + "._pth")).write_text(f"{tag}.zip\nDLLs\n.\n", encoding="ascii")
+    (destination / (tag + "._pth")).write_text(f"{tag}.zip\nDLLs\n.\n", encoding="ascii")
+    with zipfile.ZipFile(archive_path) as archive:
+        for name in ("encodings/__init__.py", "encodings/__init__.pyc"):
+            archive.getinfo(name)
+
+
+def stage(build_directory, generation):
+    build = Path(build_directory).resolve(strict=True)
+    parent = build / "libexec"
+    parent.mkdir(exist_ok=True)
+    destination = parent / "python"
+    if parent.resolve() != parent or destination.resolve() != destination:
+        raise ValueError("The private Python stage must be inside the build directory")
+    if len(generation) != 64 or any(char not in "0123456789abcdef" for char in generation):
+        raise ValueError("Invalid Python runtime generation")
+
+    transaction = Path(tempfile.mkdtemp(prefix=f".python-{generation[:12]}-", dir=parent))
+    candidate = transaction / "candidate"
+    previous = transaction / "previous"
+    try:
+        candidate.mkdir()
+        write_runtime(candidate)
+        (candidate / ".stamp").write_text(generation + "\n", encoding="ascii")
+        if destination.exists():
+            destination.rename(previous)
+        try:
+            candidate.rename(destination)
+        except OSError:
+            if previous.exists():
+                previous.rename(destination)
+            raise
+    finally:
+        # If restoring the previous stage failed, keep it available for recovery.
+        if destination.exists() or not previous.exists():
+            shutil.rmtree(transaction)
 
 
 if __name__ == "__main__":
-    stage(sys.argv[1])
+    stage(sys.argv[1], sys.argv[2])
 

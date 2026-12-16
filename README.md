@@ -21,6 +21,8 @@ Pass `-DPython3_EXECUTABLE=C:/path/to/python.exe` during configuration to select
 
 The selected interpreter precompiles its standard library during packaging. The ZIP retains the Python sources for inspection. Rebuild the runtime to change that library, since the archive contains matching bytecode. The SDK and registered operations remain separate from this archive. See the [worker measurements](docs/roadmap.md#python-worker-decision).
 
+Reconfiguring a build with another interpreter rebuilds the private runtime as a complete stage. Install into a fresh prefix when changing Python versions so the deployment contains only the selected runtime.
+
 ## Build and debug in VS Code
 
 Install the recommended **CMake Tools** and **C/C++** extensions. Set `QTDIR` to the Qt MSVC x64 kit before starting VS Code, for example:

@@ -122,10 +122,16 @@ install(FILES tests/desktop.py tests/test_python_host.py DESTINATION tests)
 install(DIRECTORY python/ DESTINATION python PATTERN "__pycache__" EXCLUDE)
 install(DIRECTORY examples/ DESTINATION examples PATTERN "__pycache__" EXCLUDE)
 set(runtime_dir "${CMAKE_CURRENT_BINARY_DIR}/libexec/python")
+set(runtime_recipe "${CMAKE_CURRENT_SOURCE_DIR}/cmake/package_python.py")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${runtime_recipe}")
+file(SHA256 "${runtime_recipe}" runtime_recipe_hash)
+file(REAL_PATH "${Python3_EXECUTABLE}" runtime_interpreter)
+string(SHA256 runtime_generation "${runtime_interpreter}|${Python3_VERSION}|${runtime_recipe_hash}")
+set(runtime_key "${CMAKE_CURRENT_BINARY_DIR}/python-runtime.key")
+file(GENERATE OUTPUT "${runtime_key}" CONTENT "${runtime_generation}\n")
 add_custom_command(OUTPUT "${runtime_dir}/.stamp"
-  COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/cmake/package_python.py" "${runtime_dir}"
-  COMMAND "${CMAKE_COMMAND}" -E touch "${runtime_dir}/.stamp"
-  DEPENDS cmake/package_python.py "${Python3_EXECUTABLE}" VERBATIM)
+  COMMAND "${Python3_EXECUTABLE}" -B "${runtime_recipe}" "${CMAKE_CURRENT_BINARY_DIR}" "${runtime_generation}"
+  DEPENDS "${runtime_recipe}" "${runtime_key}" "${Python3_EXECUTABLE}" VERBATIM)
 add_custom_target(python-runtime DEPENDS "${runtime_dir}/.stamp")
 add_dependencies(Runtime python-runtime)
 install(DIRECTORY "${runtime_dir}/" DESTINATION libexec/python PATTERN ".stamp" EXCLUDE)

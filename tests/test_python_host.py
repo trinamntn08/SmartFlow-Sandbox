@@ -94,10 +94,16 @@ class PythonHostTests(unittest.TestCase):
 
     def test_bundled_bytecode_keeps_source(self):
         python = prefix / "libexec/python/python.exe"
-        probe = "import inspect, json; print(json.dumps([json.__file__, inspect.getsource(json.dumps)]))"
-        path, source = json.loads(subprocess.check_output([python, "-I", "-c", probe]))
+        probe = ("import inspect, json, sys; "
+                 "print(json.dumps([json.__file__, inspect.getsource(json.dumps), "
+                 "f'python{sys.version_info.major}{sys.version_info.minor}']))")
+        path, source, tag = json.loads(subprocess.check_output([python, "-I", "-c", probe]))
         self.assertTrue(path.replace("\\", "/").endswith(".zip/json/__init__.pyc"), path)
         self.assertIn("def dumps(", source)
+        versioned = {file.name for file in python.parent.glob("python*")
+                     if file.suffix in {".dll", ".zip", "._pth"} and file.name != "python3.dll"}
+        self.assertEqual(versioned, {f"{tag}.dll", f"{tag}.zip", f"{tag}._pth"})
+        self.assertEqual((python.parent / f"{tag}._pth").read_text().splitlines(), [f"{tag}.zip", "DLLs", "."])
 
     def run_worker(self, module, function, context):
         request = {"inputs": {}, "params": {}, "context": context}
@@ -292,6 +298,41 @@ class PythonHostTests(unittest.TestCase):
                 self.assertEqual(run["nodes"]["scale"]["status"], "skipped")
                 self.assertIn(f"source: Output {port}: {reason}", run["diagnostics"])
 
+    def test_runner_request_envelope(self):
+        project = json.loads((prefix / "examples/number.project.json").read_text())
+
+        def direct(request):
+            payload = request if isinstance(request, bytes) else json.dumps(request).encode("utf-8")
+            return subprocess.run([self.registry.executable], input=payload, capture_output=True, timeout=20)
+
+        malformed = (
+            (b"{", b"Invalid request JSON"),
+            ([], b"JSON object"),
+            ({}, b"exactly one graph or project"),
+            ({"graph": self.graph, "project": project}, b"exactly one graph or project"),
+            ({"graph": []}, b"exactly one graph or project"),
+            ({"project": ""}, b"exactly one graph or project"),
+            ({"graph": self.graph, "options": []}, b"options must be an object"),
+            ({"graph": self.graph, "steps": {}}, b"steps must be an array"),
+            ({"graph": self.graph, "context": True}, b"context must be an object"),
+            ({"graph": self.graph, "interpreter": 1}, b"interpreter must be a nonempty string"),
+            ({"graph": self.graph, "graphId": "number-scale"}, b"graphId must be"),
+            ({"project": project, "graphId": False}, b"graphId must be"),
+        )
+        for request, message in malformed:
+            with self.subTest(message=message):
+                result = direct(request)
+                self.assertEqual((result.returncode, result.stdout), (2, b""), result)
+                self.assertIn(message, result.stderr)
+
+        result = direct({"graph": self.graph, "steps": [], "context": {"label": "Échelle 数値"}})
+        self.assertEqual((result.returncode, result.stderr), (0, b""), result)
+        self.assertEqual(json.loads(result.stdout)["outputs"]["scale"], 21)
+        self.graph["nodes"][0]["contract"]["id"] = "missing.contract"
+        result = direct({"graph": self.graph})
+        self.assertEqual((result.returncode, result.stderr), (0, b""), result)
+        self.assertEqual(json.loads(result.stdout)["phase"], "failed")
+
     def test_project_graph(self):
         project = json.loads((prefix / "examples/number.project.json").read_text())
         self.assertEqual(self.registry.run(project)["outputs"], {"source": 7, "scale": 21})
@@ -326,6 +367,32 @@ class PythonHostTests(unittest.TestCase):
         invalid = self.registry.run(graph)
         self.assertIn("tool: invalid second-factor.", invalid["diagnostics"])
         self.assertEqual((invalid["phase"], invalid["outputs"]), ("failed", {}))
+
+    def test_component_instance_owns_definition_and_params(self):
+        from collections import UserDict
+
+        definition = json.loads((prefix / "examples/scale-twice.component.json").read_text())
+        params = UserDict({"second-factor": 2, "annotation": {"choices": ["original"]}})
+        retained = instance(definition, "tool", params)
+        sibling = instance(definition, "other", params)
+        definition["version"] = 2
+        definition["graph"]["nodes"][0]["params"]["factor"] = 9
+        params["annotation"]["choices"].append("source edit")
+        self.assertEqual(retained["algorithm"]["version"], 1)
+        self.assertEqual(retained["component"]["version"], 1)
+        sibling["component"]["graph"]["nodes"][0]["params"]["factor"] = 11
+        sibling["params"]["annotation"]["choices"].append("sibling edit")
+        self.assertEqual(retained["component"]["graph"]["nodes"][0]["params"]["factor"], 3)
+        self.assertEqual(retained["params"]["annotation"]["choices"], ["original"])
+
+        project = json.loads((prefix / "examples/component.project.json").read_text())
+        graph = project["graphs"][0]
+        graph["nodes"][1] = retained
+        run = self.registry.run(graph)
+        self.assertEqual(run["outputs"], {"source": 7, "tool.first": 21, "tool.second": 42, "tool": 42}, run)
+        retained["params"]["annotation"]["choices"].append(float("nan"))
+        with self.assertRaises(ValueError):
+            self.registry.run(graph)
 
     def test_image_contour_demo(self):
         graph = json.loads((prefix / "examples/image-contours.graph.json").read_text(encoding="utf-8"))

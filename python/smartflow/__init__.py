@@ -1,4 +1,5 @@
 """Register trusted Python steps and execute version-1 graphs with the native engine."""
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -11,10 +12,11 @@ class Progress(float):
 
 
 def instance(component, node_id, params=None):
-    """A graph node that runs a component definition; params holds values for its exposed controls."""
+    """Create a graph node with its own component definition and exposed control values."""
+    definition = deepcopy(component)
     return {"id": node_id, "contract": {"id": "smartflow.component", "version": 1},
-            "algorithm": {"id": component["id"], "version": component["version"]},
-            "params": dict(params or {}), "component": component}
+            "algorithm": {"id": definition["id"], "version": definition["version"]},
+            "params": deepcopy(dict(params or {})), "component": definition}
 
 
 class Registry:
