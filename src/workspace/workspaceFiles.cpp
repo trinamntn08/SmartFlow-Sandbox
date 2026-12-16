@@ -66,14 +66,27 @@ void WorkspaceFiles::save(const QString& path, const Export& choice)
     try
     {
         writeFile(path, choice.workspace ? workspaceState.projectState.workspace() : choice.graph);
-        if (!choice.workspace && !choice.preset)
-            workspaceState.workflowLibrary.remember(choice.name, choice.graph);
-        emit workspaceState.workflowExported();
     }
     catch (const std::exception& e)
     {
         workspaceState.showIssue(QString::fromUtf8(e.what()));
+        return;
     }
+    if (choice.workspace || choice.preset)
+        return;
+    bool changed{false};
+    try
+    {
+        changed = workspaceState.workflowLibrary.remember(choice.name, choice.graph);
+    }
+    catch (const std::exception& e)
+    {
+        workspaceState.showIssue(QString("Graph exported. Could not update its workflow library entry: ") +
+                                 QString::fromUtf8(e.what()));
+        return;
+    }
+    if (changed)
+        emit workspaceState.workflowExported();
 }
 
 void WorkspaceFiles::saveProject(const QString& path)

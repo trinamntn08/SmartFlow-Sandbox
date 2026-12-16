@@ -12,8 +12,8 @@
 
 namespace smartflow
 {
-using detail::controlled;
 using detail::fail;
+using detail::GraphConnections;
 using detail::GraphEdge;
 using detail::GraphView;
 using detail::identifier;
@@ -31,6 +31,13 @@ static QString target(const Object& entryObject, const char* member)
 static QString target(const PortEndpoint& endpoint)
 {
     return endpoint.node.value + "/" + endpoint.port;
+}
+
+static Object withEndpoint(Object original, const PortEndpoint& endpoint)
+{
+    original["node"] = endpoint.node.value;
+    original["port"] = endpoint.port;
+    return original;
 }
 
 static Object entry(const QJsonValue& list, const QString& id)
@@ -216,7 +223,8 @@ Object algorithmOf(const Registry& registry, const Object& node)
     return descriptor;
 }
 
-Object detail::controlled(const Object& component, const Object& inner, const Object& values)
+// Apply instance controls to the saved parameters of one component step.
+static Object controlled(const Object& component, const Object& inner, const Object& values)
 {
     auto params{inner["params"].toObject()};
     for (auto itemValue : component["controls"].toArray())
@@ -485,16 +493,16 @@ Object collapsed(const Object& graph, QStringList chosen, const Object& componen
         fail(issue);
     if (!identifier(instanceId) || (!findNode(graph, instanceId).isEmpty() && !inside.contains(instanceId)))
         fail("Choose an unused node ID for the component.");
-    auto exposed{[&](const PortEndpoint& end, const char* section)
-                 {
-                     const QString key{target(end)};
-                     for (auto itemValue : component[section].toArray())
-                         if (target(itemValue.toObject(), "port") == key)
-                             return endpoint(instanceId, text(itemValue.toObject()["id"]));
-                     fail(QString("%1.%2 is connected outside the component and has to be exposed.")
-                              .arg(end.node.value, end.port));
-                     return Object{};
-                 }};
+    const auto exposed = [&](const Object& original, const PortEndpoint& end, const char* section)
+    {
+        for (const QJsonValue& item : component[section].toArray())
+        {
+            const Object row{item.toObject()};
+            if (PortEndpoint::fromJson(row) == end)
+                return withEndpoint(original, {{instanceId}, text(row["id"])});
+        }
+        fail(QString("%1.%2 is connected outside the component and has to be exposed.").arg(end.node.value, end.port));
+    };
     Array nodes;
     Array edges;
     bool placed{false};
@@ -518,14 +526,21 @@ Object collapsed(const Object& graph, QStringList chosen, const Object& componen
         if (source && sink)
             continue;
         if (source)
-            entryObject["from"] = exposed(edge.from, "outputs");
+            entryObject["from"] = exposed(entryObject.value("from").toObject(), edge.from, "outputs");
         if (sink)
-            entryObject["to"] = exposed(edge.to, "inputs");
+            entryObject["to"] = exposed(entryObject.value("to").toObject(), edge.to, "inputs");
         edges.append(entryObject);
     }
     Object out{graph};
     out["nodes"] = nodes;
     out["edges"] = edges;
+    // Test only paths that leave and return to the new instance. Other invalid branches can be repaired separately.
+    const GraphView proposed{out};
+    const GraphConnections connections{proposed};
+    const NodeId instance{instanceId};
+    for (const GraphEdge& edge : proposed.edges())
+        if (edge.from.node == instance && connections.reaches(edge.to.node, instance))
+            fail(QString("Creating component %1 would form a cycle through %2.").arg(instanceId, edge.to.node.value));
     return out;
 }
 
@@ -538,12 +553,15 @@ Object expanded(const Object& graph, QString instanceId, Object* ids)
     QString issue;
     const std::optional<GraphView> bodyView{checkedBody(definition, issue)};
     if (!bodyView)
-        fail(instanceId + " is not a usable component.");
+        fail(instanceId + " is not a usable component: " + issue);
     const auto nodesBefore{graph["nodes"].toArray()};
     QSet<QString> used;
+    bool foundInstance{false};
     for (auto itemValue : nodesBefore)
         if (itemValue.toObject()["id"] != instanceId)
             used.insert(NodeId::fromJson(itemValue.toObject()["id"]).value);
+        else if (std::exchange(foundInstance, true))
+            fail("More than one step has the ID " + instanceId + ".");
     Object fresh; // body node -> node ID in the graph
     Array body;
     const auto params{instance["params"].toObject()};
@@ -551,6 +569,8 @@ Object expanded(const Object& graph, QString instanceId, Object* ids)
     {
         Object inner{bodyNode.json()};
         const QString& local{bodyNode.id().value};
+        if (fresh.contains(local))
+            fail(instanceId + " has a duplicate component step " + local + ".");
         QString id{local};
         for (int suffix{2}; used.contains(id); ++suffix)
             id = local.left(76) + "-" + QString::number(suffix);
@@ -570,39 +590,45 @@ Object expanded(const Object& graph, QString instanceId, Object* ids)
             for (auto inner : body)
                 nodes.append(inner);
     }
-    const auto moved{[&](const PortEndpoint& end)
-                     { return endpoint(fresh.value(end.node.value).toString(), end.port); }};
+    const auto moved = [&](const Object& original, const PortEndpoint& end)
+    {
+        const NodeId id{NodeId::fromJson(fresh.value(end.node.value))};
+        if (id.value.isEmpty())
+            fail(instanceId + " connects an unknown component step " + end.node.value + ".");
+        return withEndpoint(original, {id, end.port});
+    };
     const auto bodyEdges{bodyView->json()["edges"].toArray()};
     for (qsizetype i{0}; i < bodyEdges.size(); ++i)
     {
         auto entryObject{bodyEdges.at(i).toObject()};
         const GraphEdge& edge{bodyView->edges().at(i)};
-        entryObject["from"] = moved(edge.from);
-        entryObject["to"] = moved(edge.to);
+        entryObject["from"] = moved(entryObject.value("from").toObject(), edge.from);
+        entryObject["to"] = moved(entryObject.value("to").toObject(), edge.to);
         edges.append(entryObject);
     }
+    const auto exposed = [&](const Object& original, const QString& port, const char* section, const char* direction)
+    {
+        const Object inner{entry(definition[section], port)};
+        if (inner.isEmpty())
+            fail(QString("%1 has no exposed %2 %3.").arg(instanceId, direction, port));
+        return moved(original, PortEndpoint::fromJson(inner));
+    };
+    const NodeId instanceNodeId{instanceId};
     for (auto itemValue : graph["edges"].toArray())
     {
         auto entryObject{itemValue.toObject()};
-        bool kept{true};
-        for (auto end : {"from", "to"})
-        {
-            auto endpointObject{entryObject[end].toObject()};
-            if (endpointObject["node"] != instanceId)
-                continue;
-            Object inner{
-                entry(definition[end == QString("from") ? "outputs" : "inputs"], text(endpointObject["port"]))};
-            kept &= !inner.isEmpty();
-            entryObject[end] = moved(PortEndpoint::fromJson(inner));
-        }
-        if (kept)
-            edges.append(entryObject);
+        const GraphEdge edge{GraphEdge::fromJson(entryObject)};
+        if (edge.from.node == instanceNodeId)
+            entryObject["from"] = exposed(entryObject.value("from").toObject(), edge.from.port, "outputs", "output");
+        if (edge.to.node == instanceNodeId)
+            entryObject["to"] = exposed(entryObject.value("to").toObject(), edge.to.port, "inputs", "input");
+        edges.append(entryObject);
     }
-    if (ids)
-        *ids = fresh;
     Object out{graph};
     out["nodes"] = nodes;
     out["edges"] = edges;
+    if (ids)
+        *ids = fresh;
     return out;
 }
 

@@ -12,7 +12,7 @@ class WorkspaceWorkflowLibrary
     explicit WorkspaceWorkflowLibrary(const QString& recoveryPath);
 
     QString restore();
-    void remember(const QString& name, const Object& graph);
+    bool remember(const QString& name, const Object& graph); // true if the session's entries changed
 
     const QMap<QString, Object>& entries() const
     {

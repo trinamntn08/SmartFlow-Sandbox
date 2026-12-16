@@ -1,4 +1,5 @@
 #include "inspection.h"
+#include "../../flow/graphTypes.h"
 #include "../workspaceState.h"
 #include "workspaceUi.h"
 #include "canvasWidget.h"
@@ -274,17 +275,23 @@ void WorkspaceInspection::refreshInspector()
         auto box{new QComboBox};
         box->setAccessibleName("Algorithm");
         layout->addWidget(box);
+        const detail::VersionedReference currentAlgorithm{
+            detail::VersionedReference::fromJson(node["algorithm"].toObject())};
+        int selectedIndex{-1};
         for (const Implementation& implementation : step->algorithms)
         {
             const Object& descriptor{implementation.descriptor};
-            const Object reference{{"id", descriptor["id"].toString()}, {"version", descriptor["version"].toInteger()}};
+            const detail::VersionedReference identity{detail::VersionedReference::fromJson(descriptor)};
+            const Object reference{{"id", identity.id}, {"version", identity.version}};
+            if (identity == currentAlgorithm)
+                selectedIndex = box->count();
             box->addItem(descriptor["title"].toString(), reference);
         }
-        box->setCurrentIndex(box->findData(node["algorithm"].toObject()));
+        box->setCurrentIndex(selectedIndex);
         QObject::connect(box, &QComboBox::activated, &workspaceUi.editor,
                          [=](int index)
                          {
-                             if (!*live)
+                             if (!*live || index < 0 || index >= step->algorithms.size() || index == selectedIndex)
                                  return;
                              Object updatedNode{node};
                              Object selectedAlgorithm{step->algorithms[index].descriptor};
@@ -329,9 +336,10 @@ void WorkspaceInspection::refreshInspector()
             for (const QJsonValue& edgeValue : graph["edges"].toArray())
             {
                 auto edge{edgeValue.toObject()};
-                if (edge["to"] == to)
+                if (detail::sameEndpoint(edge["to"].toObject(), to))
                     current = edge["from"].toObject();
             }
+            int idx{-1};
             for (const QJsonValue& nodeValue : graph["nodes"].toArray())
             {
                 const auto candidate{nodeValue.toObject()};
@@ -340,10 +348,13 @@ void WorkspaceInspection::refreshInspector()
                 {
                     Object from{endpoint(candidate["id"].toString(), name)};
                     if (wireIssue(graph, workspaceState.registry, from, to).isEmpty())
+                    {
+                        if (detail::sameEndpoint(from, current))
+                            idx = choice->count();
                         choice->addItem(from["node"].toString() + (names.size() > 1 ? " · " : ".") + name, from);
+                    }
                 }
             }
-            int idx{choice->findData(current)};
             if (idx < 0 && !current.isEmpty())
             {
                 choice->addItem("Unavailable · " + current["node"].toString(), current);

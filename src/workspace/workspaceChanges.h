@@ -11,7 +11,8 @@ enum class WorkspaceChange
     Canvas = 1 << 2,
     Panels = 1 << 3,
     ComponentLibrary = 1 << 4,
-    UseView = 1 << 5
+    UseView = 1 << 5,
+    GraphList = 1 << 6
 };
 Q_DECLARE_FLAGS(WorkspaceChanges, WorkspaceChange)
 Q_DECLARE_OPERATORS_FOR_FLAGS(WorkspaceChanges)

@@ -82,7 +82,6 @@ void WorkspaceGantt::buildGantt()
     workspaceUi.widgets.gantt->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     workspaceUi.widgets.gantt->setItemDelegateForColumn(2, new TimelineDelegate(workspaceUi.widgets.gantt));
     layout->addWidget(workspaceUi.widgets.gantt, 1);
-    workspaceUi.widgets.contents["gantt"] = workspaceUi.widgets.ganttPanel;
     // A row carries the node it selects: its own step, or the instance a component's step belongs to.
     QObject::connect(workspaceUi.widgets.gantt, &QTreeWidget::itemClicked, &workspaceUi.editor,
                      [this](QTreeWidgetItem* item, int)

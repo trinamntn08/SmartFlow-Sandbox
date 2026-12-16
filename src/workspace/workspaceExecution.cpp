@@ -80,13 +80,37 @@ void WorkspaceExecution::invalidate(bool replacingGraph)
 {
     // A queued manual request follows edits to its graph, but cannot start a replacement.
     if (replacingGraph)
-        manualPending = false;
+        pending.manual = false;
     ++generation;
     requestStop();
     status = Status::Idle;
-    displayedReport = {};
+    clearReport();
     if (liveEnabled)
         deferLiveRun();
+    else if (!pending.manual)
+        pendingTimer.stop();
+}
+
+void WorkspaceExecution::clearReport()
+{
+    runInvalidationPending |= !displayedReport.isEmpty();
+    displayedReport = {};
+}
+
+void WorkspaceExecution::announceRunInvalidation()
+{
+    if (announcingRunInvalidation || !runInvalidationPending)
+        return;
+    Q_ASSERT(displayedReport.isEmpty());
+    runInvalidationPending = false;
+    announcingRunInvalidation = true;
+    const QPointer<QTimer> alive{&pendingTimer};
+    emit workspaceState.lastRunInvalidated();
+    if (alive)
+    {
+        announcingRunInvalidation = false;
+        resumePending();
+    }
 }
 
 void WorkspaceExecution::setInputContext(Object next)
@@ -95,7 +119,10 @@ void WorkspaceExecution::setInputContext(Object next)
         return;
     invalidate();
     context = std::move(next);
+    const QPointer<WorkspaceState> alive{&workspaceState};
     emit workspaceState.runStateChanged();
+    if (alive)
+        announceRunInvalidation();
 }
 
 // Changing how steps are scheduled cancels the current run. Live updates then run it again.
@@ -104,60 +131,73 @@ void WorkspaceExecution::setExecution(ExecutionOptions next)
     next = boundedExecution(next);
     const bool changed{next.mode != settings.mode || next.maxThreads != settings.maxThreads};
     settings = next;
-    emit workspaceState.schedulingChanged();
-    if (!changed || status != Status::Running)
-        return;
     const QPointer<QTimer> alive{&pendingTimer};
-    cancelRun();
-    if (alive && liveEnabled)
+    emit workspaceState.schedulingChanged();
+    if (!alive || !changed || status != Status::Running)
+        return;
+    if (liveEnabled)
         deferLiveRun();
+    stopActiveRun();
 }
 
 void WorkspaceExecution::setLive(bool on)
 {
     const bool changed{on != liveEnabled};
     liveEnabled = on;
-    emit workspaceState.schedulingChanged();
     if (!on)
     {
-        livePending = false;
-        if (manualPending && !job)
+        pending.automatic = PendingRequests::Automatic::None;
+        if (pending.manual && !job)
             pendingTimer.start(0); // a queued Run still starts after live updates are turned off
         else
             pendingTimer.stop();
     }
     else if (changed && !isRunning() && displayedReport.isEmpty())
         deferLiveRun();
+    emit workspaceState.schedulingChanged();
 }
 
 void WorkspaceExecution::deferLiveRun()
 {
-    livePending = false;
-    pendingTimer.start(80);
+    pending.automatic = PendingRequests::Automatic::Debouncing;
+    pendingTimer.start(pending.manual && !job ? 0 : 80);
+}
+
+bool WorkspaceExecution::runInvalidationInProgress() const
+{
+    return runInvalidationPending || announcingRunInvalidation;
 }
 
 void WorkspaceExecution::runPending()
 {
-    if (job)
-    {
-        livePending = liveEnabled; // the current worker must finish before the next request can start
+    if (pending.automatic == PendingRequests::Automatic::Debouncing)
+        pending.automatic = PendingRequests::Automatic::Ready;
+    if (job || runInvalidationInProgress())
         return;
-    }
-    const bool manual{manualPending};
-    livePending = manualPending = false;
-    if (manual || liveEnabled)
+    const bool manual{pending.manual};
+    const bool automatic{pending.automatic == PendingRequests::Automatic::Ready};
+    pending = {};
+    if (manual || automatic)
         begin(!manual);
 }
 
 void WorkspaceExecution::resumePending()
 {
     // Defer queued work until after the current completion callback has returned.
-    if ((livePending || manualPending) && !job && !pendingTimer.isActive())
+    if (!job && !runInvalidationInProgress() &&
+        (pending.manual || pending.automatic == PendingRequests::Automatic::Ready))
         pendingTimer.start(0);
 }
 
 void WorkspaceExecution::start()
 {
+    // A direct invalidation receiver can pump events. Queue a new start until all receivers have
+    // observed the cleared report.
+    if (!isRunning() && runInvalidationInProgress())
+    {
+        pending.manual = true;
+        return;
+    }
     begin(false);
 }
 
@@ -177,14 +217,14 @@ void WorkspaceExecution::begin(bool automatic)
     {
         requestStop();
         if (automatic)
-            livePending = true;
+            pending.automatic = PendingRequests::Automatic::Ready;
         else
-            manualPending = true;
+            pending.manual = true;
         return;
     }
 
     pendingTimer.stop(); // this run covers every request so far
-    livePending = manualPending = false;
+    pending = {};
     const quint64 token{++generation};
     const auto stop{std::make_shared<std::atomic_bool>(false)};
     const auto workerCaches{std::make_shared<Caches>(caches)};
@@ -195,11 +235,22 @@ void WorkspaceExecution::begin(bool automatic)
 
     job = Job{stop, watcher};
     status = Status::Running;
-    displayedReport = {};
+    clearReport();
     const QPointer<QTimer> alive{&pendingTimer};
     emit workspaceState.runStateChanged();
     if (!alive)
         return;
+    announceRunInvalidation();
+    if (!alive)
+        return;
+    if (token != generation)
+    {
+        // A callback superseded the prepared run before its worker started.
+        job.reset();
+        watcher->deleteLater();
+        resumePending();
+        return;
+    }
 
     QObject::connect(watcher, &QFutureWatcher<Object>::finished, watcher,
                      [this, token, workerCaches] { finish(token, *workerCaches); });
@@ -267,14 +318,20 @@ void WorkspaceExecution::requestStop()
         *job->stop = true;
 }
 
-void WorkspaceExecution::cancelRun()
+void WorkspaceExecution::stopActiveRun()
 {
-    manualPending = false;
     requestStop();
-    if (isRunning())
+    if (status == Status::Running)
     {
         status = Status::Cancelling;
         emit workspaceState.runStateChanged();
     }
+}
+
+void WorkspaceExecution::cancelRun()
+{
+    pending = {};
+    pendingTimer.stop();
+    stopActiveRun();
 }
 } // namespace smartflow

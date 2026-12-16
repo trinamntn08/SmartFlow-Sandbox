@@ -45,6 +45,7 @@ class WorkflowWorkspaceWidget final : public QWidget
     bool removeGraph(QString graphId); // a project keeps at least one graph
     bool addComponent(Object component);
     bool removeComponent(QString id, int version);
+    bool removeComponentVersion(QString id, qint64 version);
     // Replaces nodes of the active graph by one instance of a new component, as one undoable edit, and
     // adds the component to the library. choice holds the componentCandidates rows to expose.
     // Returns the instance's node ID, or an empty string when refused.
@@ -76,6 +77,8 @@ class WorkflowWorkspaceWidget final : public QWidget
     void selectionChanged(QString node);
     void progress(QJsonObject snapshot);
     void finished(QJsonObject snapshot);
+    // A displayed report was cleared by an edit, context change, or new run. Query lastRun() for current state.
+    void lastRunInvalidated();
     void diagnostic(QString message);
 
   private:

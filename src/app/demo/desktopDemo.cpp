@@ -6,6 +6,8 @@
 #include "runtime.h"
 #include <smartflow/workflowWorkspaceWidget.h>
 #include <smartflow/workspaceData.h>
+#include <QPointer>
+#include <QScopeGuard>
 #include <memory>
 #include <utility>
 
@@ -26,9 +28,22 @@ desktop::DesktopWorkspace createDesktopWorkspace(const QString& autosaveFile)
     editorOptions.presets.insert("Image contours", readFile(examples + "image-contours.graph.json"));
     editorOptions.autosaveFile = autosaveFile;
 
-    ImageViewerWidget* viewer{new ImageViewerWidget(editorOptions.registry)};
+    const QPointer<ImageViewerWidget> viewer{new ImageViewerWidget(editorOptions.registry)};
+    // The editor can reject the startup document before Qt adopts the Viewer.
+    auto discardUnparented = qScopeGuard(
+        [&viewer]
+        {
+            if (viewer && !viewer->parent())
+                delete viewer.data();
+        });
     editorOptions.viewer = viewer;
     auto editor{std::make_unique<WorkflowWorkspaceWidget>(std::move(editorOptions))};
-    return {std::move(editor), [viewer](WorkflowWorkspaceWidget& workspace) { viewer->attach(workspace); }};
+    discardUnparented.dismiss();
+    const auto attach = [viewer](WorkflowWorkspaceWidget& workspace)
+    {
+        if (viewer)
+            viewer->attach(workspace);
+    };
+    return {std::move(editor), attach};
 }
 } // namespace demo

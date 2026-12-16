@@ -197,6 +197,11 @@ Object withComponent(Object project, const Object& component)
 
 Object withoutComponent(Object project, QString id, int version)
 {
+    return withoutComponentVersion(std::move(project), std::move(id), version);
+}
+
+Object withoutComponentVersion(Object project, QString id, qint64 version)
+{
     return detail::withoutComponentVersion(std::move(project), id, version);
 }
 
@@ -313,8 +318,12 @@ void Project::addComponent(const Component& component)
 
 void Project::removeComponent(QString id, int version)
 {
-    Object next{withoutComponent(projectData, std::move(id), version)};
-    projectData = std::move(next);
+    removeComponentVersion(std::move(id), version);
+}
+
+void Project::removeComponentVersion(QString id, qint64 version)
+{
+    projectData = withoutComponentVersion(projectData, std::move(id), version);
 }
 
 void Project::addGraph(const Object& graph)

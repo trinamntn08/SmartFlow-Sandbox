@@ -3,7 +3,9 @@
 #include "gantt.h"
 #include "inspection.h"
 #include "workspaceComponents.h"
+#include "workspaceDock.h"
 #include "workspaceLayout.h"
+#include "workspaceRunSettings.h"
 #include "workspaceUse.h"
 #include <QMap>
 #include <QPointer>
@@ -12,14 +14,12 @@
 QT_BEGIN_NAMESPACE
 class QAction;
 class QActionGroup;
-class QCheckBox;
 class QComboBox;
 class QDialog;
 class QLabel;
 class QMenu;
 class QPushButton;
 class QScrollArea;
-class QSpinBox;
 class QTreeWidget;
 class QWidget;
 QT_END_NAMESPACE
@@ -42,12 +42,6 @@ struct WorkspaceWidgets
     QLabel* status{nullptr};
     QPushButton* runButton{nullptr};
     QComboBox* modeSelector{nullptr};
-    QPushButton* runSettingsButton{nullptr};
-    QWidget* runSettings{nullptr};
-    QComboBox* modeBox{nullptr};
-    QSpinBox* threadBox{nullptr};
-    QLabel* threadLabel{nullptr};
-    QCheckBox* liveBox{nullptr};
 
     // File, graph, workflow, and component menus
     QPushButton* graphButton{nullptr};
@@ -75,13 +69,9 @@ struct WorkspaceWidgets
     QLabel* zoomLabel{nullptr};
     QPushButton* undoButton{nullptr};
     QPushButton* redoButton{nullptr};
-    QWidget* dock{nullptr};
     QWidget* graphPanel{nullptr};
     QLabel* defaultViewer{nullptr};
     QLabel* defaultResults{nullptr};
-    QMap<QString, QWidget*> contents;
-    QMap<QString, QWidget*> frames;
-    QList<QWidget*> handles;
 
     // Inspector and execution timeline
     QScrollArea* inspector{nullptr};
@@ -112,6 +102,7 @@ class WorkspaceUi final
     WorkspaceUi(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& editor, QString viewerTitle, QWidget* viewer,
                 QWidget* results);
 
+    void attachPanels();
     void refresh(WorkspaceChanges changes);
     void refreshRunState();
     void refreshProgress();
@@ -127,6 +118,8 @@ class WorkspaceUi final
     WorkflowWorkspaceWidget& editor; // parent and connection context for the controls
     WorkspaceWidgets widgets;
     WorkspaceLayout layout;
+    WorkspaceDock dock;
+    WorkspaceRunSettings runSettings;
     WorkspaceComponents componentsMenu;
     WorkspaceUse use;
     WorkspaceInspection inspection;

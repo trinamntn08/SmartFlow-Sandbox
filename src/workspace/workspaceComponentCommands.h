@@ -13,7 +13,7 @@ class WorkspaceComponentCommands
     explicit WorkspaceComponentCommands(WorkspaceState& workspaceState);
 
     QList<Object> components() const;               // the valid library entries
-    Object libraryUpdate(const Object& node) const; // the library's other definition of an instance
+    Object libraryUpdate(const Object& node) const; // the library's newest later version of an instance
     bool addComponent(Object component);
     bool removeComponent(QString id, qint64 version);
     QString createComponent(QStringList nodes, QString title, Object choice, QString* refusal = nullptr);

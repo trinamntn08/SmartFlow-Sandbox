@@ -65,10 +65,8 @@ if(BUILD_TESTING)
   add_test(NAME core COMMAND core-test)
 endif()
 
-smartflow_public_header(src/workspace/ui/workflowWorkspaceWidget.h)
-add_library(WorkflowWorkspaceWidget STATIC
-  src/workspace/ui/workflowWorkspaceWidget.h
-  src/workspace/ui/workflowWorkspaceWidget.cpp
+add_library(WorkspaceStateObjects OBJECT
+  src/workspace/workspaceState.h
   src/workspace/workspaceState.cpp
   src/workspace/workspaceEditing.cpp
   src/workspace/workspaceHistory.cpp
@@ -77,8 +75,18 @@ add_library(WorkflowWorkspaceWidget STATIC
   src/workspace/workspaceRecovery.cpp
   src/workspace/workspaceWorkflowLibrary.cpp
   src/workspace/workspaceExecution.cpp
-  src/workspace/workspaceHelpers.cpp
+  src/workspace/workspaceHelpers.cpp)
+set_target_properties(WorkspaceStateObjects PROPERTIES AUTOMOC ON)
+target_link_libraries(WorkspaceStateObjects PRIVATE Flow Qt6::Core Qt6::Concurrent)
+
+smartflow_public_header(src/workspace/ui/workflowWorkspaceWidget.h)
+add_library(WorkflowWorkspaceWidget STATIC
+  $<TARGET_OBJECTS:WorkspaceStateObjects>
+  src/workspace/ui/workflowWorkspaceWidget.h
+  src/workspace/ui/workflowWorkspaceWidget.cpp
+  src/workspace/ui/workspaceDock.cpp
   src/workspace/ui/workspaceLayout.cpp
+  src/workspace/ui/workspaceRunSettings.cpp
   src/workspace/ui/workspaceUi.cpp
   src/workspace/ui/workspaceComponents.cpp
   src/workspace/ui/workspaceUse.cpp
@@ -157,5 +165,6 @@ if(BUILD_TESTING)
   add_test(NAME workspace COMMAND workspace-test -platform offscreen -o -,txt)
   add_test(NAME python-host COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_python_host.py" "${CMAKE_CURRENT_BINARY_DIR}" --runner $<TARGET_FILE:smartflow-run>)
   add_test(NAME cpp-headers COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_cpp_headers.py")
+  add_test(NAME boundaries COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_boundaries.py" --qmake "${qmake}")
   set_tests_properties(core workspace python-host PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${qt_bin}" TIMEOUT 180)
 endif()

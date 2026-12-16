@@ -1,34 +1,73 @@
 #include "workspaceUi.h"
 #include "../workspaceState.h"
 #include "canvasWidget.h"
-#include <QCheckBox>
+#include "widgetHelpers.h"
+#include <smartflow/workflowWorkspaceWidget.h>
 #include <QComboBox>
 #include <QDialog>
 #include <QLabel>
 #include <QPushButton>
-#include <QSpinBox>
+#include <QScrollArea>
 #include <utility>
 
 namespace smartflow
 {
 WorkspaceUi::WorkspaceUi(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& editor, QString viewerTitle,
                          QWidget* viewer, QWidget* results)
-    : workspaceState(workspaceState), editor(editor), widgets{viewer, results},
-      layout(workspaceState, *this, std::move(viewerTitle)), componentsMenu(workspaceState, *this),
-      use(workspaceState, *this), inspection(workspaceState, *this), gantt(workspaceState, *this)
+    : workspaceState(workspaceState), editor(editor), widgets{viewer, results}, layout(workspaceState, *this),
+      dock(
+          editor, std::move(viewerTitle), [this] { return this->workspaceState.projectState.workspace(); },
+          [this](Object next) { this->workspaceState.editing.apply(std::move(next)); },
+          [this] { gantt.refreshLayout(); }),
+      runSettings(workspaceState.execution, editor), componentsMenu(workspaceState, *this), use(workspaceState, *this),
+      inspection(workspaceState, *this), gantt(workspaceState, *this)
 {
+}
+
+void WorkspaceUi::attachPanels()
+{
+    widgets.inspector = new QScrollArea;
+    widgets.inspector->setFrameShape(QFrame::NoFrame);
+    widgets.inspector->setWidgetResizable(true);
+    if (!widgets.hostViewer)
+    {
+        widgets.defaultViewer = new QLabel;
+        widgets.defaultViewer->setAlignment(Qt::AlignCenter);
+        widgets.defaultViewer->setTextFormat(Qt::PlainText);
+        widgets.defaultViewer->setWordWrap(true);
+        widgets.defaultViewer->setObjectName("resultValue");
+        widget_helpers::emphasize(*widgets.defaultViewer);
+    }
+    if (!widgets.hostResults)
+    {
+        widgets.defaultResults = new QLabel;
+        widgets.defaultResults->setAlignment(Qt::AlignTop);
+        widgets.defaultResults->setTextFormat(Qt::PlainText);
+        widgets.defaultResults->setMargin(14);
+        widgets.defaultResults->setWordWrap(true);
+    }
+    QWidget* viewer{widgets.hostViewer ? widgets.hostViewer : widgets.defaultViewer};
+    QWidget* results{widgets.hostResults ? widgets.hostResults : widgets.defaultResults};
+    dock.attachPanels({*widgets.graphPanel, *viewer, *widgets.inspector, *widgets.ganttPanel, *results});
 }
 
 void WorkspaceUi::refresh(WorkspaceChanges changes)
 {
+    if (changes == WorkspaceChanges{WorkspaceChange::GraphList})
+    {
+        layout.refreshGraphMenu();
+        return;
+    }
     const bool document{changes.testFlag(WorkspaceChange::Document)};
     const bool useView{changes.testFlag(WorkspaceChange::UseView)};
     const bool selection{changes.testFlag(WorkspaceChange::Selection)};
     const bool canvas{changes.testFlag(WorkspaceChange::Canvas)};
     if (document || useView || changes.testFlag(WorkspaceChange::Panels))
-        layout.refreshPanels();
+        dock.refresh(workspaceState.useMode());
     if (document || canvas)
         layout.refreshZoom();
+    if (document)
+        widgets.canvas->refreshInteraction();
     if (!document && (selection || canvas))
         widgets.canvas->update();
 
@@ -40,6 +79,8 @@ void WorkspaceUi::refresh(WorkspaceChanges changes)
     widgets.useRedo->setEnabled(canRedo);
     if (document || useView)
         layout.refreshMenus();
+    else if (changes.testFlag(WorkspaceChange::GraphList))
+        layout.refreshGraphMenu();
     if (document || selection || changes.testFlag(WorkspaceChange::ComponentLibrary))
         componentsMenu.refreshComponents();
 
@@ -87,7 +128,7 @@ void WorkspaceUi::refreshMenus()
 
 void WorkspaceUi::syncScheduling()
 {
-    layout.syncScheduling();
+    runSettings.sync();
 }
 
 void WorkspaceUi::showIssue(const QString& message)
@@ -114,6 +155,7 @@ void WorkspaceUi::refreshBanner()
 
 void WorkspaceUi::discardDrafts()
 {
+    widgets.canvas->resetInteraction();
     use.discardDrafts();
     inspection.discardDrafts();
 }
@@ -122,6 +164,10 @@ void WorkspaceUi::discardDrafts()
 // The component dialog goes while its callbacks can still run.
 void WorkspaceUi::detach()
 {
+    dock.silence();
+    runSettings.silence();
+    if (widgets.canvas)
+        widgets.canvas->resetInteraction();
     inspection.silence();
     use.silence();
     if (widgets.componentDialog)
@@ -129,8 +175,7 @@ void WorkspaceUi::detach()
         widgets.componentDialog->disconnect();
         delete widgets.componentDialog.data();
     }
-    for (QObject* object : QList<QObject*>{widgets.modeBox, widgets.threadBox, widgets.liveBox, widgets.modeSelector,
-                                           widgets.useTool, widgets.useOutput, widgets.runSettingsButton})
+    for (QObject* object : QList<QObject*>{widgets.modeSelector, widgets.useTool, widgets.useOutput})
         if (object)
             object->blockSignals(true);
 }

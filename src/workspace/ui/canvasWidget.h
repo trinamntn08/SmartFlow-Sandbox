@@ -14,10 +14,12 @@ class CanvasWidget final : public QWidget
     std::function<void(QString, QPointF)> moveNode;
     std::function<void(Object, QPointF)> add;
     std::function<void(Object, Object, Object)> wire;
-    std::function<void(Object)> setView;
+    std::function<void(QPointF, double)> setView;
     Object reports;
     void zoom(double factor, QPointF center);
     void fit();
+    void resetInteraction();
+    void refreshInteraction();
     QWidget* viewTools{nullptr};
 
   protected:
@@ -35,26 +37,32 @@ class CanvasWidget final : public QWidget
     const Registry& registry;
     const Object& workspace;
 
-    enum Gesture
+    enum class Phase
     {
         Idle,
+        Armed,
         Pan,
         Move,
         Wire
-    } gesture{Idle};
+    };
 
-    Qt::MouseButton gestureButton{Qt::NoButton}; // the button whose release ends the gesture
+    struct GestureState
+    {
+        Phase phase{Phase::Idle};
+        Qt::MouseButton button{Qt::NoButton};
+        QPointF start;
+        QPointF last;
+        QPointF origin;
+        QPointF offset;
+        double panScale{1};
+        QString moving;
+        Object source;
+        Object previous;
+    } gesture;
 
-    QPointF start;
-    QPointF last;
-    QPointF origin;
-    QPointF offset;
-    double panScale{1};
-    QString moving;
-    int focusedPart{-1};
+    Object focusedPart;
+    quint64 documentRevision{0};
     QList<Object> keyboardParts() const;
-    Object source;
-    Object previous;
     QPointF translation() const;
     double scale() const;
     QPointF world(QPointF p) const;
@@ -67,5 +75,6 @@ class CanvasWidget final : public QWidget
     void commitView(QPointF, double);
     void selectNode(QString);
     void connectTo(Object target);
+    void dispatchWire(Object from, Object target, Object previous);
 };
 } // namespace smartflow

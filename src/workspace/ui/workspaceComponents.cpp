@@ -123,7 +123,7 @@ void WorkspaceComponents::refreshComponents()
                             "their own copy and keep working.")
                         .arg(component["title"].toString(), QString::number(version))};
                 if (widget_helpers::confirmRemoval(owner, "Remove from library", message) && owner)
-                    workspaceState.componentCommands.removeComponent(id, version);
+                    owner->removeComponentVersion(id, version);
             });
         workspaceUi.widgets.exportMenu->addAction(label(component), &workspaceUi.editor,
                                                   [this, component] { exportComponent(component); });

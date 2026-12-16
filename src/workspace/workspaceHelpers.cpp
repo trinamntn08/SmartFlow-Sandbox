@@ -1,4 +1,5 @@
 #include "workspaceHelpers.h"
+#include <QSet>
 
 namespace smartflow
 {
@@ -52,5 +53,20 @@ QString unusedId(QString base, const std::function<bool(const QString&)>& used)
     for (int i{2}; used(id); ++i)
         id = base + "-" + QString::number(i);
     return id;
+}
+
+QString ambiguousNodeIssue(const Object& graph, const QStringList& targets)
+{
+    QSet<QString> seen;
+    for (const QJsonValue& value : graph["nodes"].toArray())
+    {
+        const QString id{value.toObject()["id"].toString()};
+        if (!targets.contains(id))
+            continue;
+        if (seen.contains(id))
+            return QString("Step ID \"%1\" occurs more than once in this graph.").arg(id);
+        seen.insert(id);
+    }
+    return {};
 }
 } // namespace smartflow

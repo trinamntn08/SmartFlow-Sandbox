@@ -1,4 +1,6 @@
 #include "workspaceEditing.h"
+#include "../flow/graphTypes.h"
+#include "workspaceHelpers.h"
 #include "workspaceState.h"
 #include <smartflow/workspaceData.h>
 #include <smartflow/graphData.h>
@@ -29,7 +31,7 @@ void WorkspaceEditing::travel(bool back)
         workspaceState.refuse(QString::fromUtf8(e.what()));
         return;
     }
-    workspaceState.history.advance(current, direction);
+    workspaceState.history.advance(current, next.workspace, direction);
     acceptWorkspace(std::move(next), false);
 }
 
@@ -64,13 +66,35 @@ bool WorkspaceEditing::load(Object workflowData)
     return true;
 }
 
-void WorkspaceEditing::importWorkflow(Object graph, const QString& name)
+WorkspaceDocument WorkspaceEditing::prepareWorkflow(Object graph) const
 {
     Object view{workspaceFor(std::move(graph))};
     const Object& previous{workspaceState.projectState.workspace()};
     for (const char* key : {"panels", "row", "column"})
         view[key] = previous[key];
-    WorkspaceDocument next{prepareWorkspace(std::move(view))};
+    return prepareWorkspace(std::move(view));
+}
+
+void WorkspaceEditing::loadWorkflow(Object graph)
+{
+    if (graph == workspaceState.graph())
+        return;
+    WorkspaceDocument next;
+    try
+    {
+        next = prepareWorkflow(std::move(graph));
+    }
+    catch (const std::exception& e)
+    {
+        workspaceState.showIssue(QString::fromUtf8(e.what()));
+        return;
+    }
+    acceptWorkspace(std::move(next), true, true);
+}
+
+void WorkspaceEditing::importWorkflow(Object graph, const QString& name)
+{
+    WorkspaceDocument next{prepareWorkflow(std::move(graph))};
 
     QString libraryIssue;
     try
@@ -117,9 +141,9 @@ void WorkspaceEditing::restore(Object project)
 }
 
 // Shows a loaded project or another active graph. This is not an undo step.
-void WorkspaceEditing::present(WorkspaceDocument next, bool replacingGraph)
+void WorkspaceEditing::present(WorkspaceDocument next)
 {
-    workspaceState.execution.invalidate(replacingGraph);
+    workspaceState.execution.invalidate(true);
     // A replacement workspace can use the same graph/tool IDs. Drafts in its predecessor's controls
     // must not survive the transition or commit when those controls lose focus.
     emit workspaceState.workspaceAboutToBeReplaced();
@@ -149,6 +173,8 @@ static WorkspaceChanges changedViews(const WorkspaceDocument& previous, const Wo
         changes |= WorkspaceChange::Panels;
     if (previous.project.value("components") != next.project.value("components"))
         changes |= WorkspaceChange::ComponentLibrary;
+    if (graphIds(previous.project) != graphIds(next.project))
+        changes |= WorkspaceChange::GraphList;
     if (oldView == newView && viewValue(previous.project, "use") != viewValue(next.project, "use"))
         changes |= WorkspaceChange::UseView;
     return changes;
@@ -163,10 +189,16 @@ void WorkspaceEditing::publish(WorkspaceDocument next, Publication publication)
     const WorkspaceChanges changes{replacement || publication == Publication::Reload
                                        ? WorkspaceChanges{WorkspaceChange::Document}
                                        : changedViews(document, next)};
+    // Both refresh and store can report a diagnostic. Any direct receiver can close the editor.
+    const QPointer<WorkspaceState> alive{&workspaceState};
     if (!projectChanged && !workspaceChanged)
     {
         if (publication != Publication::Startup)
+        {
             emit workspaceState.workspaceUpdated(changes);
+            if (alive)
+                alive->execution.announceRunInvalidation();
+        }
         return;
     }
     const bool selectionChanged{document.workspace.value("selection") != next.workspace.value("selection") ||
@@ -183,11 +215,11 @@ void WorkspaceEditing::publish(WorkspaceDocument next, Publication publication)
         workspaceRevision = revision;
     if (selectionChanged)
         selectionRevision = revision;
-    // Both refresh and store can report a diagnostic. Any direct receiver can close the editor.
-    const QPointer<WorkspaceState> alive{&workspaceState};
     emit workspaceState.workspaceUpdated(changes);
     if (alive && revision == documentRevision)
         workspaceState.files.store();
+    if (alive)
+        alive->execution.announceRunInvalidation();
     if (alive && replacement && revision == projectRevision)
         emit alive->projectChanged(document.project);
     if (alive && revision == workspaceRevision)
@@ -229,8 +261,12 @@ WorkspaceDocument WorkspaceEditing::prepareWorkspace(Object next, const Object& 
 void WorkspaceEditing::acceptWorkspace(WorkspaceDocument next, bool history, bool loading)
 {
     const Object& previous{workspaceState.projectState.workspace()};
-    if (history && previous != next.workspace)
-        workspaceState.history.record(previous);
+    if (history)
+    {
+        const WorkspaceHistory::Scope scope{loading ? WorkspaceHistory::Scope::WorkspaceLoad
+                                                    : WorkspaceHistory::Scope::GraphEdit};
+        workspaceState.history.record(previous, next.workspace, scope);
+    }
     if (loading)
         emit workspaceState.workspaceAboutToBeReplaced();
     if (loading || previous.value("graph") != next.workspace.value("graph"))
@@ -245,11 +281,35 @@ void WorkspaceEditing::select(QString id)
     apply(next);
 }
 
-void WorkspaceEditing::setView(Object view)
+void WorkspaceEditing::setView(QPointF offset, double scale)
 {
     Object next{workspaceState.projectState.workspace()};
-    next["viewport"] = view;
-    apply(next);
+    auto viewport{next["viewport"].toObject()};
+    viewport["x"] = offset.x();
+    viewport["y"] = offset.y();
+    viewport["scale"] = scale;
+    next["viewport"] = viewport;
+    apply(std::move(next));
+}
+
+void WorkspaceEditing::moveNode(QString id, QPointF point)
+{
+    const QString ambiguity{ambiguousNodeIssue(workspaceState.graph(), {id})};
+    if (!ambiguity.isEmpty())
+    {
+        workspaceState.refuse(ambiguity);
+        return;
+    }
+    Object next{workspaceState.projectState.workspace()};
+    auto positions{next["positions"].toObject()};
+    if (!positions.contains(id))
+        return;
+    auto position{positions[id].toObject()};
+    position["x"] = point.x();
+    position["y"] = point.y();
+    positions[id] = position;
+    next["positions"] = positions;
+    apply(std::move(next), true);
 }
 
 bool WorkspaceEditing::editGraph(Object graph, Object positions, QString selection)
@@ -264,12 +324,19 @@ bool WorkspaceEditing::editGraph(Object graph, Object positions, QString selecti
 void WorkspaceEditing::updateNode(Object node)
 {
     Object graph{workspaceState.graph()};
+    const QString id{node.value("id").toString()};
+    const QString issue{ambiguousNodeIssue(graph, {id})};
+    if (!issue.isEmpty())
+    {
+        workspaceState.refuse(issue);
+        return;
+    }
     auto nodes{graph["nodes"].toArray()};
     for (int i{0}; i < nodes.size(); ++i)
         if (nodes[i].toObject()["id"] == node["id"])
             nodes[i] = node;
     graph["nodes"] = nodes;
-    editGraph(graph, workspaceState.projectState.workspace()["positions"].toObject(), node["id"].toString());
+    editGraph(graph, workspaceState.projectState.workspace()["positions"].toObject(), id);
 }
 
 // A new node of a registered step with its first algorithm and an ID the graph does not use yet.
@@ -317,6 +384,12 @@ void WorkspaceEditing::erase(QString id)
     auto existingNodes{graph["nodes"].toArray()};
     if (existingNodes.size() <= 1 || findNode(graph, id).isEmpty())
         return;
+    const QString issue{ambiguousNodeIssue(graph, {id})};
+    if (!issue.isEmpty())
+    {
+        workspaceState.refuse(issue);
+        return;
+    }
     Array nodes;
     Array edges;
     for (const QJsonValue& value : existingNodes)
@@ -339,12 +412,43 @@ void WorkspaceEditing::erase(QString id)
 void WorkspaceEditing::connectPorts(Object from, Object to, Object previous)
 {
     Object graph{workspaceState.graph()};
+    const QString ambiguity{ambiguousNodeIssue(
+        graph, {from.value("node").toString(), to.value("node").toString(), previous.value("node").toString()})};
+    if (!ambiguity.isEmpty())
+    {
+        workspaceState.refuse(ambiguity);
+        return;
+    }
+    const detail::PortEndpoint source{detail::PortEndpoint::fromJson(from)};
+    const detail::PortEndpoint target{detail::PortEndpoint::fromJson(to)};
+    const detail::PortEndpoint oldTarget{detail::PortEndpoint::fromJson(previous)};
+    Object savedTarget;
+    Object savedEdge;
+    qsizetype savedIndex{-1};
     Array edges;
     for (const QJsonValue& edgeValue : graph["edges"].toArray())
     {
-        auto destination{edgeValue.toObject()["to"].toObject()};
-        if (destination != to && destination != previous)
+        const auto edge{edgeValue.toObject()};
+        const detail::GraphEdge identity{detail::GraphEdge::fromJson(edge)};
+        const bool sameTarget{detail::sameEndpoint(identity.to, target)};
+        const bool previousTarget{detail::sameEndpoint(identity.to, oldTarget)};
+        if (!sameTarget && !previousTarget)
+        {
             edges.append(edgeValue);
+            continue;
+        }
+        if (sameTarget && savedTarget.isEmpty())
+            savedTarget = edge["to"].toObject();
+        if (detail::sameEndpoint(identity.from, source))
+        {
+            if (previousTarget)
+                from = edge["from"].toObject();
+            if (sameTarget && savedIndex < 0)
+            {
+                savedIndex = edges.size();
+                savedEdge = edge;
+            }
+        }
     }
     graph["edges"] = edges;
     if (!from.isEmpty())
@@ -360,7 +464,10 @@ void WorkspaceEditing::connectPorts(Object from, Object to, Object previous)
             workspaceState.showIssue("Connection limit reached.");
             return;
         }
-        edges.append(Object{{"from", from}, {"to", to}});
+        if (savedIndex >= 0)
+            edges.insert(savedIndex, savedEdge);
+        else
+            edges.append(Object{{"from", from}, {"to", savedTarget.isEmpty() ? to : savedTarget}});
         graph["edges"] = edges;
     }
     editGraph(graph, workspaceState.projectState.workspace()["positions"].toObject(), to["node"].toString());
@@ -417,6 +524,38 @@ bool WorkspaceEditing::addGraph(Object graph)
     return true;
 }
 
+Object WorkspaceEditing::makeStarterGraph(QString id) const
+{
+    Object graph{{"schemaVersion", 1}, {"id", std::move(id)}, {"nodes", Array{}}, {"edges", Array{}}};
+    Object starter;
+    for (const Step& step : workspaceState.registry.steps())
+    {
+        const Object node{stepNode(step.descriptor, graph)};
+        if (node.isEmpty())
+            continue;
+        const auto optional{step.descriptor["optional"].toArray()};
+        bool hasRequiredInputs{false};
+        for (const QString& input : step.descriptor["inputs"].toObject().keys())
+            hasRequiredInputs |= !optional.contains(input);
+        if (starter.isEmpty() || !hasRequiredInputs)
+            starter = node;
+        if (!hasRequiredInputs)
+            break;
+    }
+    if (starter.isEmpty())
+        return {};
+    graph["nodes"] = Array{starter};
+    return graph;
+}
+
+bool WorkspaceEditing::addStarterGraph(QString id)
+{
+    Object graph{makeStarterGraph(std::move(id))};
+    if (graph.isEmpty())
+        return workspaceState.refuse("Register a step with an algorithm before adding a graph.");
+    return addGraph(std::move(graph));
+}
+
 bool WorkspaceEditing::removeGraph(QString id)
 {
     WorkspaceDocument next;
@@ -431,7 +570,10 @@ bool WorkspaceEditing::removeGraph(QString id)
     }
     const QString current{activeGraph(workspaceState.projectState.project())};
     workspaceState.history.removeGraph(id, current, activeGraph(next.project));
-    present(std::move(next), id == current);
+    if (id == current)
+        present(std::move(next));
+    else
+        setProject(std::move(next.project));
     return true;
 }
 } // namespace smartflow

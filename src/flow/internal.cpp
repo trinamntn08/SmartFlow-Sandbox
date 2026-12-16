@@ -18,16 +18,6 @@ bool detail::identifier(const QJsonValue& value)
     return value.isString() && pattern.match(value.toString()).hasMatch();
 }
 
-QString detail::nodeId(const Object& endpoint)
-{
-    return endpoint["node"].toString();
-}
-
-QString detail::port(const Object& endpoint)
-{
-    return endpoint["port"].toString();
-}
-
 QString detail::referenceKey(const Object& reference)
 {
     const VersionedReference typed{VersionedReference::fromJson(reference)};

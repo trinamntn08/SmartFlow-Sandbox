@@ -20,6 +20,7 @@ class Project
     void setWorkspaceData(const WorkspaceData& savedWorkspace);
     void addComponent(const Component& component);
     void removeComponent(QString id, int version);
+    void removeComponentVersion(QString id, qint64 version);
     void addGraph(const Object& graph);
     void removeGraph(QString graphId);
 
@@ -41,6 +42,7 @@ Object withWorkspace(Object project, const Object& workspace);
 
 Object withComponent(Object project, const Object& component); // throws when it differs from a stored one
 Object withoutComponent(Object project, QString id, int version);
+Object withoutComponentVersion(Object project, QString id, qint64 version);
 Object withGraph(Object project, const Object& graph); // appended and made active; throws on a used ID
 Object withoutGraph(Object project, QString graphId);  // throws for the last graph
 // One more value of a graph's saved view, next to positions, selection and viewport. Undefined removes it.

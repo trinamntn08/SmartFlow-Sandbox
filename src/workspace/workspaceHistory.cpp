@@ -4,9 +4,10 @@
 
 namespace smartflow
 {
-static Object entry(const Object& workspace)
+bool WorkspaceHistory::Entry::applies(const Object& workspace, const QString& key) const
 {
-    return {{"graph", workspace["graph"]}, {"positions", workspace["positions"]}};
+    // Layout belongs to all graphs. A more recent change to this field wins.
+    return !expectedLayout.contains(key) || workspace.value(key) == expectedLayout.value(key);
 }
 
 bool WorkspaceHistory::canUndo() const
@@ -19,9 +20,28 @@ bool WorkspaceHistory::canRedo() const
     return !active.redo.isEmpty();
 }
 
-void WorkspaceHistory::record(const Object& workspace)
+void WorkspaceHistory::record(const Object& previous, const Object& next, Scope scope)
 {
-    active.undo.append(entry(workspace));
+    Entry change;
+    change.scope = scope;
+    for (const char* key : {"graph", "positions"})
+        if (previous[key] != next[key])
+            change.fields[key] = previous[key];
+    if (scope == Scope::WorkspaceLoad)
+    {
+        for (const char* key : {"selection", "viewport"})
+            if (previous[key] != next[key])
+                change.fields[key] = previous[key];
+        for (const char* key : {"panels", "row", "column"})
+            if (previous[key] != next[key])
+            {
+                change.fields[key] = previous[key];
+                change.expectedLayout[key] = next[key];
+            }
+    }
+    if (change.fields.isEmpty())
+        return;
+    active.undo.append(std::move(change));
     if (active.undo.size() > 100)
         active.undo.removeFirst();
     active.redo.clear();
@@ -29,25 +49,40 @@ void WorkspaceHistory::record(const Object& workspace)
 
 Object WorkspaceHistory::destination(const Object& workspace, Direction direction) const
 {
-    const QList<Object>& entries{direction == Direction::Undo ? active.undo : active.redo};
+    const QList<Entry>& entries{direction == Direction::Undo ? active.undo : active.redo};
     if (entries.isEmpty())
         return {};
-    const Object& saved{entries.last()};
+    const Entry& saved{entries.last()};
     Object next{workspace};
-    next["graph"] = saved["graph"];
-    next["positions"] = saved["positions"];
-    const auto graph{saved["graph"].toObject()};
-    if (findNode(graph, workspace["selection"].toString()).isEmpty())
-        next["selection"] = graph["nodes"].toArray().first().toObject()["id"];
+    for (auto field{saved.fields.constBegin()}; field != saved.fields.constEnd(); ++field)
+        if (saved.applies(workspace, field.key()))
+            next[field.key()] = field.value();
+    if (saved.scope == Scope::GraphEdit ||
+        (saved.fields.contains("graph") && !saved.fields.contains("selection") && !next["selection"].isNull()))
+    {
+        const auto graph{next["graph"].toObject()};
+        if (findNode(graph, next["selection"].toString()).isEmpty())
+            next["selection"] = graph["nodes"].toArray().first().toObject()["id"];
+    }
     return next;
 }
 
-void WorkspaceHistory::advance(const Object& workspace, Direction direction)
+void WorkspaceHistory::advance(const Object& previous, const Object& next, Direction direction)
 {
-    QList<Object>& from{direction == Direction::Undo ? active.undo : active.redo};
-    QList<Object>& to{direction == Direction::Undo ? active.redo : active.undo};
-    to.append(entry(workspace));
-    from.removeLast();
+    QList<Entry>& from{direction == Direction::Undo ? active.undo : active.redo};
+    QList<Entry>& to{direction == Direction::Undo ? active.redo : active.undo};
+    const Entry applied{from.takeLast()};
+    Entry inverse;
+    inverse.scope = applied.scope;
+    for (const QString& key : applied.fields.keys())
+        if (previous[key] != next[key])
+        {
+            inverse.fields[key] = previous[key];
+            if (applied.expectedLayout.contains(key))
+                inverse.expectedLayout[key] = next[key];
+        }
+    if (!inverse.fields.isEmpty())
+        to.append(std::move(inverse));
 }
 
 void WorkspaceHistory::switchGraph(const QString& previous, const QString& next)

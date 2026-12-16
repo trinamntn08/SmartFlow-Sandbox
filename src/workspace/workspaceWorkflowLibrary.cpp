@@ -35,22 +35,28 @@ QString WorkspaceWorkflowLibrary::restore()
     return {};
 }
 
-void WorkspaceWorkflowLibrary::remember(const QString& name, const Object& graph)
+bool WorkspaceWorkflowLibrary::remember(const QString& name, const Object& graph)
 {
     if (name.trimmed().isEmpty())
-        return;
-    workflows[name] = graph;
-    if (path.isEmpty())
-        return;
-    QDir().mkpath(QFileInfo(path).absolutePath());
-    QLockFile lock{path + ".lock"};
-    if (!lock.tryLock(200))
-        throw std::runtime_error("Workflow library is busy.");
-    // Merge against the latest file while locked so another window's entries survive.
-    Object saved;
-    if (QFile::exists(path))
-        saved = readFile(path);
-    saved[name] = graph;
-    writeFile(path, saved);
+        return false;
+    if (!path.isEmpty())
+    {
+        if (!QDir().mkpath(QFileInfo(path).absolutePath()))
+            throw std::runtime_error("Could not create the workflow library directory.");
+        QLockFile lock{path + ".lock"};
+        if (!lock.tryLock(200))
+            throw std::runtime_error("Workflow library is busy.");
+        // Merge against the latest file while locked so another window's entries survive.
+        Object saved;
+        if (QFile::exists(path))
+            saved = readFile(path);
+        saved[name] = graph;
+        writeFile(path, saved);
+    }
+    const auto existing{workflows.constFind(name)};
+    if (existing != workflows.constEnd() && existing.value() == graph)
+        return false;
+    workflows.insert(name, graph);
+    return true;
 }
 } // namespace smartflow

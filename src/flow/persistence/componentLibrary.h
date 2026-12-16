@@ -4,7 +4,7 @@
 
 namespace smartflow::detail
 {
-// The editor can select any version in a document, including versions beyond the public int API.
+// Match the exact version stored in the library, including values beyond the legacy int API.
 inline Object withoutComponentVersion(Object project, const QString& id, qint64 version)
 {
     Array retained;

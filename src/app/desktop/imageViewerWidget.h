@@ -29,6 +29,16 @@ class ImageViewerWidget final : public QWidget
         QString label;
     };
 
+    struct OutputChoices
+    {
+        QList<Output> entries;
+        QString finalNode;
+        int selected{-1};
+        bool usesDemoInput{false};
+    };
+
+    static OutputChoices viewerOutputs(const smartflow::Registry&, const smartflow::Array& nodes,
+                                       const Output& previous);
     void refreshGraph();
     void refreshRun();
     void refreshInput();

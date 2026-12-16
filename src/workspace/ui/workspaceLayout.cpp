@@ -10,28 +10,21 @@
 #include <smartflow/project.h>
 #include <QActionGroup>
 #include <QApplication>
-#include <QCheckBox>
 #include <QComboBox>
 #include <QFileDialog>
-#include <QFormLayout>
 #include <QFrame>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
-#include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
-#include <QScreen>
-#include <QScrollArea>
 #include <QShortcut>
 #include <QSignalBlocker>
-#include <QSpinBox>
 #include <QStyleOptionButton>
 #include <QStylePainter>
-#include <QThread>
-#include <QTimer>
 #include <QToolButton>
+#include <utility>
 
 namespace smartflow
 {
@@ -39,70 +32,6 @@ using widget_helpers::bar;
 using widget_helpers::button;
 using widget_helpers::column;
 using widget_helpers::emphasize;
-
-class Divider final : public QWidget
-{
-  public:
-    bool vertical;
-    std::function<void(int, int)> change;
-
-    Divider(QWidget* parent, bool vertical) : QWidget(parent), vertical(vertical)
-    {
-        setFocusPolicy(Qt::StrongFocus);
-        setCursor(vertical ? Qt::SplitHCursor : Qt::SplitVCursor);
-        setAccessibleName(vertical ? "Resize columns" : "Resize rows");
-    }
-
-    void mouseMoveEvent(QMouseEvent* event) override
-    {
-        if (event->buttons() & Qt::LeftButton)
-        {
-            QPoint position{mapToParent(event->position().toPoint())};
-            const std::function<void(int, int)> commit{change};
-            commit(vertical ? position.x() : position.y(), 0);
-        }
-    }
-
-    void keyPressEvent(QKeyEvent* event) override
-    {
-        int key{event->key()};
-        if (key == (vertical ? Qt::Key_Left : Qt::Key_Up))
-        {
-            const std::function<void(int, int)> commit{change};
-            commit(0, -3);
-        }
-        else if (key == (vertical ? Qt::Key_Right : Qt::Key_Down))
-        {
-            const std::function<void(int, int)> commit{change};
-            commit(0, 3);
-        }
-    }
-
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter painter{this};
-        const bool focused{hasFocus()};
-        QColor grip{palette().color(focused ? QPalette::Highlight : QPalette::WindowText)};
-        if (!focused)
-            grip.setAlphaF(.65);
-        painter.setPen(QPen(grip, focused ? 2 : 1));
-        QPoint center{rect().center()};
-        QPoint offset{vertical ? QPoint(0, 8) : QPoint(8, 0)};
-        painter.drawLine(center - offset, center + offset);
-    }
-};
-
-class DockArea final : public QWidget
-{
-  public:
-    std::function<void()> changed;
-
-    void resizeEvent(QResizeEvent*) override
-    {
-        if (changed)
-            changed();
-    }
-};
 
 // The active graph stays readable without giving a long saved ID the whole toolbar.
 class GraphMenuButton final : public QPushButton
@@ -133,57 +62,8 @@ class GraphMenuButton final : public QPushButton
     }
 };
 
-// A form in a native popup keeps ordinary field editing and Tab navigation. Escape and a click
-// outside close it; its button tracks that state without capturing the editor's shorter-lived State.
-class RunSettingsPopup final : public QFrame
-{
-    QPointer<QPushButton> owner;
-
-  public:
-    RunSettingsPopup(QWidget* parent, QPushButton* button) : QFrame(parent, Qt::Popup), owner(button)
-    {
-        setObjectName("runSettingsPanel");
-        setAccessibleName("Run settings");
-        setWindowTitle("Run settings");
-        setFrameShape(QFrame::StyledPanel);
-        setAutoFillBackground(true);
-        setAttribute(Qt::WA_WindowPropagation);
-        setAttribute(Qt::WA_NoMouseReplay); // dismissing on its own button must not reopen it
-    }
-
-    void keyPressEvent(QKeyEvent* event) override
-    {
-        if (event->key() == Qt::Key_Escape)
-        {
-            hide();
-            event->accept();
-        }
-        else
-            QFrame::keyPressEvent(event);
-    }
-
-    void hideEvent(QHideEvent* event) override
-    {
-        QFrame::hideEvent(event);
-        if (owner)
-        {
-            owner->setChecked(false);
-            // Qt restores the previous window's focus after hideEvent; return to the opener once
-            // that restoration has completed. The context cancels this on widget destruction.
-            QTimer::singleShot(0, owner.data(),
-                               [button = owner]
-                               {
-                                   if (button && !QApplication::activePopupWidget())
-                                   {
-                                       button->setFocus(Qt::PopupFocusReason);
-                                   }
-                               });
-        }
-    }
-};
-
-WorkspaceLayout::WorkspaceLayout(WorkspaceState& workspaceState, WorkspaceUi& workspaceUi, QString viewerTitle)
-    : workspaceState(workspaceState), workspaceUi(workspaceUi), viewerTitle(std::move(viewerTitle))
+WorkspaceLayout::WorkspaceLayout(WorkspaceState& workspaceState, WorkspaceUi& workspaceUi)
+    : workspaceState(workspaceState), workspaceUi(workspaceUi)
 {
 }
 
@@ -214,9 +94,10 @@ void WorkspaceLayout::build()
         "Export diagnostics…", &workspaceUi.editor,
         [this]
         {
+            const QPointer<WorkflowWorkspaceWidget> owner{&workspaceUi.editor};
             QString path{
-                QFileDialog::getSaveFileName(&workspaceUi.editor, "Export run diagnostics", "run.json", "JSON (*.json)")};
-            if (!path.isEmpty())
+                QFileDialog::getSaveFileName(owner, "Export run diagnostics", "run.json", "JSON (*.json)")};
+            if (owner && !path.isEmpty())
                 try
                 {
                     writeFile(path, workspaceState.execution.report());
@@ -232,7 +113,15 @@ void WorkspaceLayout::build()
                                                  !workspaceState.execution.report().isEmpty());
                      });
     const WorkspaceFiles::RestoreIssues issues{workspaceState.files.restoreFiles()};
-    buildDock(root);
+    auto middle{new QHBoxLayout};
+    middle->setContentsMargins(0, 0, 0, 0);
+    middle->setSpacing(7);
+    root->addLayout(middle, 1);
+    workspaceUi.dock.build(middle);
+    workspaceUi.use.buildUse(middle);
+    buildGraph();
+    workspaceUi.gantt.buildGantt();
+    workspaceUi.attachPanels();
     auto shortcut{[this](QKeySequence key, bool back)
                   {
                       auto keyShortcut{new QShortcut(key, &workspaceUi.editor)};
@@ -352,240 +241,10 @@ void WorkspaceLayout::buildHeader(QVBoxLayout* root)
     workspaceUi.widgets.runButton->setAccessibleName("Run pipeline");
     workspaceUi.widgets.runButton->setMinimumWidth(108);
     emphasize(*workspaceUi.widgets.runButton);
-    buildRunSettings(header);
+    workspaceUi.runSettings.build(header);
     for (QWidget* control : QList<QWidget*>{file, workspaceUi.widgets.graphButton, workspaceUi.widgets.modeSelector,
-                                            workspaceUi.widgets.runButton, workspaceUi.widgets.runSettingsButton})
+                                            workspaceUi.widgets.runButton})
         control->setMinimumHeight(32);
-}
-
-void WorkspaceLayout::buildRunSettings(QHBoxLayout* header)
-{
-    workspaceUi.widgets.runSettingsButton = new QPushButton("Run &settings");
-    workspaceUi.widgets.runSettingsButton->setObjectName("runSettingsButton");
-    workspaceUi.widgets.runSettingsButton->setAccessibleName("Run settings");
-    workspaceUi.widgets.runSettingsButton->setToolTip("Execution mode, thread budget and live updates");
-    workspaceUi.widgets.runSettingsButton->setCheckable(true);
-    header->addWidget(workspaceUi.widgets.runSettingsButton);
-    workspaceUi.widgets.runSettings = new RunSettingsPopup(&workspaceUi.editor, workspaceUi.widgets.runSettingsButton);
-    auto settings{new QFormLayout(workspaceUi.widgets.runSettings)};
-    settings->setContentsMargins(16, 16, 16, 16);
-    settings->setHorizontalSpacing(12);
-    settings->setVerticalSpacing(12);
-    settings->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    workspaceUi.widgets.modeBox = new QComboBox;
-    workspaceUi.widgets.modeBox->setObjectName("executionMode");
-    workspaceUi.widgets.modeBox->setAccessibleName("Execution mode");
-    workspaceUi.widgets.modeBox->setToolTip(
-        "Sequential runs one step at a time. Parallel runs every ready step that fits "
-        "the thread budget. Changing this cancels the current run.");
-    workspaceUi.widgets.modeBox->addItems({"Sequential", "Parallel"});
-    workspaceUi.widgets.modeBox->setMinimumHeight(32);
-    auto executionLabel{new QLabel("&Execution")};
-    executionLabel->setBuddy(workspaceUi.widgets.modeBox);
-    settings->addRow(executionLabel, workspaceUi.widgets.modeBox);
-    workspaceUi.widgets.threadLabel = new QLabel("&Threads");
-    workspaceUi.widgets.threadLabel->setObjectName("threadLabel");
-    workspaceUi.widgets.threadBox = new QSpinBox;
-    workspaceUi.widgets.threadBox->setObjectName("threadCount");
-    workspaceUi.widgets.threadBox->setAccessibleName("Threads");
-    workspaceUi.widgets.threadBox->setToolTip("Threads shared by the steps running at once in Parallel mode (1–64). "
-                                              "Changing this cancels the current run.");
-    workspaceUi.widgets.threadBox->setRange(1, 64);
-    workspaceUi.widgets.threadBox->setKeyboardTracking(false); // a typed number applies once, not per digit
-    workspaceUi.widgets.threadBox->setMinimumHeight(32);
-    workspaceUi.widgets.threadLabel->setBuddy(workspaceUi.widgets.threadBox);
-    settings->addRow(workspaceUi.widgets.threadLabel, workspaceUi.widgets.threadBox);
-    workspaceUi.widgets.liveBox = new QCheckBox("&Live updates");
-    workspaceUi.widgets.liveBox->setObjectName("liveUpdates");
-    workspaceUi.widgets.liveBox->setToolTip("Run the pipeline again after each change to the graph or its inputs.");
-    workspaceUi.widgets.liveBox->setAccessibleName("Live updates");
-    workspaceUi.widgets.liveBox->setMinimumHeight(32);
-    settings->addRow(workspaceUi.widgets.liveBox);
-    QWidget::setTabOrder(workspaceUi.widgets.modeBox, workspaceUi.widgets.threadBox);
-    QWidget::setTabOrder(workspaceUi.widgets.threadBox, workspaceUi.widgets.liveBox);
-    QObject::connect(workspaceUi.widgets.runSettingsButton, &QPushButton::clicked, &workspaceUi.editor,
-                     [this]
-                     {
-                         if (!workspaceUi.widgets.runSettingsButton->isChecked())
-                         {
-                             workspaceUi.widgets.runSettings->hide();
-                             return;
-                         }
-                         workspaceUi.widgets.runSettings->adjustSize();
-                         QPoint point{workspaceUi.widgets.runSettingsButton->mapToGlobal(QPoint(
-                             workspaceUi.widgets.runSettingsButton->width() - workspaceUi.widgets.runSettings->width(),
-                             workspaceUi.widgets.runSettingsButton->height() + 4))};
-                         const QRect available{workspaceUi.widgets.runSettingsButton->screen()->availableGeometry()};
-                         point.setX(qBound(
-                             available.left(), point.x(),
-                             qMax(available.left(), available.right() - workspaceUi.widgets.runSettings->width() + 1)));
-                         point.setY(qBound(available.top(), point.y(),
-                                           qMax(available.top(),
-                                                available.bottom() - workspaceUi.widgets.runSettings->height() + 1)));
-                         workspaceUi.widgets.runSettings->move(point);
-                         const QPointer<QComboBox> mode{workspaceUi.widgets.modeBox};
-                         workspaceUi.widgets.runSettings->show();
-                         if (mode)
-                             mode->setFocus(Qt::PopupFocusReason);
-                     });
-    QObject::connect(workspaceUi.widgets.modeBox, &QComboBox::currentIndexChanged, &workspaceUi.editor,
-                     [this](int index)
-                     {
-                         ExecutionOptions next{workspaceState.execution.options()};
-                         next.mode = index == 1 ? ExecutionOptions::Parallel : ExecutionOptions::Sequential;
-                         // Choosing Parallel with one thread would change nothing, so it starts with one per core.
-                         if (index == 1 && next.maxThreads == 1)
-                             next.maxThreads = qBound(1, QThread::idealThreadCount(), 64);
-                         workspaceState.execution.setExecution(next);
-                     });
-    QObject::connect(workspaceUi.widgets.threadBox, &QSpinBox::valueChanged, &workspaceUi.editor,
-                     [this](int count) {
-                         workspaceState.execution.setExecution({workspaceState.execution.options().mode, count});
-                     });
-    QObject::connect(workspaceUi.widgets.liveBox, &QCheckBox::toggled, &workspaceUi.editor,
-                     [this](bool on) { workspaceState.execution.setLive(on); });
-    syncScheduling();
-}
-
-void WorkspaceLayout::syncScheduling()
-{
-    QSignalBlocker mode{workspaceUi.widgets.modeBox};
-    QSignalBlocker threads{workspaceUi.widgets.threadBox};
-    QSignalBlocker live{workspaceUi.widgets.liveBox};
-    const ExecutionOptions options{workspaceState.execution.options()};
-    const bool parallel{options.mode == ExecutionOptions::Parallel};
-    workspaceUi.widgets.modeBox->setCurrentIndex(parallel ? 1 : 0);
-    workspaceUi.widgets.threadBox->setValue(options.maxThreads);
-    workspaceUi.widgets.threadBox->setEnabled(parallel);
-    workspaceUi.widgets.threadLabel->setEnabled(parallel);
-    workspaceUi.widgets.liveBox->setChecked(workspaceState.execution.liveUpdates());
-}
-
-void WorkspaceLayout::buildDock(QVBoxLayout* root)
-{
-    titles = {{"graph", "Pipeline graph"},
-              {"viewer", viewerTitle},
-              {"inspector", "Step inspector"},
-              {"gantt", "Execution Gantt"},
-              {"results", "Results"}};
-    auto area{new DockArea};
-    workspaceUi.widgets.dock = area;
-    // The Use panel stands to the left of the panels and is hidden in Build mode.
-    auto middle{new QHBoxLayout};
-    middle->setContentsMargins(0, 0, 0, 0);
-    middle->setSpacing(7);
-    root->addLayout(middle, 1);
-    middle->addWidget(workspaceUi.widgets.dock, 2);
-    workspaceUi.use.buildUse(middle);
-    buildGraph();
-    workspaceUi.gantt.buildGantt();
-    workspaceUi.widgets.inspector = new QScrollArea;
-    workspaceUi.widgets.inspector->setFrameShape(QFrame::NoFrame);
-    workspaceUi.widgets.inspector->setWidgetResizable(true);
-    workspaceUi.widgets.contents["inspector"] = workspaceUi.widgets.inspector;
-    if (!workspaceUi.widgets.hostViewer)
-    {
-        workspaceUi.widgets.defaultViewer = new QLabel;
-        workspaceUi.widgets.defaultViewer->setAlignment(Qt::AlignCenter);
-        workspaceUi.widgets.defaultViewer->setTextFormat(Qt::PlainText);
-        workspaceUi.widgets.defaultViewer->setWordWrap(true);
-        workspaceUi.widgets.defaultViewer->setObjectName("resultValue");
-        emphasize(*workspaceUi.widgets.defaultViewer);
-    }
-    workspaceUi.widgets.contents["viewer"] =
-        workspaceUi.widgets.hostViewer ? workspaceUi.widgets.hostViewer : workspaceUi.widgets.defaultViewer;
-    if (!workspaceUi.widgets.hostResults)
-    {
-        workspaceUi.widgets.defaultResults = new QLabel;
-        workspaceUi.widgets.defaultResults->setAlignment(Qt::AlignTop);
-        workspaceUi.widgets.defaultResults->setTextFormat(Qt::PlainText);
-        workspaceUi.widgets.defaultResults->setMargin(14);
-        workspaceUi.widgets.defaultResults->setWordWrap(true);
-    }
-    workspaceUi.widgets.contents["results"] =
-        workspaceUi.widgets.hostResults ? workspaceUi.widgets.hostResults : workspaceUi.widgets.defaultResults;
-    for (const QString& id : titles.keys())
-    {
-        auto frame{new QFrame(workspaceUi.widgets.dock)};
-        frame->setObjectName("panel");
-        frame->setFrameShape(QFrame::StyledPanel);
-        QVBoxLayout* layout{column(frame)};
-        auto top{new QWidget(frame)};
-        top->setObjectName("panelHeader");
-        auto row{new QHBoxLayout(top)};
-        row->setContentsMargins(10, 3, 6, 3);
-        QLabel* title{widget_helpers::plainLabel(titles[id], top)};
-        title->setObjectName("panelTitle");
-        title->setWordWrap(true);
-        emphasize(*title);
-        row->addWidget(title, 1);
-        auto select{new QComboBox};
-        select->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        select->setMinimumContentsLength(14);
-        select->setMinimumWidth(84);
-        select->setAccessibleName(titles[id] + " display");
-        row->addWidget(select, 1);
-        select->setObjectName("selector");
-        auto close{new QToolButton(top)};
-        close->setIcon(close->style()->standardIcon(QStyle::SP_TitleBarCloseButton, nullptr, close));
-        close->setFocusPolicy(Qt::StrongFocus);
-        close->setAccessibleName("Close " + titles[id] + " panel");
-        close->setToolTip(close->accessibleName());
-        close->setObjectName("close");
-        row->addWidget(close);
-        QObject::connect(close, &QToolButton::clicked, &workspaceUi.editor,
-                         [=]
-                         {
-                             Object next{workspaceState.projectState.workspace()};
-                             auto panels{next["panels"].toArray()};
-                             if (panels.size() > 1)
-                             {
-                                 panels.removeAt(panels.toVariantList().indexOf(id));
-                                 next["panels"] = panels;
-                                 workspaceState.editing.apply(next);
-                             }
-                         });
-        QObject::connect(select, &QComboBox::activated, &workspaceUi.editor,
-                         [=](int index)
-                         {
-                             auto choice{select->itemData(index).toString()};
-                             Object next{workspaceState.projectState.workspace()};
-                             auto panels{next["panels"].toArray()};
-                             int slot{static_cast<int>(panels.toVariantList().indexOf(id))};
-                             if (choice.startsWith("+"))
-                                 panels.append(choice.mid(1));
-                             else
-                             {
-                                 int other{static_cast<int>(panels.toVariantList().indexOf(choice))};
-                                 if (other >= 0)
-                                     panels[other] = id;
-                                 panels[slot] = choice;
-                             }
-                             next["panels"] = panels;
-                             workspaceState.editing.apply(next);
-                         });
-        layout->addWidget(top);
-        layout->addWidget(workspaceUi.widgets.contents[id], 1);
-        workspaceUi.widgets.frames[id] = frame;
-    }
-    for (bool vertical : {true, false})
-    {
-        auto divider{new Divider(workspaceUi.widgets.dock, vertical)};
-        workspaceUi.widgets.handles.append(divider);
-        divider->change = [=](int pixel, int delta)
-        {
-            int space{vertical ? workspaceUi.widgets.dock->width() : workspaceUi.widgets.dock->height()};
-            if (vertical && shown.size() == 5)
-                space -= qBound(180, int(space * .21), 368) + 7;
-            QString key{vertical ? "column" : "row"};
-            double value{delta ? workspaceState.projectState.workspace()[key].toDouble() + delta
-                               : 100. * pixel / qMax(1, space)};
-            Object next{workspaceState.projectState.workspace()};
-            next[key] = qBound(vertical ? 27. : 30., value, vertical ? 73. : 75.);
-            workspaceState.editing.apply(next);
-        };
-    }
-    area->changed = [this] { layoutDock(); };
 }
 
 void WorkspaceLayout::buildGraph()
@@ -621,19 +280,14 @@ void WorkspaceLayout::buildGraph()
     workspaceUi.widgets.canvas->select = [this](QString id) { workspaceState.editing.select(id); };
     workspaceUi.widgets.canvas->remove = [this](QString id) { workspaceState.editing.erase(id); };
     workspaceUi.widgets.canvas->message = [this](QString message) { workspaceState.showIssue(message); };
-    workspaceUi.widgets.canvas->setView = [this](Object view) { workspaceState.editing.setView(view); };
+    workspaceUi.widgets.canvas->setView = [this](QPointF offset, double scale)
+    { workspaceState.editing.setView(offset, scale); };
     workspaceUi.widgets.canvas->add = [this](Object contract, QPointF position)
     { workspaceState.editing.add(contract, position); };
     workspaceUi.widgets.canvas->wire = [this](Object from, Object to, Object previous)
     { workspaceState.editing.connectPorts(from, to, previous); };
-    workspaceUi.widgets.canvas->moveNode = [this](QString id, QPointF pt)
-    {
-        Object next{workspaceState.projectState.workspace()};
-        auto positions{next["positions"].toObject()};
-        positions[id] = Object{{"x", pt.x()}, {"y", pt.y()}};
-        next["positions"] = positions;
-        workspaceState.editing.apply(next, true);
-    };
+    workspaceUi.widgets.canvas->moveNode = [this](QString id, QPointF point)
+    { workspaceState.editing.moveNode(std::move(id), point); };
     auto toolsOverlay{new QFrame(workspaceUi.widgets.canvas)};
     toolsOverlay->setFrameShape(QFrame::StyledPanel);
     toolsOverlay->setAutoFillBackground(true);
@@ -661,78 +315,9 @@ void WorkspaceLayout::buildGraph()
     bottom->addWidget(workspaceUi.widgets.zoomLabel);
     zoomButton("+", "Zoom in", 1.2);
     button(bottom, "Fit graph", [this] { workspaceUi.widgets.canvas->fit(); });
-    workspaceUi.widgets.contents["graph"] = workspaceUi.widgets.graphPanel;
 }
 
-void WorkspaceLayout::layoutDock()
-{
-    int count{static_cast<int>(shown.size())};
-    if (!count)
-        return;
-    int w{workspaceUi.widgets.dock->width()};
-    int h{workspaceUi.widgets.dock->height()};
-    int gap{7};
-    int side{count == 5 ? qBound(180, int(w * .21), 368) : 0};
-    int main{w - (side ? side + gap : 0)};
-    int left{qRound((main - gap) * workspaceState.projectState.workspace()["column"].toDouble() / 100)};
-    int top{qRound((h - gap) * workspaceState.projectState.workspace()["row"].toDouble() / 100)};
-    auto put{[&](int i, int x, int y, int width, int height)
-             {
-                 if (i < count)
-                     workspaceUi.widgets.frames[shown[i].toString()]->setGeometry(x, y, qMax(1, width),
-                                                                                  qMax(1, height));
-             }};
-    put(0, 0, 0, count == 1 ? w : left, count <= 2 ? h : top);
-    put(1, left + gap, 0, main - left - gap, count <= 2 ? h : top);
-    put(2, 0, top + gap, count == 3 ? main : left, h - top - gap);
-    put(3, left + gap, top + gap, main - left - gap, h - top - gap);
-    put(4, main + gap, 0, side, h);
-    workspaceUi.widgets.handles[0]->setVisible(count >= 2);
-    workspaceUi.widgets.handles[0]->setGeometry(left, 0, gap, count == 3 ? top : h);
-    workspaceUi.widgets.handles[1]->setVisible(count >= 3);
-    workspaceUi.widgets.handles[1]->setGeometry(0, top, main, gap);
-    if (shown.contains("gantt"))
-        workspaceUi.gantt.refreshLayout();
-}
-
-void WorkspaceLayout::refreshPanels()
-{
-    const auto panels{workspaceState.projectState.workspace()["panels"].toArray()};
-    const bool use{workspaceState.useMode()};
-    if (panels != arranged || use != arrangedUse)
-    {
-        arranged = panels;
-        arrangedUse = use;
-        // Use mode keeps the panels that show a result, without the controls that rearrange them.
-        shown = {};
-        for (const QJsonValue& panel : panels)
-            if (!use || panel == "viewer" || panel == "results")
-                shown.append(panel);
-        for (const QString& id : workspaceUi.widgets.frames.keys())
-        {
-            QWidget* frame{workspaceUi.widgets.frames[id]};
-            frame->setVisible(shown.contains(id));
-            QLabel* title{frame->findChild<QLabel*>("panelTitle")};
-            QComboBox* box{frame->findChild<QComboBox*>("selector")};
-            QToolButton* close{frame->findChild<QToolButton*>("close")};
-            title->setVisible(use);
-            box->setVisible(!use);
-            close->setVisible(!use);
-            box->clear();
-            for (const QString& name : QStringList{"graph", "viewer", "gantt", "inspector", "results"})
-                box->addItem(titles[name], name);
-            for (const QString& name : titles.keys())
-                if (!panels.contains(name))
-                    box->addItem("Add " + titles[name] + " panel", "+" + name);
-            box->setCurrentIndex(box->findData(id));
-            close->setEnabled(panels.size() > 1);
-        }
-        workspaceUi.widgets.dock->setVisible(!shown.isEmpty());
-    }
-    layoutDock();
-}
-
-void WorkspaceLayout::refreshMenus()
+void WorkspaceLayout::refreshGraphMenu()
 {
     const QString activeId{activeGraph(workspaceState.projectState.project())};
     const QStringList ids{graphIds(workspaceState.projectState.project())};
@@ -743,7 +328,13 @@ void WorkspaceLayout::refreshMenus()
     // Keep an activated action alive until QMenu finishes closing its menu chain.
     if (listed != ids)
     {
-        workspaceUi.widgets.graphChoices->clear();
+        const QList<QAction*> old{workspaceUi.widgets.graphChoices->actions()};
+        for (QAction* action : old)
+        {
+            workspaceUi.widgets.graphChoices->removeAction(action);
+            workspaceUi.widgets.graphGroup->removeAction(action);
+            action->deleteLater();
+        }
         for (const QString& id : ids)
         {
             QAction* action{workspaceUi.widgets.graphChoices->addAction(id, &workspaceUi.editor, [this, id]
@@ -758,6 +349,11 @@ void WorkspaceLayout::refreshMenus()
     workspaceUi.widgets.graphButton->setText("&Graph · " + activeId);
     workspaceUi.widgets.graphButton->setAccessibleDescription("Active graph: " + activeId);
     workspaceUi.widgets.graphButton->setToolTip("Active graph: " + activeId);
+}
+
+void WorkspaceLayout::refreshMenus()
+{
+    refreshGraphMenu();
     const bool build{!workspaceState.useMode()};
     workspaceUi.widgets.newGraphAction->setVisible(build);
     workspaceUi.widgets.removeGraphAction->setVisible(build);
@@ -785,14 +381,11 @@ void WorkspaceLayout::refreshMenus()
             QObject::connect(item, &QAction::triggered, &workspaceUi.editor,
                              [=]
                              {
-                                 const bool active{graph == workspaceState.graph()};
-                                 item->setChecked(active);
-                                 if (active)
-                                     return;
-                                 Object nextWorkspace{workspaceFor(graph)};
-                                 for (const char* key : {"panels", "row", "column"})
-                                     nextWorkspace[key] = workspaceState.projectState.workspace()[key];
-                                 workspaceState.editing.load(nextWorkspace);
+                                 {
+                                     const QSignalBlocker quiet{item};
+                                     item->setChecked(graph == workspaceState.graph());
+                                 }
+                                 workspaceState.editing.loadWorkflow(graph);
                              });
             workspaceUi.widgets.flows->insertAction(workspaceUi.widgets.workflowSeparator, item);
             workspaceUi.widgets.workflowActions << item;
@@ -869,29 +462,6 @@ void WorkspaceLayout::newGraph()
             .trimmed()};
     if (!owner || !ok)
         return;
-    // One node makes the graph valid at startup: the first registered step that needs
-    // no input, so the graph can run as it is, or else the first step.
-    Object graph{{"schemaVersion", 1}, {"id", id}, {"nodes", Array{}}, {"edges", Array{}}};
-    Object starter;
-    for (const Step& step : workspaceState.registry.steps())
-    {
-        const Object node{workspaceState.editing.stepNode(step.descriptor, graph)};
-        if (node.isEmpty())
-            continue;
-        bool open{false};
-        for (const QString& input : step.descriptor["inputs"].toObject().keys())
-            open |= !step.descriptor["optional"].toArray().contains(input);
-        if (starter.isEmpty() || !open)
-            starter = node;
-        if (!open)
-            break;
-    }
-    if (starter.isEmpty())
-    {
-        workspaceState.refuse("Register a step with an algorithm before adding a graph.");
-        return;
-    }
-    graph["nodes"] = Array{starter};
-    workspaceState.editing.addGraph(graph);
+    workspaceState.editing.addStarterGraph(std::move(id));
 }
 } // namespace smartflow

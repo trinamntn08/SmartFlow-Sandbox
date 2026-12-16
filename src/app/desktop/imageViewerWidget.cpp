@@ -145,7 +145,59 @@ void ImageViewerWidget::attach(WorkflowWorkspaceWidget& host)
     connect(&host, &WorkflowWorkspaceWidget::projectChanged, this, &ImageViewerWidget::refreshGraph);
     connect(&host, &WorkflowWorkspaceWidget::progress, this, &ImageViewerWidget::refreshRun);
     connect(&host, &WorkflowWorkspaceWidget::finished, this, &ImageViewerWidget::refreshRun);
+    connect(&host, &WorkflowWorkspaceWidget::lastRunInvalidated, this, &ImageViewerWidget::refreshRun);
     refreshGraph();
+}
+
+ImageViewerWidget::OutputChoices ImageViewerWidget::viewerOutputs(const Registry& registry, const Array& nodes,
+                                                                  const Output& previous)
+{
+    OutputChoices choices;
+    if (nodes.isEmpty())
+        return choices;
+    choices.finalNode = nodes.last().toObject().value("id").toString();
+    int contours{-1};
+    bool primaryIsImage{false};
+    for (const QJsonValue& nodeValue : nodes)
+    {
+        const auto node{nodeValue.toObject()};
+        const Object contract{contractOf(registry, node)};
+        const Object ports{outputsOf(contract)};
+        const auto id{node.value("id").toString()};
+        choices.usesDemoInput |= usesImageSource(node);
+        if (id == choices.finalNode && !ports.isEmpty())
+        {
+            if (isInstance(node))
+            {
+                // Component reports use the first declared alias as the primary output.
+                const auto exposed{node.value("component").toObject().value("outputs").toArray()};
+                const auto primary{exposed.first().toObject().value("id").toString()};
+                primaryIsImage = ports.value(primary) == "image@1";
+            }
+            else
+                primaryIsImage = ports.constBegin().value() == "image@1";
+        }
+        for (auto port{ports.constBegin()}; port != ports.constEnd(); ++port)
+        {
+            if (port.value() != "image@1")
+                continue;
+            if (contract.value("id") == "image.contours" && port.key() == "image")
+                contours = static_cast<int>(choices.entries.size());
+            const auto title{contract.value("title").toString(id)};
+            choices.entries.append({id, port.key(), title});
+        }
+    }
+
+    choices.selected = contours >= 0 ? contours : static_cast<int>(choices.entries.size()) - 1;
+    if (!choices.entries.isEmpty() && !primaryIsImage)
+    {
+        choices.selected = static_cast<int>(choices.entries.size());
+        choices.entries.append({choices.finalNode, {}, "Pipeline output"});
+    }
+    for (int i{0}; i < choices.entries.size(); ++i)
+        if (choices.entries.at(i).node == previous.node && choices.entries.at(i).port == previous.port)
+            choices.selected = i;
+    return choices;
 }
 
 void ImageViewerWidget::refreshGraph()
@@ -154,41 +206,14 @@ void ImageViewerWidget::refreshGraph()
     if (next != graph)
     {
         // Rebuild selectable image outputs when the graph changes, preserving a valid prior choice.
-        const Output previous{outputs.value(steps->currentIndex())};
         const bool sameGraph{next.value("id") == graph.value("id")};
+        const Output previous{sameGraph ? outputs.value(steps->currentIndex()) : Output{}};
         graph = next;
-        const auto nodes{graph.value("nodes").toArray()};
-        finalNode = nodes.last().toObject().value("id").toString();
-        outputs.clear();
-        usesDemoInput = false;
-        int contours{-1};
-        bool primaryIsImage{false};
-        for (const QJsonValue& nodeValue : nodes)
-        {
-            const auto node{nodeValue.toObject()};
-            const Object contract{contractOf(registry, node)};
-            const Object ports{outputsOf(contract)};
-            const auto id{node.value("id").toString()};
-            usesDemoInput |= usesImageSource(node);
-            if (id == finalNode && !ports.isEmpty())
-                primaryIsImage = ports.constBegin().value() == "image@1";
-            for (auto port{ports.constBegin()}; port != ports.constEnd(); ++port)
-            {
-                if (port.value() != "image@1")
-                    continue;
-                if (contract.value("id") == "image.contours" && port.key() == "image")
-                    contours = outputs.size();
-                const auto title{contract.value("title").toString(id)};
-                outputs.append({id, port.key(), title});
-            }
-        }
+        OutputChoices choices{viewerOutputs(registry, graph.value("nodes").toArray(), previous)};
+        outputs = std::move(choices.entries);
+        finalNode = std::move(choices.finalNode);
+        usesDemoInput = choices.usesDemoInput;
         const bool imageGraph{!outputs.isEmpty()};
-        int selected{static_cast<int>(contours >= 0 ? contours : outputs.size() - 1)};
-        if (imageGraph && !primaryIsImage)
-        {
-            selected = outputs.size();
-            outputs.append({finalNode, {}, "Pipeline output"});
-        }
         QMap<QString, int> labels;
         for (const Output& output : outputs)
             ++labels[output.label];
@@ -200,11 +225,9 @@ void ImageViewerWidget::refreshGraph()
                 const QString title{labels[output.label] > 1
                                         ? output.label + " (" + output.node + "." + output.port + ")"
                                         : output.label};
-                if (sameGraph && output.node == previous.node && output.port == previous.port)
-                    selected = steps->count();
                 steps->addItem(title);
             }
-            steps->setCurrentIndex(selected);
+            steps->setCurrentIndex(choices.selected);
         }
         imagePage->setVisible(imageGraph);
         value->setVisible(!imageGraph);
@@ -334,8 +357,11 @@ void ImageViewerWidget::refreshInput()
 
 void ImageViewerWidget::applyInput()
 {
+    const QPointer<ImageViewerWidget> alive{this};
     if (editor)
         editor->setInputContext(usesDemoInput ? inputContext : Object{});
+    if (!alive)
+        return;
     refreshInput();
     refreshRun();
 }

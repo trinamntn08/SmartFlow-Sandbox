@@ -50,6 +50,7 @@ Object readWorkspace(Object workspace, bool imported)
     // Start from graph defaults, then restore valid view state and bound imported coordinates.
     Object normalized{workspaceFor(workspace["graph"].toObject())};
     auto positions{normalized["positions"].toObject()};
+    const auto savedPositions{workspace["positions"].toObject()};
     auto coordinate{[imported](QJsonValue value, int limit)
                     {
                         double coordinateValue{value.toDouble()};
@@ -57,17 +58,35 @@ Object readWorkspace(Object workspace, bool imported)
                     }};
     for (auto positionIt{positions.begin()}; positionIt != positions.end(); ++positionIt)
     {
-        auto position{workspace["positions"].toObject()[positionIt.key()].toObject()};
+        auto position{savedPositions.value(positionIt.key()).toObject()};
         if (position["x"].isDouble() && position["y"].isDouble())
-            positionIt.value() =
-                Object{{"x", coordinate(position["x"], 10000)}, {"y", coordinate(position["y"], 10000)}};
+        {
+            position["x"] = coordinate(position["x"], 10000);
+            position["y"] = coordinate(position["y"], 10000);
+        }
+        else
+        {
+            const auto defaults{positionIt.value().toObject()};
+            position["x"] = defaults.value("x");
+            position["y"] = defaults.value("y");
+        }
+        positionIt.value() = position;
     }
     normalized["positions"] = positions;
     auto view{workspace["viewport"].toObject()};
     if (view["x"].isDouble() && view["y"].isDouble() && view["scale"].isDouble())
-        normalized["viewport"] = Object{{"x", coordinate(view["x"], 20000)},
-                                        {"y", coordinate(view["y"], 20000)},
-                                        {"scale", qBound(.25, view["scale"].toDouble(), 2.)}};
+    {
+        view["x"] = coordinate(view["x"], 20000);
+        view["y"] = coordinate(view["y"], 20000);
+        view["scale"] = qBound(.25, view["scale"].toDouble(), 2.);
+    }
+    else
+    {
+        const auto defaults{normalized["viewport"].toObject()};
+        for (auto key : {"x", "y", "scale"})
+            view[key] = defaults.value(key);
+    }
+    normalized["viewport"] = view;
     auto panels{workspace["panels"].toArray()};
     QSet<QString> seen;
     QStringList allowed{"graph", "viewer", "gantt", "inspector", "results"};

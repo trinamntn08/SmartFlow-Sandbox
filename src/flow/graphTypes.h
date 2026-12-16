@@ -47,6 +47,16 @@ inline size_t qHash(const PortEndpoint& endpoint, size_t seed) noexcept
     return qHashMulti(seed, endpoint.node, endpoint.port);
 }
 
+inline bool sameEndpoint(const PortEndpoint& first, const PortEndpoint& second)
+{
+    return !first.node.value.isEmpty() && !first.port.isEmpty() && first == second;
+}
+
+inline bool sameEndpoint(const Object& first, const Object& second)
+{
+    return sameEndpoint(PortEndpoint::fromJson(first), PortEndpoint::fromJson(second));
+}
+
 struct GraphEdge
 {
     PortEndpoint from;
@@ -67,6 +77,11 @@ struct VersionedReference
     static VersionedReference fromJson(const Object& reference)
     {
         return {reference["id"].toString(), reference["version"].toInteger()};
+    }
+
+    bool operator==(const VersionedReference& other) const
+    {
+        return id == other.id && version == other.version;
     }
 };
 } // namespace smartflow::detail

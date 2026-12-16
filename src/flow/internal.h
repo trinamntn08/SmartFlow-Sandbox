@@ -14,11 +14,6 @@ struct ContractPorts;
 
 bool identifier(const QJsonValue&);
 [[noreturn]] void fail(const QString&);
-// A component body node's parameters with the instance's control values applied.
-Object controlled(const Object& component, const Object& inner, const Object& values);
-// The node and port of a connection endpoint or a component interface entry.
-QString nodeId(const Object& endpoint);
-QString port(const Object& endpoint);
 // The id@version text of a contract or algorithm reference, used as its registry key and in messages.
 QString referenceKey(const Object& reference);
 

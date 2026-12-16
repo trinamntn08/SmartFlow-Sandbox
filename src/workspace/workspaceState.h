@@ -13,7 +13,17 @@
 
 namespace smartflow
 {
-struct WorkflowWorkspaceWidgetOptions;
+/// @brief Initial document, registrations and run settings for an editor session.
+struct WorkspaceStartup
+{
+    Registry registry;
+    QMap<QString, Object> presets;
+    Object workflowData;
+    Object context;
+    QString autosaveFile;
+    ExecutionOptions execution;
+    bool liveUpdates{false};
+};
 
 /// @brief Holds project data, undo history, recovery files and runs, and coordinates edits, runs, and recovery.
 struct WorkspaceState final : QObject
@@ -57,7 +67,7 @@ struct WorkspaceState final : QObject
     WorkspaceFiles files;
     WorkspaceComponentCommands componentCommands;
 
-    explicit WorkspaceState(WorkflowWorkspaceWidgetOptions startupOptions);
+    explicit WorkspaceState(WorkspaceStartup startup);
     Object graph() const;
     bool useMode() const;
     void showIssue(QString);
@@ -79,6 +89,7 @@ struct WorkspaceState final : QObject
     void selectionChanged(QString node);
     void progress(QJsonObject snapshot);
     void finished(QJsonObject snapshot);
+    void lastRunInvalidated();
     void diagnostic(QString message);
 };
 } // namespace smartflow

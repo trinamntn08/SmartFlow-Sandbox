@@ -1,4 +1,5 @@
 #include "canvasWidget.h"
+#include "../../flow/graphTypes.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
 #include <smartflow/validation.h>
@@ -20,11 +21,6 @@ static QPointF point(Object value)
     return {value["x"].toDouble(), value["y"].toDouble()};
 }
 
-static bool samePort(const Object& first, const Object& second)
-{
-    return first["node"] == second["node"] && first["port"] == second["port"];
-}
-
 CanvasWidget::CanvasWidget(const Registry& sourceRegistry, const Object& initialWorkspace, QWidget* parent)
     : QWidget(parent), registry(sourceRegistry), workspace(initialWorkspace)
 {
@@ -36,12 +32,12 @@ CanvasWidget::CanvasWidget(const Registry& sourceRegistry, const Object& initial
 
 double CanvasWidget::scale() const
 {
-    return gesture == Pan ? panScale : workspace["viewport"].toObject()["scale"].toDouble(.75);
+    return gesture.phase == Phase::Pan ? gesture.panScale : workspace["viewport"].toObject()["scale"].toDouble(.75);
 }
 
 QPointF CanvasWidget::translation() const
 {
-    return gesture == Pan ? offset : point(workspace["viewport"].toObject());
+    return gesture.phase == Phase::Pan ? gesture.offset : point(workspace["viewport"].toObject());
 }
 
 QPointF CanvasWidget::world(QPointF screenPoint) const
@@ -51,7 +47,9 @@ QPointF CanvasWidget::world(QPointF screenPoint) const
 
 QPointF CanvasWidget::position(QString id) const
 {
-    return gesture == Move && id == moving ? offset : point(workspace["positions"].toObject()[id].toObject());
+    return gesture.phase == Phase::Move && id == gesture.moving
+               ? gesture.offset
+               : point(workspace["positions"].toObject()[id].toObject());
 }
 
 QStringList CanvasWidget::ports(Object node, bool output) const
@@ -178,15 +176,15 @@ bool CanvasWidget::event(QEvent* event)
 {
     if (event->type() == QEvent::FocusOut)
     {
-        focusedPart = -1;
+        focusedPart = {};
+        gesture = {};
         update();
     }
     // A popup or a window switch during a drag takes the mouse, so its release never arrives here. Cancel
     // the drag as Escape does, so a wire being dragged does not stay armed for a later click.
-    if ((event->type() == QEvent::FocusOut || event->type() == QEvent::UngrabMouse) && gesture != Idle)
+    if (event->type() == QEvent::UngrabMouse && gesture.button != Qt::NoButton)
     {
-        gesture = Idle;
-        source = previous = {};
+        gesture = {};
         update();
     }
     if (event->type() == QEvent::KeyPress)
@@ -195,34 +193,51 @@ bool CanvasWidget::event(QEvent* event)
         QList<Object> parts{keyboardParts()};
         if (key == Qt::Key_Tab || key == Qt::Key_Backtab)
         {
-            const int next{focusedPart + (key == Qt::Key_Tab ? 1 : -1)};
+            const qsizetype next{parts.indexOf(focusedPart) + (key == Qt::Key_Tab ? 1 : -1)};
             if (next >= 0 && next < parts.size())
             {
-                focusedPart = next;
+                focusedPart = parts[next];
                 update();
                 return true;
             }
         }
-        if ((key == Qt::Key_Space || key == Qt::Key_Return) && focusedPart >= 0 && focusedPart < parts.size())
+        if ((key == Qt::Key_Space || key == Qt::Key_Return) && !focusedPart.isEmpty())
         {
-            Object part{parts[focusedPart]};
+            Object part{focusedPart};
             bool out{part.take("output").toBool()};
             if (!part.contains("port"))
                 selectNode(part["node"].toString());
             else if (out)
             {
-                source = part;
-                previous = {};
+                gesture = {};
+                gesture.phase = Phase::Armed;
+                gesture.source = part;
                 update();
                 const std::function<void(QString)> report{message};
                 report("Choose a compatible input.");
             }
-            else if (!source.isEmpty())
+            else if (gesture.phase == Phase::Armed)
                 connectTo(std::move(part));
             return true;
         }
     }
     return QWidget::event(event);
+}
+
+void CanvasWidget::resetInteraction()
+{
+    ++documentRevision;
+    gesture = {};
+    focusedPart = {};
+    update();
+}
+
+void CanvasWidget::refreshInteraction()
+{
+    gesture = {};
+    if (!focusedPart.isEmpty() && !keyboardParts().contains(focusedPart))
+        focusedPart = {};
+    update();
 }
 
 void CanvasWidget::paintEvent(QPaintEvent*)
@@ -253,8 +268,8 @@ void CanvasWidget::paintEvent(QPaintEvent*)
         curve(painter, anchor(sourceEndpoint, true), anchor(targetEndpoint, false),
               sourceEndpoint["node"] == selected || targetEndpoint["node"] == selected ? accent : canvasText);
     }
-    if (gesture == Wire && !source.isEmpty())
-        curve(painter, anchor(source, true), world(last), accent);
+    if (gesture.phase == Phase::Wire)
+        curve(painter, anchor(gesture.source, true), world(gesture.last), accent);
     const QFont cardFont{fitCardFont(font(), this, 18)};
     QFont titleFont{font()};
     titleFont.setWeight(qMax(titleFont.weight(), QFont::DemiBold));
@@ -313,7 +328,7 @@ void CanvasWidget::paintEvent(QPaintEvent*)
                 painter.setBrush(accent);
                 painter.setPen(Qt::NoPen);
                 painter.drawEllipse(pt, 4, 4);
-                if (portEndpoint == source)
+                if (out && detail::sameEndpoint(portEndpoint, gesture.source))
                 {
                     painter.setBrush(colors.brush(QPalette::HighlightedText));
                     painter.drawEllipse(pt, 2, 2);
@@ -327,26 +342,21 @@ void CanvasWidget::paintEvent(QPaintEvent*)
         }
         painter.restore();
     }
-    if (hasFocus() && focusedPart >= 0)
+    if (hasFocus() && !focusedPart.isEmpty())
     {
-        QList<Object> parts{keyboardParts()};
-        if (focusedPart < parts.size())
-        {
-            Object part{parts[focusedPart]};
-            painter.setBrush(Qt::NoBrush);
-            painter.setPen(QPen(canvasText, 2, Qt::DashLine));
-            if (part.contains("port"))
-                painter.drawEllipse(anchor(part, part["output"].toBool()), 8, 8);
-            else
-                painter.drawRect(QRectF(position(part["node"].toString()), QSizeF(188, 48)));
-        }
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(canvasText, 2, Qt::DashLine));
+        if (focusedPart.contains("port"))
+            painter.drawEllipse(anchor(focusedPart, focusedPart["output"].toBool()), 8, 8);
+        else
+            painter.drawRect(QRectF(position(focusedPart["node"].toString()), QSizeF(188, 48)));
     }
 }
 
 void CanvasWidget::commitView(QPointF viewOffset, double zoomLevel)
 {
-    const std::function<void(Object)> commit{setView};
-    commit({{"x", viewOffset.x()}, {"y", viewOffset.y()}, {"scale", zoomLevel}});
+    const std::function<void(QPointF, double)> commit{setView};
+    commit(viewOffset, zoomLevel);
 }
 
 void CanvasWidget::selectNode(QString id)
@@ -358,23 +368,27 @@ void CanvasWidget::selectNode(QString id)
 
 void CanvasWidget::connectTo(Object target)
 {
-    Object from{std::exchange(source, {})};
-    Object oldTarget{std::exchange(previous, {})};
+    GestureState armed{std::exchange(gesture, {})};
     update();
+    dispatchWire(std::move(armed.source), std::move(target), std::move(armed.previous));
+}
+
+void CanvasWidget::dispatchWire(Object from, Object target, Object previous)
+{
     // The edit can synchronously close the editor or load another document.
     const std::function<void(Object, Object, Object)> connectPorts{wire};
-    connectPorts(std::move(from), std::move(target), std::move(oldTarget));
+    connectPorts(std::move(from), std::move(target), std::move(previous));
 }
 
 void CanvasWidget::zoom(double factor, QPointF center)
 {
     double zoomLevel{qBound(.25, scale() * factor, 2.)};
     QPointF viewOffset{center - world(center) * zoomLevel};
-    if (gesture == Pan)
+    if (gesture.phase == Phase::Pan)
     {
-        origin = offset = viewOffset;
-        start = last = center;
-        panScale = zoomLevel;
+        gesture.origin = gesture.offset = viewOffset;
+        gesture.start = gesture.last = center;
+        gesture.panScale = zoomLevel;
         update();
         return;
     }
@@ -401,31 +415,33 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event)
         return;
     // One gesture at a time: another button pressed during a drag is ignored, so a wire being dragged
     // keeps its source and is resolved when its own button is released.
-    if (gesture != Idle && (event->buttons() & ~event->button()))
+    if (gesture.button != Qt::NoButton && (event->buttons() & ~event->button()))
         return;
-    focusedPart = -1;
+    focusedPart = {};
     const QPointer<CanvasWidget> alive{this};
+    const quint64 revision{documentRevision};
     setFocus();
-    if (!alive)
+    if (!alive || revision != documentRevision)
         return;
-    last = start = event->position();
-    gestureButton = event->button();
-    QPointF graphPoint{world(start)};
+    GestureState next;
+    next.last = next.start = event->position();
+    next.button = event->button();
+    const QPointF graphPoint{world(next.start)};
     Object in{hitPort(graphPoint, false)};
     Object out{hitPort(graphPoint, true)};
     if (event->button() == Qt::LeftButton)
     {
         if (!out.isEmpty())
         {
-            source = out;
-            previous = {};
-            gesture = Wire;
+            next.phase = Phase::Wire;
+            next.source = std::move(out);
+            gesture = std::move(next);
             update();
             return;
         }
         if (!in.isEmpty())
         {
-            if (!source.isEmpty())
+            if (gesture.phase == Phase::Armed)
             {
                 connectTo(std::move(in));
                 return;
@@ -434,85 +450,87 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event)
             {
                 auto edge{edgeValue.toObject()};
                 auto to{edge["to"].toObject()};
-                if (samePort(to, in))
+                if (detail::sameEndpoint(to, in))
                 {
-                    source = edge["from"].toObject();
-                    previous = to; // Keep any saved endpoint fields for the edit callback.
-                    gesture = Wire;
+                    next.phase = Phase::Wire;
+                    next.source = edge["from"].toObject();
+                    next.previous = std::move(to);
+                    gesture = std::move(next);
                     return;
                 }
             }
             selectNode(in["node"].toString());
             return;
         }
-        moving = hitNode(graphPoint);
-        if (!moving.isEmpty())
+        next.moving = hitNode(graphPoint);
+        if (!next.moving.isEmpty())
         {
-            origin = offset = position(moving);
-            gesture = Move;
-            selectNode(moving);
+            next.origin = next.offset = position(next.moving);
+            next.phase = Phase::Move;
+            gesture = std::move(next);
+            selectNode(gesture.moving);
             return;
         }
     }
-    origin = offset = translation();
-    panScale = scale();
-    gesture = Pan;
+    next.origin = next.offset = translation();
+    next.panScale = scale();
+    next.phase = Phase::Pan;
+    gesture = std::move(next);
 }
 
 void CanvasWidget::mouseMoveEvent(QMouseEvent* event)
 {
-    last = event->position();
-    if (gesture == Move)
-        offset = (origin + (last - start) / scale()).toPoint();
-    if (gesture == Pan)
-        offset = origin + last - start;
+    gesture.last = event->position();
+    if (gesture.phase == Phase::Move)
+        gesture.offset = (gesture.origin + (gesture.last - gesture.start) / scale()).toPoint();
+    if (gesture.phase == Phase::Pan)
+        gesture.offset = gesture.origin + gesture.last - gesture.start;
     update();
 }
 
 void CanvasWidget::mouseReleaseEvent(QMouseEvent* event)
 {
-    if (gesture == Idle || event->button() != gestureButton)
+    if (gesture.button == Qt::NoButton || event->button() != gesture.button)
         return;
     mouseMoveEvent(event);
-    const Gesture old{std::exchange(gesture, Idle)};
+    GestureState finished{std::exchange(gesture, {})};
     update();
-    if (old == Move)
+    if (finished.phase == Phase::Move)
     {
-        if (offset != origin)
+        if (finished.offset != finished.origin)
         {
             const std::function<void(QString, QPointF)> move{moveNode};
-            move(moving, offset);
+            move(std::move(finished.moving), finished.offset);
         }
         return;
     }
-    if (old == Pan)
+    if (finished.phase == Phase::Pan)
     {
-        commitView(offset, panScale);
+        commitView(finished.offset, finished.panScale);
         return;
     }
 
-    const QPointF cursor{world(last)};
-    const QPoint pixel{qFloor(last.x()), qFloor(last.y())};
+    const QPointF cursor{world(finished.last)};
+    const QPoint pixel{qFloor(finished.last.x()), qFloor(finished.last.y())};
     const bool onCanvas{rect().contains(pixel) && !childAt(pixel)};
     Object target{onCanvas ? hitPort(cursor, false) : Object{}};
-    const bool dragged{(last - start).manhattanLength() > 5};
+    const bool dragged{(finished.last - finished.start).manhattanLength() > 5};
     // Only a click on an output may leave a source armed for the next input click.
-    if (target.isEmpty() && !dragged && previous.isEmpty() && onCanvas)
-        return;
-    if (!target.isEmpty() && !samePort(target, previous))
+    if (target.isEmpty() && !dragged && finished.previous.isEmpty() && onCanvas)
     {
-        connectTo(std::move(target));
+        gesture.phase = Phase::Armed;
+        gesture.source = std::move(finished.source);
         return;
     }
-    const Object oldTarget{std::exchange(previous, {})};
-    source = {};
+    if (!target.isEmpty() && !detail::sameEndpoint(target, finished.previous))
+    {
+        dispatchWire(std::move(finished.source), std::move(target), std::move(finished.previous));
+        return;
+    }
     if (!target.isEmpty() || !dragged)
         return;
-    if (!oldTarget.isEmpty() && onCanvas && hitNode(cursor).isEmpty() && hitPort(cursor, true).isEmpty())
-    {
-        const std::function<void(Object, Object, Object)> connectPorts{wire};
-        connectPorts({}, oldTarget, {});
-    }
+    if (!finished.previous.isEmpty() && onCanvas && hitNode(cursor).isEmpty() && hitPort(cursor, true).isEmpty())
+        dispatchWire({}, std::move(finished.previous), {});
     else
     {
         const std::function<void(QString)> report{message};
@@ -544,8 +562,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* event)
         delta = {0, -45};
         break;
     case Qt::Key_Escape:
-        gesture = Idle;
-        source = previous = {};
+        gesture = {};
         update();
         return;
     case Qt::Key_Delete:
@@ -559,10 +576,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* event)
         QWidget::keyPressEvent(event);
         return;
     }
-    if (gesture == Pan)
+    if (gesture.phase == Phase::Pan)
     {
-        origin += delta;
-        offset += delta;
+        gesture.origin += delta;
+        gesture.offset += delta;
     }
     auto retained{workspace["viewport"].toObject()};
     commitView(point(retained) + delta, retained["scale"].toDouble());
@@ -587,11 +604,12 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* event)
         removeAction->setEnabled(workspace["graph"].toObject()["nodes"].toArray().size() > 1);
     }
     const Object graph{workspace["graph"].toObject()};
+    const quint64 revision{documentRevision};
     QAction* action{menu->exec(mapToGlobal(local))};
     if (!menu)
         return;
     menu->deleteLater();
-    if (!action || graph != workspace["graph"].toObject())
+    if (!action || revision != documentRevision || graph != workspace["graph"].toObject())
         return;
     if (action == removeAction)
     {

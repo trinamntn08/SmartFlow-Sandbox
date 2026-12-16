@@ -16,8 +16,7 @@ void validateRequest(const Object& request)
 {
     const bool graph{request.contains("graph")};
     const bool project{request.contains("project")};
-    if (graph == project || (graph && !request["graph"].isObject()) ||
-        (project && !request["project"].isObject()))
+    if (graph == project || (graph && !request["graph"].isObject()) || (project && !request["project"].isObject()))
         throw std::runtime_error("Request must provide exactly one graph or project object.");
     if (request.contains("graphId") && (!project || request["graphId"].toString().isEmpty()))
         throw std::runtime_error("graphId must be a nonempty string selecting a graph inside a project.");
@@ -83,10 +82,8 @@ Object readRequest()
     QJsonParseError error;
     const auto document{QJsonDocument::fromJson(bytes, &error)};
     if (error.error != QJsonParseError::NoError)
-        throw std::runtime_error(QString("Invalid request JSON at byte %1: %2")
-                                     .arg(error.offset)
-                                     .arg(error.errorString())
-                                     .toStdString());
+        throw std::runtime_error(
+            QString("Invalid request JSON at byte %1: %2").arg(error.offset).arg(error.errorString()).toStdString());
     if (!document.isObject())
         throw std::runtime_error("Request must be a JSON object.");
     return document.object();

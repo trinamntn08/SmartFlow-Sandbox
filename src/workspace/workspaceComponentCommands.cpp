@@ -1,5 +1,4 @@
 #include "workspaceComponentCommands.h"
-#include "../flow/persistence/componentLibrary.h"
 #include "workspaceHelpers.h"
 #include "workspaceState.h"
 #include <smartflow/component.h>
@@ -50,19 +49,26 @@ QList<Object> WorkspaceComponentCommands::components() const
     return valid;
 }
 
-// The newest library definition with the ID of an instance's component, unless the instance holds it.
+// The newest library definition whose version is greater than the instance's.
 Object WorkspaceComponentCommands::libraryUpdate(const Object& node) const
 {
     if (!isInstance(node))
         return {};
     const auto held{node["component"].toObject()};
-    const QJsonValue id{held.contains("id") ? held.value("id") : node["algorithm"].toObject().value("id")};
+    const auto algorithm{node["algorithm"].toObject()};
+    const QJsonValue id{held.contains("id") ? held.value("id") : algorithm.value("id")};
+    qint64 newestVersion{held.value("version").toInteger(algorithm.value("version").toInteger())};
     Object latest;
     for (const Object& component : components())
-        if (component["id"] == id &&
-            (latest.isEmpty() || component["version"].toInteger() > latest["version"].toInteger()))
+    {
+        const qint64 version{component["version"].toInteger()};
+        if (component["id"] == id && version > newestVersion)
+        {
             latest = component;
-    return latest == held ? Object{} : latest;
+            newestVersion = version;
+        }
+    }
+    return latest;
 }
 
 bool WorkspaceComponentCommands::addComponent(Object component)
@@ -81,7 +87,7 @@ bool WorkspaceComponentCommands::addComponent(Object component)
 bool WorkspaceComponentCommands::removeComponent(QString id, qint64 version)
 {
     const Object& project{workspaceState.projectState.project()};
-    Object next{detail::withoutComponentVersion(project, id, version)};
+    Object next{withoutComponentVersion(project, id, version)};
     if (next.value("components").toArray() == project.value("components").toArray())
         return workspaceState.refuse(QString("The library has no component %1 version %2.").arg(id).arg(version));
     workspaceState.editing.setProject(next);
@@ -91,6 +97,12 @@ bool WorkspaceComponentCommands::removeComponent(QString id, qint64 version)
 QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString title, Object choice, QString* refusal)
 {
     const Object graph{workspaceState.graph()};
+    const QString ambiguity{ambiguousNodeIssue(graph, nodes)};
+    if (!ambiguity.isEmpty())
+    {
+        workspaceState.refuse(ambiguity, refusal);
+        return {};
+    }
     try
     {
         if (title.trimmed().isEmpty())
@@ -173,6 +185,9 @@ QStringList WorkspaceComponentCommands::insertComponent(Object definition, bool 
 bool WorkspaceComponentCommands::expandInstance(QString nodeId)
 {
     const Object graph{workspaceState.graph()};
+    const QString ambiguity{ambiguousNodeIssue(graph, {nodeId})};
+    if (!ambiguity.isEmpty())
+        return workspaceState.refuse(ambiguity);
     try
     {
         Object ids;
@@ -201,10 +216,13 @@ bool WorkspaceComponentCommands::expandInstance(QString nodeId)
 bool WorkspaceComponentCommands::updateInstance(QString nodeId)
 {
     const Object graph{workspaceState.graph()};
+    const QString ambiguity{ambiguousNodeIssue(graph, {nodeId})};
+    if (!ambiguity.isEmpty())
+        return workspaceState.refuse(ambiguity);
     const Object node{findNode(graph, nodeId)};
     const Object latest{libraryUpdate(node)};
     if (latest.isEmpty())
-        return workspaceState.refuse("The library holds no other definition of this component.");
+        return workspaceState.refuse("The library has no newer version of this component.");
     Object next{node};
     auto algorithm{node["algorithm"].toObject()};
     algorithm["version"] = latest["version"];

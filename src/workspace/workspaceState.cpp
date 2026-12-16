@@ -1,6 +1,5 @@
 #include "workspaceState.h"
 #include <smartflow/project.h>
-#include <smartflow/workflowWorkspaceWidget.h>
 #include <QPointer>
 #include <utility>
 
@@ -11,12 +10,12 @@ WorkspaceState::ProjectState::ProjectState(Object workflowData) : document{readP
     document.workspace = workspaceOf(document.project);
 }
 
-WorkspaceState::WorkspaceState(WorkflowWorkspaceWidgetOptions startupOptions)
-    : registry(std::move(startupOptions.registry)), presets(std::move(startupOptions.presets)),
-      projectState{std::move(startupOptions.initialWorkflowData)}, recovery{startupOptions.autosaveFile},
-      workflowLibrary{startupOptions.autosaveFile}, editing(*this),
-      execution{*this, std::move(startupOptions.context), startupOptions.execution, startupOptions.liveUpdates},
-      files(*this), componentCommands(*this)
+WorkspaceState::WorkspaceState(WorkspaceStartup startup)
+    : registry(std::move(startup.registry)), presets(std::move(startup.presets)),
+      projectState{std::move(startup.workflowData)}, recovery{startup.autosaveFile},
+      workflowLibrary{startup.autosaveFile}, editing(*this),
+      execution{*this, std::move(startup.context), startup.execution, startup.liveUpdates}, files(*this),
+      componentCommands(*this)
 {
 }
 

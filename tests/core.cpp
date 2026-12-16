@@ -141,6 +141,41 @@ static void graphViewRoundTrip()
                       [](const QString& issue) { return issue.contains("missing contract"); }));
 }
 
+static void projectViewCoordinateExtensions()
+{
+    Object sample{readFile(QString(FIXTURES) + "/../../examples/component.project.json")};
+    const QString id{activeGraph(sample)};
+    const qint64 marker{9'007'199'254'740'993};
+    Object state{sample.value("workspace").toObject()};
+    Object views{state.value("graphs").toObject()};
+    Object view{views.value(id).toObject()};
+    const Object viewport{{"x", 30000}, {"y", -30000}, {"scale", 9}, {"marker", marker}};
+    view["futureView"] = Object{{"marker", marker}};
+    view["viewport"] = viewport;
+    view["positions"] = Object{{"source", Object{{"x", -12000}, {"y", 11000}, {"marker", marker}}},
+                               {"tool", Object{{"x", "invalid"}, {"marker", marker}}},
+                               {"orphan", Object{{"x", 19}, {"y", 23}, {"marker", marker}}}};
+    views[id] = view;
+    state["graphs"] = views;
+    sample["workspace"] = state;
+    const Object project{readProject(sample)};
+    const Object workspace{workspaceOf(project)};
+    check(viewValue(project, "futureView") == view.value("futureView"));
+    check(workspace.value("viewport") == Object{{"x", 20000}, {"y", -20000}, {"scale", 2}, {"marker", marker}});
+    check(workspace.value("positions") == Object{{"source", Object{{"x", -10000}, {"y", 10000}, {"marker", marker}}},
+                                                 {"tool", Object{{"x", 242}, {"y", 20}, {"marker", marker}}}});
+    const Object restored{workspaceOf(readProject(sample, false))};
+    check(restored.value("viewport") == Object{{"x", 30000}, {"y", -30000}, {"scale", 2}, {"marker", marker}});
+    check(restored.value("positions").toObject().value("source") == view.value("positions").toObject().value("source"));
+
+    Object changed{workspace};
+    changed["viewport"] = Object{{"scale", "invalid"}, {"marker", marker}};
+    const Object clean{readWorkspace(changed, false)};
+    check(clean.value("viewport") == Object{{"x", 8}, {"y", 12}, {"scale", .75}, {"marker", marker}});
+    const Object persisted{readProject(withWorkspace(project, clean), false)};
+    check(workspaceOf(persisted) == clean && viewValue(persisted, "futureView") == view.value("futureView"));
+}
+
 static void indexedValidation()
 {
     Registry registry;
@@ -338,6 +373,32 @@ static void statefulModels()
               .toObject()["futureViewKey"] == 42);
     project.removeGraph("second");
     check(project.graphIds().size() == 1 && project.data()["futureProjectKey"] == "preserved");
+}
+
+static void projectRemovesExactComponentVersion()
+{
+    const Object sample{readFile(QString(FIXTURES) + "/../../examples/component.project.json")};
+    const QString id{"scale-twice"};
+    constexpr qint64 olderVersion{9'007'199'254'740'992};
+    constexpr qint64 newerVersion{olderVersion + 1};
+    const Object original{sample.value("components").toArray().first().toObject()};
+    Object older{original};
+    older["version"] = olderVersion;
+    Object newer{older};
+    newer["version"] = newerVersion;
+    const Object all{withComponent(withComponent(sample, older), newer)};
+    const Object decoded{QJsonDocument::fromJson(QJsonDocument{all}.toJson()).object()};
+    const Object removed{withoutComponentVersion(decoded, id, newerVersion)};
+    check(removed.value("components") == Array{original, older} && removed.value("graphs") == sample.value("graphs"));
+    check(withoutComponentVersion(decoded, id, newerVersion + 1) == decoded);
+    check(withoutComponent(decoded, id, 1).value("components") == Array{older, newer});
+
+    Project model{decoded};
+    model.removeComponentVersion(id, olderVersion);
+    check(model.data().value("components") == Array{original, newer});
+    model.removeComponent(id, 1);
+    model.removeComponentVersion(id, olderVersion);
+    check(model.data().value("components") == Array{newer});
 }
 
 static void projectFileSize()
@@ -1756,6 +1817,137 @@ static void observerAbortsWorkers()
     check(fresh["outputs"] == Object{{"first", 7}, {"second", 7}});
 }
 
+static void componentExpansionKeepsConnections()
+{
+    const Object project{readFile(QString(FIXTURES) + "/../../examples/component.project.json")};
+    Object graph{project.value("graphs").toArray().first().toObject()};
+    const auto marked = [](const QString& id, const QString& port, const QString& marker) {
+        return Object{{"node", id}, {"port", port}, {"marker", marker}};
+    };
+    const Object sentinel{{"previous", "mapping"}};
+    const auto reject = [&](const Object& invalid, const QString& expected)
+    {
+        const Object before{invalid};
+        Object ids{sentinel};
+        QString issue;
+        try
+        {
+            expanded(invalid, "tool", &ids);
+        }
+        catch (const std::runtime_error& error)
+        {
+            issue = QString::fromUtf8(error.what());
+        }
+        check(issue.contains(expected) && invalid == before && ids == sentinel);
+    };
+    const Object source{findNode(graph, "source")};
+    const Object tool{findNode(graph, "tool")};
+    const Object inlet{{"from", marked("source", "number", "outer-source")},
+                       {"to", marked("tool", "number", "outer-input")},
+                       {"annotation", "inlet"}};
+
+    Object invalid{graph};
+    invalid["edges"] = Array{Object{{"from", inlet.value("from")}, {"to", endpoint("tool", "ghost")}}};
+    reject(invalid, "tool has no exposed input ghost");
+    Object sink{source};
+    sink["id"] = "first";
+    invalid["nodes"] = Array{source, tool, sink};
+    invalid["edges"] = Array{inlet, Object{{"from", endpoint("tool", "ghost")}, {"to", endpoint("first", "number")}}};
+    reject(invalid, "tool has no exposed output ghost");
+
+    Object definition{tool.value("component").toObject()};
+    Object body{definition.value("graph").toObject()};
+    const Object inner{{"from", marked("first", "number", "body-source")},
+                       {"to", marked("second", "number", "body-sink")},
+                       {"annotation", "inner"}};
+    body["edges"] = Array{Object{{"from", endpoint("lost", "number")}, {"to", inner.value("to")}}};
+    definition["graph"] = body;
+    invalid["nodes"] = Array{source, instanceNode(definition, "tool")};
+    invalid["edges"] = Array{inlet};
+    reject(invalid, "unknown component step lost");
+    Array repeated{body.value("nodes").toArray()};
+    repeated.append(repeated.first().toObject());
+    body["edges"] = Array{inner};
+    body["nodes"] = repeated;
+    definition["graph"] = body;
+    invalid["nodes"] = Array{source, instanceNode(definition, "tool")};
+    reject(invalid, "duplicate component step first");
+
+    repeated.removeLast();
+    body["nodes"] = repeated;
+    definition["graph"] = body;
+    Array outputs{definition.value("outputs").toArray()};
+    outputs.append(Object{{"id", "alternate"}, {"node", "second"}, {"port", "number"}});
+    definition["outputs"] = outputs;
+    graph["nodes"] = Array{source, instanceNode(definition, "tool", {{"first-factor", 5}}), sink};
+    const Object outlet{{"from", marked("tool", "alternate", "outer-output")},
+                        {"to", marked("first", "number", "outer-sink")},
+                        {"annotation", "outlet"}};
+    graph["edges"] = Array{inlet, outlet};
+    Object ids{sentinel};
+    const Object open{expanded(graph, "tool", &ids)};
+    check(ids == Object{{"first", "first-2"}, {"second", "second"}});
+    check(findNode(open, "first-2").value("params").toObject().value("factor") == 5 && findNode(open, "first") == sink);
+    Object expectedInner{inner};
+    expectedInner["from"] = marked("first-2", "number", "body-source");
+    Object expectedInlet{inlet};
+    expectedInlet["to"] = marked("first-2", "number", "outer-input");
+    Object expectedOutlet{outlet};
+    expectedOutlet["from"] = marked("second", "number", "outer-output");
+    check(open.value("edges") == Array{expectedInner, expectedInlet, expectedOutlet});
+
+    const QStringList chosen{"first-2", "second"};
+    const Registry unavailable;
+    const Object choice{{"inputs", Array{Object{{"id", "number"}, {"node", "first-2"}, {"port", "number"}}}},
+                        {"outputs", Array{Object{{"id", "alternate"}, {"node", "second"}, {"port", "number"}}}}};
+    const Object rebuilt{makeComponent(open, unavailable, chosen, "roundtrip", "Round trip", choice)};
+    const Object packed{collapsed(open, chosen, rebuilt, "tool")};
+    check(packed.value("edges") == Array{inlet, outlet} && expanded(packed, "tool") == open);
+}
+
+static void componentContractionRejectsNewCycles()
+{
+    const Object sample{readFile(QString(FIXTURES) + "/../../examples/component.project.json")};
+    const Object graph{expanded(sample.value("graphs").toArray().first().toObject(), "tool")};
+    const Registry unavailable;
+    const QStringList separated{"source", "second"};
+    const Object separatedChoice{{"inputs", Array{Object{{"id", "input"}, {"node", "second"}, {"port", "number"}}}},
+                                 {"outputs", Array{Object{{"id", "output"}, {"node", "source"}, {"port", "number"}}}}};
+    const Object split{makeComponent(graph, unavailable, separated, "split", "Split", separatedChoice)};
+    for (const QString& id : {QString{"pack"}, QString{"source"}})
+    {
+        QString issue;
+        try
+        {
+            collapsed(graph, separated, split, id);
+        }
+        catch (const std::runtime_error& error)
+        {
+            issue = QString::fromUtf8(error.what());
+        }
+        check(issue.contains("cycle") && issue.contains(id));
+    }
+
+    Object disconnected{graph};
+    disconnected["edges"] = Array{Object{{"from", endpoint("source", "number")}, {"to", endpoint("first", "number")}}};
+    check(isInstance(findNode(collapsed(disconnected, separated, split, "pack"), "pack")));
+
+    Object unrelated{graph};
+    Object extra{findNode(graph, "source")};
+    extra["id"] = "other";
+    Array nodes{unrelated.value("nodes").toArray()};
+    nodes.append(extra);
+    unrelated["nodes"] = nodes;
+    const Object selfEdge{{"from", endpoint("other", "number")}, {"to", endpoint("other", "number")}};
+    Array edges{unrelated.value("edges").toArray()};
+    edges.append(selfEdge);
+    unrelated["edges"] = edges;
+    const Object definition{
+        findNode(sample.value("graphs").toArray().first().toObject(), "tool").value("component").toObject()};
+    const Object adjacent{collapsed(unrelated, {"first", "second"}, definition, "pack")};
+    check(isInstance(findNode(adjacent, "pack")) && adjacent.value("edges").toArray().contains(selfEdge));
+}
+
 static void components()
 {
     Registry r;
@@ -2236,10 +2428,12 @@ int main()
 {
     graphTypes();
     graphViewRoundTrip();
+    projectViewCoordinateExtensions();
     indexedValidation();
     validationDiagnosticOrder();
     projectFileSize();
     statefulModels();
+    projectRemovesExactComponentVersion();
     compilePlan();
     planLifetime();
     planCacheIdentity();
@@ -2310,5 +2504,7 @@ int main()
     projects();
     scheduling();
     observerAbortsWorkers();
+    componentExpansionKeepsConnections();
+    componentContractionRejectsNewCycles();
     components();
 }
