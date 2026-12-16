@@ -10,7 +10,6 @@
 #include <smartflow/stepRegistry.h>
 #include <QMap>
 #include <QObject>
-#include <memory>
 
 namespace smartflow
 {
@@ -24,8 +23,7 @@ struct WorkspaceState final : QObject
   public:
     const Registry registry;
     QMap<QString, Object> presets;
-    // The editor's widgets. The UI attaches them after constructing the state and before building them.
-    std::unique_ptr<WorkspaceView> view;
+    WorkspaceView* view{nullptr}; // borrowed from the editor, attached before the controls are built
 
     /// @brief Holds the current project and the active graph's workspace.
     class ProjectState
@@ -63,7 +61,6 @@ struct WorkspaceState final : QObject
     WorkspaceComponentCommands componentCommands;
 
     explicit WorkspaceState(WorkflowWorkspaceWidgetOptions startupOptions);
-    ~WorkspaceState() override;
     Object graph() const;
     bool useMode() const;
     void showIssue(QString);

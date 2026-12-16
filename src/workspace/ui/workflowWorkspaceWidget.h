@@ -10,8 +10,6 @@
 
 namespace smartflow
 {
-struct WorkspaceState;
-
 /// @brief Lets the host configure workspace operations, initial workflow data, and optional output widgets.
 struct WorkflowWorkspaceWidgetOptions
 {
@@ -81,6 +79,7 @@ class WorkflowWorkspaceWidget final : public QWidget
     void diagnostic(QString message);
 
   private:
-    std::unique_ptr<WorkspaceState> state;
+    struct Private;
+    std::unique_ptr<Private> impl;
 };
 } // namespace smartflow

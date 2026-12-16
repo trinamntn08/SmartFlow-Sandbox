@@ -19,15 +19,6 @@ WorkspaceState::WorkspaceState(WorkflowWorkspaceWidgetOptions startupOptions)
 {
 }
 
-WorkspaceState::~WorkspaceState()
-{
-    // The widgets outlive this state until QWidget's destructor. Hiding the window can still commit a
-    // typed thread count or end the edit of an inspector field. Silence those callbacks before
-    // execution joins its worker and the state goes away.
-    if (view)
-        view->detach();
-}
-
 Object WorkspaceState::graph() const
 {
     return projectState.workspace()["graph"].toObject();

@@ -31,8 +31,6 @@ class WorkspaceView
     // A replaced document can have the same step and tool IDs. What was typed into the controls of
     // the previous one is dropped and the next refresh builds them again.
     virtual void discardDrafts() = 0;
-    // Called before the state goes away: widget callbacks stop reaching it.
-    virtual void detach() = 0;
 };
 Q_DECLARE_OPERATORS_FOR_FLAGS(WorkspaceView::Changes)
 } // namespace smartflow

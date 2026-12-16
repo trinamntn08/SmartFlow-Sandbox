@@ -120,7 +120,7 @@ class WorkspaceUi final : public WorkspaceView
     void showIssue(const QString& message) override;
     void showRecoveryIssue(const QString& message) override;
     void discardDrafts() override;
-    void detach() override;
+    void detach();
 
     WorkspaceState& workspaceState;
     WorkflowWorkspaceWidget& editor; // parent and connection context for the controls
