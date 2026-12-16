@@ -59,6 +59,7 @@ struct WorkspaceState
 
     WorkspaceState(WorkflowWorkspaceWidget* workspace, WorkflowWorkspaceWidgetOptions startupOptions);
     ~WorkspaceState();
+    Object graph() const;
     void showIssue(QString);
     bool refuse(QString);
 };

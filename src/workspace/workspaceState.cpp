@@ -27,6 +27,11 @@ WorkspaceState::~WorkspaceState()
         view->detach();
 }
 
+Object WorkspaceState::graph() const
+{
+    return projectState.workspace()["graph"].toObject();
+}
+
 void WorkspaceState::showIssue(QString message)
 {
     view->showIssue(message);

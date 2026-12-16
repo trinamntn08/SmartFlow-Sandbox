@@ -263,7 +263,7 @@ bool WorkspaceEditing::editGraph(Object graph, Object positions, QString selecti
 
 void WorkspaceEditing::updateNode(Object node)
 {
-    Object graph{workspaceState.ui->graph()};
+    Object graph{workspaceState.graph()};
     auto nodes{graph["nodes"].toArray()};
     for (int i{0}; i < nodes.size(); ++i)
         if (nodes[i].toObject()["id"] == node["id"])
@@ -293,7 +293,7 @@ Object WorkspaceEditing::stepNode(const Object& contract, const Object& graph) c
 
 void WorkspaceEditing::add(Object contract, QPointF position)
 {
-    Object graph{workspaceState.ui->graph()};
+    Object graph{workspaceState.graph()};
     auto nodes{graph["nodes"].toArray()};
     if (nodes.size() >= 64)
     {
@@ -313,7 +313,7 @@ void WorkspaceEditing::add(Object contract, QPointF position)
 
 void WorkspaceEditing::erase(QString id)
 {
-    Object graph{workspaceState.ui->graph()};
+    Object graph{workspaceState.graph()};
     auto existingNodes{graph["nodes"].toArray()};
     if (existingNodes.size() <= 1 || findNode(graph, id).isEmpty())
         return;
@@ -338,7 +338,7 @@ void WorkspaceEditing::erase(QString id)
 
 void WorkspaceEditing::connectPorts(Object from, Object to, Object previous)
 {
-    Object graph{workspaceState.ui->graph()};
+    Object graph{workspaceState.graph()};
     Array edges;
     for (const QJsonValue& edgeValue : graph["edges"].toArray())
     {

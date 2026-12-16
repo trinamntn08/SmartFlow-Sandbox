@@ -30,7 +30,7 @@ Object WorkflowWorkspaceWidget::workspace() const
 
 Object WorkflowWorkspaceWidget::graph() const
 {
-    return state->projectState.workspace()["graph"].toObject();
+    return state->graph();
 }
 
 Object WorkflowWorkspaceWidget::project() const

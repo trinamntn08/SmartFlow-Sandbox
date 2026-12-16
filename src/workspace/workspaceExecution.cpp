@@ -165,7 +165,7 @@ void WorkspaceExecution::begin(bool automatic)
 {
     if (isRunning())
         return;
-    const Object graph{workspaceState.ui->graph()};
+    const Object graph{workspaceState.graph()};
     const QString issue{validationMessage(graph)};
     if (!issue.isEmpty())
     {
