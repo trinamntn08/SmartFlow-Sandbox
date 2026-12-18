@@ -37,8 +37,9 @@ QWidget& WorkspaceGraphPanel::build(std::function<void(const ViewerPort&)> viewP
         button(tools, "Add node",
                [this, choices]
                {
-                   const auto pos{workspaceState.projectState.workspace().value("positions").toObject()};
-                   const QString selection{workspaceState.projectState.workspace().value("selection").toString()};
+                   const Object workspace{workspaceState.projectState.workspace()};
+                   const auto pos{workspace.value("positions").toObject()};
+                   const QString selection{workspace.value("selection").toString()};
                    const auto origin{pos[selection].toObject()};
                    QPointF position{origin["x"].toDouble(16), origin["y"].toDouble(20) + 156};
                    workspaceState.editing.add(choices->currentData().toJsonObject(), freeSpot(pos, position));
@@ -102,12 +103,10 @@ void WorkspaceGraphPanel::refreshZoom()
     zoomLabel->setText(QString::number(qRound(scale * 100)) + "%");
 }
 
-void WorkspaceGraphPanel::refreshInteraction(bool document, bool repaint)
+void WorkspaceGraphPanel::refreshCanvas(bool documentChanged, bool viewChanged)
 {
-    if (document)
-        canvas->refreshInteraction();
-    else if (repaint)
-        canvas->update();
+    if (documentChanged || viewChanged)
+        canvas->setWorkspace(workspaceState.projectState.workspace(), documentChanged);
 }
 
 void WorkspaceGraphPanel::refreshHistory(bool canUndo, bool canRedo)

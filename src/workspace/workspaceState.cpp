@@ -1,13 +1,39 @@
 #include "workspaceState.h"
+#include "../flow/persistence/projectView.h"
 #include <smartflow/project.h>
 #include <QPointer>
 #include <utility>
 
 namespace smartflow
 {
-WorkspaceState::ProjectState::ProjectState(Object workflowData) : document{readProject(std::move(workflowData)), {}}
+WorkspaceState::ProjectState::ProjectState(Object workflowData) : projectData{readProject(std::move(workflowData))} {}
+
+Object WorkspaceState::ProjectState::activeGraphForProject(const Object& project)
 {
-    document.workspace = workspaceOf(document.project);
+    const auto id{project.value("workspace").toObject().value("active").toString()};
+    for (const QJsonValue& value : project.value("graphs").toArray())
+    {
+        const auto graph{value.toObject()};
+        if (graph.value("id") == id)
+            return graph;
+    }
+    return {};
+}
+
+Object WorkspaceState::ProjectState::workspaceForProject(const Object& project)
+{
+    // The retained project already contains the validated graph and its workspace defaults.
+    return detail::storedWorkspace(project, activeGraphForProject(project));
+}
+
+Object WorkspaceState::ProjectState::workspace() const
+{
+    return workspaceForProject(projectData);
+}
+
+Object WorkspaceState::ProjectState::activeGraph() const
+{
+    return activeGraphForProject(projectData);
 }
 
 WorkspaceState::WorkspaceState(WorkspaceStartup startup)
@@ -19,9 +45,9 @@ WorkspaceState::WorkspaceState(WorkspaceStartup startup)
 {
 }
 
-Object WorkspaceState::graph() const
+Object WorkspaceState::activeGraph() const
 {
-    return projectState.workspace()["graph"].toObject();
+    return projectState.activeGraph();
 }
 
 bool WorkspaceState::useMode() const

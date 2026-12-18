@@ -224,6 +224,11 @@ void WorkspaceDock::layoutDock()
     }
 }
 
+bool WorkspaceDock::showingUseMode() const
+{
+    return arrangedUse;
+}
+
 void WorkspaceDock::refresh(bool use)
 {
     const auto panels{readWorkspace()["panels"].toArray()};

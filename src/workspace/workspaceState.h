@@ -33,7 +33,7 @@ struct WorkspaceState final : QObject
     const Registry registry;
     QMap<QString, Object> presets;
 
-    /// @brief Holds the current project and the active graph's workspace.
+    /// @brief Holds the project and derives the active graph's workspace snapshot.
     class ProjectState
     {
       public:
@@ -41,19 +41,19 @@ struct WorkspaceState final : QObject
 
         const Object& project() const
         {
-            return document.project;
+            return projectData;
         }
 
-        const Object& workspace() const
-        {
-            return document.workspace;
-        }
+        Object workspace() const;
+        Object activeGraph() const;
 
         bool announcedUse{false}; // the Use mode useModeChanged last reported
 
       private:
         friend class WorkspaceEditing;
-        WorkspaceDocument document;
+        static Object activeGraphForProject(const Object& project);
+        static Object workspaceForProject(const Object& project);
+        Object projectData;
     };
 
     ProjectState projectState;
@@ -68,7 +68,7 @@ struct WorkspaceState final : QObject
     WorkspaceComponentCommands componentCommands;
 
     explicit WorkspaceState(WorkspaceStartup startup);
-    Object graph() const;
+    Object activeGraph() const;
     bool useMode() const;
     void showIssue(QString);
     bool refuse(QString message, QString* reason = nullptr);

@@ -22,16 +22,29 @@
 
 namespace smartflow
 {
-/// @brief Lets the workspace undo or redo edits after a parameter's local history is exhausted.
-class InspectorTextField final : public QLineEdit
+/// @brief Commits parameter drafts and lets Inspector fields defer to workspace undo.
+class ParameterTextField final : public QLineEdit
 {
   public:
-    using QLineEdit::QLineEdit;
+    ParameterTextField(const QString& text, const WorkflowWorkspaceWidget& owner, bool workspaceUndo)
+        : QLineEdit(text), owner(owner), workspaceUndo(workspaceUndo)
+    {
+    }
+
+    void finishDraft(const WorkflowWorkspaceWidget& workspaceWidget)
+    {
+        if (&owner != &workspaceWidget || !isModified())
+            return;
+        const std::function<void(bool)> finish{commitDraft};
+        finish(false);
+    }
+
+    std::function<void(bool)> commitDraft;
 
   protected:
     bool event(QEvent* event) override
     {
-        if (event->type() == QEvent::ShortcutOverride && !isModified())
+        if (workspaceUndo && event->type() == QEvent::ShortcutOverride && !isModified())
         {
             const auto key{static_cast<QKeyEvent*>(event)};
             if ((key->matches(QKeySequence::Undo) && !isUndoAvailable()) ||
@@ -43,6 +56,10 @@ class InspectorTextField final : public QLineEdit
         }
         return QLineEdit::event(event);
     }
+
+  private:
+    const WorkflowWorkspaceWidget& owner;
+    const bool workspaceUndo;
 };
 
 static void connectCheckField(QCheckBox* check, WorkflowWorkspaceWidget* owner, const QString& name,
@@ -114,7 +131,7 @@ WorkspaceInspection::buildFields(QVBoxLayout* layout, const Object& algorithm, c
                           fieldValue = fallback;
                       return fieldValue.isString() ? fieldValue.toString() : widget_helpers::jsonText(fieldValue);
                   }};
-        QLineEdit* field{prefix == "param-" ? new InspectorTextField(text(val)) : new QLineEdit(text(val))};
+        auto field{new ParameterTextField(text(val), workspaceWidget, prefix == "param-")};
         field->setAccessibleName(label);
         field->setObjectName(prefix + name);
         layout->addWidget(field);
@@ -158,6 +175,7 @@ WorkspaceInspection::buildFields(QVBoxLayout* layout, const Object& algorithm, c
                                       commit(name, fieldValue, keepFocus && field->hasFocus());
                                   }
                               }};
+        field->commitDraft = commitText;
         connectTextField(field, commitText);
         // What the person is typing stays; anything else follows the saved value.
         made << Field{name, field,
@@ -178,6 +196,13 @@ QWidget& WorkspaceInspection::build()
     inspector->setFrameShape(QFrame::NoFrame);
     inspector->setWidgetResizable(true);
     return *inspector;
+}
+
+void WorkspaceInspection::commitFocusedParameter()
+{
+    auto field{dynamic_cast<ParameterTextField*>(QApplication::focusWidget())};
+    if (field)
+        field->finishDraft(workspaceWidget);
 }
 
 void WorkspaceInspection::discardDrafts()
@@ -219,7 +244,7 @@ void WorkspaceInspection::travelFromKeyboard(bool back)
 void WorkspaceInspection::refreshInspector()
 {
     auto id{workspaceState.projectState.workspace()["selection"].toString()};
-    Object graph{workspaceState.graph()};
+    Object graph{workspaceState.activeGraph()};
     Object node{findNode(graph, id)};
     if (inspectorGraph == graph && id == inspectorId)
         return;
@@ -293,7 +318,7 @@ void WorkspaceInspection::refreshInspector()
         buildFields(layout, algorithm, node["params"].toObject(), "param-", live,
                     [=](QString name, QJsonValue fieldValue, bool keepFocus)
                     {
-                        Object current{findNode(workspaceState.graph(), id)};
+                        Object current{findNode(workspaceState.activeGraph(), id)};
                         if (current != node)
                             return;
                         auto settings{current["params"].toObject()};

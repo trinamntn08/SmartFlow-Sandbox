@@ -23,8 +23,8 @@ static QPointF point(Object value)
     return {value["x"].toDouble(), value["y"].toDouble()};
 }
 
-CanvasWidget::CanvasWidget(const Registry& sourceRegistry, const Object& initialWorkspace, QWidget* parent)
-    : QWidget(parent), registry(sourceRegistry), workspace(initialWorkspace)
+CanvasWidget::CanvasWidget(const Registry& sourceRegistry, Object initialWorkspace, QWidget* parent)
+    : QWidget(parent), registry(sourceRegistry), workspace(std::move(initialWorkspace))
 {
     setFocusPolicy(Qt::StrongFocus);
     setAccessibleName("Graph canvas");
@@ -34,12 +34,13 @@ CanvasWidget::CanvasWidget(const Registry& sourceRegistry, const Object& initial
 
 double CanvasWidget::scale() const
 {
-    return gesture.phase == Phase::Pan ? gesture.panScale : workspace["viewport"].toObject()["scale"].toDouble(.75);
+    return gesture.phase == Phase::Pan ? gesture.panScale
+                                       : workspace.value("viewport").toObject()["scale"].toDouble(.75);
 }
 
 QPointF CanvasWidget::translation() const
 {
-    return gesture.phase == Phase::Pan ? gesture.offset : point(workspace["viewport"].toObject());
+    return gesture.phase == Phase::Pan ? gesture.offset : point(workspace.value("viewport").toObject());
 }
 
 QPointF CanvasWidget::world(QPointF screenPoint) const
@@ -51,7 +52,7 @@ QPointF CanvasWidget::position(QString id) const
 {
     return gesture.phase == Phase::Move && id == gesture.moving
                ? gesture.offset
-               : point(workspace["positions"].toObject()[id].toObject());
+               : point(workspace.value("positions").toObject()[id].toObject());
 }
 
 QStringList CanvasWidget::ports(Object node, bool output) const
@@ -61,7 +62,7 @@ QStringList CanvasWidget::ports(Object node, bool output) const
     if (!stepType.isEmpty())
         return (output ? outputsOf(stepType) : stepType["inputs"].toObject()).keys();
     QStringList names;
-    for (const QJsonValue& edgeValue : workspace["graph"].toObject()["edges"].toArray())
+    for (const QJsonValue& edgeValue : workspace.value("graph").toObject()["edges"].toArray())
     {
         auto connection{edgeValue.toObject()[output ? "from" : "to"].toObject()};
         if (connection["node"] == node["id"])
@@ -88,7 +89,7 @@ static QColor stateColor(const QString& status, bool lightCard)
 
 QPointF CanvasWidget::anchor(Object portEndpoint, bool output) const
 {
-    Object node{findNode(workspace["graph"].toObject(), portEndpoint["node"].toString())};
+    Object node{findNode(workspace.value("graph").toObject(), portEndpoint["node"].toString())};
     qsizetype portIndex{ports(node, output).indexOf(portEndpoint["port"].toString())};
     return position(portEndpoint["node"].toString()) +
            QPointF(output ? 188 : 0, 48 + 21 * (qMax(0, int(portIndex)) + .5));
@@ -96,7 +97,7 @@ QPointF CanvasWidget::anchor(Object portEndpoint, bool output) const
 
 Object CanvasWidget::hitPort(QPointF graphPoint, bool out) const
 {
-    for (const QJsonValue& nodeValue : workspace["graph"].toObject()["nodes"].toArray())
+    for (const QJsonValue& nodeValue : workspace.value("graph").toObject()["nodes"].toArray())
     {
         auto node{nodeValue.toObject()};
         for (const QString& name : ports(node, out))
@@ -112,7 +113,7 @@ Object CanvasWidget::hitPort(QPointF graphPoint, bool out) const
 
 QString CanvasWidget::hitNode(QPointF graphPoint) const
 {
-    auto nodes{workspace["graph"].toObject()["nodes"].toArray()};
+    auto nodes{workspace.value("graph").toObject()["nodes"].toArray()};
     for (qsizetype i{nodes.size()}; i > 0; --i)
     {
         auto node{nodes[i - 1].toObject()};
@@ -234,11 +235,15 @@ void CanvasWidget::resetInteraction()
     update();
 }
 
-void CanvasWidget::refreshInteraction()
+void CanvasWidget::setWorkspace(Object nextWorkspace, bool documentChanged)
 {
-    gesture = {};
-    if (!focusedPart.isEmpty() && !keyboardParts().contains(focusedPart))
-        focusedPart = {};
+    workspace = std::move(nextWorkspace);
+    if (documentChanged)
+    {
+        gesture = {};
+        if (!focusedPart.isEmpty() && !keyboardParts().contains(focusedPart))
+            focusedPart = {};
+    }
     update();
 }
 
@@ -260,8 +265,8 @@ void CanvasWidget::paintEvent(QPaintEvent*)
     // Draw connections and nodes in graph coordinates after the viewport grid.
     painter.translate(translation());
     painter.scale(scale(), scale());
-    auto graph{workspace["graph"].toObject()};
-    QJsonValue selected{workspace["selection"]};
+    auto graph{workspace.value("graph").toObject()};
+    QJsonValue selected{workspace.value("selection")};
     for (const QJsonValue& value : graph["edges"].toArray())
     {
         auto edge{value.toObject()};
@@ -400,7 +405,7 @@ void CanvasWidget::zoom(double factor, QPointF center)
 void CanvasWidget::fit()
 {
     QRectF bounds;
-    for (const QJsonValue& nodeValue : workspace["graph"].toObject()["nodes"].toArray())
+    for (const QJsonValue& nodeValue : workspace.value("graph").toObject()["nodes"].toArray())
     {
         auto node{nodeValue.toObject()};
         bounds |= QRectF(position(node["id"].toString()), extent(node));
@@ -448,7 +453,7 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event)
                 connectTo(std::move(in));
                 return;
             }
-            for (const QJsonValue& edgeValue : workspace["graph"].toObject()["edges"].toArray())
+            for (const QJsonValue& edgeValue : workspace.value("graph").toObject()["edges"].toArray())
             {
                 auto edge{edgeValue.toObject()};
                 auto to{edge["to"].toObject()};
@@ -571,7 +576,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* event)
         if (!event->isAutoRepeat())
         {
             const std::function<void(QString)> erase{remove};
-            erase(workspace["selection"].toString());
+            erase(workspace.value("selection").toString());
         }
         return;
     default:
@@ -583,7 +588,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* event)
         gesture.origin += delta;
         gesture.offset += delta;
     }
-    auto retained{workspace["viewport"].toObject()};
+    auto retained{workspace.value("viewport").toObject()};
     commitView(point(retained) + delta, retained["scale"].toDouble());
 }
 
@@ -592,10 +597,10 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* event)
     const bool keyboard{event->reason() == QContextMenuEvent::Keyboard};
     const QPoint local{keyboard ? rect().center() : event->pos()};
     const QPointF pt{world(local)};
-    const Object graph{workspace["graph"].toObject()};
+    const Object graph{workspace.value("graph").toObject()};
     QString target{hitNode(pt)};
-    if (keyboard && !workspace["selection"].toString().isEmpty())
-        target = workspace["selection"].toString();
+    if (keyboard && !workspace.value("selection").toString().isEmpty())
+        target = workspace.value("selection").toString();
     const QPointer<QMenu> menu{new QMenu(this)};
     QHash<QAction*, ViewerPort> portActions;
     if (viewPort && !target.isEmpty())
@@ -652,7 +657,7 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* event)
     if (!menu)
         return;
     menu->deleteLater();
-    if (!action || revision != documentRevision || graph != workspace["graph"].toObject())
+    if (!action || revision != documentRevision || graph != workspace.value("graph").toObject())
         return;
     if (const auto viewed{portActions.constFind(action)}; viewed != portActions.constEnd())
     {
@@ -660,8 +665,8 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* event)
         const std::function<void(const ViewerPort&)> show{viewPort};
         const QPointer<CanvasWidget> alive{this};
         selectNode(target);
-        if (alive && revision == documentRevision && workspace["graph"].toObject() == graph &&
-            workspace["selection"].toString() == target)
+        if (alive && revision == documentRevision && workspace.value("graph").toObject() == graph &&
+            workspace.value("selection").toString() == target)
             show(port);
         return;
     }

@@ -96,7 +96,7 @@ bool WorkspaceComponentCommands::removeComponent(QString id, qint64 version)
 
 QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString title, Object choice, QString* refusal)
 {
-    const Object graph{workspaceState.graph()};
+    const Object graph{workspaceState.activeGraph()};
     const QString ambiguity{ambiguousNodeIssue(graph, nodes)};
     if (!ambiguity.isEmpty())
     {
@@ -146,7 +146,7 @@ QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString t
 
 QStringList WorkspaceComponentCommands::insertComponent(Object definition, bool asInstance)
 {
-    const Object graph{workspaceState.graph()};
+    const Object graph{workspaceState.activeGraph()};
     const Object& component{definition};
     try
     {
@@ -184,7 +184,7 @@ QStringList WorkspaceComponentCommands::insertComponent(Object definition, bool 
 
 bool WorkspaceComponentCommands::expandInstance(QString nodeId)
 {
-    const Object graph{workspaceState.graph()};
+    const Object graph{workspaceState.activeGraph()};
     const QString ambiguity{ambiguousNodeIssue(graph, {nodeId})};
     if (!ambiguity.isEmpty())
         return workspaceState.refuse(ambiguity);
@@ -215,7 +215,7 @@ bool WorkspaceComponentCommands::expandInstance(QString nodeId)
 // the new definition as it fitted the old one.
 bool WorkspaceComponentCommands::updateInstance(QString nodeId)
 {
-    const Object graph{workspaceState.graph()};
+    const Object graph{workspaceState.activeGraph()};
     const QString ambiguity{ambiguousNodeIssue(graph, {nodeId})};
     if (!ambiguity.isEmpty())
         return workspaceState.refuse(ambiguity);

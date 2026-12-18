@@ -49,7 +49,7 @@ void WorkspaceFiles::open(const QString& path, bool any)
 
 WorkspaceFiles::Export WorkspaceFiles::exportChoice(bool workspace) const
 {
-    Export choice{workspace, workspaceState.graph()};
+    Export choice{workspace, workspaceState.activeGraph()};
     choice.name = choice.graph["id"].toString();
     choice.preset = !workspaceState.presets.key(choice.graph).isEmpty();
     const QString savedName{workspaceState.workflowLibrary.entries().key(choice.graph)};

@@ -9,7 +9,7 @@ struct ViewerPort;
 class CanvasWidget final : public QWidget
 {
   public:
-    CanvasWidget(const Registry&, const Object& workspace, QWidget* parent = nullptr);
+    CanvasWidget(const Registry&, Object workspace, QWidget* parent = nullptr);
     std::function<void(QString)> select;
     std::function<void(const ViewerPort&)> viewPort;
     std::function<bool(const QString&, const ViewerPort&)> isViewingPort;
@@ -23,7 +23,7 @@ class CanvasWidget final : public QWidget
     void zoom(double factor, QPointF center);
     void fit();
     void resetInteraction();
-    void refreshInteraction();
+    void setWorkspace(Object workspace, bool documentChanged);
     QWidget* viewTools{nullptr};
 
   protected:
@@ -39,7 +39,8 @@ class CanvasWidget final : public QWidget
 
   private:
     const Registry& registry;
-    const Object& workspace;
+    // Display snapshot supplied by WorkspaceGraphPanel after project edits.
+    Object workspace;
 
     enum class Phase
     {

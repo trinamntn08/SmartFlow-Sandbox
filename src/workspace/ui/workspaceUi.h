@@ -41,10 +41,10 @@ class WorkspaceUi final
 
     WorkspaceState& workspaceState;
     WorkspaceComponents componentsMenu;
-    WorkspaceUse usePanel;
     WorkspaceToolbar toolbar;
     WorkspaceGraphPanel pipelineGraphPanel;
     WorkspaceInspection stepInspectorPanel;
+    WorkspaceUse usePanel;
     WorkspaceGantt executionGanttPanel;
     WorkspaceViewer viewerPanel;
     WorkspaceDock dock;

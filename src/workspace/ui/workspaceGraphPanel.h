@@ -26,7 +26,7 @@ class WorkspaceGraphPanel
     QWidget& build(std::function<void(const ViewerPort&)> viewPort = {},
                    std::function<bool(const QString&, const ViewerPort&)> isViewingPort = {});
     void refreshZoom();
-    void refreshInteraction(bool document, bool repaint);
+    void refreshCanvas(bool documentChanged, bool viewChanged);
     void refreshHistory(bool canUndo, bool canRedo);
     void refreshProgress(const Object& reports);
     void resetInteraction();

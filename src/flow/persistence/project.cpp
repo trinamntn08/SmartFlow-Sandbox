@@ -1,5 +1,6 @@
 #include "project.h"
 #include "componentLibrary.h"
+#include "projectView.h"
 #include "../graphData.h"
 #include "../graphTypes.h"
 #include "../internal.h"
@@ -65,8 +66,7 @@ QString projectIssue(const Object& project)
     return {};
 }
 
-// The version-1 workspace stored for one graph, before readWorkspace fills its defaults.
-static Object storedView(const Object& project, const QJsonValue& graph)
+Object detail::storedWorkspace(const Object& project, const QJsonValue& graph)
 {
     auto state{project["workspace"].toObject()};
     auto view{state["graphs"].toObject()[graph.toObject()["id"].toString()].toObject()};
@@ -90,7 +90,7 @@ static Object storedView(const Object& project, QString graphId)
         graphId = activeGraph(project);
     for (auto graph : project["graphs"].toArray())
         if (graph.toObject()["id"] == graphId)
-            return storedView(project, graph);
+            return detail::storedWorkspace(project, graph);
     fail("The project has no graph " + graphId + ".");
     return {};
 }
@@ -157,7 +157,7 @@ Object readProject(Object input, bool imported)
     for (auto graph : input["graphs"].toArray())
     {
         auto id{graph.toObject()["id"].toString()};
-        clean = readWorkspace(storedView(input, graph), imported);
+        clean = readWorkspace(detail::storedWorkspace(input, graph), imported);
         auto view{views[id].toObject()};
         for (auto key : {"positions", "selection", "viewport"})
             view[key] = clean[key];

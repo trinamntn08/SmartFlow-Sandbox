@@ -169,7 +169,7 @@ void WorkspaceUse::refreshUse(const QString& issue)
     panel->setVisible(on);
     if (!on)
         return;
-    const Object graph{workspaceState.graph()};
+    const Object graph{workspaceState.activeGraph()};
     const Object saved{viewValue(workspaceState.projectState.project(), "use").toObject()};
     QList<Object> tools;
     QStringList labels;
@@ -219,7 +219,7 @@ void WorkspaceUse::refreshUse(const QString& issue)
             useFields = stepInspectorPanel.buildFields(fields, algorithm, params, "use-", live,
                                                        [=](QString name, QJsonValue value, bool)
                                                        {
-                                                           Object current{findNode(workspaceState.graph(), tool)};
+                                                           Object current{findNode(workspaceState.activeGraph(), tool)};
                                                            if (!isInstance(current))
                                                                return;
                                                            auto settings{current.value("params").toObject()};

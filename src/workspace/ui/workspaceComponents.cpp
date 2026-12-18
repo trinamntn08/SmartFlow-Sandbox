@@ -49,14 +49,14 @@ void WorkspaceComponents::build(QMenu& graphMenu)
                                        workspaceState.componentCommands.updateInstance(
                                            workspaceState.projectState.workspace().value("selection").toString());
                                    });
-    copyAction = menu->addAction("Edit a copy of selected…", &workspaceWidget,
-                                 [this]
-                                 {
-                                     const QString selection{
-                                         workspaceState.projectState.workspace().value("selection").toString()};
-                                     workspaceState.componentCommands.editCopy(
-                                         findNode(workspaceState.graph(), selection).value("component").toObject());
-                                 });
+    copyAction = menu->addAction(
+        "Edit a copy of selected…", &workspaceWidget,
+        [this]
+        {
+            const QString selection{workspaceState.projectState.workspace().value("selection").toString()};
+            workspaceState.componentCommands.editCopy(
+                findNode(workspaceState.activeGraph(), selection).value("component").toObject());
+        });
     menu->addSeparator();
     removeMenu = menu->addMenu("Remove from library");
     removeMenu->setObjectName("componentRemove");
@@ -82,7 +82,7 @@ void WorkspaceComponents::dismissDialog()
 void WorkspaceComponents::refreshComponents()
 {
     const Object selected{
-        findNode(workspaceState.graph(), workspaceState.projectState.workspace().value("selection").toString())};
+        findNode(workspaceState.activeGraph(), workspaceState.projectState.workspace().value("selection").toString())};
     const Object state{{"components", workspaceState.projectState.project().value("components")},
                        {"selected", selected}};
     if (state == componentsShown)
@@ -112,7 +112,7 @@ void WorkspaceComponents::refreshComponents()
         [this]
         {
             const QString selection{workspaceState.projectState.workspace().value("selection").toString()};
-            exportComponent(findNode(workspaceState.graph(), selection).value("component").toObject());
+            exportComponent(findNode(workspaceState.activeGraph(), selection).value("component").toObject());
         })};
     held->setEnabled(instance);
     for (const Object& component : entries)
@@ -214,7 +214,7 @@ void WorkspaceComponents::openComponentDialog()
     steps->setObjectName("componentNodes");
     steps->setAccessibleName("Steps to package");
     labelled("&Steps to package", steps, 1);
-    const Object graph{workspaceState.graph()};
+    const Object graph{workspaceState.activeGraph()};
     auto selection{workspaceState.projectState.workspace().value("selection").toString()};
     for (const QJsonValue& nodeValue : graph["nodes"].toArray())
     {
@@ -366,7 +366,7 @@ void WorkspaceComponents::connectComponentDialog(QDialog* dialog, QLineEdit* tit
                              choice[sections[s]] = list;
                          }
                          QString reason;
-                         if (workspaceState.graph() != graph)
+                         if (workspaceState.activeGraph() != graph)
                              reason = "The graph changed while this dialog was open. Close it and start again.";
                          else
                          {
@@ -393,7 +393,7 @@ void WorkspaceComponents::connectComponentDialog(QDialog* dialog, QLineEdit* tit
                      {
                          if (*refused)
                              workspaceState.showIssue(
-                                 workspaceState.execution.validationMessage(workspaceState.graph()));
+                                 workspaceState.execution.graphValidationError(workspaceState.activeGraph()));
                      });
     fill();
 }

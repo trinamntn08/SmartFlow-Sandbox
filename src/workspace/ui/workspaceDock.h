@@ -37,6 +37,7 @@ class WorkspaceDock final
 
     void build(QHBoxLayout* middle);
     void attachPanels(Panels panels);
+    bool showingUseMode() const;
     void refresh(bool use);
     void silence();
 

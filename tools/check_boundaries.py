@@ -26,6 +26,7 @@ PUBLIC_AGGREGATE = "smartflow/flow.h"
 PRIVATE_WORKSPACE_INCLUDES = {
     Path("src/flow/graphTypes.h"),
     Path("src/flow/persistence/jsonFile.h"),
+    Path("src/flow/persistence/projectView.h"),
 }
 HEADLESS_QT = {"model", "persistence", "execution", "adapter", "state", "runtime"}
 

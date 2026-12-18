@@ -147,7 +147,7 @@ void ImageViewerWidget::connectWorkspaceWidget(WorkflowWorkspaceWidget& host)
 
 void ImageViewerWidget::refreshGraph()
 {
-    const Object next{workspaceWidget->graph()};
+    const Object next{workspaceWidget->activeGraph()};
     if (next == graph)
         return;
 

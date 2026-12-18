@@ -83,9 +83,9 @@ Object WorkflowWorkspaceWidget::workspace() const
     return impl->state.projectState.workspace();
 }
 
-Object WorkflowWorkspaceWidget::graph() const
+Object WorkflowWorkspaceWidget::activeGraph() const
 {
-    return impl->state.graph();
+    return impl->state.activeGraph();
 }
 
 Object WorkflowWorkspaceWidget::project() const

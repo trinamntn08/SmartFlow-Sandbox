@@ -149,7 +149,7 @@ void WorkspaceGantt::refreshGantt()
     };
 
     QList<Row> rows;
-    for (const QJsonValue& nodeValue : workspaceState.graph()["nodes"].toArray())
+    for (const QJsonValue& nodeValue : workspaceState.activeGraph()["nodes"].toArray())
     {
         const auto node{nodeValue.toObject()};
         auto name{node["id"].toString()};

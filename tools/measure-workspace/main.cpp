@@ -218,7 +218,7 @@ static void smallEdits(Measurements& measurements, const WorkflowWorkspaceWidget
                  check(!field.isNull(), "factor field disappeared before commit");
                  QTest::keyClick(field.data(), Qt::Key_Return);
              });
-        auto scale{workspaceWidget.graph()["nodes"].toArray()[1].toObject()};
+        auto scale{workspaceWidget.activeGraph()["nodes"].toArray()[1].toObject()};
         check(scale["params"].toObject()["factor"].toInt() == expected, "factor failed");
     }
     for (int i{-3}; i < 10; ++i)
@@ -256,7 +256,8 @@ static void largeEdits(Measurements& measurements, WorkflowWorkspaceWidgetOption
         WorkspaceWidget workspaceWidget{options};
         QWidget* canvas{expose(workspaceWidget)};
         measurements.record("restore_64", i, timer.nsecsElapsed() / 1e6);
-        check(workspaceWidget.project() == expected && workspaceWidget.graph()["nodes"].toArray().size() == 64, "restore failed");
+        check(workspaceWidget.project() == expected && workspaceWidget.activeGraph()["nodes"].toArray().size() == 64,
+              "restore failed");
         pan(measurements, workspaceWidget, canvas, file, "pan_save_64", i);
         const Object saved{readFile(file)};
         measurements.largeBytes = QFileInfo(file).size();

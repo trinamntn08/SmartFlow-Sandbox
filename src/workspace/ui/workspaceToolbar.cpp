@@ -232,7 +232,7 @@ void WorkspaceToolbar::connectWorkflowAction(QAction* item, const Object& graph)
                      {
                          {
                              const QSignalBlocker quiet{item};
-                             item->setChecked(graph == workspaceState.graph());
+                             item->setChecked(graph == workspaceState.activeGraph());
                          }
                          workspaceState.editing.loadWorkflow(graph);
                      });
@@ -305,7 +305,7 @@ void WorkspaceToolbar::refreshMenus()
         }
     }
     for (QAction* action : workflowActions)
-        action->setChecked(entries.value(action->data().toString()) == workspaceState.graph());
+        action->setChecked(entries.value(action->data().toString()) == workspaceState.activeGraph());
 }
 
 void WorkspaceToolbar::refreshRunButton(const QString& issue)

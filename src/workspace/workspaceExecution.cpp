@@ -42,7 +42,7 @@ ExecutionOptions WorkspaceExecution::boundedExecution(ExecutionOptions execution
     return executionOptions;
 }
 
-QString WorkspaceExecution::validationMessage(const Object& graph)
+QString WorkspaceExecution::graphValidationError(const Object& graph)
 {
     // The registry is fixed for this workspace. The graph excludes the view and run settings.
     if (!validated || validated->graph != graph)
@@ -164,7 +164,7 @@ void WorkspaceExecution::setLive(bool on)
 
 void WorkspaceExecution::deferLiveRun()
 {
-    pending.automatic = PendingRequests::Automatic::Debouncing;
+    pending.automatic = PendingRequests::Automatic::Delayed;
     pendingTimer.start(pending.manual && !job ? 0 : 80);
 }
 
@@ -175,7 +175,7 @@ bool WorkspaceExecution::runInvalidationInProgress() const
 
 void WorkspaceExecution::runPending()
 {
-    if (pending.automatic == PendingRequests::Automatic::Debouncing)
+    if (pending.automatic == PendingRequests::Automatic::Delayed)
         pending.automatic = PendingRequests::Automatic::Ready;
     if (job || runInvalidationInProgress())
         return;
@@ -183,7 +183,7 @@ void WorkspaceExecution::runPending()
     const bool automatic{pending.automatic == PendingRequests::Automatic::Ready};
     pending = {};
     if (manual || automatic)
-        begin(!manual);
+        begin(manual ? RunTrigger::Manual : RunTrigger::Automatic);
 }
 
 void WorkspaceExecution::resumePending()
@@ -203,25 +203,25 @@ void WorkspaceExecution::start()
         pending.manual = true;
         return;
     }
-    begin(false);
+    begin(RunTrigger::Manual);
 }
 
-void WorkspaceExecution::begin(bool automatic)
+void WorkspaceExecution::begin(RunTrigger trigger)
 {
     if (isRunning())
         return;
-    const Object graph{workspaceState.graph()};
-    const QString issue{validationMessage(graph)};
+    const Object graphToRun{workspaceState.activeGraph()};
+    const QString issue{graphValidationError(graphToRun)};
     if (!issue.isEmpty())
     {
-        if (!automatic)
+        if (trigger == RunTrigger::Manual)
             workspaceState.showIssue(issue);
         return;
     }
     if (job)
     {
         requestStop();
-        if (automatic)
+        if (trigger == RunTrigger::Automatic)
             pending.automatic = PendingRequests::Automatic::Ready;
         else
             pending.manual = true;
@@ -259,9 +259,9 @@ void WorkspaceExecution::begin(bool automatic)
 
     connectJobCompletion(watcher, token, workerCaches);
     watcher->setFuture(QtConcurrent::run(
-        [this, watcher, graph, registrySnapshot, runContext, stop, token, workerCaches, options]
+        [this, watcher, graphToRun, registrySnapshot, runContext, stop, token, workerCaches, options]
         {
-            const ExecutionPlan plan{workerCaches->plans.prepare(graph, registrySnapshot)};
+            const ExecutionPlan plan{workerCaches->plans.prepare(graphToRun, registrySnapshot)};
             return plan.run(
                 runContext, *stop,
                 [this, watcher, token](const Object& snapshot)

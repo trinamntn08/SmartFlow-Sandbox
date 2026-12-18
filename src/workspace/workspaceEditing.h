@@ -6,13 +6,6 @@ namespace smartflow
 {
 struct WorkspaceState;
 
-/// @brief A project and its active workspace, prepared for publication together.
-struct WorkspaceDocument
-{
-    Object project;
-    Object workspace;
-};
-
 /// @brief Applies graph and project edits and manages graph history.
 class WorkspaceEditing
 {
@@ -50,17 +43,16 @@ class WorkspaceEditing
         Startup
     };
 
-    WorkspaceDocument prepareWorkspace(Object next, const Object& base = {}) const;
-    WorkspaceDocument prepareWorkflow(Object graph) const;
+    Object prepareWorkspace(const Object& workspace, const Object& base = {}) const;
+    Object prepareWorkflow(Object graph) const;
     Object stepNode(const Object& stepType, const Object& graph) const;
     Object makeStarterGraph(QString id) const;
-    void acceptWorkspace(WorkspaceDocument next, bool history, bool loading = false);
-    void present(WorkspaceDocument next);
-    void publish(WorkspaceDocument next, Publication publication = Publication::Edit);
+    void acceptWorkspace(Object nextProject, bool history, bool loading = false);
+    void present(Object nextProject);
+    void publish(Object nextProject, Publication publication = Publication::Edit);
 
     WorkspaceState& workspaceState;
     quint64 documentRevision{0};
-    quint64 projectRevision{0};
     quint64 workspaceRevision{0};
     quint64 selectionRevision{0};
 };

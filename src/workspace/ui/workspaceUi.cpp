@@ -3,6 +3,7 @@
 #include "widgetHelpers.h"
 #include "workspaceBannerWidget.h"
 #include <smartflow/workflowWorkspaceWidget.h>
+#include <QPointer>
 #include <QShortcut>
 #include <functional>
 #include <utility>
@@ -90,11 +91,20 @@ void WorkspaceUi::refresh(WorkspaceChanges changes)
     const bool useView{changes.testFlag(WorkspaceChange::UseView)};
     const bool selection{changes.testFlag(WorkspaceChange::Selection)};
     const bool canvas{changes.testFlag(WorkspaceChange::Canvas)};
+    if (useView && workspaceState.useMode() != dock.showingUseMode())
+    {
+        // A host can delete the workspace from a parameter notification. Publish the draft
+        // before hiding its panel, while Qt is clear of the focus change.
+        const QPointer<WorkspaceState> alive{&workspaceState};
+        stepInspectorPanel.commitFocusedParameter();
+        if (!alive)
+            return;
+    }
+    pipelineGraphPanel.refreshCanvas(document, selection || canvas);
     if (document || useView || changes.testFlag(WorkspaceChange::Panels))
         dock.refresh(workspaceState.useMode());
     if (document || canvas)
         pipelineGraphPanel.refreshZoom();
-    pipelineGraphPanel.refreshInteraction(document, selection || canvas);
 
     const bool canUndo{workspaceState.history.canUndo()};
     const bool canRedo{workspaceState.history.canRedo()};
@@ -107,7 +117,7 @@ void WorkspaceUi::refresh(WorkspaceChanges changes)
     if (document || selection || changes.testFlag(WorkspaceChange::ComponentLibrary))
         componentsMenu.refreshComponents();
 
-    const QString issue{workspaceState.execution.validationMessage(workspaceState.graph())};
+    const QString issue{workspaceState.execution.graphValidationError(workspaceState.activeGraph())};
     if (document || useView)
     {
         toolbar.refreshMode(workspaceState.useMode());
@@ -136,7 +146,7 @@ void WorkspaceUi::refresh(WorkspaceChanges changes)
 
 void WorkspaceUi::refreshRunState()
 {
-    const QString issue{workspaceState.execution.validationMessage(workspaceState.graph())};
+    const QString issue{workspaceState.execution.graphValidationError(workspaceState.activeGraph())};
     toolbar.refreshRunButton(issue);
     refreshProgress();
     workspaceState.showIssue(issue);
@@ -156,7 +166,7 @@ void WorkspaceUi::refreshProgress()
 void WorkspaceUi::refreshViewer(const Object& snapshot)
 {
     const QString nodeId{workspaceState.projectState.workspace().value("selection").toString()};
-    viewerPanel.refresh(workspaceState.graph(), nodeId, snapshot);
+    viewerPanel.refresh(workspaceState.activeGraph(), nodeId, snapshot);
 }
 
 void WorkspaceUi::refreshMenus()

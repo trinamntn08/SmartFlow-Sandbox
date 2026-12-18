@@ -49,6 +49,8 @@ int main(int argc, char** argv)
     host.show();
     if (app.arguments().contains("--verify"))
     {
+        if (workspaceWidget->activeGraph().value("id").toString() != "external")
+            return 1;
         QTimer::singleShot(0, workspaceWidget, &WorkflowWorkspaceWidget::start);
         QTimer::singleShot(10000, &app, [] { QCoreApplication::exit(2); });
     }

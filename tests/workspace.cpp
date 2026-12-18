@@ -551,7 +551,7 @@ class WorkspaceTests : public QObject
                                 QTimer::singleShot(0, dialog, [dialog] { static_cast<QDialog*>(dialog)->accept(); });
                             });
                     }};
-        Object original{e.graph()};
+        Object original{e.activeGraph()};
         Object imported{original};
         auto nodes{imported["nodes"].toArray()};
         auto source{nodes[0].toObject()};
@@ -564,12 +564,12 @@ class WorkspaceTests : public QObject
         QAction* import{action("Import graph JSON…")};
         QVERIFY(import);
         import->trigger();
-        QCOMPARE(e.graph(), imported);
+        QCOMPARE(e.activeGraph(), imported);
         QVERIFY(action("Eleven"));
         e.undo();
-        QCOMPARE(e.graph(), original);
+        QCOMPARE(e.activeGraph(), original);
         e.redo();
-        QCOMPARE(e.graph(), imported);
+        QCOMPARE(e.activeGraph(), imported);
         QString graphPath{tmp.filePath("exported.json")};
         choose(graphPath);
         action("Export graph JSON…")->trigger();
@@ -586,9 +586,9 @@ class WorkspaceTests : public QObject
         e.undo();
         choose(ws);
         open->trigger();
-        QCOMPARE(e.graph(), imported);
+        QCOMPARE(e.activeGraph(), imported);
         e.undo();
-        QCOMPARE(e.graph(), original);
+        QCOMPARE(e.activeGraph(), original);
         // A saved project reopens as it was and starts a new history.
         QString projectPath{tmp.filePath("saved.project.json")};
         choose(projectPath, "number-scale.project.json");
@@ -597,20 +597,20 @@ class WorkspaceTests : public QObject
         QCOMPARE(readFile(projectPath), saved);
         QCOMPARE(saved["projectVersion"].toInt(), 1);
         e.redo();
-        QCOMPARE(e.graph(), imported);
+        QCOMPARE(e.activeGraph(), imported);
         choose(projectPath);
         open->trigger();
         QCOMPARE(e.project(), saved);
-        QCOMPARE(e.graph(), original);
+        QCOMPARE(e.activeGraph(), original);
         QVERIFY(!button(e, "Undo")->isEnabled() && !button(e, "Redo")->isEnabled());
         e.undo();
         QCOMPARE(e.project(), saved);
         // Open also accepts a bare graph, as one undoable edit of the active graph.
         choose(graphPath);
         open->trigger();
-        QCOMPARE(e.graph(), imported);
+        QCOMPARE(e.activeGraph(), imported);
         e.undo();
-        QCOMPARE(e.graph(), original);
+        QCOMPARE(e.activeGraph(), original);
         // An unreadable choice leaves the project as it was.
         QString broken{tmp.filePath("broken.json")};
         writeFile(broken, Object{{"projectVersion", 1}, {"id", "broken"}, {"graphs", Array{}}});
@@ -643,7 +643,7 @@ class WorkspaceTests : public QObject
         }
         choose(temporary);
         import->trigger();
-        QCOMPARE(e.graph(), withoutSavedName);
+        QCOMPARE(e.activeGraph(), withoutSavedName);
         QVERIFY(!action("Unlisted import"));
         QVERIFY(banner(e).contains("Could not update its library entry"));
         QCOMPARE(workspaceOf(readFile(o.autosaveFile))["graph"].toObject(), withoutSavedName);
@@ -707,7 +707,7 @@ class WorkspaceTests : public QObject
         const Object newerRecovery{readFile(o.autosaveFile)};
         choose(input);
         action("Import graph JSON…")->trigger();
-        QCOMPARE(e.graph(), imported);
+        QCOMPARE(e.activeGraph(), imported);
         QVERIFY(banner(e).contains("Another window saved a newer project"));
         QCOMPARE(readFile(o.autosaveFile), newerRecovery);
     }
@@ -735,12 +735,12 @@ class WorkspaceTests : public QObject
         writeFile(graphPath, graph);
         chooseFile(graphPath);
         import->trigger();
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
         QVERIFY(entry(workflows, "Transient workflow"));
         QVERIFY(banner(e).isEmpty());
         e.undo();
         e.redo();
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
 
         const QString projectPath{directory.filePath("Explicit project.json")};
         chooseFile(projectPath);
@@ -753,7 +753,7 @@ class WorkspaceTests : public QObject
 
         WorkflowWorkspaceWidget fresh{opts()};
         QVERIFY(fresh.loadDocument(readFile(projectPath)));
-        QCOMPARE(fresh.graph(), graph);
+        QCOMPARE(fresh.activeGraph(), graph);
         QVERIFY(!entry(fresh.findChild<QMenu*>("workflowMenu"), "Transient workflow"));
     }
 
@@ -781,7 +781,7 @@ class WorkspaceTests : public QObject
                                QTest::keyClick(m, Qt::Key_Return);
                            });
         QApplication::sendEvent(c, &menuEvent);
-        QCOMPARE(e.graph()["nodes"].toArray().size(), 3);
+        QCOMPARE(e.activeGraph()["nodes"].toArray().size(), 3);
         auto id{e.workspace()["selection"].toString()};
         auto pos{e.workspace()["positions"].toObject()[id].toObject()};
         QVERIFY(qAbs(pos["x"].toDouble() - (click.x() - view["x"].toDouble()) / z) < .001);
@@ -789,22 +789,22 @@ class WorkspaceTests : public QObject
         auto point{[&](double x, double y)
                    { return QPoint(qRound(x * z + view["x"].toDouble()), qRound(y * z + view["y"].toDouble())); }};
         // Drag the original connected source and check both its stable edge and position.
-        auto edges{e.graph()["edges"].toArray()};
+        auto edges{e.activeGraph()["edges"].toArray()};
         drag(c, point(45, 34), point(105, 74));
         Object before{e.workspace()};
         QCOMPARE(before["selection"].toString(), "source");
-        QCOMPARE(e.graph()["edges"].toArray(), edges);
+        QCOMPARE(e.activeGraph()["edges"].toArray(), edges);
         QVERIFY(before["positions"].toObject()["source"].toObject()["x"].toDouble() > 70);
         QTest::keyClick(c, Qt::Key_Delete);
-        QVERIFY(e.graph()["edges"].toArray().isEmpty());
+        QVERIFY(e.activeGraph()["edges"].toArray().isEmpty());
         e.undo();
-        QCOMPARE(e.graph(), before["graph"].toObject());
+        QCOMPARE(e.activeGraph(), before["graph"].toObject());
         QCOMPARE(e.workspace()["positions"], before["positions"]);
         e.redo();
-        QCOMPARE(e.graph()["nodes"].toArray().size(), 2);
+        QCOMPARE(e.activeGraph()["nodes"].toArray().size(), 2);
         QTest::keyClick(c, Qt::Key_Delete);
         QTest::keyClick(c, Qt::Key_Delete);
-        QCOMPARE(e.graph()["nodes"].toArray().size(), 1);
+        QCOMPARE(e.activeGraph()["nodes"].toArray().size(), 1);
     }
 
     void wireTracksNodeDuringDrag()
@@ -831,12 +831,12 @@ class WorkspaceTests : public QObject
         WorkflowWorkspaceWidget e{opts()};
         show(e);
         QWidget* c{canvas(e)};
-        Object initial{e.graph()};
+        Object initial{e.activeGraph()};
         QJsonValue wires{initial["edges"]};
         // Existing connected input -> its own input from the scale output would form a cycle.
         QTest::mouseClick(c, Qt::LeftButton, {}, QPoint(331, 71));
         QTest::mouseClick(c, Qt::LeftButton, {}, QPoint(191, 71));
-        QCOMPARE(e.graph()["edges"], wires);
+        QCOMPARE(e.activeGraph()["edges"], wires);
         QVERIFY(e.findChild<QLabel*>("banner")->text().contains("cycle"));
         auto combo{[&](QString label)
                    {
@@ -849,15 +849,15 @@ class WorkspaceTests : public QObject
         QVERIFY(algorithm);
         algorithm->setCurrentIndex(1);
         emit algorithm->activated(1);
-        QCOMPARE(findNode(e.graph(), "scale")["algorithm"].toObject()["id"].toString(), "multiply-native");
-        QCOMPARE(e.graph()["edges"], wires);
+        QCOMPARE(findNode(e.activeGraph(), "scale")["algorithm"].toObject()["id"].toString(), "multiply-native");
+        QCOMPARE(e.activeGraph()["edges"], wires);
         QLineEdit* field{e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-factor")};
         QVERIFY(field);
         field->setFocus();
         field->selectAll();
         QTest::keyClicks(field, "nope");
         QTest::keyClick(field, Qt::Key_Return);
-        QCOMPARE(findNode(e.graph(), "scale")["params"].toObject()["factor"].toInt(), 3);
+        QCOMPARE(findNode(e.activeGraph(), "scale")["params"].toObject()["factor"].toInt(), 3);
         bool hasError{false};
         for (QLabel* l : e.findChildren<QLabel*>())
             hasError |= l->isVisible() && l->text() == "Enter a number.";
@@ -866,9 +866,9 @@ class WorkspaceTests : public QObject
         QVERIFY(input);
         input->setCurrentIndex(0);
         emit input->activated(0);
-        QVERIFY(e.graph()["edges"].toArray().isEmpty());
+        QVERIFY(e.activeGraph()["edges"].toArray().isEmpty());
         drag(c, {161, 71}, {191, 71});
-        QCOMPARE(e.graph()["edges"], wires);
+        QCOMPARE(e.activeGraph()["edges"], wires);
     }
 
     void inspectorAndCanvasUseSavedConnectionIdentity_data()
@@ -927,12 +927,12 @@ class WorkspaceTests : public QObject
         QSignalSpy changes{&workspaceWidget, &WorkflowWorkspaceWidget::workspaceChanged};
         emit algorithmBox->activated(algorithmBox->currentIndex());
         emit input->activated(input->currentIndex());
-        QCOMPARE(workspaceWidget.graph(), graph);
+        QCOMPARE(workspaceWidget.activeGraph(), graph);
         QCOMPARE(changes.size(), 0);
 
         QWidget* graphCanvas{canvas(workspaceWidget)};
         drag(graphCanvas, {448, 79}, {260, 79});
-        QCOMPARE(workspaceWidget.graph(), graph);
+        QCOMPARE(workspaceWidget.activeGraph(), graph);
         QVERIFY(banner(workspaceWidget).contains("cycle"));
         QCOMPARE(changes.size(), 0);
         const Object alternate{endpoint("alternate", "number")};
@@ -940,15 +940,15 @@ class WorkspaceTests : public QObject
         QVERIFY(alternative > 0);
         emit input->activated(alternative);
         const Object switched{{"from", alternate}, {"to", target}};
-        QCOMPARE(workspaceWidget.graph()["edges"].toArray(), Array{switched});
+        QCOMPARE(workspaceWidget.activeGraph()["edges"].toArray(), Array{switched});
         workspaceWidget.undo();
-        QCOMPARE(workspaceWidget.graph(), graph);
+        QCOMPARE(workspaceWidget.activeGraph(), graph);
 
         drag(graphCanvas, {260, 79}, {260, 204});
         const Object reconnected{{"from", source}, {"to", endpoint("spare", "number")}};
-        QCOMPARE(workspaceWidget.graph()["edges"].toArray(), Array{reconnected});
+        QCOMPARE(workspaceWidget.activeGraph()["edges"].toArray(), Array{reconnected});
         workspaceWidget.undo();
-        QCOMPARE(workspaceWidget.graph(), graph);
+        QCOMPARE(workspaceWidget.activeGraph(), graph);
     }
 
     void addAndInspectWideVersions()
@@ -981,7 +981,7 @@ class WorkspaceTests : public QObject
         QVERIFY(add && add->isEnabled());
         QTest::mouseClick(add, Qt::LeftButton);
 
-        Object wide{findNode(e.graph(), "wide-source")};
+        Object wide{findNode(e.activeGraph(), "wide-source")};
         QCOMPARE(wide["stepType"].toObject(), stepTypeReference);
         QCOMPARE(wide["algorithm"].toObject(), firstReference);
         QComboBox* algorithm{combo(e, "Algorithm")};
@@ -989,11 +989,11 @@ class WorkspaceTests : public QObject
         QCOMPARE(algorithm->currentText(), "Wide first");
         algorithm->setFocus();
         QTest::keyClick(algorithm, Qt::Key_Down);
-        QCOMPARE(findNode(e.graph(), "wide-source")["algorithm"].toObject(), secondReference);
+        QCOMPARE(findNode(e.activeGraph(), "wide-source")["algorithm"].toObject(), secondReference);
         e.undo();
-        QCOMPARE(findNode(e.graph(), "wide-source"), wide);
+        QCOMPARE(findNode(e.activeGraph(), "wide-source"), wide);
         e.redo();
-        QCOMPARE(findNode(e.graph(), "wide-source")["algorithm"].toObject(), secondReference);
+        QCOMPARE(findNode(e.activeGraph(), "wide-source")["algorithm"].toObject(), secondReference);
 
         QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
         e.start();
@@ -1008,7 +1008,7 @@ class WorkspaceTests : public QObject
         QScrollArea* inspector{e.findChild<QScrollArea*>()};
         QVERIFY(inspector);
         const auto factorField{[&] { return inspector->widget()->findChild<QLineEdit*>("param-factor"); }};
-        const auto factor{[&] { return findNode(e.graph(), "scale")["params"].toObject()["factor"].toInt(); }};
+        const auto factor{[&] { return findNode(e.activeGraph(), "scale")["params"].toObject()["factor"].toInt(); }};
         QLineEdit* field{factorField()};
         QVERIFY(field);
         QSignalSpy changes{&e, &WorkflowWorkspaceWidget::workspaceChanged};
@@ -1126,7 +1126,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(gantt->topLevelItemCount(), 0);
         QVERIFY(button(e, "Undo")->isEnabled());
         e.undo();
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
     }
 
     void validationFollowsGraphEdits()
@@ -1178,13 +1178,13 @@ class WorkspaceTests : public QObject
 
         diagnostics.clear();
         setParam(e, "value", "11");
-        QCOMPARE(findNode(e.graph(), "source")["params"].toObject()["value"].toInt(), 11);
+        QCOMPARE(findNode(e.activeGraph(), "source")["params"].toObject()["value"].toInt(), 11);
         QCOMPARE(diagnostics.size(), 1);
         const QString edited{lastDiagnostic()};
         QCOMPARE(edited, original);
         QVERIFY(!edited.isSharedWith(original));
         e.undo();
-        QCOMPARE(e.graph(), disconnected);
+        QCOMPARE(e.activeGraph(), disconnected);
         QCOMPARE(diagnostics.size(), 2);
         const QString undone{lastDiagnostic()};
         QCOMPARE(undone, original);
@@ -1212,7 +1212,7 @@ class WorkspaceTests : public QObject
         QVERIFY(run && run->isEnabled());
         QSignalSpy changes{&workspaceWidget, &WorkflowWorkspaceWidget::workspaceChanged};
         QSignalSpy diagnostics{&workspaceWidget, &WorkflowWorkspaceWidget::diagnostic};
-        Object disconnected{workspaceWidget.graph()};
+        Object disconnected{workspaceWidget.activeGraph()};
         disconnected["edges"] = Array{};
         {
             const QSignalBlocker blocked{&workspaceWidget};
@@ -1266,26 +1266,26 @@ class WorkspaceTests : public QObject
         drag(c, input, source + QPoint(4, 0)); // Outside the card, but still on its output port.
         drag(c, input, {-20, 200});
         drag(c, source, empty);     // An output drag has no incoming edge to remove.
-        QCOMPARE(e.graph(), graph); // Including the original edge order.
+        QCOMPARE(e.activeGraph(), graph); // Including the original edge order.
         QCOMPARE(changes.size(), 0);
 
         Object disconnected{graph};
         disconnected["edges"] = Array{otherEdge};
         drag(c, input, empty);
-        QCOMPARE(e.graph(), disconnected);
+        QCOMPARE(e.activeGraph(), disconnected);
         QCOMPARE(e.workspace()["positions"].toObject(), initialPositions);
         QCOMPARE(changes.size(), 1);
         e.undo();
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
         e.redo();
-        QCOMPARE(e.graph(), disconnected);
+        QCOMPARE(e.activeGraph(), disconnected);
         e.undo();
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
 
         Object rewired{graph};
         rewired["edges"] = Array{otherEdge, wire("source", "number", "spare")};
         drag(c, input, spare);
-        QCOMPARE(e.graph(), rewired);
+        QCOMPARE(e.activeGraph(), rewired);
     }
 
     void canvasGestureCannotCrossDocumentReplacement_data()
@@ -1324,9 +1324,9 @@ class WorkspaceTests : public QObject
         }
         else if (phase == "switch")
         {
-            Object project{twoGraphs(workspaceWidget.graph())};
+            Object project{twoGraphs(workspaceWidget.activeGraph())};
             auto graphs{project["graphs"].toArray()};
-            Object second{workspaceWidget.graph()};
+            Object second{workspaceWidget.activeGraph()};
             second["id"] = "second";
             graphs[1] = second;
             project["graphs"] = graphs;
@@ -1344,7 +1344,7 @@ class WorkspaceTests : public QObject
             else
                 QVERIFY(workspaceWidget.loadDocument(before));
             QTest::mouseClick(graphCanvas, Qt::LeftButton, {}, input);
-            QVERIFY(workspaceWidget.graph()["edges"].toArray().isEmpty());
+            QVERIFY(workspaceWidget.activeGraph()["edges"].toArray().isEmpty());
             return;
         }
         QPoint start{110, 125};
@@ -1395,7 +1395,7 @@ class WorkspaceTests : public QObject
         // A click on the free input selects its step. Before the fix it connected the source to it.
         const Object shown{e.workspace()["viewport"].toObject()};
         QTest::mouseClick(c, Qt::LeftButton, {}, spare + QPoint(shown["x"].toInt(), shown["y"].toInt()));
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
         QCOMPARE(e.workspace()["selection"].toString(), "spare");
         QCOMPARE(shown, viewport);   // the middle button did not pan
         QCOMPARE(changes.size(), 1); // only the selection
@@ -1406,10 +1406,10 @@ class WorkspaceTests : public QObject
         QTest::mousePress(c, Qt::MiddleButton, {}, empty);
         QTest::mouseRelease(c, Qt::MiddleButton, {}, empty);
         QTest::mouseRelease(c, Qt::LeftButton, {}, empty);
-        QVERIFY(e.graph()["edges"].toArray().isEmpty());
+        QVERIFY(e.activeGraph()["edges"].toArray().isEmpty());
         QCOMPARE(e.workspace()["viewport"].toObject(), viewport);
         e.undo();
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
         // A middle-button pan alone still moves the view.
         QTest::mousePress(c, Qt::MiddleButton, {}, empty);
         QTest::mouseMove(c, empty + QPoint(40, 30));
@@ -1419,7 +1419,7 @@ class WorkspaceTests : public QObject
         // release goes to the popup, so a later middle-button pan and click on a free input connect nothing.
         const Object panned{e.workspace()["viewport"].toObject()};
         const QPoint offset{qRound(panned["x"].toDouble()), qRound(panned["y"].toDouble())};
-        const Object before{e.graph()};
+        const Object before{e.activeGraph()};
         QTest::mousePress(c, Qt::LeftButton, {}, source + offset);
         QTest::mouseMove(c, empty + offset);
         QEvent ungrab{QEvent::UngrabMouse};
@@ -1433,7 +1433,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(afterPan["x"].toDouble(), panned["x"].toDouble() + 10);
         QTest::mouseClick(c, Qt::LeftButton, {},
                           spare + QPoint(qRound(afterPan["x"].toDouble()), qRound(afterPan["y"].toDouble())));
-        QCOMPARE(e.graph(), before);
+        QCOMPARE(e.activeGraph(), before);
         QCOMPARE(e.workspace()["selection"].toString(), "spare");
     }
 
@@ -1696,12 +1696,12 @@ class WorkspaceTests : public QObject
         QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
         QSignalSpy workspaceChanges{&e, &WorkflowWorkspaceWidget::workspaceChanged};
         QSignalSpy selections{&e, &WorkflowWorkspaceWidget::selectionChanged};
-        Object first{e.graph()};
+        Object first{e.activeGraph()};
         QVERIFY(e.loadDocument(twoGraphs(first)));
         QCOMPARE(projects.size(), 1);
         QCOMPARE(projects.last()[0].toJsonObject(), e.project());
         QCOMPARE(e.project()["id"].toString(), "pair");
-        QCOMPARE(e.graph(), first);
+        QCOMPARE(e.activeGraph(), first);
         QCOMPARE(workspaceOf(e.project()), e.workspace());
         QVERIFY(graphMenu->isVisible());
         QCOMPARE(listedGraphs(e).size(), 2);
@@ -1713,7 +1713,7 @@ class WorkspaceTests : public QObject
         workspaceChanges.clear();
         selections.clear();
         chooseGraph(e, "second");
-        QCOMPARE(e.graph(), sourceGraph("second", 5));
+        QCOMPARE(e.activeGraph(), sourceGraph("second", 5));
         QCOMPARE(activeGraph(e.project()), "second");
         QCOMPARE(workspaceOf(e.project()), e.workspace());
         QCOMPARE(projects.size(), 2);
@@ -1731,7 +1731,7 @@ class WorkspaceTests : public QObject
         QVERIFY(e.setActiveGraph("number-scale"));
         QVERIFY(e.lastRun().isEmpty());
         QCOMPARE(checkedGraph(e), "number-scale");
-        QCOMPARE(e.graph(), first);
+        QCOMPARE(e.activeGraph(), first);
         // The current graph and an unknown graph change nothing.
         Object before{e.project()};
         projects.clear();
@@ -1753,11 +1753,69 @@ class WorkspaceTests : public QObject
         QCOMPARE(graphIds(e.project()), QStringList{"number-scale"});
     }
 
+    void graphAndWorkspaceSnapshotsFollowTheProject()
+    {
+        WorkflowWorkspaceWidget e{opts()};
+        show(e);
+        const Object first{e.activeGraph()};
+        QVERIFY(e.loadDocument(twoGraphs(first)));
+        const Object originalProject{e.project()};
+        const Object originalWorkspace{e.workspace()};
+        const auto originalPanels{originalWorkspace.value("panels").toArray()};
+
+        int workspaceChanges{0};
+        connect(&e, &WorkflowWorkspaceWidget::workspaceChanged, this,
+                [&](const Object& snapshot)
+                {
+                    ++workspaceChanges;
+                    QCOMPARE(snapshot, e.workspace());
+                    QCOMPARE(snapshot, workspaceOf(e.project()));
+                    QCOMPARE(snapshot.value("graph").toObject(), e.activeGraph());
+                });
+        int projectChanges{0};
+        connect(&e, &WorkflowWorkspaceWidget::projectChanged, this,
+                [&](const Object& snapshot)
+                {
+                    ++projectChanges;
+                    QCOMPARE(snapshot, e.project());
+                    QCOMPARE(workspaceOf(snapshot), e.workspace());
+                });
+
+        QComboBox* panel{combo(e, "Viewer display")};
+        QVERIFY(panel);
+        const int inspector{panel->findData("inspector")};
+        QVERIFY(inspector >= 0);
+        emit panel->activated(inspector);
+        const Array reordered{"graph", "inspector", "gantt", "viewer"};
+        QCOMPARE(e.project().value("workspace").toObject().value("panels").toArray(), reordered);
+        QCOMPARE(e.activeGraph(), first);
+        QVERIFY(originalPanels != reordered);
+
+        QVERIFY(e.setActiveGraph("second"));
+        const Object second{sourceGraph("second", 5)};
+        QCOMPARE(e.activeGraph(), second);
+        QCOMPARE(e.workspace().value("panels").toArray(), reordered);
+        QCOMPARE(e.workspace().value("selection").toString(), "source");
+        setParam(e, "value", "6");
+        QCOMPARE(e.activeGraph(), sourceGraph("second", 6));
+        QCOMPARE(e.workspace().value("panels").toArray(), reordered);
+        e.undo();
+        QCOMPARE(e.activeGraph(), second);
+        QVERIFY(e.setActiveGraph("number-scale"));
+        QCOMPARE(e.activeGraph(), first);
+        QCOMPARE(e.workspace().value("selection").toString(), "scale");
+        QCOMPARE(e.workspace().value("panels").toArray(), reordered);
+        QCOMPARE(workspaceChanges, 5);
+        QCOMPARE(projectChanges, 5);
+        QCOMPARE(originalProject.value("workspace").toObject().value("panels").toArray(), originalPanels);
+        QCOMPARE(originalWorkspace.value("graph").toObject(), first);
+    }
+
     void nestedEditsSupersedePendingNotifications()
     {
         WorkflowWorkspaceWidget e{opts()};
         show(e);
-        const Object first{e.graph()};
+        const Object first{e.activeGraph()};
         QVERIFY(e.loadDocument(twoGraphs(first)));
         QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
         QSignalSpy workspaces{&e, &WorkflowWorkspaceWidget::workspaceChanged};
@@ -1775,7 +1833,7 @@ class WorkspaceTests : public QObject
             },
             Qt::DirectConnection);
         QVERIFY(e.setActiveGraph("second"));
-        QCOMPARE(e.graph(), first);
+        QCOMPARE(e.activeGraph(), first);
         QCOMPARE(projects.size(), 2);
         QCOMPARE(workspaces.size(), 1);
         QCOMPARE(workspaces.first().first().toJsonObject(), e.workspace());
@@ -1794,7 +1852,7 @@ class WorkspaceTests : public QObject
             },
             Qt::DirectConnection);
         setParam(e, "factor", "9");
-        QCOMPARE(e.graph(), first);
+        QCOMPARE(e.activeGraph(), first);
         QCOMPARE(workspaces.size(), 2);
         QCOMPARE(projects.size(), 1);
         QCOMPARE(projects.first().first().toJsonObject(), e.project());
@@ -1817,7 +1875,7 @@ class WorkspaceTests : public QObject
         Object view{e.workspace()};
         view["graph"] = disconnected;
         QVERIFY(e.loadDocument(view));
-        QCOMPARE(e.graph(), first);
+        QCOMPARE(e.activeGraph(), first);
         QCOMPARE(workspaces.size(), 1);
         QCOMPARE(projects.size(), 1);
         QVERIFY(e.findChild<QPushButton*>("run")->isEnabled());
@@ -1829,7 +1887,7 @@ class WorkspaceTests : public QObject
         const QString file{profile()};
         WorkflowWorkspaceWidget e{opts(file)};
         show(e);
-        QVERIFY(e.loadDocument(twoGraphs(e.graph())));
+        QVERIFY(e.loadDocument(twoGraphs(e.activeGraph())));
         QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
         QSignalSpy workspaces{&e, &WorkflowWorkspaceWidget::workspaceChanged};
         QSignalSpy selections{&e, &WorkflowWorkspaceWidget::selectionChanged};
@@ -1886,7 +1944,7 @@ class WorkspaceTests : public QObject
     {
         WorkflowWorkspaceWidget e{opts()};
         show(e);
-        Object first{e.graph()};
+        Object first{e.activeGraph()};
         QPushButton* undo{button(e, "Undo")};
         QPushButton* redo{button(e, "Redo")};
         QVERIFY(undo && redo);
@@ -1897,26 +1955,26 @@ class WorkspaceTests : public QObject
         QCOMPARE(e.workspace()["selection"].toString(), "scale");
         Object before{e.workspace()};
         QTest::keyClick(canvas(e), Qt::Key_Delete);
-        Object edited{e.graph()};
+        Object edited{e.activeGraph()};
         QCOMPARE(edited["nodes"].toArray().size(), 1);
         QVERIFY(undo->isEnabled());
         QVERIFY(e.setActiveGraph("second"));
-        Object second{e.graph()};
+        Object second{e.activeGraph()};
         QVERIFY(!undo->isEnabled() && !redo->isEnabled());
         e.undo();
-        QCOMPARE(e.graph(), second);
+        QCOMPARE(e.activeGraph(), second);
         QCOMPARE(workspaceOf(e.project(), "number-scale")["graph"].toObject(), edited);
         Object changed{sourceGraph("second", 9)};
         QVERIFY(e.loadDocument(changed));
         QVERIFY(e.setActiveGraph("number-scale"));
         QVERIFY(undo->isEnabled() && !redo->isEnabled());
         e.undo();
-        QCOMPARE(e.graph(), first);
+        QCOMPARE(e.activeGraph(), first);
         QCOMPARE(e.workspace()["positions"], before["positions"]);
         QCOMPARE(workspaceOf(e.project(), "second")["graph"].toObject(), changed);
         QVERIFY(!undo->isEnabled() && redo->isEnabled());
         e.redo();
-        QCOMPARE(e.graph(), edited);
+        QCOMPARE(e.activeGraph(), edited);
         // A replacement with another ID keeps the slot, its place in the project and its history.
         Object renamed{first};
         renamed["id"] = "renamed";
@@ -1924,14 +1982,14 @@ class WorkspaceTests : public QObject
         QCOMPARE(graphIds(e.project()), QStringList({"renamed", "second"}));
         QCOMPARE(activeGraph(e.project()), "renamed");
         e.undo();
-        QCOMPARE(e.graph(), edited);
+        QCOMPARE(e.activeGraph(), edited);
         QCOMPARE(graphIds(e.project()), QStringList({"number-scale", "second"}));
         e.undo();
-        QCOMPARE(e.graph(), first);
+        QCOMPARE(e.activeGraph(), first);
         QVERIFY(e.setActiveGraph("second"));
         QVERIFY(undo->isEnabled());
         e.undo();
-        QCOMPARE(e.graph(), second);
+        QCOMPARE(e.activeGraph(), second);
         QCOMPARE(workspaceOf(e.project(), "number-scale")["graph"].toObject(), first);
 
         // A new edit clears only the active graph's redo entries. A viewport change clears neither.
@@ -1945,7 +2003,7 @@ class WorkspaceTests : public QObject
         QVERIFY(e.setActiveGraph("second"));
         QVERIFY(redo->isEnabled());
         e.redo();
-        QCOMPARE(e.graph(), changed);
+        QCOMPARE(e.activeGraph(), changed);
     }
 
     void projectRecovery()
@@ -1955,7 +2013,7 @@ class WorkspaceTests : public QObject
         {
             WorkflowWorkspaceWidget e{opts(file)};
             show(e);
-            Object p{twoGraphs(e.graph())};
+            Object p{twoGraphs(e.activeGraph())};
             p["components"] = Array{Object{{"id", "later"}, {"kind", "subgraph"}}};
             p["extension"] = Object{{"keep", true}};
             auto state{p["workspace"].toObject()};
@@ -1987,7 +2045,7 @@ class WorkspaceTests : public QObject
         QVERIFY(banner(reopened).isEmpty());
         QCOMPARE(reopened.project(), saved);
         QCOMPARE(graphIds(reopened.project()), QStringList({"number-scale", "second"}));
-        QCOMPARE(reopened.graph(), sourceGraph("second", 9));
+        QCOMPARE(reopened.activeGraph(), sourceGraph("second", 9));
         QCOMPARE(reopened.workspace(), workspaceOf(saved, "second"));
         QPushButton* graphMenu{reopened.findChild<QPushButton*>("graphButton")};
         QVERIFY(graphMenu->isVisible());
@@ -2018,7 +2076,7 @@ class WorkspaceTests : public QObject
             oversized["extension"] = QString(16 * 1024 * 1024, QChar('x'));
             QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
             QVERIFY(e.loadDocument(oversized));
-            QVERIFY(e.graph() == oversized);
+            QVERIFY(e.activeGraph() == oversized);
             QCOMPARE(diagnostics.size(), 1);
             QVERIFY(diagnostics.first().first().toString().contains("16 MiB"));
             QVERIFY(banner(e).contains("16 MiB"));
@@ -2027,7 +2085,7 @@ class WorkspaceTests : public QObject
             recovery.close();
 
             QVERIFY(e.loadDocument(nextGraph));
-            QCOMPARE(e.graph(), nextGraph);
+            QCOMPARE(e.activeGraph(), nextGraph);
             QCOMPARE(diagnostics.size(), 1);
             saved = e.project();
             Object disk{readFile(path)};
@@ -2041,7 +2099,7 @@ class WorkspaceTests : public QObject
         show(reopened);
         QVERIFY(banner(reopened).isEmpty());
         QCOMPARE(reopened.project(), saved);
-        QCOMPARE(reopened.graph(), nextGraph);
+        QCOMPARE(reopened.activeGraph(), nextGraph);
     }
 
     void legacyAutosaveMigrates()
@@ -2121,16 +2179,16 @@ class WorkspaceTests : public QObject
 
         valid->trigger();
         QVERIFY(valid->isChecked());
-        QCOMPARE(workspaceWidget.graph(), available);
+        QCOMPARE(workspaceWidget.activeGraph(), available);
         for (const char* key : {"panels", "row", "column"})
             QCOMPARE(workspaceWidget.workspace().value(key), view.value(key));
         workspaceWidget.undo();
-        QCOMPARE(workspaceWidget.graph(), view["graph"].toObject());
+        QCOMPARE(workspaceWidget.activeGraph(), view["graph"].toObject());
         for (const char* key : {"panels", "row", "column"})
             QCOMPARE(workspaceWidget.workspace().value(key), view.value(key));
         unregistered->trigger();
         QVERIFY(unregistered->isChecked());
-        QCOMPARE(workspaceWidget.graph(), unavailable);
+        QCOMPARE(workspaceWidget.activeGraph(), unavailable);
         QVERIFY(banner(workspaceWidget).contains("missing step type"));
         QVERIFY(!button(workspaceWidget, "Run pipeline")->isEnabled());
     }
@@ -2309,7 +2367,7 @@ class WorkspaceTests : public QObject
         if (collapsing)
         {
             const QStringList chosen{"source", "b"};
-            const Object choice{componentCandidates(workspaceWidget.graph(), options.registry, chosen)};
+            const Object choice{componentCandidates(workspaceWidget.activeGraph(), options.registry, chosen)};
             QVERIFY(workspaceWidget.createComponent(chosen, "Wrap around a", choice).isEmpty());
             QVERIFY(banner(workspaceWidget).contains("would form a cycle"));
         }
@@ -2385,7 +2443,7 @@ class WorkspaceTests : public QObject
     {
         WorkflowWorkspaceWidget workspaceWidget{opts()};
         show(workspaceWidget);
-        QVERIFY(workspaceWidget.loadDocument(twoGraphs(workspaceWidget.graph())));
+        QVERIFY(workspaceWidget.loadDocument(twoGraphs(workspaceWidget.activeGraph())));
         const QString first{activeGraph(workspaceWidget.project())};
         const Object before{workspaceWidget.workspace()};
         Object loaded{before};
@@ -2427,7 +2485,7 @@ class WorkspaceTests : public QObject
         o.presets.insert("Taken", taken);
         WorkflowWorkspaceWidget e{o};
         show(e);
-        Object first{e.graph()};
+        Object first{e.activeGraph()};
         QVERIFY(e.loadDocument(twoGraphs(first)));
         auto preset{[&]() -> QAction*
                     {
@@ -2453,7 +2511,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(diagnostics.size(), 2);
         QVERIFY(banner(e).contains("already has a graph with the ID second"));
         QCOMPARE(e.project(), before);
-        QCOMPARE(e.graph(), first);
+        QCOMPARE(e.activeGraph(), first);
         QCOMPARE(projects.size(), 0);
         QCOMPARE(workspaceChanges.size(), 0);
         QCOMPARE(readFile(o.autosaveFile), disk);
@@ -2465,7 +2523,7 @@ class WorkspaceTests : public QObject
         const auto checkDocument{[&]
                                  {
                                      QCOMPARE(workspaceOf(e.project()), e.workspace());
-                                     QCOMPARE(e.workspace()["graph"].toObject(), e.graph());
+                                     QCOMPARE(e.workspace()["graph"].toObject(), e.activeGraph());
                                      Object saved{readFile(o.autosaveFile)};
                                      saved.remove("autosaveRevision");
                                      QCOMPARE(saved, e.project());
@@ -2491,7 +2549,7 @@ class WorkspaceTests : public QObject
         preset()->trigger();
         QVERIFY(preset()->isChecked());
         QCOMPARE(notifications, QStringList({"workspace", "project"}));
-        QCOMPARE(e.graph(), taken);
+        QCOMPARE(e.activeGraph(), taken);
         QCOMPARE(graphIds(e.project()), QStringList({"number-scale", "second"}));
         notifications.clear();
         preset()->trigger();
@@ -2515,9 +2573,9 @@ class WorkspaceTests : public QObject
         QVERIFY(button(e, "Undo")->isEnabled() && !button(e, "Redo")->isEnabled());
         QVERIFY(e.removeGraph("second"));
         e.undo();
-        QCOMPARE(e.graph(), taken);
+        QCOMPARE(e.activeGraph(), taken);
         e.redo();
-        QCOMPARE(e.graph(), renamed);
+        QCOMPARE(e.activeGraph(), renamed);
     }
 
     void referenceRoundTrip()
@@ -2542,9 +2600,9 @@ class WorkspaceTests : public QObject
         writeFile(output, e.workspace());
         QCOMPARE(readWorkspace(readFile(output)), expected);
         e.undo();
-        QCOMPARE(e.graph(), original["graph"].toObject());
+        QCOMPARE(e.activeGraph(), original["graph"].toObject());
         e.redo();
-        QCOMPARE(e.graph(), w["graph"].toObject());
+        QCOMPARE(e.activeGraph(), w["graph"].toObject());
     }
 
     void mixedRunCancelError()
@@ -2770,7 +2828,7 @@ class WorkspaceTests : public QObject
         QTest::keyClick(graph, Qt::Key_Space);
         QTRY_COMPARE(activeGraph(e.project()), "preset");
         QTRY_VERIFY(!graph->menu()->isVisible());
-        QCOMPARE(findNode(e.graph(), "source")["params"].toObject()["value"].toInt(), 9);
+        QCOMPARE(findNode(e.activeGraph(), "source")["params"].toObject()["value"].toInt(), 9);
         QVERIFY(entry(e.findChild<QMenu*>("workflowMenu"), "Nine")->isChecked());
         e.setUseMode(true);
         QVERIFY(graph->isVisible());
@@ -3059,7 +3117,7 @@ class WorkspaceTests : public QObject
         // Off: edits never start a run.
         QVERIFY(!live->isChecked());
         setParam(e, "factor", "4");
-        QCOMPARE(findNode(e.graph(), "scale")["params"].toObject()["factor"].toInt(), 4);
+        QCOMPARE(findNode(e.activeGraph(), "scale")["params"].toObject()["factor"].toInt(), 4);
         e.undo();
         e.redo();
         e.setInputContext({{"unit", "m"}});
@@ -3089,7 +3147,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(run->text(), "Run pipeline");
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 5000);
         QCOMPARE(output(e, "scale").toInt(), 35);
-        QCOMPARE(e.lastRun()["graph"].toObject(), e.graph());
+        QCOMPARE(e.lastRun()["graph"].toObject(), e.activeGraph());
         QTest::qWait(pause);
         QCOMPARE(done.size(), 2);
         // Three quick edits, one run for the last of them.
@@ -3134,7 +3192,7 @@ class WorkspaceTests : public QObject
         QVERIFY(input);
         input->setCurrentIndex(0);
         emit input->activated(0);
-        QVERIFY(e.graph()["edges"].toArray().isEmpty());
+        QVERIFY(e.activeGraph()["edges"].toArray().isEmpty());
         QVERIFY(banner(e).contains("connect input"));
         int messages{static_cast<int>(diagnostics.size())};
         int snapshots{static_cast<int>(progress.size())};
@@ -3147,7 +3205,7 @@ class WorkspaceTests : public QObject
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 7, 5000);
         QCOMPARE(output(e, "scale").toInt(), 56);
         // Opening a project and switching graphs run the graph that is shown.
-        QVERIFY(e.loadDocument(twoGraphs(e.graph())));
+        QVERIFY(e.loadDocument(twoGraphs(e.activeGraph())));
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 8, 5000);
         QCOMPARE(e.lastRun()["graph"].toObject()["id"].toString(), "live");
         QVERIFY(e.setActiveGraph("second"));
@@ -3193,7 +3251,7 @@ class WorkspaceTests : public QObject
         held = false;
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
         QCOMPARE(e.lastRun()["phase"].toString(), "complete");
-        QCOMPARE(e.lastRun()["graph"].toObject(), e.graph());
+        QCOMPARE(e.lastRun()["graph"].toObject(), e.activeGraph());
         QCOMPARE(output(e, "hold").toInt(), 5);
         QCOMPARE(calls.load(), 2);
         QCOMPARE(peak.load(), 1);
@@ -3257,7 +3315,7 @@ class WorkspaceTests : public QObject
         held = false;
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
         QCOMPARE(e.lastRun()["phase"].toString(), "complete");
-        QCOMPARE(e.lastRun()["graph"].toObject(), e.graph());
+        QCOMPARE(e.lastRun()["graph"].toObject(), e.activeGraph());
         QCOMPARE(output(e, "hold").toInt(), 5);
         QCOMPARE(calls.load(), 2);
         QCOMPARE(peak.load(), 1);
@@ -3331,7 +3389,7 @@ class WorkspaceTests : public QObject
             QAction* action{entry(e.findChild<QMenu*>("workflowMenu"), "Five")};
             QVERIFY(action);
             action->trigger();
-            QCOMPARE(e.graph(), preset);
+            QCOMPARE(e.activeGraph(), preset);
             QCOMPARE(viewValue(e.project(), "extension").toString(), "saved");
         }
         else if (replacement == "edit")
@@ -3786,7 +3844,7 @@ class WorkspaceTests : public QObject
         QFETCH(QString, signal);
         const QString path{profile()};
         auto e{std::make_unique<WorkflowWorkspaceWidget>(opts(path))};
-        QVERIFY(e->loadDocument(twoGraphs(e->graph())));
+        QVERIFY(e->loadDocument(twoGraphs(e->activeGraph())));
         const auto closeWorkspaceWidget{[&] { e.reset(); }};
         if (signal == "project")
             connect(e.get(), &WorkflowWorkspaceWidget::projectChanged, this, closeWorkspaceWidget, Qt::DirectConnection);
@@ -3801,7 +3859,7 @@ class WorkspaceTests : public QObject
         // The host calls the public API directly, outside any event dispatched to a widget.
         if (signal == "validation")
         {
-            Object invalid{e->graph()};
+            Object invalid{e->activeGraph()};
             invalid["edges"] = Array{};
             QVERIFY(e->loadDocument(invalid));
         }
@@ -3947,7 +4005,7 @@ class WorkspaceTests : public QObject
             &workspaceWidget, &WorkflowWorkspaceWidget::workspaceChanged, this,
             [&]
             {
-                if (replacements || workspaceWidget.graph()["edges"].toArray().isEmpty())
+                if (replacements || workspaceWidget.activeGraph()["edges"].toArray().isEmpty())
                     return;
                 ++replacements;
                 QVERIFY(workspaceWidget.loadDocument(replacement));
@@ -3957,10 +4015,10 @@ class WorkspaceTests : public QObject
         QTest::mouseClick(graphCanvas, Qt::LeftButton, {}, source);
         QTest::mouseClick(graphCanvas, Qt::LeftButton, {}, input);
         QCOMPARE(replacements, 1);
-        QCOMPARE(workspaceWidget.graph()["id"].toString(), "replacement");
-        QVERIFY(workspaceWidget.graph()["edges"].toArray().isEmpty());
+        QCOMPARE(workspaceWidget.activeGraph()["id"].toString(), "replacement");
+        QVERIFY(workspaceWidget.activeGraph()["edges"].toArray().isEmpty());
         QTest::mouseClick(graphCanvas, Qt::LeftButton, {}, input);
-        QCOMPARE(workspaceWidget.graph()["edges"].toArray(), Array{wire("source", "number", "scale")});
+        QCOMPARE(workspaceWidget.activeGraph()["edges"].toArray(), Array{wire("source", "number", "scale")});
     }
 
     void hostCanDeleteWorkspaceWidgetDuringRunNotification_data()
@@ -4079,7 +4137,7 @@ class WorkspaceTests : public QObject
                            e.start();
                            QTRY_COMPARE_WITH_TIMEOUT(done.size(), count + 1, 5000);
                            QCOMPARE(e.lastRun()["phase"].toString(), "complete");
-                           QCOMPARE(e.lastRun()["graph"].toObject(), e.graph());
+                           QCOMPARE(e.lastRun()["graph"].toObject(), e.activeGraph());
                            QCOMPARE(output(e, "source").toInt(), expected);
                        }};
         run(7);
@@ -4296,11 +4354,11 @@ class WorkspaceTests : public QObject
             QTest::keyClicks(field, "9");
             Object next{sourceGraph("number-scale", 4)};
             QVERIFY(e.loadDocument(next));
-            QCOMPARE(e.graph(), next);
+            QCOMPARE(e.activeGraph(), next);
             QTest::qWait(1);
             QVERIFY(!watched);
             e.undo();
-            QCOMPARE(findNode(e.graph(), "scale")["params"].toObject()["factor"].toInt(), 3);
+            QCOMPARE(findNode(e.activeGraph(), "scale")["params"].toObject()["factor"].toInt(), 3);
         }
     }
 
@@ -4403,12 +4461,12 @@ class WorkspaceTests : public QObject
         const QPoint hiInput{483, 218};
         const QPoint lowWire{441, 99};
         auto wired{[&](QString port, QString to)
-                   { return e.graph()["edges"].toArray().contains(wire("split", port, to)); }};
+                   { return e.activeGraph()["edges"].toArray().contains(wire("split", port, to)); }};
         QVERIFY(!wirePainted(c, lowWire));
         // The pointer drags the upper port to one consumer.
         drag(c, high, hiInput);
         QVERIFY(wired("high", "hi"));
-        QCOMPARE(e.graph()["edges"].toArray().size(), 2);
+        QCOMPARE(e.activeGraph()["edges"].toArray().size(), 2);
         // The keyboard takes the lower port to the other: six parts in is split.low, two more is lo.number.
         for (int i{0}; i < 6; ++i)
             QTest::keyClick(c, Qt::Key_Tab);
@@ -4418,18 +4476,18 @@ class WorkspaceTests : public QObject
         QTest::keyClick(c, Qt::Key_Tab);
         QTest::keyClick(c, Qt::Key_Return);
         QVERIFY(wired("low", "lo"));
-        QCOMPARE(e.graph()["edges"].toArray().size(), 3);
+        QCOMPARE(e.activeGraph()["edges"].toArray().size(), 3);
         QCOMPARE(e.workspace()["selection"].toString(), "lo");
         QVERIFY(wirePainted(c, lowWire)); // the wire leaves the lower port
         QVERIFY(run->isEnabled());
         // Each wire is one undoable edit. Clicking the lower port and then the input connects them again.
-        Object complete{e.graph()};
+        Object complete{e.activeGraph()};
         e.undo();
         QVERIFY(!wired("low", "lo") && wired("high", "hi"));
         QVERIFY(!wirePainted(c, lowWire));
         QTest::mouseClick(c, Qt::LeftButton, {}, low);
         QTest::mouseClick(c, Qt::LeftButton, {}, loInput);
-        QCOMPARE(e.graph(), complete);
+        QCOMPARE(e.activeGraph(), complete);
         // The whole card selects its step, the second port row included.
         QTest::mouseClick(c, Qt::LeftButton, {}, QPoint(300, 112));
         QCOMPARE(e.workspace()["selection"].toString(), "split");
@@ -4458,7 +4516,7 @@ class WorkspaceTests : public QObject
         QVERIFY(wired("high", "lo") && wired("high", "hi") && !wired("low", "lo"));
         QVERIFY(e.lastRun().isEmpty());
         e.undo();
-        QCOMPARE(e.graph(), complete);
+        QCOMPARE(e.activeGraph(), complete);
         input = combo(e, "number input");
         QVERIFY(input);
         QCOMPARE(input->currentText(), "split · low");
@@ -4572,7 +4630,7 @@ class WorkspaceTests : public QObject
         QVERIFY(!componentDialog(e));
         // One instance stands where the first step stood, wired as the steps were, and is selected.
         const Object packed{e.workspace()};
-        const Object g{e.graph()};
+        const Object g{e.activeGraph()};
         QCOMPARE(nodeIds(g), QStringList({"source", "scale-twice", "sink"}));
         const Object instance{findNode(g, "scale-twice")};
         const auto component{instance["component"].toObject()};
@@ -4606,11 +4664,11 @@ class WorkspaceTests : public QObject
         QCOMPARE(e.lastRun()["values"].toObject()["scale-twice"].toObject(), Object({{"result", 42}}));
         // One undo brings the steps back where they were. The library keeps the component.
         e.undo();
-        QCOMPARE(e.graph(), original["graph"].toObject());
+        QCOMPARE(e.activeGraph(), original["graph"].toObject());
         QCOMPARE(e.workspace()["positions"], original["positions"]);
         QCOMPARE(e.project()["components"].toArray(), Array{component});
         e.redo();
-        QCOMPARE(e.graph(), g);
+        QCOMPARE(e.activeGraph(), g);
         QCOMPARE(e.workspace()["positions"], packed["positions"]);
         // An instance is listed but cannot go into another component, not even when it is the selected
         // step. The same title gets a new ID.
@@ -4629,9 +4687,10 @@ class WorkspaceTests : public QObject
         dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
         QTest::qWait(1);
         QVERIFY(!componentDialog(e));
-        QCOMPARE(nodeIds(e.graph()), QStringList({"source", "scale-twice", "scale-twice-2"}));
+        QCOMPARE(nodeIds(e.activeGraph()), QStringList({"source", "scale-twice", "scale-twice-2"}));
         QCOMPARE(library(e), QStringList({"scale-twice@1", "scale-twice-2@1"}));
-        QCOMPARE(findNode(e.graph(), "scale-twice-2")["component"].toObject()["title"].toString(), "Scale  TWICE!");
+        QCOMPARE(findNode(e.activeGraph(), "scale-twice-2")["component"].toObject()["title"].toString(),
+                 "Scale  TWICE!");
         e.start();
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 5000);
         QCOMPARE(output(e, "scale-twice-2").toInt(), 42);
@@ -4685,7 +4744,7 @@ class WorkspaceTests : public QObject
         show(e);
         QWidget* c{canvas(e)};
         const Object initial{e.workspace()};
-        const Object graph{e.graph()};
+        const Object graph{e.activeGraph()};
         const Object definition{findNode(graph, "tool")["component"].toObject()};
         QVERIFY(isInstance(findNode(graph, "tool")));
         QCOMPARE(initial["selection"].toString(), "tool");
@@ -4711,15 +4770,15 @@ class WorkspaceTests : public QObject
         // The card has the component's ports: its input is unwired and wired again with the pointer.
         input->setCurrentIndex(0);
         emit input->activated(0);
-        QVERIFY(e.graph()["edges"].toArray().isEmpty());
+        QVERIFY(e.activeGraph()["edges"].toArray().isEmpty());
         QVERIFY(banner(e).contains("tool: connect input number."));
         drag(c, {161, 71}, {191, 71});
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
         QVERIFY(banner(e).isEmpty());
         e.undo();
-        QVERIFY(e.graph()["edges"].toArray().isEmpty());
+        QVERIFY(e.activeGraph()["edges"].toArray().isEmpty());
         e.redo();
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
         // It moves like any card, and the move is undone.
         auto at{[&](QPoint world)
                 {
@@ -4730,7 +4789,7 @@ class WorkspaceTests : public QObject
         const QPoint sourceCard{60, 30};
         const QPoint toolCard{290, 30};
         drag(c, at(toolCard), at(toolCard + QPoint(0, 80)));
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
         QVERIFY(e.workspace()["positions"] != initial["positions"]);
         e.undo();
         QCOMPARE(e.workspace()["positions"], initial["positions"]);
@@ -4769,9 +4828,9 @@ class WorkspaceTests : public QObject
         // definition, and the next run uses it.
         setParam(e, "first-factor", "nope");
         QVERIFY(shows(e, "Enter a number."));
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
         setParam(e, "first-factor", "5");
-        Object tuned{findNode(e.graph(), "tool")};
+        Object tuned{findNode(e.activeGraph(), "tool")};
         QCOMPARE(tuned["params"].toObject(), Object({{"first-factor", 5}, {"second-factor", 2}}));
         QCOMPARE(tuned["component"].toObject(), definition);
         QVERIFY(e.lastRun().isEmpty());
@@ -4779,7 +4838,7 @@ class WorkspaceTests : public QObject
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 10000);
         QCOMPARE(output(e, "tool").toInt(), 70);
         e.undo();
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
         // A second instance takes the first one's output: its port is offered by name and wired.
         QCOMPARE(e.insertComponent(definition), QStringList{"scale-twice"});
         QCOMPARE(e.workspace()["selection"].toString(), "scale-twice");
@@ -4790,7 +4849,7 @@ class WorkspaceTests : public QObject
         int from{input->findText("tool.number")};
         input->setCurrentIndex(from);
         emit input->activated(from);
-        QVERIFY(e.graph()["edges"].toArray().contains(
+        QVERIFY(e.activeGraph()["edges"].toArray().contains(
             Object{{"from", endpoint("tool", "number")}, {"to", endpoint("scale-twice", "number")}}));
         QVERIFY(banner(e).isEmpty());
         // A wire back would loop through the instance.
@@ -4808,13 +4867,13 @@ class WorkspaceTests : public QObject
         QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(tree->topLevelItem(4)).center());
         QCOMPARE(e.workspace()["selection"].toString(), "scale-twice");
         // Delete removes an instance with its wires, and undo brings both back.
-        Object both{e.graph()};
+        Object both{e.activeGraph()};
         c->setFocus();
         QTest::keyClick(c, Qt::Key_Delete);
-        QCOMPARE(nodeIds(e.graph()), QStringList({"source", "tool"}));
-        QCOMPARE(e.graph()["edges"].toArray().size(), 1);
+        QCOMPARE(nodeIds(e.activeGraph()), QStringList({"source", "tool"}));
+        QCOMPARE(e.activeGraph()["edges"].toArray().size(), 1);
         e.undo();
-        QCOMPARE(e.graph(), both);
+        QCOMPARE(e.activeGraph(), both);
     }
 
     void insertExpandUpdateComponents()
@@ -4824,7 +4883,7 @@ class WorkspaceTests : public QObject
         WorkflowWorkspaceWidget e{o};
         show(e);
         const Object initial{e.workspace()};
-        const Object graph{e.graph()};
+        const Object graph{e.activeGraph()};
         const Object v1{readFile(example("scale-twice.component.json"))};
         QCOMPARE(e.project()["components"].toArray(), Array{v1});
         QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
@@ -4849,10 +4908,10 @@ class WorkspaceTests : public QObject
         QVERIFY(whole && steps);
         QCOMPARE(listed->menu()->defaultAction(), whole);
         whole->trigger();
-        QCOMPARE(nodeIds(e.graph()), QStringList({"source", "tool", "scale-twice"}));
-        Object added{findNode(e.graph(), "scale-twice")};
+        QCOMPARE(nodeIds(e.activeGraph()), QStringList({"source", "tool", "scale-twice"}));
+        Object added{findNode(e.activeGraph(), "scale-twice")};
         QCOMPARE(added["component"].toObject(), v1);
-        QCOMPARE(e.graph()["edges"], graph["edges"]);
+        QCOMPARE(e.activeGraph()["edges"], graph["edges"]);
         QCOMPARE(e.workspace()["selection"].toString(), "scale-twice");
         QVERIFY(banner(e).contains("scale-twice: connect input number."));
         // The new card is below the selected one, clear of the others.
@@ -4860,24 +4919,24 @@ class WorkspaceTests : public QObject
         QCOMPARE(positions["scale-twice"].toObject(), Object({{"x", 243}, {"y", 176}}));
         e.undo();
         QCOMPARE(e.workspace()["positions"], initial["positions"]);
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
         pickTool();
         // As separate steps the body is copied with its inner wire, as one edit.
         listed = libraryAction(e, "componentInsert", name);
         QVERIFY(listed && listed->menu());
         entry(listed->menu(), "As separate steps")->trigger();
-        QCOMPARE(nodeIds(e.graph()), QStringList({"source", "tool", "first", "second"}));
-        QVERIFY(!isInstance(findNode(e.graph(), "first")));
-        QCOMPARE(findNode(e.graph(), "second")["params"].toObject(), Object({{"factor", 2}}));
-        QCOMPARE(e.graph()["edges"].toArray().size(), 2);
-        QVERIFY(e.graph()["edges"].toArray().contains(wire("first", "number", "second")));
+        QCOMPARE(nodeIds(e.activeGraph()), QStringList({"source", "tool", "first", "second"}));
+        QVERIFY(!isInstance(findNode(e.activeGraph(), "first")));
+        QCOMPARE(findNode(e.activeGraph(), "second")["params"].toObject(), Object({{"factor", 2}}));
+        QCOMPARE(e.activeGraph()["edges"].toArray().size(), 2);
+        QVERIFY(e.activeGraph()["edges"].toArray().contains(wire("first", "number", "second")));
         QCOMPARE(e.workspace()["selection"].toString(), "first");
         positions = e.workspace()["positions"].toObject();
         QCOMPARE(positions["first"].toObject(), Object({{"x", 243}, {"y", 176}}));
         QCOMPARE(positions["second"].toObject(), Object({{"x", 469}, {"y", 176}}));
         QVERIFY(!expand->isEnabled() && !copy->isEnabled()); // a plain step is selected
         e.undo();
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
         pickTool();
         QVERIFY(expand->isEnabled());
         // The API returns the new nodes, and refuses what is not a component.
@@ -4893,11 +4952,11 @@ class WorkspaceTests : public QObject
         QCOMPARE(e.workspace(), initial);
         // Expand puts the steps in the instance's place with its control values and its wires.
         expand->trigger();
-        QCOMPARE(nodeIds(e.graph()), QStringList({"source", "first", "second"}));
-        QCOMPARE(e.graph()["edges"].toArray(),
+        QCOMPARE(nodeIds(e.activeGraph()), QStringList({"source", "first", "second"}));
+        QCOMPARE(e.activeGraph()["edges"].toArray(),
                  Array({wire("first", "number", "second"), wire("source", "number", "first")}));
-        QCOMPARE(findNode(e.graph(), "first")["params"].toObject(), Object({{"factor", 3}}));
-        QCOMPARE(findNode(e.graph(), "second")["params"].toObject(), Object({{"factor", 2}}));
+        QCOMPARE(findNode(e.activeGraph(), "first")["params"].toObject(), Object({{"factor", 3}}));
+        QCOMPARE(findNode(e.activeGraph(), "second")["params"].toObject(), Object({{"factor", 2}}));
         positions = e.workspace()["positions"].toObject();
         QCOMPARE(positions["first"], initial["positions"].toObject()["tool"]);
         QCOMPARE(positions["second"].toObject(), Object({{"x", 469}, {"y", 20}}));
@@ -4906,14 +4965,14 @@ class WorkspaceTests : public QObject
         QVERIFY(banner(e).isEmpty());
         QVERIFY(!expand->isEnabled());
         e.undo();
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
         QCOMPARE(e.workspace()["positions"], initial["positions"]);
         e.redo();
-        QCOMPARE(nodeIds(e.graph()), QStringList({"source", "first", "second"}));
+        QCOMPARE(nodeIds(e.activeGraph()), QStringList({"source", "first", "second"}));
         e.undo();
         QVERIFY(!e.expandInstance("source"));
         QVERIFY(banner(e).contains("not a usable component"));
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
         // A newer definition in the library can replace the one the instance holds. A control that is
         // gone loses its value; the wires stay.
         pickTool();
@@ -4924,23 +4983,23 @@ class WorkspaceTests : public QObject
         QVERIFY(e.addComponent(v2));
         QVERIFY(update->isEnabled());
         setParam(e, "first-factor", "5");
-        Object tuned{e.graph()};
+        Object tuned{e.activeGraph()};
         update->trigger();
-        Object updated{findNode(e.graph(), "tool")};
+        Object updated{findNode(e.activeGraph(), "tool")};
         QCOMPARE(updated["component"].toObject(), v2);
         QCOMPARE(updated["algorithm"].toObject(), ref("scale-twice", 2));
         QCOMPARE(updated["params"].toObject(), Object({{"first-factor", 5}}));
-        QCOMPARE(e.graph()["edges"], graph["edges"]);
+        QCOMPARE(e.activeGraph()["edges"], graph["edges"]);
         QCOMPARE(e.workspace()["selection"].toString(), "tool");
         QVERIFY(banner(e).isEmpty());
         QVERIFY(!update->isEnabled());
         QCOMPARE(e.findChild<QLabel*>("inspectorTitle")->text(), QString::fromUtf8("Scale twice more – Component"));
         QVERIFY(!e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-second-factor"));
         e.undo();
-        QCOMPARE(e.graph(), tuned);
+        QCOMPARE(e.activeGraph(), tuned);
         QVERIFY(update->isEnabled());
         e.redo();
-        QCOMPARE(findNode(e.graph(), "tool")["component"].toObject(), v2);
+        QCOMPARE(findNode(e.activeGraph(), "tool")["component"].toObject(), v2);
         // A definition without the input that is wired here is refused, until the wire is gone.
         Object v3{v2};
         v3["version"] = 3;
@@ -4960,7 +5019,7 @@ class WorkspaceTests : public QObject
         input->setCurrentIndex(0);
         emit input->activated(0);
         update->trigger();
-        QCOMPARE(findNode(e.graph(), "tool")["component"].toObject(), v3);
+        QCOMPARE(findNode(e.activeGraph(), "tool")["component"].toObject(), v3);
         QVERIFY(combo(e, "value input"));
         e.undo();
         e.undo();
@@ -4969,8 +5028,8 @@ class WorkspaceTests : public QObject
         copy->trigger();
         QCOMPARE(graphIds(e.project()), QStringList({"component-demo", "scale-twice"}));
         QCOMPARE(activeGraph(e.project()), "scale-twice");
-        QCOMPARE(e.graph()["nodes"], v2["graph"].toObject()["nodes"]);
-        QCOMPARE(e.graph()["edges"], v2["graph"].toObject()["edges"]);
+        QCOMPARE(e.activeGraph()["nodes"], v2["graph"].toObject()["nodes"]);
+        QCOMPARE(e.activeGraph()["edges"], v2["graph"].toObject()["edges"]);
         QCOMPARE(checkedGraph(e), "scale-twice");
         QVERIFY(!button(e, "Undo")->isEnabled());
         QVERIFY(!copy->isEnabled());
@@ -4993,8 +5052,8 @@ class WorkspaceTests : public QObject
         gone->trigger();
         QCOMPARE(library(e), QStringList({"scale-twice@1", "scale-twice@3"}));
         QVERIFY(!libraryAction(e, "componentRemove", "Scale twice more (scale-twice v2)"));
-        QCOMPARE(findNode(e.graph(), "tool")["component"].toObject(), v2);
-        QCOMPARE(e.graph(), workspaceOf(before, "component-demo")["graph"].toObject());
+        QCOMPARE(findNode(e.activeGraph(), "tool")["component"].toObject(), v2);
+        QCOMPARE(e.activeGraph(), workspaceOf(before, "component-demo")["graph"].toObject());
         QVERIFY(!e.removeComponent("scale-twice", 2));
         QVERIFY(banner(e).contains("no component scale-twice version 2"));
         QVERIFY(e.removeComponent("scale-twice", 3));
@@ -5034,7 +5093,7 @@ class WorkspaceTests : public QObject
         alternate["title"] = "Different definition at the same version";
         QVERIFY(workspaceWidget.addComponent(alternate));
         QVERIFY(!update->isEnabled());
-        QCOMPARE(workspaceWidget.graph(), graph);
+        QCOMPARE(workspaceWidget.activeGraph(), graph);
 
         Object incompatible{held};
         incompatible["version"] = version + 1;
@@ -5049,7 +5108,7 @@ class WorkspaceTests : public QObject
         update->trigger();
         QCOMPARE(diagnostics.size(), 1);
         QVERIFY(diagnostics.first().first().toString().contains("no matching input number"));
-        QCOMPARE(workspaceWidget.graph(), graph);
+        QCOMPARE(workspaceWidget.activeGraph(), graph);
 
         QVERIFY(workspaceWidget.removeComponentVersion("scale-twice", version));
         QVERIFY(update->isEnabled()); // The adjacent version is still in the library.
@@ -5058,9 +5117,9 @@ class WorkspaceTests : public QObject
         QVERIFY(!update->isEnabled());
         QVERIFY(workspaceWidget.removeComponent("scale-twice", 1));
         QVERIFY(workspaceWidget.project()["components"].toArray().isEmpty());
-        QCOMPARE(workspaceWidget.graph(), graph);
+        QCOMPARE(workspaceWidget.activeGraph(), graph);
         workspaceWidget.undo();
-        QCOMPARE(workspaceWidget.graph(), graph);
+        QCOMPARE(workspaceWidget.activeGraph(), graph);
     }
 
     void wideComponentVersions()
@@ -5070,7 +5129,7 @@ class WorkspaceTests : public QObject
         o.initialWorkflowData = readFile(example("component.project.json"));
         WorkflowWorkspaceWidget e{o};
         show(e);
-        const Object original{e.graph()};
+        const Object original{e.activeGraph()};
         const qint64 earlierVersion{2147483648};
         const qint64 latestVersion{2147483649};
         Object earlier{readFile(example("scale-twice.component.json"))};
@@ -5087,16 +5146,16 @@ class WorkspaceTests : public QObject
         QAction* update{componentAction(e, "Update selected from library")};
         QVERIFY(update && update->isEnabled());
         update->trigger();
-        const Object updated{e.graph()};
+        const Object updated{e.activeGraph()};
         const Object tool{findNode(updated, "tool")};
         QCOMPARE(tool["component"].toObject(), latest);
         QCOMPARE(tool["algorithm"].toObject()["version"].toInteger(), latestVersion);
         QCOMPARE(updated["edges"], original["edges"]);
         QVERIFY(!update->isEnabled());
         e.undo();
-        QCOMPARE(e.graph(), original);
+        QCOMPARE(e.activeGraph(), original);
         e.redo();
-        QCOMPARE(e.graph(), updated);
+        QCOMPARE(e.activeGraph(), updated);
 
         QAction* remove{libraryAction(e, "componentRemove", label)};
         QVERIFY(remove);
@@ -5117,7 +5176,7 @@ class WorkspaceTests : public QObject
         QVERIFY(confirmationText.contains("<b>Scale %2 and %3</b> version 2147483649"));
         QCOMPARE(confirmationFormat, Qt::PlainText);
         QCOMPARE(library(e), QStringList({"scale-twice@1", "scale-twice@2147483648"}));
-        QCOMPARE(e.graph(), updated);
+        QCOMPARE(e.activeGraph(), updated);
 
         WorkflowWorkspaceWidget reopened{opts(file)};
         QCOMPARE(reopened.project(), e.project());
@@ -5205,7 +5264,7 @@ class WorkspaceTests : public QObject
         QVERIFY(reopened.loadDocument(readFile(path)));
         QCOMPARE(reopened.project(), saved);
         QVERIFY(libraryAction(reopened, "componentInsert", "Scale twice (kept v1)"));
-        QCOMPARE(findNode(reopened.graph(), "kept")["component"].toObject(), extended);
+        QCOMPARE(findNode(reopened.activeGraph(), "kept")["component"].toObject(), extended);
     }
 
     void useModeControlsAndRecovery()
@@ -5225,7 +5284,7 @@ class WorkspaceTests : public QObject
         QPushButton* redo{e.findChild<QPushButton*>("useRedo")};
         QVERIFY(mode && panel && result && progress && run && undo && redo);
         QVERIFY(!e.useMode() && !panel->isVisible());
-        const Object graph{e.graph()};
+        const Object graph{e.activeGraph()};
         const QJsonValue layout{e.workspace()["panels"]};
         QSignalSpy modes{&e, &WorkflowWorkspaceWidget::useModeChanged};
         QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
@@ -5237,7 +5296,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(modes.size(), 1);
         QCOMPARE(projects.size(), 1);
         QCOMPARE(workspaceChanges.size(), 0);
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
         QCOMPARE(e.workspace()["panels"], layout);
         QVERIFY(!canvas(e)->isVisible());
         QVERIFY(!e.findChild<QMenu*>("componentsMenu")->menuAction()->isVisible());
@@ -5260,12 +5319,12 @@ class WorkspaceTests : public QObject
         field->selectAll();
         QTest::keyClicks(field, "invalid");
         QTest::keyClick(field, Qt::Key_Return);
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
         QVERIFY(shows(e, "Enter a number."));
         field->selectAll();
         QTest::keyClicks(field, "4");
         QTest::keyClick(field, Qt::Key_Return);
-        QCOMPARE(findNode(e.graph(), "tool")["params"].toObject()["first-factor"].toInt(), 4);
+        QCOMPARE(findNode(e.activeGraph(), "tool")["params"].toObject()["first-factor"].toInt(), 4);
         QVERIFY(undo->isEnabled());
         QTest::mouseClick(run, Qt::LeftButton);
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
@@ -5273,18 +5332,18 @@ class WorkspaceTests : public QObject
         QVERIFY(progress->text().contains("3/3 steps"));
         QVERIFY(progress->text().contains("complete"));
         undo->click();
-        QCOMPARE(e.graph(), graph);
+        QCOMPARE(e.activeGraph(), graph);
         QCOMPARE(useField(e, "first-factor")->text(), "3");
         QCOMPARE(result->text(), "Run the pipeline to view its output");
         QVERIFY(redo->isEnabled());
         redo->click();
         QCOMPARE(useField(e, "first-factor")->text(), "4");
-        const Object edited{e.graph()};
+        const Object edited{e.activeGraph()};
         e.setUseMode(false);
         QVERIFY(canvas(e)->isVisible());
         QCOMPARE(e.workspace()["panels"], layout);
         e.setUseMode(true);
-        QCOMPARE(e.graph(), edited);
+        QCOMPARE(e.activeGraph(), edited);
         QCOMPARE(viewValue(e.project(), "use").toObject().value("future").toString(), "retained");
         Object saved{e.project()};
         WorkflowWorkspaceWidget reopened{opts(file)};
@@ -5299,6 +5358,68 @@ class WorkspaceTests : public QObject
         QVERIFY(!reopened.findChild<QWidget*>("useScroll")->isVisible());
         reopened.setUseMode(false);
         QVERIFY(canvas(reopened)->isVisible());
+    }
+
+    void modeSwitchCommitsFocusedDraft_data()
+    {
+        QTest::addColumn<bool>("initialUseMode");
+        QTest::addColumn<bool>("deleteOnCommit");
+        QTest::newRow("build-to-use") << false << false;
+        QTest::newRow("use-to-build") << true << false;
+        QTest::newRow("build-to-use-host-deletes") << false << true;
+        QTest::newRow("use-to-build-host-deletes") << true << true;
+    }
+
+    void modeSwitchCommitsFocusedDraft()
+    {
+        QFETCH(bool, initialUseMode);
+        QFETCH(bool, deleteOnCommit);
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        options.initialWorkflowData = readFile(example("component.project.json"));
+        auto workspaceWidget{std::make_unique<WorkflowWorkspaceWidget>(std::move(options))};
+        workspaceWidget->setUseMode(initialUseMode);
+        show(*workspaceWidget);
+
+        QLineEdit* field{initialUseMode ? useField(*workspaceWidget, "first-factor")
+                                        : workspaceWidget->findChild<QLineEdit*>("param-first-factor")};
+        QVERIFY(field && field->isVisible());
+        QApplication::setActiveWindow(workspaceWidget.get());
+        field->setFocus();
+        field->selectAll();
+        QTest::keyClicks(field, "4");
+        QVERIFY(field->hasFocus() && field->isModified());
+        const Object graph{workspaceWidget->activeGraph()};
+        const auto factor{[](const Object& graph)
+                          { return findNode(graph, "tool")["params"].toObject()["first-factor"].toInt(3); }};
+        QCOMPARE(factor(graph), 3);
+
+        int notifications{0};
+        const QMetaObject::Connection connection{connect(
+            workspaceWidget.get(), &WorkflowWorkspaceWidget::workspaceChanged, this,
+            [&](const Object& workspace)
+            {
+                ++notifications;
+                QCOMPARE(factor(workspace["graph"].toObject()), 4);
+                QCOMPARE(workspaceWidget->useMode(), !initialUseMode);
+                if (deleteOnCommit)
+                    workspaceWidget.reset();
+            },
+            Qt::DirectConnection)};
+
+        workspaceWidget->setUseMode(!initialUseMode);
+        QCOMPARE(notifications, 1);
+        if (deleteOnCommit)
+        {
+            QVERIFY(!workspaceWidget);
+            return;
+        }
+
+        disconnect(connection);
+        QCOMPARE(workspaceWidget->useMode(), !initialUseMode);
+        QCOMPARE(factor(workspaceWidget->activeGraph()), 4);
+        workspaceWidget->undo();
+        QCOMPARE(workspaceWidget->activeGraph(), graph);
+        QCOMPARE(workspaceWidget->useMode(), !initialUseMode);
     }
 
     void useModeToolsAndOutputs()
@@ -5428,7 +5549,7 @@ class WorkspaceTests : public QObject
         QVERIFY(draft->isModified());
         QVERIFY(e.setActiveGraph("second"));
         QCOMPARE(useField(e, "first-factor")->text(), "5");
-        QCOMPARE(findNode(e.graph(), "tool")["params"].toObject()["first-factor"].toInt(), 5);
+        QCOMPARE(findNode(e.activeGraph(), "tool")["params"].toObject()["first-factor"].toInt(), 5);
         QVERIFY(!findNode(workspaceOf(e.project(), "component-demo")["graph"].toObject(), "tool")["params"]
                      .toObject()
                      .contains("first-factor"));
@@ -5439,7 +5560,7 @@ class WorkspaceTests : public QObject
         // A replacement project can have exactly the same graph and tool IDs and parameter schema.
         QVERIFY(e.loadDocument(project));
         QCOMPARE(useField(e, "first-factor")->text(), "5");
-        QCOMPARE(e.graph(), second);
+        QCOMPARE(e.activeGraph(), second);
         // The same lifetime guard applies when the active graph is replaced by a bare graph.
         draft = useField(e, "first-factor");
         draft->setFocus();
@@ -5447,7 +5568,7 @@ class WorkspaceTests : public QObject
         QTest::keyClicks(draft, "77");
         QVERIFY(e.loadDocument(second));
         QCOMPARE(useField(e, "first-factor")->text(), "5");
-        QCOMPARE(e.graph(), second);
+        QCOMPARE(e.activeGraph(), second);
         auto last{std::make_unique<WorkflowWorkspaceWidget>(o)};
         show(*last);
         draft = useField(*last, "first-factor");
@@ -5519,7 +5640,7 @@ class WorkspaceTests : public QObject
         QVERIFY(fresh && drop);
         QVERIFY(!drop->isEnabled()); // a project keeps at least one graph
         QPushButton* undo{button(e, "Undo")};
-        const Object first{e.graph()};
+        const Object first{e.activeGraph()};
         QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
         QSignalSpy workspaceChanges{&e, &WorkflowWorkspaceWidget::workspaceChanged};
         QSignalSpy selections{&e, &WorkflowWorkspaceWidget::selectionChanged};
@@ -5536,7 +5657,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(activeGraph(e.project()), "second");
         QCOMPARE(listedGraphs(e), QStringList({"number-scale", "second"}));
         QCOMPARE(checkedGraph(e), "second");
-        QCOMPARE(nodeIds(e.graph()), QStringList{"number-source"});
+        QCOMPARE(nodeIds(e.activeGraph()), QStringList{"number-source"});
         QCOMPARE(e.workspace()["selection"].toString(), "number-source");
         QCOMPARE(workspaceOf(e.project()), e.workspace());
         QVERIFY(banner(e).isEmpty());
@@ -5552,19 +5673,19 @@ class WorkspaceTests : public QObject
         setParam(e, "value", "9");
         QVERIFY(undo->isEnabled());
         chooseGraph(e, "number-scale");
-        QCOMPARE(e.graph(), first);
+        QCOMPARE(e.activeGraph(), first);
         QVERIFY(!undo->isEnabled());
         QTest::keyClick(canvas(e), Qt::Key_Delete);
-        Object edited{e.graph()};
+        Object edited{e.activeGraph()};
         QCOMPARE(edited["nodes"].toArray().size(), 1);
         QVERIFY(e.setActiveGraph("second"));
         e.undo();
-        QCOMPARE(findNode(e.graph(), "number-source")["params"].toObject()["value"].toInt(), 7);
+        QCOMPARE(findNode(e.activeGraph(), "number-source")["params"].toObject()["value"].toInt(), 7);
         QVERIFY(!undo->isEnabled());
         // The API adds a graph the same way and refuses a used ID or a broken graph.
         QVERIFY(e.addGraph(sourceGraph("third", 3)));
         QCOMPARE(activeGraph(e.project()), "third");
-        QCOMPARE(e.graph(), sourceGraph("third", 3));
+        QCOMPARE(e.activeGraph(), sourceGraph("third", 3));
         QVERIFY(!undo->isEnabled());
         Object before{e.project()};
         int messages{static_cast<int>(diagnostics.size())};
@@ -5599,7 +5720,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(graphIds(e.project()), QStringList({"number-scale", "second", "third"}));
         QCOMPARE(activeGraph(e.project()), "number-scale");
         QCOMPARE(checkedGraph(e), "number-scale");
-        QCOMPARE(e.graph(), edited);
+        QCOMPARE(e.activeGraph(), edited);
         QVERIFY(e.lastRun().isEmpty());
         QVERIFY(undo->isEnabled());
         QVERIFY(!e.project()["workspace"].toObject()["graphs"].toObject().contains("fourth"));
@@ -5612,14 +5733,14 @@ class WorkspaceTests : public QObject
         changes = projects.size();
         QVERIFY(e.removeGraph("second"));
         QCOMPARE(graphIds(e.project()), QStringList({"number-scale", "third"}));
-        QCOMPARE(e.graph(), edited);
+        QCOMPARE(e.activeGraph(), edited);
         QCOMPARE(projects.size(), changes + 1);
         QCOMPARE(workspaceChanges.size(), 0);
         QVERIFY(e.addGraph(sourceGraph("second", 2)));
         QVERIFY(!undo->isEnabled());
         QVERIFY(e.setActiveGraph("number-scale"));
         e.undo();
-        QCOMPARE(e.graph(), first);
+        QCOMPARE(e.activeGraph(), first);
         // An unknown graph and the last graph stay.
         QVERIFY(!e.removeGraph("missing"));
         QVERIFY(banner(e).contains("no graph missing"));
@@ -5705,9 +5826,9 @@ class WorkspaceTests : public QObject
         QTRY_COMPARE(finished.size(), 2);
         QCOMPARE(preview->imageSize(), QSize(6, 4));
 
-        Object failing{findNode(e.graph(), "picture")};
+        Object failing{findNode(e.activeGraph(), "picture")};
         failing["params"] = Object{{"broken", true}};
-        Object graph{e.graph()};
+        Object graph{e.activeGraph()};
         graph["nodes"] = Array{failing};
         QVERIFY(e.loadDocument(graph));
         QVERIFY(preview->imageSize().isEmpty()); // the edit invalidated the shown run

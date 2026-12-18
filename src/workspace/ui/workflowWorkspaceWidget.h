@@ -31,7 +31,7 @@ class WorkflowWorkspaceWidget final : public QWidget
   public:
     explicit WorkflowWorkspaceWidget(WorkflowWorkspaceWidgetOptions options, QWidget* parent = nullptr);
     ~WorkflowWorkspaceWidget() override;
-    Object graph() const;
+    Object activeGraph() const;
     Object workspace() const;
     Object project() const;
     Object lastRun() const;
