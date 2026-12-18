@@ -84,12 +84,15 @@ add_library(WorkflowWorkspaceWidget STATIC
   $<TARGET_OBJECTS:WorkspaceStateObjects>
   src/workspace/ui/workflowWorkspaceWidget.h
   src/workspace/ui/workflowWorkspaceWidget.cpp
+  src/workspace/ui/workspaceBannerWidget.cpp
   src/workspace/ui/workspaceDock.cpp
-  src/workspace/ui/workspaceLayout.cpp
+  src/workspace/ui/workspaceGraphPanel.cpp
+  src/workspace/ui/workspaceToolbar.cpp
   src/workspace/ui/workspaceRunSettings.cpp
   src/workspace/ui/workspaceUi.cpp
   src/workspace/ui/workspaceComponents.cpp
   src/workspace/ui/workspaceUse.cpp
+  src/workspace/ui/workspaceViewer.cpp
   src/workspace/ui/gantt.cpp
   src/workspace/ui/inspection.cpp
   src/workspace/ui/canvasWidget.cpp)

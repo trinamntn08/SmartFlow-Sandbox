@@ -24,7 +24,7 @@ def graphs():
     yield "example", number
     for name, change in (
         ("missing algorithm", lambda g: g["nodes"][1]["algorithm"].update(version=33)),
-        ("missing contract", lambda g: g["nodes"][1]["contract"].update(version=33)),
+        ("missing step type", lambda g: g["nodes"][1]["stepType"].update(version=33)),
         ("unconnected", lambda g: g.update(edges=[])),
         ("bad output", lambda g: g["edges"][0]["from"].update(port="oops")),
         ("bad input", lambda g: g["edges"][0]["to"].update(port="oops")),
@@ -34,7 +34,7 @@ def graphs():
         ("invalid params", lambda g: g["nodes"][1]["params"].update(factor=False)),
         ("self-cycle", lambda g: g.update(edges=[edge("scale", "scale")])),
         ("bad cycle", lambda g: g["edges"].append(edge("scale", "source"))),
-        ("fractional version", lambda g: g["nodes"][0]["contract"].update(version=1.5)),
+        ("fractional version", lambda g: g["nodes"][0]["stepType"].update(version=1.5)),
     ):
         graph = copy.deepcopy(number)
         change(graph)

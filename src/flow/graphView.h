@@ -5,7 +5,7 @@
 
 namespace smartflow::detail
 {
-/// @brief Typed fields of a node with its original version-1 JSON.
+/// @brief Typed fields of a node with its original version-2 JSON.
 class NodeView
 {
   public:
@@ -21,9 +21,9 @@ class NodeView
         return nodeId;
     }
 
-    const VersionedReference& contract() const
+    const VersionedReference& stepType() const
     {
-        return contractRef;
+        return stepTypeRef;
     }
 
     const VersionedReference& algorithm() const
@@ -39,7 +39,7 @@ class NodeView
   private:
     Object document;
     NodeId nodeId;
-    VersionedReference contractRef;
+    VersionedReference stepTypeRef;
     VersionedReference algorithmRef;
 };
 

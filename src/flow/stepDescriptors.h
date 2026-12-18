@@ -25,8 +25,8 @@ enum class OutputForm
     Keyed
 };
 
-/// @brief Port declarations read from a registered or synthesized contract.
-struct ContractPorts
+/// @brief Port declarations read from a registered or synthesized step type.
+struct StepTypePorts
 {
     QMap<QString, InputPort> inputs;
     QMap<QString, QJsonValue> outputs;
@@ -68,8 +68,8 @@ struct StepRegistration
     const Implementation* implementation{};
 };
 
-ContractPorts contractPorts(const Object& contract);
+StepTypePorts stepTypePorts(const Object& stepType);
 AlgorithmDescriptor algorithmDescriptor(const Object& algorithm);
-StepRegistration resolveRegistration(const Registry& registry, const VersionedReference& contract,
+StepRegistration resolveRegistration(const Registry& registry, const VersionedReference& stepType,
                                      const VersionedReference& algorithm);
 } // namespace smartflow::detail

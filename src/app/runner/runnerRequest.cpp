@@ -37,10 +37,12 @@ Registry registryFor(const Object& request)
     for (const QJsonValue& stepValue : request["steps"].toArray())
     {
         const auto step{stepValue.toObject()};
-        runtime::addPython(registry, step["contract"].toObject(), step["algorithms"].toArray(),
+        if (!step["stepType"].isObject())
+            throw std::runtime_error("Each step registration needs a stepType object.");
+        runtime::addPython(registry, step["stepType"].toObject(), step["algorithms"].toArray(),
                            request["interpreter"].toString(runtime::python()));
     }
-    // Image defaults fill in contracts the host has not registered.
+    // Image defaults fill in step types the host has not registered.
     demo::addImageSteps(registry);
     return registry;
 }

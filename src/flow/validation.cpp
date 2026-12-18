@@ -10,8 +10,8 @@
 namespace smartflow
 {
 using detail::algorithmDescriptor;
-using detail::contractPorts;
-using detail::ContractPorts;
+using detail::stepTypePorts;
+using detail::StepTypePorts;
 using detail::GraphConnections;
 using detail::GraphEdge;
 using detail::GraphView;
@@ -21,7 +21,7 @@ using detail::PortEndpoint;
 using detail::referenceKey;
 using detail::StepRegistration;
 
-static QString wireTypeIssue(const GraphEdge& edge, const ContractPorts& source, const ContractPorts& destination)
+static QString wireTypeIssue(const GraphEdge& edge, const StepTypePorts& source, const StepTypePorts& destination)
 {
     const QJsonValue output{source.outputs.value(edge.from.port)};
     const QJsonValue input{destination.inputs.value(edge.to.port).schema};
@@ -42,9 +42,9 @@ QString wireIssue(const Object& graph, const Registry& registry, Object from, Ob
     const GraphEdge proposed{PortEndpoint::fromJson(from), PortEndpoint::fromJson(to)};
     const NodeView* source{view.findNode(proposed.from.node)};
     const NodeView* destination{view.findNode(proposed.to.node)};
-    const ContractPorts sourcePorts{source ? contractPorts(contractOf(registry, source->json())) : ContractPorts{}};
-    const ContractPorts destinationPorts{destination ? contractPorts(contractOf(registry, destination->json()))
-                                                     : ContractPorts{}};
+    const StepTypePorts sourcePorts{source ? stepTypePorts(stepTypeOf(registry, source->json())) : StepTypePorts{}};
+    const StepTypePorts destinationPorts{destination ? stepTypePorts(stepTypeOf(registry, destination->json()))
+                                                     : StepTypePorts{}};
     const QString typeIssue{wireTypeIssue(proposed, sourcePorts, destinationPorts)};
     if (!typeIssue.isEmpty())
         return typeIssue;
@@ -55,7 +55,7 @@ QString wireIssue(const Object& graph, const Registry& registry, Object from, Ob
 
 struct NodeDeclarations
 {
-    ContractPorts ports;
+    StepTypePorts ports;
     StepRegistration registration;
 };
 
@@ -67,12 +67,12 @@ static QList<NodeDeclarations> resolveDeclarations(const GraphView& graph, const
     {
         NodeDeclarations declared;
         if (isInstance(node.json()))
-            declared.ports = contractPorts(contractOf(registry, node.json()));
+            declared.ports = stepTypePorts(stepTypeOf(registry, node.json()));
         else
         {
-            declared.registration = detail::resolveRegistration(registry, node.contract(), node.algorithm());
+            declared.registration = detail::resolveRegistration(registry, node.stepType(), node.algorithm());
             if (declared.registration.step)
-                declared.ports = contractPorts(declared.registration.step->descriptor);
+                declared.ports = stepTypePorts(declared.registration.step->descriptor);
         }
         declarations.append(std::move(declared));
     }
@@ -82,9 +82,9 @@ static QList<NodeDeclarations> resolveDeclarations(const GraphView& graph, const
 static QStringList connectionIssues(const GraphView& graph, const GraphConnections& connections,
                                     const QList<NodeDeclarations>& declarations, const QString& scope)
 {
-    const ContractPorts missingNodePorts{};
+    const StepTypePorts missingNodePorts{};
     const QHash<NodeId, qsizetype> components{connections.stronglyConnectedComponents()};
-    const auto portsOf = [&](const NodeId& id) -> const ContractPorts&
+    const auto portsOf = [&](const NodeId& id) -> const StepTypePorts&
     {
         const qsizetype index{graph.nodeIndex(id)};
         return index < 0 ? missingNodePorts : declarations.at(index).ports;
@@ -108,7 +108,7 @@ static QStringList connectionIssues(const GraphView& graph, const GraphConnectio
 static QString registrationIssue(const NodeView& node, const StepRegistration& registration)
 {
     if (!registration.step)
-        return "missing contract " + referenceKey(node.json()["contract"].toObject());
+        return "missing step type " + referenceKey(node.json()["stepType"].toObject());
     if (!registration.implementation || !registration.implementation->invoke)
         return "missing algorithm " + referenceKey(node.json()["algorithm"].toObject());
     return {};
@@ -119,8 +119,8 @@ static QString instanceIssue(const NodeView& node, const Object& component)
     const QString issue{componentIssue(component)};
     if (!issue.isEmpty())
         return issue;
-    if (node.contract().version != 1)
-        return "missing contract " + referenceKey(node.json()["contract"].toObject());
+    if (node.stepType().version != 1)
+        return "missing step type " + referenceKey(node.json()["stepType"].toObject());
     const auto algorithm{node.json()["algorithm"].toObject()};
     if (algorithm["id"] != component["id"] || algorithm["version"] != component["version"])
         return "component algorithm does not match its embedded definition.";
@@ -140,7 +140,7 @@ static QStringList interfaceIssues(const Object& component, const Registry& regi
                 continue;
             const bool control{section == "controls"};
             const Object descriptor{control ? algorithmOf(registry, inner->json())
-                                            : contractOf(registry, inner->json())};
+                                            : stepTypeOf(registry, inner->json())};
             if (descriptor.isEmpty())
                 continue; // the body check reports the missing registration
             const auto member{entry[control ? "param" : "port"].toString()};
@@ -148,9 +148,9 @@ static QStringList interfaceIssues(const Object& component, const Registry& regi
             if (control)
                 declared = algorithmDescriptor(descriptor).parameters.contains(member);
             else if (section == "inputs")
-                declared = contractPorts(descriptor).inputs.contains(member);
+                declared = stepTypePorts(descriptor).inputs.contains(member);
             else
-                declared = contractPorts(descriptor).outputs.contains(member);
+                declared = stepTypePorts(descriptor).outputs.contains(member);
             if (!declared)
                 errors << prefix + "component " + section + " " + entry["id"].toString() + " refers to missing " +
                               inner->id().value + "." + member + ".";
@@ -158,7 +158,7 @@ static QStringList interfaceIssues(const Object& component, const Registry& regi
     return errors;
 }
 
-static QStringList requiredInputIssues(const NodeId& id, const ContractPorts& ports,
+static QStringList requiredInputIssues(const NodeId& id, const StepTypePorts& ports,
                                        const GraphConnections& connections, const QSet<PortEndpoint>& open,
                                        const QString& prefix)
 {

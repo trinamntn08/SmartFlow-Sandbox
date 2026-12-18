@@ -1,24 +1,38 @@
 #pragma once
+#include <QtCore/QtGlobal>
+
+QT_BEGIN_NAMESPACE
+class QLabel;
+class QTreeWidget;
+class QWidget;
+class QPushButton;
+QT_END_NAMESPACE
 
 namespace smartflow
 {
 struct WorkspaceState;
-class WorkspaceUi;
+class WorkflowWorkspaceWidget;
 
 /// @brief Builds and refreshes the execution timeline.
 class WorkspaceGantt
 {
   public:
-    WorkspaceGantt(WorkspaceState& workspaceState, WorkspaceUi& workspaceUi);
+    WorkspaceGantt(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget);
 
-    void buildGantt();
+    QWidget& build();
     void refreshGantt();
     void refreshSelection();
     void refreshLayout();
 
   private:
+    void connectZoomButton(QPushButton* button, double factor);
+    void connectRowSelection();
+
     WorkspaceState& workspaceState;
-    WorkspaceUi& workspaceUi;
+    WorkflowWorkspaceWidget& workspaceWidget;
+    QWidget* tools{nullptr};
+    QTreeWidget* tree{nullptr};
+    QLabel* empty{nullptr};
     double timelineZoom{1};
 };
 } // namespace smartflow

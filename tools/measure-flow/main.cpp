@@ -44,7 +44,7 @@ static double milliseconds(Clock::duration duration)
     return std::chrono::duration<double, std::milli>(duration).count();
 }
 
-static Object contract(const QString& id, const Object& inputs)
+static Object stepType(const QString& id, const Object& inputs)
 {
     Object descriptor{ref(id)};
     descriptor["inputs"] = inputs;
@@ -74,9 +74,9 @@ static Registry makeRegistry(Calls& calls)
                                 invocation.params.value("factor").toDouble();
                      }};
     Registry registry;
-    registry.add({contract("number.source", {}), {{algorithm("constant", "value", 7), source}}});
+    registry.add({stepType("number.source", {}), {{algorithm("constant", "value", 7), source}}});
     registry.add(
-        {contract("number.scale", {{"number", "number@1"}}),
+        {stepType("number.scale", {{"number", "number@1"}}),
          {{algorithm("multiply-native", "factor", 3), scale}, {algorithm("multiply-python", "factor", 3), scale}}});
     return registry;
 }
@@ -93,13 +93,13 @@ static Object makeGraph(int branches, int length)
             const QString id{QString("b%1-n%2").arg(branch).arg(position)};
             if (previous.isEmpty())
                 nodes.append(Object{{"id", id},
-                                    {"contract", ref("number.source")},
+                                    {"stepType", ref("number.source")},
                                     {"algorithm", ref("constant")},
                                     {"params", Object{{"value", branch + 7}}}});
             else
             {
                 nodes.append(Object{{"id", id},
-                                    {"contract", ref("number.scale")},
+                                    {"stepType", ref("number.scale")},
                                     {"algorithm", ref("multiply-native")},
                                     {"params", Object{{"factor", 2}}}});
                 edges.append(Object{{"from", endpoint(previous, "number")}, {"to", endpoint(id, "number")}});
@@ -107,7 +107,7 @@ static Object makeGraph(int branches, int length)
             previous = id;
         }
     }
-    return {{"schemaVersion", 1}, {"id", "measure-flow"}, {"nodes", nodes}, {"edges", edges}};
+    return {{"schemaVersion", 2}, {"id", "measure-flow"}, {"nodes", nodes}, {"edges", edges}};
 }
 
 static void measureValidation(const Registry& registry, int length)

@@ -82,10 +82,10 @@ static size_t workingSetKiB()
 
 static Object descriptor(const QString& id, const Object& inputs)
 {
-    Object contract{ref(id)};
-    contract["inputs"] = inputs;
-    contract["output"] = Object{{"port", "value"}, {"schema", "probe@1"}};
-    return contract;
+    Object stepType{ref(id)};
+    stepType["inputs"] = inputs;
+    stepType["output"] = Object{{"port", "value"}, {"schema", "probe@1"}};
+    return stepType;
 }
 
 static Object algorithm(const QString& id)
@@ -155,18 +155,18 @@ static Object makeGraph(const Workload& workload, const Registry& registry)
         {
             const QString id{QString("b%1n%2").arg(branch).arg(position)};
             selected << id;
-            const QString contract{position ? "relay" : "producer"};
+            const QString stepType{position ? "relay" : "producer"};
             const QString implementation{position > 1 ? "settle" : position ? "observe" : "burst"};
             const Object params{position ? Object{{"position", position}} : Object{{"branch", branch}}};
             nodes.append(Object{
-                {"id", id}, {"contract", ref(contract)}, {"algorithm", ref(implementation)}, {"params", params}});
+                {"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref(implementation)}, {"params", params}});
             if (position)
                 edges.append(Object{{"from", endpoint(previous, "value")}, {"to", endpoint(id, "source")}});
             previous = id;
         }
         outputs.append(Object{{"node", previous}, {"port", "value"}, {"id", QString("result%1").arg(branch)}});
     }
-    const Object graph{{"id", "event-backlog"}, {"schemaVersion", 1}, {"nodes", nodes}, {"edges", edges}};
+    const Object graph{{"id", "event-backlog"}, {"schemaVersion", 2}, {"nodes", nodes}, {"edges", edges}};
     if (!workload.component)
         return graph;
     const Object definition{
@@ -176,8 +176,8 @@ static Object makeGraph(const Workload& workload, const Registry& registry)
 
 static void checkBoundaries(ExecutionOptions options)
 {
-    const Object node{{"id", "step"}, {"contract", ref("step")}, {"algorithm", ref("publish")}, {"params", Object{}}};
-    const Object graph{{"id", "boundaries"}, {"schemaVersion", 1}, {"nodes", Array{node}}, {"edges", Array{}}};
+    const Object node{{"id", "step"}, {"stepType", ref("step")}, {"algorithm", ref("publish")}, {"params", Object{}}};
+    const Object graph{{"id", "boundaries"}, {"schemaVersion", 2}, {"nodes", Array{node}}, {"edges", Array{}}};
     const char* mode{options.mode == ExecutionOptions::Parallel ? "parallel" : "sequential"};
     for (const QString scenario : {QString("withdraw"), QString("cancel"), QString("observer-error")})
     {

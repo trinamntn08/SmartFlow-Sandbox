@@ -4,12 +4,12 @@
   "version": 1,
   "title": "Scale twice",
   "graph": {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "id": "body",
     "nodes": [
       {
         "id": "first",
-        "contract": {
+        "stepType": {
           "id": "number.scale",
           "version": 1
         },
@@ -23,7 +23,7 @@
       },
       {
         "id": "second",
-        "contract": {
+        "stepType": {
           "id": "number.scale",
           "version": 1
         },

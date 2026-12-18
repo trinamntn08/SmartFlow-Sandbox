@@ -10,7 +10,7 @@
 
 namespace smartflow
 {
-/// @brief Lets the host configure workspace operations, initial workflow data, and optional output widgets.
+/// @brief Lets the host configure workspace operations, initial workflow data, and an optional Viewer.
 struct WorkflowWorkspaceWidgetOptions
 {
     Registry registry;
@@ -20,7 +20,6 @@ struct WorkflowWorkspaceWidgetOptions
     QString autosaveFile;
     QString viewerTitle{"Viewer"};
     QWidget* viewer{nullptr};
-    QWidget* results{nullptr};
     ExecutionOptions execution;
     bool liveUpdates{false}; // run again after each graph or context change
 };

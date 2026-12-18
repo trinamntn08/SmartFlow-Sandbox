@@ -13,7 +13,7 @@
 
 namespace smartflow
 {
-/// @brief Initial document, registrations and run settings for an editor session.
+/// @brief Initial document, registrations and run settings for a workspace widget session.
 struct WorkspaceStartup
 {
     Registry registry;

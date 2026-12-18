@@ -1,4 +1,4 @@
-"""Register trusted Python steps and execute version-1 graphs with the native engine."""
+"""Register trusted Python steps and execute version-2 graphs with the native engine."""
 from copy import deepcopy
 import json
 import os
@@ -14,7 +14,7 @@ class Progress(float):
 def instance(component, node_id, params=None):
     """Create a graph node with its own component definition and exposed control values."""
     definition = deepcopy(component)
-    return {"id": node_id, "contract": {"id": "smartflow.component", "version": 1},
+    return {"id": node_id, "stepType": {"id": "smartflow.component", "version": 1},
             "algorithm": {"id": definition["id"], "version": definition["version"]},
             "params": deepcopy(dict(params or {})), "component": definition}
 
@@ -25,7 +25,7 @@ class Registry:
         self.executable = Path(executable) if executable else prefix / "bin" / "smartflow-run.exe"
         self.steps = []
 
-    def register(self, contract, algorithms):
+    def register(self, step_type, algorithms):
         """algorithms contains pairs of (algorithm descriptor, top-level Python function)."""
         entries = []
         # Record importable module paths; graph data never chooses the executable code.
@@ -35,10 +35,10 @@ class Registry:
                 raise ValueError("The operation must be a named module-level function.")
             entries.append({"descriptor": descriptor, "module": str(Path(module.__file__).resolve()),
                             "function": function.__name__})
-        self.steps.append({"contract": contract, "algorithms": entries})
+        self.steps.append({"stepType": step_type, "algorithms": entries})
 
     def run(self, graph, context=None, graph_id=None, parallel=False, threads=None):
-        """graph is a version-1 graph, or a project whose active graph or graph_id is run.
+        """graph is a version-2 graph, or a project whose active graph or graph_id is run.
 
         A component instance runs as its steps: the report lists each under "instance.step" and sums them
         up under the instance's own ID.

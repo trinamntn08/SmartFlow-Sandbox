@@ -5,7 +5,7 @@
 
 namespace smartflow::detail
 {
-// These adapters extract values from version-1 JSON. Structure checks validate them separately.
+// These adapters extract values from version-2 JSON. Structure checks validate them separately.
 struct NodeId
 {
     QString value;
@@ -68,7 +68,7 @@ struct GraphEdge
     }
 };
 
-/// @brief The identity of a contract or algorithm in a graph.
+/// @brief The identity of a step type or algorithm in a graph.
 struct VersionedReference
 {
     QString id;

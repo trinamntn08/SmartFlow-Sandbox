@@ -68,6 +68,9 @@ class WorkspaceExecution
     };
 
     static ExecutionOptions boundedExecution(ExecutionOptions);
+    void connectPendingTimer();
+    void connectJobCompletion(QFutureWatcher<Object>* watcher, quint64 token,
+                              const std::shared_ptr<Caches>& workerCaches);
     bool runInvalidationInProgress() const;
     void deferLiveRun();
     void runPending();

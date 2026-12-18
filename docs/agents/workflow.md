@@ -4,13 +4,13 @@ This workflow adapts SmartSmash's delivery and review roles to SmartFlow Sandbox
 
 ## Implement a change
 
-Start from the user's requested outcome and the current Git baseline. Identify the entry point: native editor, embedded Qt host, native runner or Python registry. Read [host integration](../integration.md) for public interfaces and [verification](../verification.md) for existing behavior and evidence.
+Start from the user's requested outcome and the current Git baseline. Identify the entry point: native workspace widget, embedded Qt host, native runner or Python registry. Read [host integration](../integration.md) for public interfaces and [verification](../verification.md) for existing behavior and evidence.
 
-For work spanning dependent changes, keep the acceptance criteria, ownership and progress in a task record based on [handoff_template.md](handoff_template.md). Small fixes need no separate plan. Give delegated workers exclusive paths and coordinate shared headers, schemas and editor state before editing. The primary agent integrates their results and runs final checks.
+For work spanning dependent changes, keep the acceptance criteria, ownership and progress in a task record based on [handoff_template.md](handoff_template.md). Small fixes need no separate plan. Give delegated workers exclusive paths and coordinate shared headers, schemas and workspace widget state before editing. The primary agent integrates their results and runs final checks.
 
 Use the existing CMake/CTest and Python commands in [README.md](../../README.md). UI work needs observation in the native application with an isolated data directory (`SMARTFLOW_TEST_DATA_DIR`). Packaging or SDK work also needs the installed runtime and external host checks. Record actual commands, results and unavailable checks; historical evidence is not evidence for a new change.
 
-Update documentation when behavior, public contracts, setup or commands change. Review the final diff, including new files, and report the resulting behavior and material gaps. After verification, the primary agent commits the completed task, verifies the destination and commits to be published, pushes promptly, and merges to `main`. When already on `main`, push the commit to `main`; no separate merge is needed. Preserve unrelated edits and remote work, and report a blocker if publication or merge cannot be completed safely. Newer user instructions and repository protections take precedence.
+Update documentation when behavior, public interfaces, setup or commands change. Review the final diff, including new files, and report the resulting behavior and material gaps. After verification, the primary agent commits the completed task, verifies the destination and commits to be published, pushes promptly, and merges to `main`. When already on `main`, push the commit to `main`; no separate merge is needed. Preserve unrelated edits and remote work, and report a blocker if publication or merge cannot be completed safely. Newer user instructions and repository protections take precedence.
 
 ## Review a change
 

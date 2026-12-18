@@ -61,9 +61,9 @@ reference = {"id": "benchmark.python", "version": 1}
 
 def benchmark_graph(count=1, algorithm="short", image=False):
     return {
-        "schemaVersion": 1, "id": "benchmark", "edges": [],
+        "schemaVersion": 2, "id": "benchmark", "edges": [],
         "nodes": [
-            {"id": f"step-{index}", "contract": reference, "algorithm": {"id": algorithm, "version": 1},
+            {"id": f"step-{index}", "stepType": reference, "algorithm": {"id": algorithm, "version": 1},
              "params": {} if image else {"value": index}}
             for index in range(count)
         ],
@@ -74,7 +74,7 @@ def request(interpreter, graph, threads=1, algorithm=None, image=None):
     steps = []
     if algorithm:
         steps.append({
-            "contract": {**reference, "inputs": {},
+            "stepType": {**reference, "inputs": {},
                          "output": {"port": "value", "schema": "image@1" if image else "number@1"}},
             "algorithms": [{
                 "descriptor": {"id": algorithm, "version": 1, "execution": {"reentrant": True},

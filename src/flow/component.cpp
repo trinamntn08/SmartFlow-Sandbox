@@ -21,7 +21,7 @@ using detail::NodeId;
 using detail::NodeView;
 using detail::PortEndpoint;
 using detail::VersionedReference;
-static const QString instanceContract{"smartflow.component"};
+static const QString instanceStepType{"smartflow.component"};
 
 static QString target(const Object& entryObject, const char* member)
 {
@@ -55,7 +55,7 @@ static QString text(const QJsonValue& itemValue)
 
 bool isInstance(const Object& node)
 {
-    return node["contract"].toObject()["id"] == instanceContract;
+    return node["stepType"].toObject()["id"] == instanceStepType;
 }
 
 static QString componentBodyIssue(const Object& definition, const GraphView& body)
@@ -64,7 +64,7 @@ static QString componentBodyIssue(const Object& definition, const GraphView& bod
     if (!issue.isEmpty())
         return issue;
     for (const NodeView& node : body.nodes())
-        if (node.contract().id == instanceContract)
+        if (node.stepType().id == instanceStepType)
             return "A component cannot contain another component.";
     QSet<QString> fed;
     for (const GraphEdge& edge : body.edges())
@@ -138,17 +138,17 @@ static Object componentReference(const Object& definition)
 Object instanceNode(const Object& component, QString nodeId, Object params)
 {
     return {{"id", nodeId},
-            {"contract", ref(instanceContract)},
+            {"stepType", ref(instanceStepType)},
             {"algorithm", componentReference(component)},
             {"params", params},
             {"component", component}};
 }
 
-Object contractOf(const Registry& registry, const Object& node)
+Object stepTypeOf(const Registry& registry, const Object& node)
 {
     if (!isInstance(node))
     {
-        const Step* step{registry.step(node["contract"].toObject())};
+        const Step* step{registry.step(node["stepType"].toObject())};
         return step ? step->descriptor : Object{};
     }
     const auto definition{node["component"].toObject()};
@@ -165,7 +165,7 @@ Object contractOf(const Registry& registry, const Object& node)
         const auto entryObject{itemValue.toObject()};
         const PortEndpoint exposed{PortEndpoint::fromJson(entryObject)};
         const NodeView* targetNode{body->findNode(exposed.node)};
-        const Object inner{contractOf(registry, targetNode->json())};
+        const Object inner{stepTypeOf(registry, targetNode->json())};
         const QJsonValue schema{inner["inputs"].toObject().value(exposed.port)};
         inputs[text(entryObject["id"])] = schema.isString() ? schema : QJsonValue();
         if (inner["optional"].toArray().contains(entryObject["port"]))
@@ -176,10 +176,10 @@ Object contractOf(const Registry& registry, const Object& node)
         const auto entryObject{itemValue.toObject()};
         const PortEndpoint exposed{PortEndpoint::fromJson(entryObject)};
         const NodeView* targetNode{body->findNode(exposed.node)};
-        const QJsonValue schema{outputsOf(contractOf(registry, targetNode->json())).value(exposed.port)};
+        const QJsonValue schema{outputsOf(stepTypeOf(registry, targetNode->json())).value(exposed.port)};
         outputs[text(entryObject["id"])] = schema.isString() ? schema : QJsonValue();
     }
-    Object descriptor{ref(instanceContract)};
+    Object descriptor{ref(instanceStepType)};
     descriptor["title"] = definition["title"];
     descriptor["inputs"] = inputs;
     descriptor["outputs"] = outputs;
@@ -192,7 +192,7 @@ Object algorithmOf(const Registry& registry, const Object& node)
     if (!isInstance(node))
     {
         const Implementation* implementation{
-            registry.algorithm(registry.step(node["contract"].toObject()), node["algorithm"].toObject())};
+            registry.algorithm(registry.step(node["stepType"].toObject()), node["algorithm"].toObject())};
         return implementation ? implementation->descriptor : Object{};
     }
     const auto definition{node["component"].toObject()};
@@ -260,7 +260,7 @@ Object detail::flattenGraph(const GraphView& view, ComponentBodies* bodies)
     {
         const NodeView& node{view.nodes().at(index)};
         const QString& id{node.id().value};
-        if (node.contract().id != instanceContract)
+        if (node.stepType().id != instanceStepType)
         {
             nodes.append(node.json());
             continue;
@@ -386,9 +386,9 @@ Object componentCandidates(const Object& graph, const Registry& registry, QStrin
     for (const NodeView& node : view.nodes())
     {
         const QString& id{node.id().value};
-        if (!inside.contains(id) || node.contract().id == instanceContract)
+        if (!inside.contains(id) || node.stepType().id == instanceStepType)
             continue;
-        Object descriptor{contractOf(registry, node.json())};
+        Object descriptor{stepTypeOf(registry, node.json())};
         auto inputs{descriptor["inputs"].toObject()};
         Object outputs{outputsOf(descriptor)};
         for (auto port : inputs.keys())
@@ -453,7 +453,8 @@ Object makeComponent(const Object& graph, const Registry& registry, QStringList 
                       {"id", id},
                       {"version", 1},
                       {"title", title.trimmed()},
-                      {"graph", Object{{"schemaVersion", 1}, {"id", "body"}, {"nodes", nodes}, {"edges", edges}}}};
+                      {"graph",
+                       Object{{"schemaVersion", graphSchemaVersion}, {"id", "body"}, {"nodes", nodes}, {"edges", edges}}}};
     for (QString section : {"inputs", "outputs", "controls"})
     {
         const char* member{section == "controls" ? "param" : "port"};
@@ -477,7 +478,7 @@ Object makeComponent(const Object& graph, const Registry& registry, QStringList 
     {
         const auto node{itemValue.toObject()};
         const NodeId nodeId{NodeId::fromJson(node["id"])};
-        const Object descriptor{contractOf(registry, node)};
+        const Object descriptor{stepTypeOf(registry, node)};
         for (auto port : descriptor["inputs"].toObject().keys())
             if (!open.contains(nodeId.value + "/" + port) && !descriptor["optional"].toArray().contains(port))
                 fail(QString("Expose input %1.%2 or connect it inside the component.").arg(nodeId.value, port));

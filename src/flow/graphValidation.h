@@ -13,7 +13,7 @@ Object flattenGraph(const GraphView& graph, ComponentBodies* bodies);
 struct ResolvedStep
 {
     StepRegistration registration;
-    ContractPorts ports;
+    StepTypePorts ports;
     AlgorithmDescriptor algorithm;
 };
 

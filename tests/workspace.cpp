@@ -90,10 +90,10 @@ class WorkspaceTests : public QObject
     static Object sourceGraph(QString id, int value)
     {
         Object node{{"id", "source"},
-                    {"contract", ref("number.source")},
+                    {"stepType", ref("number.source")},
                     {"algorithm", ref("constant")},
                     {"params", Object{{"value", value}}}};
-        return {{"schemaVersion", 1}, {"id", id}, {"nodes", Array{node}}, {"edges", Array{}}};
+        return {{"schemaVersion", 2}, {"id", id}, {"nodes", Array{node}}, {"edges", Array{}}};
     }
 
     // The given graph, then a native one-node graph with the ID "second". Each has its last node selected.
@@ -196,9 +196,9 @@ class WorkspaceTests : public QObject
         return o;
     }
 
-    static Object node(QString id, QString contract, QString algorithm, Object params = {})
+    static Object node(QString id, QString stepType, QString algorithm, Object params = {})
     {
-        return {{"id", id}, {"contract", ref(contract)}, {"algorithm", ref(algorithm)}, {"params", params}};
+        return {{"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref(algorithm)}, {"params", params}};
     }
 
     static Object wire(QString from, QString output, QString to)
@@ -208,7 +208,7 @@ class WorkspaceTests : public QObject
 
     static Object graphOf(QString id, Array nodes, Array edges)
     {
-        return {{"schemaVersion", 1}, {"id", id}, {"nodes", nodes}, {"edges", edges}};
+        return {{"schemaVersion", 2}, {"id", id}, {"nodes", nodes}, {"edges", edges}};
     }
 
     static Object report(const Object& run, QString id)
@@ -354,6 +354,44 @@ class WorkspaceTests : public QObject
                 if (a->text() == text)
                     return a;
         return nullptr;
+    }
+
+    static void chooseViewerPort(WorkflowWorkspaceWidget& workspaceWidget, QPoint position, QString group, QString port,
+                                 bool checked = false)
+    {
+        QWidget* targetCanvas{canvas(workspaceWidget)};
+        QVERIFY(targetCanvas && targetCanvas->isVisible());
+        bool activated{false};
+        QTimer::singleShot(
+            0, targetCanvas,
+            [&]
+            {
+                auto* menu{qobject_cast<QMenu*>(QApplication::activePopupWidget())};
+                QVERIFY(menu);
+                const auto dismiss{qScopeGuard([&] { menu->close(); })};
+                const auto actions{menu->actions()};
+                QCOMPARE(actions.size(), 3);
+                QCOMPARE(actions[0]->text(), "View port");
+                QVERIFY(actions[1]->isSeparator());
+                QCOMPARE(actions[2]->text(), "Remove node");
+                QAction* viewPort{entry(menu, "View port")};
+                QVERIFY(viewPort && viewPort->menu());
+                QAction* direction{entry(viewPort->menu(), group)};
+                QVERIFY(direction && direction->menu());
+                QAction* choice{entry(direction->menu(), port)};
+                QVERIFY(choice && choice->isEnabled());
+                QCOMPARE(choice->isChecked(), checked);
+                menu->setActiveAction(viewPort);
+                QTest::keyClick(menu, Qt::Key_Right);
+                viewPort->menu()->setActiveAction(direction);
+                QTest::keyClick(viewPort->menu(), Qt::Key_Right);
+                direction->menu()->setActiveAction(choice);
+                QTest::keyClick(direction->menu(), Qt::Key_Return);
+                activated = true;
+            });
+        QContextMenuEvent event{QContextMenuEvent::Mouse, position, targetCanvas->mapToGlobal(position)};
+        QApplication::sendEvent(targetCanvas, &event);
+        QVERIFY(activated);
     }
 
     static QAction* componentAction(WorkflowWorkspaceWidget& e, QString text)
@@ -538,7 +576,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(readFile(graphPath), imported);
         QString ws{tmp.filePath("saved.workspace.json")};
         QVERIFY(!action("Save workspace…") && !action("Open workspace…"));
-        QAction* exportWorkspace{action("Export workspace JSON (v1)…")};
+        QAction* exportWorkspace{action("Export workspace JSON…")};
         QAction* open{action("Open…")};
         QAction* saveProject{action("Save project…")};
         QVERIFY(exportWorkspace && open && saveProject && action("Export diagnostics…"));
@@ -734,11 +772,13 @@ class WorkspaceTests : public QObject
                            []
                            {
                                auto m{qobject_cast<QMenu*>(QApplication::activePopupWidget())};
-                               if (m)
-                               {
-                                   QTest::keyClick(m, Qt::Key_Down);
-                                   QTest::keyClick(m, Qt::Key_Return);
-                               }
+                               QVERIFY(m);
+                               const auto dismiss{qScopeGuard([&] { m->close(); })};
+                               QCOMPARE(m->actions().size(), 2);
+                               QVERIFY(entry(m, "Number source"));
+                               QVERIFY(entry(m, "Scale number"));
+                               QTest::keyClick(m, Qt::Key_Down);
+                               QTest::keyClick(m, Qt::Key_Return);
                            });
         QApplication::sendEvent(c, &menuEvent);
         QCOMPARE(e.graph()["nodes"].toArray().size(), 3);
@@ -870,11 +910,11 @@ class WorkspaceTests : public QObject
                                                           {"scale", Object{{"x", 260}, {"y", 20}}},
                                                           {"spare", Object{{"x", 260}, {"y", 145}}}};
         options.initialWorkflowData["viewport"] = Object{{"x", 0}, {"y", 0}, {"scale", 1}};
-        WorkflowWorkspaceWidget editor{std::move(options)};
-        show(editor);
-        const auto combo{[&editor](const QString& name) -> QComboBox*
+        WorkflowWorkspaceWidget workspaceWidget{std::move(options)};
+        show(workspaceWidget);
+        const auto combo{[&workspaceWidget](const QString& name) -> QComboBox*
                          {
-                             for (QComboBox* choice : editor.findChildren<QComboBox*>())
+                             for (QComboBox* choice : workspaceWidget.findChildren<QComboBox*>())
                                  if (choice->isVisible() && choice->accessibleName() == name)
                                      return choice;
                              return nullptr;
@@ -884,41 +924,41 @@ class WorkspaceTests : public QObject
         QVERIFY(algorithmBox && input);
         QCOMPARE(algorithmBox->currentData().toJsonObject(), ref("multiply-python"));
         QCOMPARE(input->currentData().toJsonObject(), endpoint("source", "number"));
-        QSignalSpy changes{&editor, &WorkflowWorkspaceWidget::workspaceChanged};
+        QSignalSpy changes{&workspaceWidget, &WorkflowWorkspaceWidget::workspaceChanged};
         emit algorithmBox->activated(algorithmBox->currentIndex());
         emit input->activated(input->currentIndex());
-        QCOMPARE(editor.graph(), graph);
+        QCOMPARE(workspaceWidget.graph(), graph);
         QCOMPARE(changes.size(), 0);
 
-        QWidget* graphCanvas{canvas(editor)};
+        QWidget* graphCanvas{canvas(workspaceWidget)};
         drag(graphCanvas, {448, 79}, {260, 79});
-        QCOMPARE(editor.graph(), graph);
-        QVERIFY(banner(editor).contains("cycle"));
+        QCOMPARE(workspaceWidget.graph(), graph);
+        QVERIFY(banner(workspaceWidget).contains("cycle"));
         QCOMPARE(changes.size(), 0);
         const Object alternate{endpoint("alternate", "number")};
         const int alternative{input->findData(alternate)};
         QVERIFY(alternative > 0);
         emit input->activated(alternative);
         const Object switched{{"from", alternate}, {"to", target}};
-        QCOMPARE(editor.graph()["edges"].toArray(), Array{switched});
-        editor.undo();
-        QCOMPARE(editor.graph(), graph);
+        QCOMPARE(workspaceWidget.graph()["edges"].toArray(), Array{switched});
+        workspaceWidget.undo();
+        QCOMPARE(workspaceWidget.graph(), graph);
 
         drag(graphCanvas, {260, 79}, {260, 204});
         const Object reconnected{{"from", source}, {"to", endpoint("spare", "number")}};
-        QCOMPARE(editor.graph()["edges"].toArray(), Array{reconnected});
-        editor.undo();
-        QCOMPARE(editor.graph(), graph);
+        QCOMPARE(workspaceWidget.graph()["edges"].toArray(), Array{reconnected});
+        workspaceWidget.undo();
+        QCOMPARE(workspaceWidget.graph(), graph);
     }
 
     void addAndInspectWideVersions()
     {
-        const Object contractReference{{"id", "wide.source"}, {"version", qint64{2147483648}}};
+        const Object stepTypeReference{{"id", "wide.source"}, {"version", qint64{2147483648}}};
         const Object firstReference{{"id", "wide"}, {"version", qint64{2147483649}}};
         const Object secondReference{{"id", "wide"}, {"version", qint64{2147483650}}};
-        Object contract{contractReference};
-        contract["title"] = "Wide source";
-        contract["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
+        Object stepType{stepTypeReference};
+        stepType["title"] = "Wide source";
+        stepType["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
         Object first{firstReference};
         first["title"] = "Wide first";
         Object second{secondReference};
@@ -927,7 +967,7 @@ class WorkspaceTests : public QObject
         WorkflowWorkspaceWidgetOptions o{opts()};
         o.initialWorkflowData = graphOf("numbers", {node("source", "number.source", "constant")}, {});
         o.registry.add(
-            {contract, {{first, [](const Invocation&) { return 7; }}, {second, [](const Invocation&) { return 13; }}}});
+            {stepType, {{first, [](const Invocation&) { return 7; }}, {second, [](const Invocation&) { return 13; }}}});
         WorkflowWorkspaceWidget e{o};
         show(e);
 
@@ -942,7 +982,7 @@ class WorkspaceTests : public QObject
         QTest::mouseClick(add, Qt::LeftButton);
 
         Object wide{findNode(e.graph(), "wide-source")};
-        QCOMPARE(wide["contract"].toObject(), contractReference);
+        QCOMPARE(wide["stepType"].toObject(), stepTypeReference);
         QCOMPARE(wide["algorithm"].toObject(), firstReference);
         QComboBox* algorithm{combo(e, "Algorithm")};
         QVERIFY(algorithm);
@@ -1071,12 +1111,13 @@ class WorkspaceTests : public QObject
         QTest::keyClick(c, Qt::Key_Left);
         QComboBox* panel{combo(e, "Viewer display")};
         QVERIFY(panel);
+        QCOMPARE(items(panel), (QStringList{"Pipeline graph", "Viewer", "Execution Gantt", "Step inspector"}));
         const int shown{panel->findData("inspector")};
         QVERIFY(shown >= 0);
         emit panel->activated(shown);
         QCOMPARE(e.workspace()["panels"].toArray()[1].toString(), "inspector");
         QCOMPARE(inspector->widget(), sourceInspector);
-        QCOMPARE(viewer->text(), "21");
+        QCOMPARE(viewer->text(), "7");
         QCOMPARE(resets.size(), 0);
         QCOMPARE(rows.size(), 0);
 
@@ -1164,26 +1205,26 @@ class WorkspaceTests : public QObject
         QVERIFY(!lastDiagnostic().isSharedWith(undone));
     }
 
-    void blockedHostSignalsStillRefreshEditor()
+    void blockedHostSignalsStillRefreshWorkspaceWidget()
     {
-        WorkflowWorkspaceWidget editor{opts()};
-        QPushButton* run{editor.findChild<QPushButton*>("run")};
+        WorkflowWorkspaceWidget workspaceWidget{opts()};
+        QPushButton* run{workspaceWidget.findChild<QPushButton*>("run")};
         QVERIFY(run && run->isEnabled());
-        QSignalSpy changes{&editor, &WorkflowWorkspaceWidget::workspaceChanged};
-        QSignalSpy diagnostics{&editor, &WorkflowWorkspaceWidget::diagnostic};
-        Object disconnected{editor.graph()};
+        QSignalSpy changes{&workspaceWidget, &WorkflowWorkspaceWidget::workspaceChanged};
+        QSignalSpy diagnostics{&workspaceWidget, &WorkflowWorkspaceWidget::diagnostic};
+        Object disconnected{workspaceWidget.graph()};
         disconnected["edges"] = Array{};
         {
-            const QSignalBlocker blocked{&editor};
-            QVERIFY(editor.loadDocument(disconnected));
-            QCOMPARE(banner(editor), "scale: connect input number.");
+            const QSignalBlocker blocked{&workspaceWidget};
+            QVERIFY(workspaceWidget.loadDocument(disconnected));
+            QCOMPARE(banner(workspaceWidget), "scale: connect input number.");
             QVERIFY(!run->isEnabled());
             QCOMPARE(changes.size(), 0);
             QCOMPARE(diagnostics.size(), 0);
         }
 
-        editor.undo();
-        QVERIFY(banner(editor).isEmpty());
+        workspaceWidget.undo();
+        QVERIFY(banner(workspaceWidget).isEmpty());
         QVERIFY(run->isEnabled());
         QCOMPARE(changes.size(), 1);
     }
@@ -1268,42 +1309,42 @@ class WorkspaceTests : public QObject
             graph["edges"] = Array{};
             options.initialWorkflowData["graph"] = graph;
         }
-        WorkflowWorkspaceWidget editor{std::move(options)};
-        show(editor);
-        QWidget* graphCanvas{canvas(editor)};
+        WorkflowWorkspaceWidget workspaceWidget{std::move(options)};
+        show(workspaceWidget);
+        QWidget* graphCanvas{canvas(workspaceWidget)};
         const QPoint source{161, 71};
         const QPoint input{190, 71};
         if (phase == "undo")
         {
-            Object changed{editor.workspace()};
+            Object changed{workspaceWidget.workspace()};
             auto graph{changed["graph"].toObject()};
             graph["annotation"] = "changed";
             changed["graph"] = graph;
-            QVERIFY(editor.loadDocument(changed));
+            QVERIFY(workspaceWidget.loadDocument(changed));
         }
         else if (phase == "switch")
         {
-            Object project{twoGraphs(editor.graph())};
+            Object project{twoGraphs(workspaceWidget.graph())};
             auto graphs{project["graphs"].toArray()};
-            Object second{editor.graph()};
+            Object second{workspaceWidget.graph()};
             second["id"] = "second";
             graphs[1] = second;
             project["graphs"] = graphs;
-            QVERIFY(editor.loadDocument(project));
+            QVERIFY(workspaceWidget.loadDocument(project));
         }
 
-        const Object before{editor.project()};
+        const Object before{workspaceWidget.project()};
         if (phase == "armed" || phase == "undo" || phase == "switch")
         {
             QTest::mouseClick(graphCanvas, Qt::LeftButton, {}, source);
             if (phase == "undo")
-                editor.undo();
+                workspaceWidget.undo();
             else if (phase == "switch")
-                QVERIFY(editor.setActiveGraph("second"));
+                QVERIFY(workspaceWidget.setActiveGraph("second"));
             else
-                QVERIFY(editor.loadDocument(before));
+                QVERIFY(workspaceWidget.loadDocument(before));
             QTest::mouseClick(graphCanvas, Qt::LeftButton, {}, input);
-            QVERIFY(editor.graph()["edges"].toArray().isEmpty());
+            QVERIFY(workspaceWidget.graph()["edges"].toArray().isEmpty());
             return;
         }
         QPoint start{110, 125};
@@ -1314,9 +1355,9 @@ class WorkspaceTests : public QObject
         const QPoint release{120, 180};
         QTest::mousePress(graphCanvas, Qt::LeftButton, {}, start);
         QTest::mouseMove(graphCanvas, release);
-        QVERIFY(editor.loadDocument(before));
+        QVERIFY(workspaceWidget.loadDocument(before));
         QTest::mouseRelease(graphCanvas, Qt::LeftButton, {}, release);
-        QCOMPARE(editor.project(), before);
+        QCOMPARE(workspaceWidget.project(), before);
     }
 
     // The middle button does nothing while a left-button wire drag is in progress, so the drag keeps
@@ -2040,14 +2081,14 @@ class WorkspaceTests : public QObject
         const Object available{sourceGraph("available", 9)};
         Object unavailable{sourceGraph("unavailable", 5)};
         auto missingNode{unavailable["nodes"].toArray().first().toObject()};
-        missingNode["contract"] = ref("number.unavailable");
+        missingNode["stepType"] = ref("number.unavailable");
         unavailable["nodes"] = Array{missingNode};
         options.presets.insert("Malformed preset", {});
         options.presets.insert("Available preset", available);
         options.presets.insert("Unavailable preset", unavailable);
-        WorkflowWorkspaceWidget editor{std::move(options)};
-        show(editor);
-        QMenu* workflows{editor.findChild<QMenu*>("workflowMenu")};
+        WorkflowWorkspaceWidget workspaceWidget{std::move(options)};
+        show(workspaceWidget);
+        QMenu* workflows{workspaceWidget.findChild<QMenu*>("workflowMenu")};
         QVERIFY(workflows);
         const auto action{[workflows](const QString& name) -> QAction*
                           {
@@ -2060,38 +2101,38 @@ class WorkspaceTests : public QObject
         QAction* valid{action("Available preset")};
         QAction* unregistered{action("Unavailable preset")};
         QVERIFY(malformed && valid && unregistered);
-        QTest::keyClick(canvas(editor), Qt::Key_Left);
-        const Object before{editor.project()};
+        QTest::keyClick(canvas(workspaceWidget), Qt::Key_Left);
+        const Object before{workspaceWidget.project()};
         const Object saved{readFile(file)};
-        const Object view{editor.workspace()};
-        QSignalSpy diagnostics{&editor, &WorkflowWorkspaceWidget::diagnostic};
-        QSignalSpy changes{&editor, &WorkflowWorkspaceWidget::workspaceChanged};
-        QSignalSpy finished{&editor, &WorkflowWorkspaceWidget::finished};
-        editor.start();
+        const Object view{workspaceWidget.workspace()};
+        QSignalSpy diagnostics{&workspaceWidget, &WorkflowWorkspaceWidget::diagnostic};
+        QSignalSpy changes{&workspaceWidget, &WorkflowWorkspaceWidget::workspaceChanged};
+        QSignalSpy finished{&workspaceWidget, &WorkflowWorkspaceWidget::finished};
+        workspaceWidget.start();
         malformed->trigger();
         QCOMPARE(diagnostics.size(), 1);
         QVERIFY(!malformed->isChecked());
-        QCOMPARE(editor.project(), before);
+        QCOMPARE(workspaceWidget.project(), before);
         QCOMPARE(readFile(file), saved);
         QCOMPARE(changes.size(), 0);
-        QVERIFY(!button(editor, "Undo")->isEnabled());
+        QVERIFY(!button(workspaceWidget, "Undo")->isEnabled());
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
-        QCOMPARE(output(editor, "scale").toInt(), 21);
+        QCOMPARE(output(workspaceWidget, "scale").toInt(), 21);
 
         valid->trigger();
         QVERIFY(valid->isChecked());
-        QCOMPARE(editor.graph(), available);
+        QCOMPARE(workspaceWidget.graph(), available);
         for (const char* key : {"panels", "row", "column"})
-            QCOMPARE(editor.workspace().value(key), view.value(key));
-        editor.undo();
-        QCOMPARE(editor.graph(), view["graph"].toObject());
+            QCOMPARE(workspaceWidget.workspace().value(key), view.value(key));
+        workspaceWidget.undo();
+        QCOMPARE(workspaceWidget.graph(), view["graph"].toObject());
         for (const char* key : {"panels", "row", "column"})
-            QCOMPARE(editor.workspace().value(key), view.value(key));
+            QCOMPARE(workspaceWidget.workspace().value(key), view.value(key));
         unregistered->trigger();
         QVERIFY(unregistered->isChecked());
-        QCOMPARE(editor.graph(), unavailable);
-        QVERIFY(banner(editor).contains("missing contract"));
-        QVERIFY(!button(editor, "Run pipeline")->isEnabled());
+        QCOMPARE(workspaceWidget.graph(), unavailable);
+        QVERIFY(banner(workspaceWidget).contains("missing step type"));
+        QVERIFY(!button(workspaceWidget, "Run pipeline")->isEnabled());
     }
 
     void duplicateNodeIdsRefuseAmbiguousEditing_data()
@@ -2118,40 +2159,40 @@ class WorkspaceTests : public QObject
         }
         graph["nodes"] = nodes;
         options.initialWorkflowData["graph"] = graph;
-        WorkflowWorkspaceWidget editor{std::move(options)};
-        show(editor);
-        QWidget* graphCanvas{canvas(editor)};
+        WorkflowWorkspaceWidget workspaceWidget{std::move(options)};
+        show(workspaceWidget);
+        QWidget* graphCanvas{canvas(workspaceWidget)};
         QTest::keyClick(graphCanvas, Qt::Key_Left);
-        const Object before{editor.project()};
+        const Object before{workspaceWidget.project()};
         const Object saved{readFile(file)};
         const QString issue{"Step ID \"scale\" occurs more than once in this graph."};
         const auto unchanged{[&]
                              {
-                                 QCOMPARE(banner(editor), issue);
-                                 QCOMPARE(editor.project(), before);
+                                 QCOMPARE(banner(workspaceWidget), issue);
+                                 QCOMPARE(workspaceWidget.project(), before);
                                  QCOMPARE(readFile(file), saved);
-                                 QVERIFY(!button(editor, "Undo")->isEnabled());
+                                 QVERIFY(!button(workspaceWidget, "Undo")->isEnabled());
                              }};
-        QSignalSpy diagnostics{&editor, &WorkflowWorkspaceWidget::diagnostic};
+        QSignalSpy diagnostics{&workspaceWidget, &WorkflowWorkspaceWidget::diagnostic};
         QTest::keyClick(graphCanvas, Qt::Key_Delete);
         unchanged();
 
-        auto field{editor.findChild<QLineEdit*>("param-factor")};
+        auto field{workspaceWidget.findChild<QLineEdit*>("param-factor")};
         QVERIFY(field);
         field->setText("11");
         field->setModified(true);
         QVERIFY(QMetaObject::invokeMethod(field, "editingFinished", Qt::DirectConnection));
         unchanged();
 
-        QVERIFY(editor.createComponent({"scale"}, "Ambiguous tool", {}).isEmpty());
+        QVERIFY(workspaceWidget.createComponent({"scale"}, "Ambiguous tool", {}).isEmpty());
         unchanged();
-        QVERIFY(!editor.expandInstance("scale"));
+        QVERIFY(!workspaceWidget.expandInstance("scale"));
         unchanged();
         QCOMPARE(diagnostics.size(), 4);
         if (hasDistinctNode)
         {
             QComboBox* input{nullptr};
-            for (QComboBox* choice : editor.findChildren<QComboBox*>())
+            for (QComboBox* choice : workspaceWidget.findChildren<QComboBox*>())
                 if (choice->isVisible() && choice->accessibleName() == "number input")
                     input = choice;
             QVERIFY(input);
@@ -2159,7 +2200,7 @@ class WorkspaceTests : public QObject
             unchanged();
             QCOMPARE(diagnostics.size(), 5);
         }
-        QVERIFY(!button(editor, "Run pipeline")->isEnabled());
+        QVERIFY(!button(workspaceWidget, "Run pipeline")->isEnabled());
         QCOMPARE(workspaceOf(readProject(saved, false))["graph"].toObject(), graph);
     }
 
@@ -2185,8 +2226,8 @@ class WorkspaceTests : public QObject
         views[graphId] = view;
         state["graphs"] = views;
         options.initialWorkflowData["workspace"] = state;
-        WorkflowWorkspaceWidget editor{options};
-        show(editor);
+        WorkflowWorkspaceWidget workspaceWidget{options};
+        show(workspaceWidget);
         const auto graphView{[&graphId](const Object& project)
                              { return project["workspace"].toObject()["graphs"].toObject()[graphId].toObject(); }};
         const auto verifyExtensions{
@@ -2197,45 +2238,45 @@ class WorkspaceTests : public QObject
                 QCOMPARE(saved["viewport"].toObject()["extension"].toString(), "viewport extension");
                 QCOMPARE(saved["positions"].toObject()["tool"].toObject()["extension"].toInteger(), extensionValue);
             }};
-        verifyExtensions(editor.project());
-        QWidget* graphCanvas{canvas(editor)};
+        verifyExtensions(workspaceWidget.project());
+        QWidget* graphCanvas{canvas(workspaceWidget)};
         drag(graphCanvas, {218, 37}, {248, 63});
-        verifyExtensions(editor.project());
-        const Object moved{graphView(editor.project())["positions"].toObject()["tool"].toObject()};
+        verifyExtensions(workspaceWidget.project());
+        const Object moved{graphView(workspaceWidget.project())["positions"].toObject()["tool"].toObject()};
         QVERIFY(moved["x"] != position["x"]);
         QVERIFY(moved["y"] != position["y"]);
-        editor.undo();
-        QCOMPARE(graphView(editor.project())["positions"].toObject()["tool"].toObject(), position);
-        editor.redo();
-        QCOMPARE(graphView(editor.project())["positions"].toObject()["tool"].toObject(), moved);
+        workspaceWidget.undo();
+        QCOMPARE(graphView(workspaceWidget.project())["positions"].toObject()["tool"].toObject(), position);
+        workspaceWidget.redo();
+        QCOMPARE(graphView(workspaceWidget.project())["positions"].toObject()["tool"].toObject(), moved);
 
         QTest::keyClick(graphCanvas, Qt::Key_Left);
-        verifyExtensions(editor.project());
-        QCOMPARE(graphView(editor.project())["viewport"].toObject()["x"].toDouble(), viewport["x"].toDouble() + 45);
+        verifyExtensions(workspaceWidget.project());
+        QCOMPARE(graphView(workspaceWidget.project())["viewport"].toObject()["x"].toDouble(), viewport["x"].toDouble() + 45);
         verifyExtensions(readFile(file));
         const QString explicitSave{profile()};
-        writeFile(explicitSave, editor.project());
+        writeFile(explicitSave, workspaceWidget.project());
         verifyExtensions(readProject(readFile(explicitSave)));
         WorkflowWorkspaceWidget reopened{opts(file)};
-        QCOMPARE(reopened.project(), editor.project());
+        QCOMPARE(reopened.project(), workspaceWidget.project());
         verifyExtensions(reopened.project());
         QTest::keyClick(graphCanvas, Qt::Key_Delete);
-        QVERIFY(!graphView(editor.project())["positions"].toObject().contains("tool"));
+        QVERIFY(!graphView(workspaceWidget.project())["positions"].toObject().contains("tool"));
     }
 
-    void refusedComponentTransformLeavesEditorIntact_data()
+    void refusedComponentTransformLeavesWorkspaceWidgetIntact_data()
     {
-        QTest::addColumn<bool>("contracting");
+        QTest::addColumn<bool>("collapsing");
         QTest::newRow("unmapped-expansion") << false;
-        QTest::newRow("cyclic-contraction") << true;
+        QTest::newRow("cyclic-collapse") << true;
     }
 
-    void refusedComponentTransformLeavesEditorIntact()
+    void refusedComponentTransformLeavesWorkspaceWidgetIntact()
     {
-        QFETCH(bool, contracting);
+        QFETCH(bool, collapsing);
         const QString file{profile()};
         WorkflowWorkspaceWidgetOptions options{opts(file)};
-        if (contracting)
+        if (collapsing)
         {
             options.initialWorkflowData =
                 graphOf("chain",
@@ -2258,47 +2299,47 @@ class WorkspaceTests : public QObject
             graphs[0] = graph;
             options.initialWorkflowData["graphs"] = graphs;
         }
-        WorkflowWorkspaceWidget editor{options};
-        show(editor);
-        QTest::keyClick(canvas(editor), Qt::Key_Left);
-        const Object before{editor.project()};
+        WorkflowWorkspaceWidget workspaceWidget{options};
+        show(workspaceWidget);
+        QTest::keyClick(canvas(workspaceWidget), Qt::Key_Left);
+        const Object before{workspaceWidget.project()};
         const Object saved{readFile(file)};
-        QSignalSpy changes{&editor, &WorkflowWorkspaceWidget::projectChanged};
-        QSignalSpy diagnostics{&editor, &WorkflowWorkspaceWidget::diagnostic};
-        if (contracting)
+        QSignalSpy changes{&workspaceWidget, &WorkflowWorkspaceWidget::projectChanged};
+        QSignalSpy diagnostics{&workspaceWidget, &WorkflowWorkspaceWidget::diagnostic};
+        if (collapsing)
         {
             const QStringList chosen{"source", "b"};
-            const Object choice{componentCandidates(editor.graph(), options.registry, chosen)};
-            QVERIFY(editor.createComponent(chosen, "Wrap around a", choice).isEmpty());
-            QVERIFY(banner(editor).contains("would form a cycle"));
+            const Object choice{componentCandidates(workspaceWidget.graph(), options.registry, chosen)};
+            QVERIFY(workspaceWidget.createComponent(chosen, "Wrap around a", choice).isEmpty());
+            QVERIFY(banner(workspaceWidget).contains("would form a cycle"));
         }
         else
         {
-            QVERIFY(!editor.expandInstance("tool"));
-            QVERIFY(banner(editor).contains("ghost"));
+            QVERIFY(!workspaceWidget.expandInstance("tool"));
+            QVERIFY(banner(workspaceWidget).contains("ghost"));
         }
         QCOMPARE(diagnostics.size(), 1);
         QCOMPARE(changes.size(), 0);
-        QCOMPARE(editor.project(), before);
+        QCOMPARE(workspaceWidget.project(), before);
         QCOMPARE(readFile(file), saved);
-        QVERIFY(!button(editor, "Undo")->isEnabled());
+        QVERIFY(!button(workspaceWidget, "Undo")->isEnabled());
     }
 
     void newGraphWithoutRegisteredStepsIsRefused()
     {
         WorkflowWorkspaceWidgetOptions options{opts()};
         options.registry = {};
-        WorkflowWorkspaceWidget editor{std::move(options)};
-        show(editor);
-        QAction* newGraph{entry(editor.findChild<QMenu*>("graphMenu"), "New graph…")};
+        WorkflowWorkspaceWidget workspaceWidget{std::move(options)};
+        show(workspaceWidget);
+        QAction* newGraph{entry(workspaceWidget.findChild<QMenu*>("graphMenu"), "New graph…")};
         QVERIFY(newGraph && newGraph->isEnabled());
-        const Object previous{editor.project()};
-        QSignalSpy diagnostics{&editor, &WorkflowWorkspaceWidget::diagnostic};
+        const Object previous{workspaceWidget.project()};
+        QSignalSpy diagnostics{&workspaceWidget, &WorkflowWorkspaceWidget::diagnostic};
         enterText("empty-graph");
         newGraph->trigger();
         QCOMPARE(diagnostics.size(), 1);
-        QVERIFY(banner(editor).contains("Register a step with an algorithm"));
-        QCOMPARE(editor.project(), previous);
+        QVERIFY(banner(workspaceWidget).contains("Register a step with an algorithm"));
+        QCOMPARE(workspaceWidget.project(), previous);
     }
 
     void aWorkspaceLoadRestoresOnlyTheFieldsItChanged_data()
@@ -2313,9 +2354,9 @@ class WorkspaceTests : public QObject
     void aWorkspaceLoadRestoresOnlyTheFieldsItChanged()
     {
         QFETCH(QString, changedField);
-        WorkflowWorkspaceWidget editor{opts()};
-        show(editor);
-        const Object before{editor.workspace()};
+        WorkflowWorkspaceWidget workspaceWidget{opts()};
+        show(workspaceWidget);
+        const Object before{workspaceWidget.workspace()};
         Object loaded{before};
         if (changedField == "column")
             loaded[changedField] = 67;
@@ -2325,58 +2366,58 @@ class WorkspaceTests : public QObject
             loaded[changedField] = QJsonValue::Null;
         else
             loaded[changedField] = Array{"graph", "inspector", "gantt", "viewer"};
-        QVERIFY(editor.loadDocument(before));
-        QVERIFY(!button(editor, "Undo")->isEnabled());
-        QVERIFY(editor.loadDocument(loaded));
-        QCOMPARE(editor.workspace(), loaded);
-        QVERIFY(button(editor, "Undo")->isEnabled());
-        editor.setUseMode(true);
-        editor.undo();
-        QCOMPARE(editor.workspace(), before);
-        QVERIFY(editor.useMode());
-        QVERIFY(!button(editor, "Undo")->isEnabled());
-        editor.redo();
-        QCOMPARE(editor.workspace(), loaded);
-        QVERIFY(editor.useMode());
+        QVERIFY(workspaceWidget.loadDocument(before));
+        QVERIFY(!button(workspaceWidget, "Undo")->isEnabled());
+        QVERIFY(workspaceWidget.loadDocument(loaded));
+        QCOMPARE(workspaceWidget.workspace(), loaded);
+        QVERIFY(button(workspaceWidget, "Undo")->isEnabled());
+        workspaceWidget.setUseMode(true);
+        workspaceWidget.undo();
+        QCOMPARE(workspaceWidget.workspace(), before);
+        QVERIFY(workspaceWidget.useMode());
+        QVERIFY(!button(workspaceWidget, "Undo")->isEnabled());
+        workspaceWidget.redo();
+        QCOMPARE(workspaceWidget.workspace(), loaded);
+        QVERIFY(workspaceWidget.useMode());
     }
 
     void loadHistoryKeepsNewerSharedLayoutChanges()
     {
-        WorkflowWorkspaceWidget editor{opts()};
-        show(editor);
-        QVERIFY(editor.loadDocument(twoGraphs(editor.graph())));
-        const QString first{activeGraph(editor.project())};
-        const Object before{editor.workspace()};
+        WorkflowWorkspaceWidget workspaceWidget{opts()};
+        show(workspaceWidget);
+        QVERIFY(workspaceWidget.loadDocument(twoGraphs(workspaceWidget.graph())));
+        const QString first{activeGraph(workspaceWidget.project())};
+        const Object before{workspaceWidget.workspace()};
         Object loaded{before};
         loaded["row"] = 65;
         loaded["column"] = 66;
         loaded["viewport"] = Object{{"x", 21}, {"y", 17}, {"scale", .64}};
-        QVERIFY(editor.loadDocument(loaded));
-        QVERIFY(editor.setActiveGraph("second"));
+        QVERIFY(workspaceWidget.loadDocument(loaded));
+        QVERIFY(workspaceWidget.setActiveGraph("second"));
         QWidget* rowHandle{nullptr};
-        for (QWidget* child : editor.findChildren<QWidget*>())
+        for (QWidget* child : workspaceWidget.findChildren<QWidget*>())
             if (child->accessibleName() == "Resize rows")
                 rowHandle = child;
         QVERIFY(rowHandle && rowHandle->isVisible());
         QTest::keyClick(rowHandle, Qt::Key_Up);
-        const QJsonValue newerRow{editor.workspace().value("row")};
+        const QJsonValue newerRow{workspaceWidget.workspace().value("row")};
         QVERIFY(newerRow != loaded["row"]);
-        QVERIFY(editor.setActiveGraph(first));
-        editor.undo();
-        QCOMPARE(editor.workspace().value("row"), newerRow);
-        QCOMPARE(editor.workspace().value("column"), before["column"]);
-        QCOMPARE(editor.workspace().value("viewport"), before["viewport"]);
-        editor.redo();
-        QCOMPARE(editor.workspace().value("row"), newerRow);
-        QCOMPARE(editor.workspace().value("column"), loaded["column"]);
-        QCOMPARE(editor.workspace().value("viewport"), loaded["viewport"]);
+        QVERIFY(workspaceWidget.setActiveGraph(first));
+        workspaceWidget.undo();
+        QCOMPARE(workspaceWidget.workspace().value("row"), newerRow);
+        QCOMPARE(workspaceWidget.workspace().value("column"), before["column"]);
+        QCOMPARE(workspaceWidget.workspace().value("viewport"), before["viewport"]);
+        workspaceWidget.redo();
+        QCOMPARE(workspaceWidget.workspace().value("row"), newerRow);
+        QCOMPARE(workspaceWidget.workspace().value("column"), loaded["column"]);
+        QCOMPARE(workspaceWidget.workspace().value("viewport"), loaded["viewport"]);
 
-        QVERIFY(editor.setActiveGraph("second"));
-        QVERIFY(!button(editor, "Undo")->isEnabled());
-        QVERIFY(editor.setActiveGraph(first));
-        QVERIFY(button(editor, "Undo")->isEnabled());
-        QVERIFY(editor.loadDocument(editor.project()));
-        QVERIFY(!button(editor, "Undo")->isEnabled());
+        QVERIFY(workspaceWidget.setActiveGraph("second"));
+        QVERIFY(!button(workspaceWidget, "Undo")->isEnabled());
+        QVERIFY(workspaceWidget.setActiveGraph(first));
+        QVERIFY(button(workspaceWidget, "Undo")->isEnabled());
+        QVERIFY(workspaceWidget.loadDocument(workspaceWidget.project()));
+        QVERIFY(!button(workspaceWidget, "Undo")->isEnabled());
     }
 
     void graphIdCollisionIsRejected()
@@ -2490,7 +2531,7 @@ class WorkspaceTests : public QObject
         QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
         e.start();
         QVERIFY(diagnostics.size() > 0);
-        QVERIFY(diagnostics.last()[0].toString().contains("missing contract"));
+        QVERIFY(diagnostics.last()[0].toString().contains("missing step type"));
         QTest::keyClick(canvas(e), Qt::Key_Left);
         Object expected{w};
         auto v{w["viewport"].toObject()};
@@ -2577,13 +2618,13 @@ class WorkspaceTests : public QObject
         auto* viewer{new QLabel("Host viewer")};
         WorkflowWorkspaceWidgetOptions options{opts()};
         options.viewer = viewer;
-        WorkflowWorkspaceWidget editor{options, &host};
-        auto* mode{editor.findChild<QComboBox*>("modeSelector")};
-        auto* run{editor.findChild<QPushButton*>("run")};
-        auto* brand{editor.findChild<QLabel*>("brand")};
-        auto* useResult{editor.findChild<QLabel*>("useResult")};
+        WorkflowWorkspaceWidget workspaceWidget{options, &host};
+        auto* mode{workspaceWidget.findChild<QComboBox*>("modeSelector")};
+        auto* run{workspaceWidget.findChild<QPushButton*>("run")};
+        auto* brand{workspaceWidget.findChild<QLabel*>("brand")};
+        auto* useResult{workspaceWidget.findChild<QLabel*>("useResult")};
         QVERIFY(mode && run && brand && useResult);
-        QVERIFY(editor.isAncestorOf(viewer));
+        QVERIFY(workspaceWidget.isAncestorOf(viewer));
         const QList<QWidget*> controls{mode, run, viewer, brand, useResult};
         for (QWidget* control : controls)
         {
@@ -2603,13 +2644,13 @@ class WorkspaceTests : public QObject
             QCOMPARE(control->palette().color(QPalette::Window), hostPalette.color(QPalette::Window));
             QCOMPARE(control->palette().color(QPalette::WindowText), hostPalette.color(QPalette::WindowText));
         }
-        show(editor);
-        QWidget* graphCanvas{canvas(editor)};
+        show(workspaceWidget);
+        QWidget* graphCanvas{canvas(workspaceWidget)};
         QVERIFY(graphCanvas);
         QVERIFY(painted(graphCanvas, {35, 155},
                         [&hostPalette](QColor pixel) { return pixel == hostPalette.color(QPalette::Window); }));
-        QVERIFY(editor.styleSheet().isEmpty());
-        for (QWidget* widget : editor.findChildren<QWidget*>())
+        QVERIFY(workspaceWidget.styleSheet().isEmpty());
+        for (QWidget* widget : workspaceWidget.findChildren<QWidget*>())
             QVERIFY2(widget->styleSheet().isEmpty(), widget->metaObject()->className());
     }
 
@@ -2626,20 +2667,20 @@ class WorkspaceTests : public QObject
                                           throw std::runtime_error(issue.toStdString());
                                       }}}});
         options.initialWorkflowData = graphOf("plain-text", {node("step", "test.plain-text", "only")}, {});
-        WorkflowWorkspaceWidget editor{options};
-        show(editor);
+        WorkflowWorkspaceWidget workspaceWidget{options};
+        show(workspaceWidget);
 
         QLabel* parameter{nullptr};
-        for (QLabel* candidate : editor.findChildren<QLabel*>())
+        for (QLabel* candidate : workspaceWidget.findChildren<QLabel*>())
             if (candidate->text() == label && candidate->isVisible())
                 parameter = candidate;
         QVERIFY(parameter);
         QCOMPARE(parameter->textFormat(), Qt::PlainText);
 
-        QSignalSpy finished{&editor, &WorkflowWorkspaceWidget::finished};
-        editor.start();
+        QSignalSpy finished{&workspaceWidget, &WorkflowWorkspaceWidget::finished};
+        workspaceWidget.start();
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
-        QLabel* bannerLabel{editor.findChild<QLabel*>("banner")};
+        QLabel* bannerLabel{workspaceWidget.findChild<QLabel*>("banner")};
         QVERIFY(bannerLabel && bannerLabel->isVisible());
         QVERIFY(bannerLabel->text().contains(issue));
         QCOMPARE(bannerLabel->textFormat(), Qt::PlainText);
@@ -2653,7 +2694,7 @@ class WorkspaceTests : public QObject
         o.presets.insert("Nine", sourceGraph("preset", 9));
         WorkflowWorkspaceWidget e{o};
         show(e);
-        QWidget* header{e.findChild<QWidget*>("editorHeader")};
+        QWidget* header{e.findChild<QWidget*>("workspaceWidgetHeader")};
         QPushButton* graph{e.findChild<QPushButton*>("graphButton")};
         QPushButton* settings{e.findChild<QPushButton*>("runSettingsButton")};
         QWidget* popup{e.findChild<QWidget*>("runSettingsPanel")};
@@ -3140,7 +3181,7 @@ class WorkspaceTests : public QObject
         QVERIFY(live->isChecked() && e.liveUpdates());
         QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
         const int pause{200}; // well past the 80 ms a live run waits
-        // The editor opened with live updates on, so its graph runs by itself.
+        // The workspace widget opened with live updates on, so its graph runs by itself.
         QVERIFY(reaches(e, "hold", "running"));
         // An edit during that run replaces it. The next run is due after the pause, but it waits until
         // the step has let go of its thread.
@@ -3345,57 +3386,102 @@ class WorkspaceTests : public QObject
         QCOMPARE(calls.load(), 2);
     }
 
+    void viewerFollowsSelectionAndDisplaysConnectedInputs()
+    {
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        auto viewer{new demo::ImageViewerWidget};
+        options.viewer = viewer;
+        WorkflowWorkspaceWidget workspaceWidget{options};
+        viewer->attach(workspaceWidget);
+        show(workspaceWidget);
+        auto* value{viewer->findChild<QLabel*>("resultValue")};
+        auto* viewedPort{viewer->findChild<QLabel*>("viewedPort")};
+        QVERIFY(value && viewedPort);
+
+        QSignalSpy finished{&workspaceWidget, &WorkflowWorkspaceWidget::finished};
+        workspaceWidget.start();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        const QJsonValue runId{workspaceWidget.lastRun().value("id")};
+        QCOMPARE(value->text(), "21");
+        QVERIFY(viewedPort->text().contains("Output"));
+        chooseViewerPort(workspaceWidget, {228, 35}, "Outputs", "number", true);
+
+        QTest::mouseClick(canvas(workspaceWidget), Qt::LeftButton, {}, QPoint{45, 35});
+        QCOMPARE(workspaceWidget.workspace().value("selection").toString(), "source");
+        QCOMPARE(value->text(), "7");
+        chooseViewerPort(workspaceWidget, {228, 35}, "Inputs", "number");
+        QCOMPARE(workspaceWidget.workspace().value("selection").toString(), "scale");
+        QVERIFY(viewedPort->text().contains("Input"));
+        QCOMPARE(value->text(), "7");
+
+        QTest::mouseClick(canvas(workspaceWidget), Qt::LeftButton, {}, QPoint{45, 35});
+        QTest::mouseClick(canvas(workspaceWidget), Qt::LeftButton, {}, QPoint{228, 35});
+        QVERIFY(viewedPort->text().contains("Output"));
+        QCOMPARE(value->text(), "21");
+        QCOMPARE(workspaceWidget.lastRun().value("id"), runId);
+        QCOMPARE(finished.size(), 1);
+
+        Object workspace{workspaceWidget.workspace()};
+        Object graph{workspace.value("graph").toObject()};
+        graph["edges"] = Array{};
+        workspace["graph"] = graph;
+        QVERIFY(workspaceWidget.loadDocument(workspace));
+        chooseViewerPort(workspaceWidget, {228, 35}, "Inputs", "number");
+        QVERIFY(value->text().contains("connect", Qt::CaseInsensitive));
+    }
+
     void staleViewerClearsOnReloadContextAndRerun()
     {
         WorkflowWorkspaceWidgetOptions options{opts()};
-        auto viewer{new demo::ImageViewerWidget(options.registry)};
+        auto viewer{new demo::ImageViewerWidget};
         options.viewer = viewer;
-        WorkflowWorkspaceWidget editor{options};
-        viewer->attach(editor);
-        show(editor);
+        WorkflowWorkspaceWidget workspaceWidget{options};
+        viewer->attach(workspaceWidget);
+        show(workspaceWidget);
         auto* value{viewer->findChild<QLabel*>("resultValue")};
-        auto* gantt{editor.findChild<QTreeWidget*>("ganttRows")};
+        auto* gantt{workspaceWidget.findChild<QTreeWidget*>("ganttRows")};
         QVERIFY(value && gantt);
-        QSignalSpy finished{&editor, &WorkflowWorkspaceWidget::finished};
-        QSignalSpy cleared{&editor, &WorkflowWorkspaceWidget::lastRunInvalidated};
-        QSignalSpy projects{&editor, &WorkflowWorkspaceWidget::projectChanged};
-        QSignalSpy workspaces{&editor, &WorkflowWorkspaceWidget::workspaceChanged};
+        QSignalSpy finished{&workspaceWidget, &WorkflowWorkspaceWidget::finished};
+        QSignalSpy cleared{&workspaceWidget, &WorkflowWorkspaceWidget::lastRunInvalidated};
+        QSignalSpy projects{&workspaceWidget, &WorkflowWorkspaceWidget::projectChanged};
+        QSignalSpy workspaces{&workspaceWidget, &WorkflowWorkspaceWidget::workspaceChanged};
         const auto checkCleared{[&](int count)
                                 {
                                     QCOMPARE(cleared.size(), count);
-                                    QVERIFY(editor.lastRun().isEmpty());
+                                    QVERIFY(workspaceWidget.lastRun().isEmpty());
                                     QCOMPARE(value->text(), "Run the pipeline to view its output");
                                     QCOMPARE(gantt->topLevelItemCount(), 0);
                                 }};
-        editor.start();
+        workspaceWidget.start();
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
         QCOMPARE(value->text(), "21");
-        QVERIFY(editor.loadDocument(editor.project()));
+        QVERIFY(workspaceWidget.loadDocument(workspaceWidget.project()));
         checkCleared(1);
         QCOMPARE(projects.size(), 0);
         QCOMPARE(workspaces.size(), 0);
-        QVERIFY(editor.loadDocument(editor.workspace()));
+        QVERIFY(workspaceWidget.loadDocument(workspaceWidget.workspace()));
         checkCleared(1);
 
-        editor.start();
+        workspaceWidget.start();
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 10000);
         QCOMPARE(value->text(), "21");
-        editor.setInputContext({{"revision", 2}});
+        workspaceWidget.setInputContext({{"revision", 2}});
         checkCleared(2);
-        editor.setInputContext({{"revision", 2}});
+        workspaceWidget.setInputContext({{"revision", 2}});
         checkCleared(2);
-        editor.start();
+        workspaceWidget.start();
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 3, 10000);
         QCOMPARE(value->text(), "21");
-        editor.start();
+        workspaceWidget.start();
         checkCleared(3);
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 4, 10000);
         QCOMPARE(value->text(), "21");
 
         {
-            const QSignalBlocker blocked{editor};
-            QVERIFY(editor.loadDocument(editor.project()));
-            QVERIFY(editor.lastRun().isEmpty());
+            const QSignalBlocker blocked{workspaceWidget};
+            QVERIFY(workspaceWidget.loadDocument(workspaceWidget.project()));
+            QVERIFY(workspaceWidget.lastRun().isEmpty());
+            QCOMPARE(value->text(), "Run the pipeline to view its output");
             QCOMPARE(gantt->topLevelItemCount(), 0);
             QCOMPARE(cleared.size(), 3);
         }
@@ -3415,33 +3501,33 @@ class WorkspaceTests : public QObject
         QFETCH(bool, destroy);
         WorkflowWorkspaceWidgetOptions options{opts()};
         options.initialWorkflowData = sourceGraph("number", 7);
-        auto editor{std::make_unique<WorkflowWorkspaceWidget>(options)};
-        show(*editor);
-        QSignalSpy finished{editor.get(), &WorkflowWorkspaceWidget::finished};
-        editor->start();
+        auto workspaceWidget{std::make_unique<WorkflowWorkspaceWidget>(options)};
+        show(*workspaceWidget);
+        QSignalSpy finished{workspaceWidget.get(), &WorkflowWorkspaceWidget::finished};
+        workspaceWidget->start();
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
         int invalidations{0};
         connect(
-            editor.get(), &WorkflowWorkspaceWidget::lastRunInvalidated, this,
+            workspaceWidget.get(), &WorkflowWorkspaceWidget::lastRunInvalidated, this,
             [&]
             {
                 ++invalidations;
-                QVERIFY(editor->lastRun().isEmpty());
+                QVERIFY(workspaceWidget->lastRun().isEmpty());
                 if (destroy)
-                    editor.reset();
+                    workspaceWidget.reset();
                 else
-                    editor->start();
+                    workspaceWidget->start();
             },
             Qt::DirectConnection);
-        const Object project{editor->project()};
-        QVERIFY(editor->loadDocument(project));
+        const Object project{workspaceWidget->project()};
+        QVERIFY(workspaceWidget->loadDocument(project));
         QCOMPARE(invalidations, 1);
         if (destroy)
-            QVERIFY(!editor);
+            QVERIFY(!workspaceWidget);
         else
         {
             QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 5000);
-            QCOMPARE(output(*editor, "source").toInt(), 7);
+            QCOMPARE(output(*workspaceWidget, "source").toInt(), 7);
             QCOMPARE(invalidations, 1);
         }
     }
@@ -3461,52 +3547,52 @@ class WorkspaceTests : public QObject
         QFETCH(QString, trigger);
         WorkflowWorkspaceWidgetOptions options{opts()};
         options.initialWorkflowData = sourceGraph("number", 7);
-        WorkflowWorkspaceWidget editor{options};
-        show(editor);
-        QSignalSpy finished{&editor, &WorkflowWorkspaceWidget::finished};
-        QSignalSpy progress{&editor, &WorkflowWorkspaceWidget::progress};
-        editor.start();
+        WorkflowWorkspaceWidget workspaceWidget{options};
+        show(workspaceWidget);
+        QSignalSpy finished{&workspaceWidget, &WorkflowWorkspaceWidget::finished};
+        QSignalSpy progress{&workspaceWidget, &WorkflowWorkspaceWidget::progress};
+        workspaceWidget.start();
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
         progress.clear();
         int observations{0};
         connect(
-            &editor, &WorkflowWorkspaceWidget::lastRunInvalidated, this,
+            &workspaceWidget, &WorkflowWorkspaceWidget::lastRunInvalidated, this,
             [&]
             {
                 if (trigger == "supersede")
-                    QVERIFY(editor.loadDocument(sourceGraph("replacement", 9)));
+                    QVERIFY(workspaceWidget.loadDocument(sourceGraph("replacement", 9)));
                 if (trigger == "reload" || trigger == "context" || trigger == "supersede")
-                    editor.start();
+                    workspaceWidget.start();
                 QEventLoop nested;
-                connect(&editor, &WorkflowWorkspaceWidget::finished, &nested, &QEventLoop::quit);
+                connect(&workspaceWidget, &WorkflowWorkspaceWidget::finished, &nested, &QEventLoop::quit);
                 QTimer::singleShot(220, &nested, &QEventLoop::quit);
                 nested.exec();
             },
             Qt::DirectConnection);
         connect(
-            &editor, &WorkflowWorkspaceWidget::lastRunInvalidated, this,
+            &workspaceWidget, &WorkflowWorkspaceWidget::lastRunInvalidated, this,
             [&]
             {
                 ++observations;
-                QVERIFY(editor.lastRun().isEmpty());
+                QVERIFY(workspaceWidget.lastRun().isEmpty());
                 QCOMPARE(finished.size(), 1);
                 QCOMPARE(progress.size(), 0);
             },
             Qt::DirectConnection);
 
         if (trigger == "live")
-            editor.setLiveUpdates(true);
+            workspaceWidget.setLiveUpdates(true);
         if (trigger == "reload" || trigger == "live")
-            QVERIFY(editor.loadDocument(editor.project()));
+            QVERIFY(workspaceWidget.loadDocument(workspaceWidget.project()));
         else if (trigger == "context")
-            editor.setInputContext({{"revision", 2}});
+            workspaceWidget.setInputContext({{"revision", 2}});
         else
-            editor.start();
+            workspaceWidget.start();
 
         QCOMPARE(observations, 1);
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 5000);
-        QCOMPARE(output(editor, "source").toInt(), trigger == "supersede" ? 9 : 7);
-        QCOMPARE(activeGraph(editor.project()), trigger == "supersede" ? "replacement" : "number");
+        QCOMPARE(output(workspaceWidget, "source").toInt(), trigger == "supersede" ? 9 : 7);
+        QCOMPARE(activeGraph(workspaceWidget.project()), trigger == "supersede" ? "replacement" : "number");
         QCOMPARE(observations, 1);
     }
 
@@ -3524,37 +3610,37 @@ class WorkspaceTests : public QObject
         options.initialWorkflowData = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
         active = peak = calls = 0;
         held = false;
-        WorkflowWorkspaceWidget editor{options};
+        WorkflowWorkspaceWidget workspaceWidget{options};
         const auto release{qScopeGuard([&] { held = false; })};
-        show(editor);
-        QSignalSpy finished{&editor, &WorkflowWorkspaceWidget::finished};
-        editor.setLiveUpdates(true);
-        editor.cancel();
+        show(workspaceWidget);
+        QSignalSpy finished{&workspaceWidget, &WorkflowWorkspaceWidget::finished};
+        workspaceWidget.setLiveUpdates(true);
+        workspaceWidget.cancel();
         QTest::qWait(250);
-        QVERIFY(editor.liveUpdates());
+        QVERIFY(workspaceWidget.liveUpdates());
         QCOMPARE(calls.load(), 0);
-        QVERIFY(editor.lastRun().isEmpty());
+        QVERIFY(workspaceWidget.lastRun().isEmpty());
 
         held = true;
-        setParam(editor, "value", "2");
+        setParam(workspaceWidget, "value", "2");
         QTRY_COMPARE_WITH_TIMEOUT(active.load(), 1, 5000);
-        setParam(editor, "value", "3");
-        editor.start(); // a manual request now awaits the older job
+        setParam(workspaceWidget, "value", "3");
+        workspaceWidget.start(); // a manual request now awaits the older job
         if (matured)
             QTest::qWait(180); // the live request is also ready
-        editor.cancel();
+        workspaceWidget.cancel();
         held = false;
         QTRY_COMPARE_WITH_TIMEOUT(active.load(), 0, 5000);
         QTest::qWait(250);
         QCOMPARE(calls.load(), 1);
         QCOMPARE(peak.load(), 1);
         QCOMPARE(finished.size(), 0);
-        QVERIFY(editor.lastRun().isEmpty());
-        QVERIFY(editor.liveUpdates());
+        QVERIFY(workspaceWidget.lastRun().isEmpty());
+        QVERIFY(workspaceWidget.liveUpdates());
 
-        setParam(editor, "value", "4");
+        setParam(workspaceWidget, "value", "4");
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
-        QCOMPARE(output(editor, "hold").toInt(), 4);
+        QCOMPARE(output(workspaceWidget, "hold").toInt(), 4);
         QCOMPARE(calls.load(), 2);
     }
 
@@ -3574,37 +3660,37 @@ class WorkspaceTests : public QObject
                             return collapsed(graph, chosen, definition, "tool");
                         }};
         options.initialWorkflowData = pack(true);
-        auto viewer{new demo::ImageViewerWidget(options.registry)};
+        auto viewer{new demo::ImageViewerWidget};
         options.viewer = viewer;
-        WorkflowWorkspaceWidget editor{options};
-        viewer->attach(editor);
-        show(editor);
-        auto* choices{viewer->findChild<QComboBox*>("imageStep")};
+        WorkflowWorkspaceWidget workspaceWidget{options};
+        viewer->attach(workspaceWidget);
+        show(workspaceWidget);
+        auto* value{viewer->findChild<QLabel*>("resultValue")};
+        auto* viewedPort{viewer->findChild<QLabel*>("viewedPort")};
         auto* preview{dynamic_cast<demo::ImagePreviewWidget*>(viewer->findChild<QLabel*>("imagePreview"))};
-        QVERIFY(choices && preview);
-        QCOMPARE(choices->count(), 2);
-        QCOMPARE(choices->currentText(), "Pipeline output");
-        QSignalSpy finished{&editor, &WorkflowWorkspaceWidget::finished};
-        editor.start();
+        QVERIFY(value && viewedPort && preview);
+        QVERIFY(viewedPort->text().contains("zCount"));
+        QSignalSpy finished{&workspaceWidget, &WorkflowWorkspaceWidget::finished};
+        workspaceWidget.start();
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
-        QCOMPARE(preview->text(), "3");
-        QCOMPARE(editor.lastRun()["outputs"].toObject().value("tool"), QJsonValue{3});
-        choices->setCurrentIndex(0);
+        QCOMPARE(value->text(), "3");
+        QCOMPARE(workspaceWidget.lastRun()["outputs"].toObject().value("tool"), QJsonValue{3});
+        chooseViewerPort(workspaceWidget, {45, 35}, "Outputs", "aImage");
         QTRY_VERIFY(!preview->imageSize().isEmpty());
-        editor.setUseMode(true);
-        QCOMPARE(choices->currentIndex(), 0);
+        workspaceWidget.setUseMode(true);
+        QVERIFY(viewedPort->text().contains("aImage"));
         QVERIFY(preview->isVisible());
-        choices->setCurrentIndex(1);
-        QCOMPARE(preview->text(), "3");
-        choices->setCurrentIndex(0);
-        QVERIFY(editor.loadDocument(pack(false)));
-        QCOMPARE(choices->count(), 1);
-        QCOMPARE(choices->currentText(), "Mixed result");
+        workspaceWidget.setUseMode(false);
+        chooseViewerPort(workspaceWidget, {45, 35}, "Outputs", "zCount");
+        QCOMPARE(value->text(), "3");
         QVERIFY(preview->imageSize().isEmpty());
-        editor.start();
+        QVERIFY(workspaceWidget.loadDocument(pack(false)));
+        QVERIFY(viewedPort->text().contains("aImage"));
+        QVERIFY(preview->imageSize().isEmpty());
+        workspaceWidget.start();
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 10000);
         QTRY_VERIFY(!preview->imageSize().isEmpty());
-        QVERIFY(editor.lastRun()["outputs"].toObject().value("tool").isObject());
+        QVERIFY(workspaceWidget.lastRun()["outputs"].toObject().value("tool").isObject());
     }
 
     void removingInactiveGraphsKeepsTheActiveRunAndDraft()
@@ -3617,46 +3703,46 @@ class WorkspaceTests : public QObject
         auto graphs{options.initialWorkflowData["graphs"].toArray()};
         graphs.append(sourceGraph("third", 11));
         options.initialWorkflowData["graphs"] = graphs;
-        WorkflowWorkspaceWidget editor{std::move(options)};
-        show(editor);
+        WorkflowWorkspaceWidget workspaceWidget{std::move(options)};
+        show(workspaceWidget);
         const auto release{qScopeGuard([&] { held = false; })};
         held = true;
         calls = 0;
-        QSignalSpy finished{&editor, &WorkflowWorkspaceWidget::finished};
-        editor.start();
+        QSignalSpy finished{&workspaceWidget, &WorkflowWorkspaceWidget::finished};
+        workspaceWidget.start();
         QTRY_COMPARE_WITH_TIMEOUT(calls.load(), 1, 5000);
-        QVERIFY(reaches(editor, "hold", "running"));
-        const QString runId{editor.lastRun()["id"].toString()};
-        const Object activeView{editor.workspace()};
-        auto field{editor.findChild<QLineEdit*>("param-value")};
+        QVERIFY(reaches(workspaceWidget, "hold", "running"));
+        const QString runId{workspaceWidget.lastRun()["id"].toString()};
+        const Object activeView{workspaceWidget.workspace()};
+        auto field{workspaceWidget.findChild<QLineEdit*>("param-value")};
         QVERIFY(field);
         field->setFocus();
         field->setText("39");
         field->setModified(true);
-        QSignalSpy projects{&editor, &WorkflowWorkspaceWidget::projectChanged};
-        QSignalSpy views{&editor, &WorkflowWorkspaceWidget::workspaceChanged};
+        QSignalSpy projects{&workspaceWidget, &WorkflowWorkspaceWidget::projectChanged};
+        QSignalSpy views{&workspaceWidget, &WorkflowWorkspaceWidget::workspaceChanged};
 
-        QVERIFY(editor.removeGraph("second"));
-        QCOMPARE(editor.workspace(), activeView);
-        QCOMPARE(editor.lastRun()["id"].toString(), runId);
-        QCOMPARE(report(editor.lastRun(), "hold")["status"].toString(), "running");
-        QCOMPARE(editor.findChild<QLineEdit*>("param-value"), field);
+        QVERIFY(workspaceWidget.removeGraph("second"));
+        QCOMPARE(workspaceWidget.workspace(), activeView);
+        QCOMPARE(workspaceWidget.lastRun()["id"].toString(), runId);
+        QCOMPARE(report(workspaceWidget.lastRun(), "hold")["status"].toString(), "running");
+        QCOMPARE(workspaceWidget.findChild<QLineEdit*>("param-value"), field);
         QVERIFY(field->hasFocus() && field->isModified());
         QCOMPARE(field->text(), "39");
-        QCOMPARE(listedGraphs(editor), QStringList({"held", "third"}));
-        QCOMPARE(checkedGraph(editor), "held");
+        QCOMPARE(listedGraphs(workspaceWidget), QStringList({"held", "third"}));
+        QCOMPARE(checkedGraph(workspaceWidget), "held");
         QCOMPARE(projects.size(), 1);
         QCOMPARE(views.size(), 0);
 
         held = false;
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
-        QCOMPARE(output(editor, "hold").toInt(), 7);
-        const Object run{editor.lastRun()};
-        QVERIFY(editor.removeGraph("third"));
-        QCOMPARE(editor.lastRun(), run);
-        QCOMPARE(editor.workspace(), activeView);
-        QCOMPARE(listedGraphs(editor), QStringList{"held"});
-        QCOMPARE(checkedGraph(editor), "held");
+        QCOMPARE(output(workspaceWidget, "hold").toInt(), 7);
+        const Object run{workspaceWidget.lastRun()};
+        QVERIFY(workspaceWidget.removeGraph("third"));
+        QCOMPARE(workspaceWidget.lastRun(), run);
+        QCOMPARE(workspaceWidget.workspace(), activeView);
+        QCOMPARE(listedGraphs(workspaceWidget), QStringList{"held"});
+        QCOMPARE(checkedGraph(workspaceWidget), "held");
         QCOMPARE(graphIds(readFile(file)), QStringList{"held"});
         QCOMPARE(projects.size(), 2);
         QCOMPARE(views.size(), 0);
@@ -3667,24 +3753,24 @@ class WorkspaceTests : public QObject
     {
         WorkflowWorkspaceWidgetOptions options{lab()};
         options.initialWorkflowData = twoGraphs(graphOf("failing", {node("flaky", "lab.flaky", "only")}, {}));
-        WorkflowWorkspaceWidget editor{std::move(options)};
-        show(editor);
-        QSignalSpy finished{&editor, &WorkflowWorkspaceWidget::finished};
-        editor.start();
+        WorkflowWorkspaceWidget workspaceWidget{std::move(options)};
+        show(workspaceWidget);
+        QSignalSpy finished{&workspaceWidget, &WorkflowWorkspaceWidget::finished};
+        workspaceWidget.start();
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
-        const Object failed{editor.lastRun()};
-        const QString issue{banner(editor)};
+        const Object failed{workspaceWidget.lastRun()};
+        const QString issue{banner(workspaceWidget)};
         QCOMPARE(failed["phase"].toString(), "failed");
         QVERIFY(issue.contains("deliberate native failure"));
 
-        QSignalSpy diagnostics{&editor, &WorkflowWorkspaceWidget::diagnostic};
-        QVERIFY(editor.removeGraph("second"));
-        QCOMPARE(editor.lastRun(), failed);
-        QCOMPARE(banner(editor), issue);
+        QSignalSpy diagnostics{&workspaceWidget, &WorkflowWorkspaceWidget::diagnostic};
+        QVERIFY(workspaceWidget.removeGraph("second"));
+        QCOMPARE(workspaceWidget.lastRun(), failed);
+        QCOMPARE(banner(workspaceWidget), issue);
         QCOMPARE(diagnostics.size(), 0);
     }
 
-    void hostCanDeleteEditorDuringPublication_data()
+    void hostCanDeleteWorkspaceWidgetDuringPublication_data()
     {
         QTest::addColumn<QString>("signal");
         QTest::newRow("project") << QString{"project"};
@@ -3695,23 +3781,23 @@ class WorkspaceTests : public QObject
         QTest::newRow("save") << QString{"save"};
     }
 
-    void hostCanDeleteEditorDuringPublication()
+    void hostCanDeleteWorkspaceWidgetDuringPublication()
     {
         QFETCH(QString, signal);
         const QString path{profile()};
         auto e{std::make_unique<WorkflowWorkspaceWidget>(opts(path))};
         QVERIFY(e->loadDocument(twoGraphs(e->graph())));
-        const auto closeEditor{[&] { e.reset(); }};
+        const auto closeWorkspaceWidget{[&] { e.reset(); }};
         if (signal == "project")
-            connect(e.get(), &WorkflowWorkspaceWidget::projectChanged, this, closeEditor, Qt::DirectConnection);
+            connect(e.get(), &WorkflowWorkspaceWidget::projectChanged, this, closeWorkspaceWidget, Qt::DirectConnection);
         else if (signal == "workspace")
-            connect(e.get(), &WorkflowWorkspaceWidget::workspaceChanged, this, closeEditor, Qt::DirectConnection);
+            connect(e.get(), &WorkflowWorkspaceWidget::workspaceChanged, this, closeWorkspaceWidget, Qt::DirectConnection);
         else if (signal == "selection")
-            connect(e.get(), &WorkflowWorkspaceWidget::selectionChanged, this, closeEditor, Qt::DirectConnection);
+            connect(e.get(), &WorkflowWorkspaceWidget::selectionChanged, this, closeWorkspaceWidget, Qt::DirectConnection);
         else if (signal == "use-mode")
-            connect(e.get(), &WorkflowWorkspaceWidget::useModeChanged, this, closeEditor, Qt::DirectConnection);
+            connect(e.get(), &WorkflowWorkspaceWidget::useModeChanged, this, closeWorkspaceWidget, Qt::DirectConnection);
         else
-            connect(e.get(), &WorkflowWorkspaceWidget::diagnostic, this, closeEditor, Qt::DirectConnection);
+            connect(e.get(), &WorkflowWorkspaceWidget::diagnostic, this, closeWorkspaceWidget, Qt::DirectConnection);
         // The host calls the public API directly, outside any event dispatched to a widget.
         if (signal == "validation")
         {
@@ -3730,7 +3816,7 @@ class WorkspaceTests : public QObject
         QVERIFY(!e);
     }
 
-    void hostCanDeleteEditorDuringCanvasInteraction_data()
+    void hostCanDeleteWorkspaceWidgetDuringCanvasInteraction_data()
     {
         QTest::addColumn<QString>("interaction");
         QTest::newRow("click") << QString{"click"};
@@ -3741,7 +3827,7 @@ class WorkspaceTests : public QObject
         QTest::newRow("invalid-drop") << QString{"invalid-drop"};
     }
 
-    void hostCanDeleteEditorDuringCanvasInteraction()
+    void hostCanDeleteWorkspaceWidgetDuringCanvasInteraction()
     {
         QFETCH(QString, interaction);
         WorkflowWorkspaceWidgetOptions options{opts()};
@@ -3751,16 +3837,16 @@ class WorkspaceTests : public QObject
             graph["edges"] = Array{};
             options.initialWorkflowData["graph"] = graph;
         }
-        auto editor{std::make_unique<WorkflowWorkspaceWidget>(std::move(options))};
-        show(*editor);
-        QWidget* graphCanvas{canvas(*editor)};
-        const auto closeEditor{[&] { editor.reset(); }};
+        auto workspaceWidget{std::make_unique<WorkflowWorkspaceWidget>(std::move(options))};
+        show(*workspaceWidget);
+        QWidget* graphCanvas{canvas(*workspaceWidget)};
+        const auto closeWorkspaceWidget{[&] { workspaceWidget.reset(); }};
         if (interaction == "click" || interaction == "keyboard-select")
-            connect(editor.get(), &WorkflowWorkspaceWidget::selectionChanged, this, closeEditor, Qt::DirectConnection);
+            connect(workspaceWidget.get(), &WorkflowWorkspaceWidget::selectionChanged, this, closeWorkspaceWidget, Qt::DirectConnection);
         else if (interaction == "invalid-drop")
-            connect(editor.get(), &WorkflowWorkspaceWidget::diagnostic, this, closeEditor, Qt::DirectConnection);
+            connect(workspaceWidget.get(), &WorkflowWorkspaceWidget::diagnostic, this, closeWorkspaceWidget, Qt::DirectConnection);
         else
-            connect(editor.get(), &WorkflowWorkspaceWidget::workspaceChanged, this, closeEditor, Qt::DirectConnection);
+            connect(workspaceWidget.get(), &WorkflowWorkspaceWidget::workspaceChanged, this, closeWorkspaceWidget, Qt::DirectConnection);
 
         const auto mouse{[graphCanvas](QEvent::Type type, QPointF point, Qt::MouseButtons buttons)
                          {
@@ -3782,56 +3868,56 @@ class WorkspaceTests : public QObject
             const QPointF source{interaction == "move" ? QPointF{210, 37} : QPointF{161, 71}};
             const QPointF target{interaction == "wire" ? QPointF{190, 71} : QPointF{115, 145}};
             mouse(QEvent::MouseButtonPress, source, Qt::LeftButton);
-            QVERIFY(editor);
+            QVERIFY(workspaceWidget);
             mouse(QEvent::MouseButtonRelease, target, Qt::NoButton);
         }
-        QVERIFY(!editor);
+        QVERIFY(!workspaceWidget);
     }
 
-    void hostCanDeleteEditorDuringComponentDialog_data()
+    void hostCanDeleteWorkspaceWidgetDuringComponentDialog_data()
     {
         QTest::addColumn<bool>("valid");
         QTest::newRow("accepted") << true;
         QTest::newRow("refused") << false;
     }
 
-    void hostCanDeleteEditorDuringComponentDialog()
+    void hostCanDeleteWorkspaceWidgetDuringComponentDialog()
     {
         QFETCH(bool, valid);
-        auto editor{std::make_unique<WorkflowWorkspaceWidget>(opts())};
-        show(*editor);
-        componentAction(*editor, "Create component…")->trigger();
-        QPointer<QDialog> dialog{componentDialog(*editor)};
+        auto workspaceWidget{std::make_unique<WorkflowWorkspaceWidget>(opts())};
+        show(*workspaceWidget);
+        componentAction(*workspaceWidget, "Create component…")->trigger();
+        QPointer<QDialog> dialog{componentDialog(*workspaceWidget)};
         QVERIFY(dialog && dialog->isVisible());
-        const auto closeEditor{[&] { editor.reset(); }};
+        const auto closeWorkspaceWidget{[&] { workspaceWidget.reset(); }};
         if (valid)
         {
             dialog->findChild<QLineEdit*>("componentTitle")->setText("Scale tool");
-            connect(editor.get(), &WorkflowWorkspaceWidget::workspaceChanged, this, closeEditor, Qt::DirectConnection);
+            connect(workspaceWidget.get(), &WorkflowWorkspaceWidget::workspaceChanged, this, closeWorkspaceWidget, Qt::DirectConnection);
         }
         else
-            connect(editor.get(), &WorkflowWorkspaceWidget::diagnostic, this, closeEditor, Qt::DirectConnection);
+            connect(workspaceWidget.get(), &WorkflowWorkspaceWidget::diagnostic, this, closeWorkspaceWidget, Qt::DirectConnection);
         QVERIFY(QMetaObject::invokeMethod(dialog->findChild<QDialogButtonBox*>(), "accepted", Qt::DirectConnection));
-        QVERIFY(!editor);
+        QVERIFY(!workspaceWidget);
         QVERIFY(!dialog);
     }
 
     void componentDialogKeepsItsOwnRefusal()
     {
-        WorkflowWorkspaceWidget editor{opts()};
-        show(editor);
-        componentAction(editor, "Create component…")->trigger();
-        QDialog* dialog{componentDialog(editor)};
+        WorkflowWorkspaceWidget workspaceWidget{opts()};
+        show(workspaceWidget);
+        componentAction(workspaceWidget, "Create component…")->trigger();
+        QDialog* dialog{componentDialog(workspaceWidget)};
         QVERIFY(dialog);
         bool nested{false};
         connect(
-            &editor, &WorkflowWorkspaceWidget::diagnostic, this,
+            &workspaceWidget, &WorkflowWorkspaceWidget::diagnostic, this,
             [&]
             {
                 if (nested)
                     return;
                 nested = true;
-                editor.createComponent({}, "Another request", {});
+                workspaceWidget.createComponent({}, "Another request", {});
             },
             Qt::DirectConnection);
         dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
@@ -3839,7 +3925,7 @@ class WorkspaceTests : public QObject
         QLabel* issue{dialog->findChild<QLabel*>("componentIssue")};
         QVERIFY(issue && issue->isVisible());
         QCOMPARE(issue->text(), "Enter a title for the component.");
-        QVERIFY(editor.project()["components"].toArray().isEmpty());
+        QVERIFY(workspaceWidget.project()["components"].toArray().isEmpty());
     }
 
     void canvasCompletesOnlyItsOwnWireDuringReplacement()
@@ -3851,52 +3937,52 @@ class WorkspaceTests : public QObject
         Object replacement{options.initialWorkflowData};
         graph["id"] = "replacement";
         replacement["graph"] = graph;
-        WorkflowWorkspaceWidget editor{std::move(options)};
-        show(editor);
-        QWidget* graphCanvas{canvas(editor)};
+        WorkflowWorkspaceWidget workspaceWidget{std::move(options)};
+        show(workspaceWidget);
+        QWidget* graphCanvas{canvas(workspaceWidget)};
         const QPoint source{161, 71};
         const QPoint input{190, 71};
         int replacements{0};
         connect(
-            &editor, &WorkflowWorkspaceWidget::workspaceChanged, this,
+            &workspaceWidget, &WorkflowWorkspaceWidget::workspaceChanged, this,
             [&]
             {
-                if (replacements || editor.graph()["edges"].toArray().isEmpty())
+                if (replacements || workspaceWidget.graph()["edges"].toArray().isEmpty())
                     return;
                 ++replacements;
-                QVERIFY(editor.loadDocument(replacement));
+                QVERIFY(workspaceWidget.loadDocument(replacement));
                 QTest::mouseClick(graphCanvas, Qt::LeftButton, {}, source);
             },
             Qt::DirectConnection);
         QTest::mouseClick(graphCanvas, Qt::LeftButton, {}, source);
         QTest::mouseClick(graphCanvas, Qt::LeftButton, {}, input);
         QCOMPARE(replacements, 1);
-        QCOMPARE(editor.graph()["id"].toString(), "replacement");
-        QVERIFY(editor.graph()["edges"].toArray().isEmpty());
+        QCOMPARE(workspaceWidget.graph()["id"].toString(), "replacement");
+        QVERIFY(workspaceWidget.graph()["edges"].toArray().isEmpty());
         QTest::mouseClick(graphCanvas, Qt::LeftButton, {}, input);
-        QCOMPARE(editor.graph()["edges"].toArray(), Array{wire("source", "number", "scale")});
+        QCOMPARE(workspaceWidget.graph()["edges"].toArray(), Array{wire("source", "number", "scale")});
     }
 
-    void hostCanDeleteEditorDuringRunNotification_data()
+    void hostCanDeleteWorkspaceWidgetDuringRunNotification_data()
     {
         QTest::addColumn<bool>("duringProgress");
         QTest::newRow("progress") << true;
         QTest::newRow("finished") << false;
     }
 
-    void hostCanDeleteEditorDuringRunNotification()
+    void hostCanDeleteWorkspaceWidgetDuringRunNotification()
     {
         QFETCH(bool, duringProgress);
         WorkflowWorkspaceWidgetOptions options{opts()};
         options.initialWorkflowData = sourceGraph("run", 7);
-        auto editor{std::make_unique<WorkflowWorkspaceWidget>(std::move(options))};
-        const auto closeEditor{[&] { editor.reset(); }};
+        auto workspaceWidget{std::make_unique<WorkflowWorkspaceWidget>(std::move(options))};
+        const auto closeWorkspaceWidget{[&] { workspaceWidget.reset(); }};
         if (duringProgress)
-            connect(editor.get(), &WorkflowWorkspaceWidget::progress, this, closeEditor, Qt::DirectConnection);
+            connect(workspaceWidget.get(), &WorkflowWorkspaceWidget::progress, this, closeWorkspaceWidget, Qt::DirectConnection);
         else
-            connect(editor.get(), &WorkflowWorkspaceWidget::finished, this, closeEditor, Qt::DirectConnection);
-        editor->start();
-        QTRY_VERIFY_WITH_TIMEOUT(!editor, 5000);
+            connect(workspaceWidget.get(), &WorkflowWorkspaceWidget::finished, this, closeWorkspaceWidget, Qt::DirectConnection);
+        workspaceWidget->start();
+        QTRY_VERIFY_WITH_TIMEOUT(!workspaceWidget, 5000);
     }
 
     void failureDiagnosticCanSupersedeTheRun()
@@ -3957,7 +4043,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(tallies.load(), 1);
     }
 
-    void editorPlanUsesCurrentRunSettingsAndGraph()
+    void workspaceWidgetPlanUsesCurrentRunSettingsAndGraph()
     {
         WorkflowWorkspaceWidgetOptions o{opts()};
         Object source{ref("context.source")};
@@ -4057,7 +4143,7 @@ class WorkspaceTests : public QObject
         QCOMPARE(tallies.load(), 1);
     }
 
-    void editorCacheRetainsRunnerEvictions()
+    void workspaceWidgetCacheRetainsRunnerEvictions()
     {
         constexpr int batchSize{64};
         constexpr int batches{5};
@@ -4144,7 +4230,7 @@ class WorkspaceTests : public QObject
             QTest::qWait(150);
             QCOMPARE(calls.load(), 0);
         }
-        // A replaced run in flight and pending manual and live requests all end with the editor.
+        // A replaced run in flight and pending manual and live requests all end with the workspace widget.
         {
             WorkflowWorkspaceWidgetOptions o{lab()};
             o.initialWorkflowData = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
@@ -4173,10 +4259,10 @@ class WorkspaceTests : public QObject
         }
     }
 
-    void inspectorFieldEndsWithEditor()
+    void inspectorFieldEndsWithWorkspaceWidget()
     {
-        // Typed text that was not entered is dropped with the editor: hiding the window ends the edit,
-        // and by then the editor's state is gone.
+        // Typed text that was not entered is dropped with the workspace widget: hiding the window ends the edit,
+        // and by then the workspace widget's state is gone.
         QString file{profile()};
         int changes{0};
         QObject receiver;
@@ -4501,8 +4587,8 @@ class WorkspaceTests : public QObject
         QCOMPARE(g["edges"].toArray(),
                  Array({Object{{"from", endpoint("source", "number")}, {"to", endpoint("scale-twice", "number")}},
                         Object{{"from", endpoint("scale-twice", "result")}, {"to", endpoint("sink", "number")}}}));
-        QCOMPARE(contractOf(o.registry, instance)["inputs"].toObject(), Object({{"number", "number@1"}}));
-        QCOMPARE(outputsOf(contractOf(o.registry, instance)), Object({{"result", "number@1"}}));
+        QCOMPARE(stepTypeOf(o.registry, instance)["inputs"].toObject(), Object({{"number", "number@1"}}));
+        QCOMPARE(outputsOf(stepTypeOf(o.registry, instance)), Object({{"result", "number@1"}}));
         QCOMPARE(algorithmOf(o.registry, instance)["parameters"].toObject().keys(), QStringList{"first-factor"});
         QVERIFY(banner(e).isEmpty());
         // The library holds the component, and both reach the signals and the recovery file.
@@ -4568,12 +4654,12 @@ class WorkspaceTests : public QObject
         QCOMPARE(e.createComponent({}, "Empty", {}), QString());
         QCOMPARE(diagnostics.size(), messages + 2);
         QCOMPARE(e.project(), kept);
-        // A reopened editor has the library and both instances.
+        // A reopened workspace widget has the library and both instances.
         WorkflowWorkspaceWidget reopened{opts(file)};
         show(reopened);
         QCOMPARE(reopened.project(), kept);
         QCOMPARE(library(reopened), QStringList({"scale-twice@1", "scale-twice-2@1"}));
-        // An editor that goes while its dialog shows a refusal takes the dialog with it, quietly.
+        // An workspace widget that goes while its dialog shows a refusal takes the dialog with it, quietly.
         auto last{new WorkflowWorkspaceWidget(opts())};
         show(*last);
         QSignalSpy late{last, &WorkflowWorkspaceWidget::diagnostic};
@@ -4938,17 +5024,17 @@ class WorkspaceTests : public QObject
         graphs[0] = graph;
         project["graphs"] = graphs;
         options.initialWorkflowData = project;
-        WorkflowWorkspaceWidget editor{options};
-        show(editor);
-        auto* update{componentAction(editor, "Update selected from library")};
+        WorkflowWorkspaceWidget workspaceWidget{options};
+        show(workspaceWidget);
+        auto* update{componentAction(workspaceWidget, "Update selected from library")};
         QVERIFY(update && !update->isEnabled()); // The library has only v1.
-        QCOMPARE(editor.workspace()["selection"].toString(), "tool");
+        QCOMPARE(workspaceWidget.workspace()["selection"].toString(), "tool");
 
         Object alternate{held};
         alternate["title"] = "Different definition at the same version";
-        QVERIFY(editor.addComponent(alternate));
+        QVERIFY(workspaceWidget.addComponent(alternate));
         QVERIFY(!update->isEnabled());
-        QCOMPARE(editor.graph(), graph);
+        QCOMPARE(workspaceWidget.graph(), graph);
 
         Object incompatible{held};
         incompatible["version"] = version + 1;
@@ -4957,24 +5043,24 @@ class WorkspaceTests : public QObject
         input["id"] = "amount";
         inputs[0] = input;
         incompatible["inputs"] = inputs;
-        QVERIFY(editor.addComponent(incompatible));
+        QVERIFY(workspaceWidget.addComponent(incompatible));
         QVERIFY(update->isEnabled());
-        QSignalSpy diagnostics{&editor, &WorkflowWorkspaceWidget::diagnostic};
+        QSignalSpy diagnostics{&workspaceWidget, &WorkflowWorkspaceWidget::diagnostic};
         update->trigger();
         QCOMPARE(diagnostics.size(), 1);
         QVERIFY(diagnostics.first().first().toString().contains("no matching input number"));
-        QCOMPARE(editor.graph(), graph);
+        QCOMPARE(workspaceWidget.graph(), graph);
 
-        QVERIFY(editor.removeComponentVersion("scale-twice", version));
+        QVERIFY(workspaceWidget.removeComponentVersion("scale-twice", version));
         QVERIFY(update->isEnabled()); // The adjacent version is still in the library.
-        QVERIFY(!editor.removeComponentVersion("scale-twice", version));
-        QVERIFY(editor.removeComponentVersion("scale-twice", version + 1));
+        QVERIFY(!workspaceWidget.removeComponentVersion("scale-twice", version));
+        QVERIFY(workspaceWidget.removeComponentVersion("scale-twice", version + 1));
         QVERIFY(!update->isEnabled());
-        QVERIFY(editor.removeComponent("scale-twice", 1));
-        QVERIFY(editor.project()["components"].toArray().isEmpty());
-        QCOMPARE(editor.graph(), graph);
-        editor.undo();
-        QCOMPARE(editor.graph(), graph);
+        QVERIFY(workspaceWidget.removeComponent("scale-twice", 1));
+        QVERIFY(workspaceWidget.project()["components"].toArray().isEmpty());
+        QCOMPARE(workspaceWidget.graph(), graph);
+        workspaceWidget.undo();
+        QCOMPARE(workspaceWidget.graph(), graph);
     }
 
     void wideComponentVersions()
@@ -5268,13 +5354,13 @@ class WorkspaceTests : public QObject
     void useModePreviews()
     {
         WorkflowWorkspaceWidgetOptions o{opts()};
-        Object contract{ref("lab.stream-split")};
-        contract["title"] = "Streaming pair";
-        contract["inputs"] = Object{};
-        contract["outputs"] = Object{{"low", "number@1"}, {"high", "number@1"}};
+        Object stepType{ref("lab.stream-split")};
+        stepType["title"] = "Streaming pair";
+        stepType["inputs"] = Object{};
+        stepType["outputs"] = Object{{"low", "number@1"}, {"high", "number@1"}};
         Object algorithm{ref("only")};
         algorithm["parameters"] = Object{};
-        o.registry.add({contract,
+        o.registry.add({stepType,
                         {{algorithm,
                           [this](const Invocation& c) -> QJsonValue
                           {
@@ -5414,7 +5500,7 @@ class WorkspaceTests : public QObject
         definition["graph"] = graphOf("body", {node("slow", "unavailable", "only")}, {});
         QVERIFY(e.loadDocument(graphOf("use-invalid", {instanceNode(definition, "tool")}, {})));
         QVERIFY(e.findChild<QLabel*>("useIssue")->isVisible());
-        QVERIFY(e.findChild<QLabel*>("useIssue")->text().contains("missing contract"));
+        QVERIFY(e.findChild<QLabel*>("useIssue")->text().contains("missing step type"));
         QVERIFY(!e.findChild<QPushButton*>("run")->isEnabled());
     }
 
@@ -5485,7 +5571,7 @@ class WorkspaceTests : public QObject
         int changes{static_cast<int>(projects.size())};
         QVERIFY(!e.addGraph(sourceGraph("second", 1)));
         QVERIFY(banner(e).contains("already has a graph with the ID second"));
-        QVERIFY(!e.addGraph(Object{{"schemaVersion", 1}, {"id", "empty"}}));
+        QVERIFY(!e.addGraph(Object{{"schemaVersion", 2}, {"id", "empty"}}));
         enterText("not an id");
         fresh->trigger();
         QVERIFY(banner(e).contains("valid ID"));
@@ -5554,10 +5640,10 @@ class WorkspaceTests : public QObject
     void imageViewerShowsRunImage()
     {
         WorkflowWorkspaceWidgetOptions o{opts()};
-        Object contract{ref("test.image")};
-        contract["title"] = "Test image";
-        contract["inputs"] = Object{};
-        contract["outputs"] = Object{{"alternate", "image@1"}, {"image", "image@1"}};
+        Object stepType{ref("test.image")};
+        stepType["title"] = "Test image";
+        stepType["inputs"] = Object{};
+        stepType["outputs"] = Object{{"alternate", "image@1"}, {"image", "image@1"}};
         Object algorithm{ref("fill")};
         algorithm["title"] = "Fill";
         algorithm["parameters"] = Object{{"broken", Object{{"default", false}}}};
@@ -5572,18 +5658,18 @@ class WorkspaceTests : public QObject
         auto fill{[png, alternate, broken](const Invocation& call) -> QJsonValue {
             return Object{{"alternate", alternate}, {"image", call.params.value("broken").toBool() ? broken : png}};
         }};
-        o.registry.add({contract, {{algorithm, fill}}});
+        o.registry.add({stepType, {{algorithm, fill}}});
         Object workspace{o.initialWorkflowData};
         workspace["graph"] = graphOf("picture", {node("picture", "test.image", "fill")}, {});
         workspace["positions"] = Object{{"picture", Object{{"x", 16}, {"y", 20}}}};
         workspace["selection"] = "picture";
         o.initialWorkflowData = workspace;
-        demo::ImageViewerWidget* viewer{new demo::ImageViewerWidget(o.registry)};
+        auto viewer{new demo::ImageViewerWidget};
         o.viewer = viewer;
         WorkflowWorkspaceWidget e{o};
         viewer->attach(e);
         show(e);
-        QCOMPARE(viewer->parentWidget() != nullptr, true); // the editor owns the Viewer
+        QCOMPARE(viewer->parentWidget() != nullptr, true); // the workspace widget owns the Viewer
         demo::ImagePreviewWidget* preview{
             dynamic_cast<demo::ImagePreviewWidget*>(viewer->findChild<QLabel*>("imagePreview"))};
         QVERIFY(preview && preview->isVisible());
@@ -5594,6 +5680,8 @@ class WorkspaceTests : public QObject
         QSignalSpy finished{&e, &WorkflowWorkspaceWidget::finished};
         e.start();
         QTRY_COMPARE(finished.size(), 1);
+        QTRY_COMPARE(preview->imageSize(), QSize(3, 2)); // The first declared output is alternate.
+        chooseViewerPort(e, {45, 35}, "Outputs", "image");
         QTRY_COMPARE(preview->imageSize(), QSize(6, 4));
         QVERIFY(preview->text().isEmpty());
         QLabel* details{viewer->findChild<QLabel*>("imageDetails")};
@@ -5602,22 +5690,17 @@ class WorkspaceTests : public QObject
         QVERIFY(painted(preview, preview->rect().center(),
                         [](QColor color) { return color.red() > 240 && qAbs(color.green() - 128) < 8; }));
 
-        QComboBox* outputs{viewer->findChild<QComboBox*>("imageStep")};
-        QVERIFY(outputs);
-        const int mainOutput{outputs->currentIndex()};
-        const int alternateOutput{outputs->findText("Test image (picture.alternate)")};
-        QVERIFY(alternateOutput >= 0 && alternateOutput != mainOutput);
-        outputs->setCurrentIndex(alternateOutput);
+        chooseViewerPort(e, {45, 35}, "Outputs", "alternate");
         // The watcher delivers its result once the event loop runs. Until then the prior image must be hidden.
         QCOMPARE(preview->text(), "Decoding image…");
         QCOMPARE(preview->accessibleDescription(), preview->text());
         QVERIFY(preview->imageSize().isEmpty());
         QVERIFY(!details->isVisible());
         QTRY_COMPARE(preview->imageSize(), QSize(3, 2));
-        outputs->setCurrentIndex(mainOutput);
+        chooseViewerPort(e, {45, 35}, "Outputs", "image");
         QTRY_COMPARE(preview->imageSize(), QSize(6, 4));
 
-        // A new run of the same graph reuses the decoded image.
+        // A new run retains the chosen port and clears the previous run's value.
         e.start();
         QTRY_COMPARE(finished.size(), 2);
         QCOMPARE(preview->imageSize(), QSize(6, 4));
@@ -5628,6 +5711,7 @@ class WorkspaceTests : public QObject
         graph["nodes"] = Array{failing};
         QVERIFY(e.loadDocument(graph));
         QVERIFY(preview->imageSize().isEmpty()); // the edit invalidated the shown run
+        chooseViewerPort(e, {45, 35}, "Outputs", "image");
         e.start();
         QTRY_COMPARE(finished.size(), 3);
         QTRY_COMPARE(preview->text(), "Invalid PNG data or image dimensions.");
@@ -5635,7 +5719,7 @@ class WorkspaceTests : public QObject
         QVERIFY(!details->isVisible());
 
         // Equal replacement also cancels a decode that has not yet been delivered.
-        outputs->setCurrentIndex(alternateOutput);
+        chooseViewerPort(e, {45, 35}, "Outputs", "alternate");
         QCOMPARE(preview->text(), "Decoding image…");
         QVERIFY(e.loadDocument(e.project()));
         QVERIFY(e.lastRun().isEmpty());

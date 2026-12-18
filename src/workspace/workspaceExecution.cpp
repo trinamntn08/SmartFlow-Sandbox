@@ -14,7 +14,7 @@ WorkspaceExecution::WorkspaceExecution(WorkspaceState& workspaceState, Object co
       liveEnabled(liveUpdates)
 {
     pendingTimer.setSingleShot(true);
-    QObject::connect(&pendingTimer, &QTimer::timeout, &pendingTimer, [this] { runPending(); });
+    connectPendingTimer();
 }
 
 WorkspaceExecution::~WorkspaceExecution()
@@ -27,6 +27,11 @@ WorkspaceExecution::~WorkspaceExecution()
         requestStop();
         job->watcher->waitForFinished();
     }
+}
+
+void WorkspaceExecution::connectPendingTimer()
+{
+    QObject::connect(&pendingTimer, &QTimer::timeout, &pendingTimer, [this] { runPending(); });
 }
 
 ExecutionOptions WorkspaceExecution::boundedExecution(ExecutionOptions executionOptions)
@@ -252,8 +257,7 @@ void WorkspaceExecution::begin(bool automatic)
         return;
     }
 
-    QObject::connect(watcher, &QFutureWatcher<Object>::finished, watcher,
-                     [this, token, workerCaches] { finish(token, *workerCaches); });
+    connectJobCompletion(watcher, token, workerCaches);
     watcher->setFuture(QtConcurrent::run(
         [this, watcher, graph, registrySnapshot, runContext, stop, token, workerCaches, options]
         {
@@ -267,6 +271,13 @@ void WorkspaceExecution::begin(bool automatic)
                 },
                 &workerCaches->results, options);
         }));
+}
+
+void WorkspaceExecution::connectJobCompletion(QFutureWatcher<Object>* watcher, quint64 token,
+                                              const std::shared_ptr<Caches>& workerCaches)
+{
+    QObject::connect(watcher, &QFutureWatcher<Object>::finished, watcher,
+                     [this, token, workerCaches] { finish(token, *workerCaches); });
 }
 
 void WorkspaceExecution::finish(quint64 token, Caches& completedCaches)

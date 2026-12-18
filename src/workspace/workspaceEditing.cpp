@@ -189,7 +189,7 @@ void WorkspaceEditing::publish(WorkspaceDocument next, Publication publication)
     const WorkspaceChanges changes{replacement || publication == Publication::Reload
                                        ? WorkspaceChanges{WorkspaceChange::Document}
                                        : changedViews(document, next)};
-    // Both refresh and store can report a diagnostic. Any direct receiver can close the editor.
+    // Both refresh and store can report a diagnostic. Any direct receiver can close the workspace widget.
     const QPointer<WorkspaceState> alive{&workspaceState};
     if (!projectChanged && !workspaceChanged)
     {
@@ -236,7 +236,7 @@ bool WorkspaceEditing::apply(Object next, bool history, Object base, QString* re
 {
     if (next == workspaceState.projectState.workspace() && base.isEmpty())
         return true;
-    // Compose and validate the replacement before changing retained editor state.
+    // Compose and validate the replacement before changing retained workspace widget state.
     WorkspaceDocument prepared;
     try
     {
@@ -340,25 +340,25 @@ void WorkspaceEditing::updateNode(Object node)
 }
 
 // A new node of a registered step with its first algorithm and an ID the graph does not use yet.
-Object WorkspaceEditing::stepNode(const Object& contract, const Object& graph) const
+Object WorkspaceEditing::stepNode(const Object& stepType, const Object& graph) const
 {
-    const Step* step{workspaceState.registry.step(contract)};
+    const Step* step{workspaceState.registry.step(stepType)};
     if (!step || step->algorithms.isEmpty())
         return {};
     const Object algorithm{step->algorithms.first().descriptor};
-    QString base{contract.value("id").toString().replace('.', '-')};
+    QString base{stepType.value("id").toString().replace('.', '-')};
     QString id{base};
     for (int i{2}; !findNode(graph, id).isEmpty(); ++i)
         id = base + "-" + QString::number(i);
-    const Object contractReference{{"id", contract["id"].toString()}, {"version", contract["version"].toInteger()}};
+    const Object stepTypeReference{{"id", stepType["id"].toString()}, {"version", stepType["version"].toInteger()}};
     const Object algorithmReference{{"id", algorithm["id"].toString()}, {"version", algorithm["version"].toInteger()}};
     return {{"id", id},
-            {"contract", contractReference},
+            {"stepType", stepTypeReference},
             {"algorithm", algorithmReference},
             {"params", defaults(algorithm)}};
 }
 
-void WorkspaceEditing::add(Object contract, QPointF position)
+void WorkspaceEditing::add(Object stepType, QPointF position)
 {
     Object graph{workspaceState.graph()};
     auto nodes{graph["nodes"].toArray()};
@@ -367,7 +367,7 @@ void WorkspaceEditing::add(Object contract, QPointF position)
         workspaceState.showIssue("The graph already has 64 steps.");
         return;
     }
-    const Object node{stepNode(contract, graph)};
+    const Object node{stepNode(stepType, graph)};
     if (node.isEmpty())
         return;
     auto id{node.value("id").toString()};
@@ -526,7 +526,7 @@ bool WorkspaceEditing::addGraph(Object graph)
 
 Object WorkspaceEditing::makeStarterGraph(QString id) const
 {
-    Object graph{{"schemaVersion", 1}, {"id", std::move(id)}, {"nodes", Array{}}, {"edges", Array{}}};
+    Object graph{{"schemaVersion", graphSchemaVersion}, {"id", std::move(id)}, {"nodes", Array{}}, {"edges", Array{}}};
     Object starter;
     for (const Step& step : workspaceState.registry.steps())
     {

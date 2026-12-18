@@ -237,8 +237,8 @@ bool WorkspaceComponentCommands::updateInstance(QString nodeId)
             values[control] = saved[control];
     }
     next["params"] = values;
-    const Object before{contractOf(workspaceState.registry, node)};
-    const Object after{contractOf(workspaceState.registry, next)};
+    const Object before{stepTypeOf(workspaceState.registry, node)};
+    const Object after{stepTypeOf(workspaceState.registry, next)};
     for (const QJsonValue& value : graph["edges"].toArray())
         for (bool output : {true, false})
         {

@@ -1,4 +1,4 @@
-# Editor state, edits, and runs
+# Workspace widget state, edits, and runs
 
 The workspace holds the current project and the active graph's view, including selection and canvas position. It receives commands from panels or an embedding host, applies accepted changes, and tells the panels what to refresh. The widget passes its nonvisual options through `WorkspaceStartup`. CMake compiles the state in the private `WorkspaceStateObjects` target with Qt Core and Concurrent and includes its objects in the widget library. [Workspace state](workspaceState.h) · [Build targets](../../CMakeLists.txt)
 
@@ -9,8 +9,8 @@ When you start a run, the workspace hands snapshots of the graph, registry and i
 ## Start reading here
 
 - [`workspaceEditing.cpp`](workspaceEditing.cpp) has `updateNode()` for parameter edits, `travel()` for undo and redo, and `publish()` for saving and notifying the UI.
-- [`workspaceExecution.cpp`](workspaceExecution.cpp) has `begin()` and `finish()`. Follow the graph into the background job and the result back to the editor.
-- [`workspaceRecovery.cpp`](workspaceRecovery.cpp) has `restore()` and `store()`. Follow the saved project between the editor and the local recovery file.
+- [`workspaceExecution.cpp`](workspaceExecution.cpp) has `begin()` and `finish()`. Follow the graph into the background job and the result back to the workspace widget.
+- [`workspaceRecovery.cpp`](workspaceRecovery.cpp) has `restore()` and `store()`. Follow the saved project between the workspace widget and the local recovery file.
 - [`workspaceWorkflowLibrary.cpp`](workspaceWorkflowLibrary.cpp) has `remember()`, which updates the file-backed library before publishing an entry to the session.
 
-[Beginner architecture guide](../../docs/architecture-for-beginners.md) · [Workspace UI](ui/README.md) · [Saved documents](../flow/persistence/README.md)
+[Beginner architecture guide](../../docs/architecture-for-beginners.html) · [Workspace UI](ui/README.md) · [Saved documents](../flow/persistence/README.md)

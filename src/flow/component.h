@@ -28,13 +28,13 @@ class Component
 
 // Descriptors of any node: the registry's for a step, the exposed interface for an instance. Empty when
 // the registration is unavailable or the component is invalid.
-Object contractOf(const Registry&, const Object& node);
+Object stepTypeOf(const Registry&, const Object& node);
 Object algorithmOf(const Registry&, const Object& node);
 
 // A component packages a small graph behind chosen ports and parameters:
-// {componentVersion:1, id, version, title, graph:<version-1 graph without instances>,
+// {componentVersion:1, id, version, title, graph:<version-2 graph without instances>,
 //  inputs:[{id,node,port}], outputs:[{id,node,port}], controls:[{id,node,param}]}.
-// An instance is a graph node with the contract smartflow.component@1, the component's id and version
+// An instance is a graph node with the step type smartflow.component@1, the component's id and version
 // as its algorithm, params {controlId:value} and the definition itself under "component", so a graph
 // runs without the library it came from. Its ports are the exposed input and output IDs. A project keeps
 // its library in components [].

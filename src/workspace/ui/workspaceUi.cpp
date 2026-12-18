@@ -1,61 +1,89 @@
 #include "workspaceUi.h"
 #include "../workspaceState.h"
-#include "canvasWidget.h"
 #include "widgetHelpers.h"
+#include "workspaceBannerWidget.h"
 #include <smartflow/workflowWorkspaceWidget.h>
-#include <QComboBox>
-#include <QDialog>
-#include <QLabel>
-#include <QPushButton>
-#include <QScrollArea>
+#include <QShortcut>
+#include <functional>
 #include <utility>
 
 namespace smartflow
 {
-WorkspaceUi::WorkspaceUi(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& editor, QString viewerTitle,
-                         QWidget* viewer, QWidget* results)
-    : workspaceState(workspaceState), editor(editor), widgets{viewer, results}, layout(workspaceState, *this),
+WorkspaceUi::WorkspaceUi(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget, QString viewerTitle)
+    : workspaceState(workspaceState), componentsMenu(workspaceState, workspaceWidget),
+      toolbar(workspaceState, workspaceWidget, componentsMenu), pipelineGraphPanel(workspaceState, workspaceWidget),
+      stepInspectorPanel(workspaceState, workspaceWidget),
+      usePanel(workspaceState, workspaceWidget, stepInspectorPanel),
+      executionGanttPanel(workspaceState, workspaceWidget),
+      viewerPanel(workspaceState.registry),
       dock(
-          editor, std::move(viewerTitle), [this] { return this->workspaceState.projectState.workspace(); },
+          workspaceWidget, std::move(viewerTitle), [this] { return this->workspaceState.projectState.workspace(); },
           [this](Object next) { this->workspaceState.editing.apply(std::move(next)); },
-          [this] { gantt.refreshLayout(); }),
-      runSettings(workspaceState.execution, editor), componentsMenu(workspaceState, *this), use(workspaceState, *this),
-      inspection(workspaceState, *this), gantt(workspaceState, *this)
+          [this] { executionGanttPanel.refreshLayout(); })
 {
 }
 
-void WorkspaceUi::attachPanels()
+void WorkspaceUi::build(QWidget& workspaceWidget, QWidget* viewer)
 {
-    widgets.inspector = new QScrollArea;
-    widgets.inspector->setFrameShape(QFrame::NoFrame);
-    widgets.inspector->setWidgetResizable(true);
-    if (!widgets.hostViewer)
+    workspaceWidget.setObjectName("SmartFlowWorkspaceWidget");
+    workspaceWidget.setAutoFillBackground(true);
+    // Build the shell and file actions before restoring the saved project and panels.
+    QVBoxLayout* root{widget_helpers::column(&workspaceWidget, 8)};
+    root->setSpacing(8);
+    toolbar.build(root);
+    root->addWidget(new WorkspaceBannerWidget(workspaceState, &workspaceWidget));
+    const WorkspaceFiles::RestoreIssues issues{workspaceState.files.restoreFiles()};
+    auto middle{new QHBoxLayout};
+    middle->setContentsMargins(0, 0, 0, 0);
+    middle->setSpacing(7);
+    root->addLayout(middle, 1);
+    dock.build(middle);
+    usePanel.build(middle);
+    QWidget& viewerWidget{viewerPanel.viewerOrDefault(viewer)};
+    std::function<void(const ViewerPort&)> viewPort;
+    std::function<bool(const QString&, const ViewerPort&)> isViewingPort;
+    if (viewerPanel.supportsPorts())
     {
-        widgets.defaultViewer = new QLabel;
-        widgets.defaultViewer->setAlignment(Qt::AlignCenter);
-        widgets.defaultViewer->setTextFormat(Qt::PlainText);
-        widgets.defaultViewer->setWordWrap(true);
-        widgets.defaultViewer->setObjectName("resultValue");
-        widget_helpers::emphasize(*widgets.defaultViewer);
+        viewPort = [this](const ViewerPort& port)
+        {
+            viewerPanel.choosePort(port);
+            refreshViewer(workspaceState.execution.report());
+        };
+        isViewingPort = [this](const QString& nodeId, const ViewerPort& port)
+        { return viewerPanel.isViewingPort(nodeId, port); };
     }
-    if (!widgets.hostResults)
-    {
-        widgets.defaultResults = new QLabel;
-        widgets.defaultResults->setAlignment(Qt::AlignTop);
-        widgets.defaultResults->setTextFormat(Qt::PlainText);
-        widgets.defaultResults->setMargin(14);
-        widgets.defaultResults->setWordWrap(true);
-    }
-    QWidget* viewer{widgets.hostViewer ? widgets.hostViewer : widgets.defaultViewer};
-    QWidget* results{widgets.hostResults ? widgets.hostResults : widgets.defaultResults};
-    dock.attachPanels({*widgets.graphPanel, *viewer, *widgets.inspector, *widgets.ganttPanel, *results});
+    QWidget& graph{pipelineGraphPanel.build(std::move(viewPort), std::move(isViewingPort))};
+    QWidget& timeline{executionGanttPanel.build()};
+    QWidget& inspector{stepInspectorPanel.build()};
+    dock.attachPanels({graph, viewerWidget, inspector, timeline});
+    connectHistoryShortcuts(workspaceWidget);
+    workspaceState.projectState.announcedUse = workspaceState.useMode(); // the initial mode is not a change
+    workspaceState.recovery.enableWrites();
+    refresh(WorkspaceChange::Document);
+    if (!issues.recovery.isEmpty())
+        workspaceState.files.showRecoveryIssue(issues.recovery);
+    if (!issues.library.isEmpty())
+        workspaceState.showIssue(issues.library);
+}
+
+void WorkspaceUi::connectHistoryShortcuts(QWidget& workspaceWidget)
+{
+    const auto shortcut{[this, &workspaceWidget](QKeySequence key, bool back)
+                        {
+                            auto keyShortcut{new QShortcut(key, &workspaceWidget)};
+                            keyShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+                            QObject::connect(keyShortcut, &QShortcut::activated, &workspaceWidget,
+                                             [this, back] { stepInspectorPanel.travelFromKeyboard(back); });
+                        }};
+    shortcut(QKeySequence::Undo, true);
+    shortcut(QKeySequence::Redo, false);
 }
 
 void WorkspaceUi::refresh(WorkspaceChanges changes)
 {
     if (changes == WorkspaceChanges{WorkspaceChange::GraphList})
     {
-        layout.refreshGraphMenu();
+        toolbar.refreshGraphMenu();
         return;
     }
     const bool document{changes.testFlag(WorkspaceChange::Document)};
@@ -65,44 +93,43 @@ void WorkspaceUi::refresh(WorkspaceChanges changes)
     if (document || useView || changes.testFlag(WorkspaceChange::Panels))
         dock.refresh(workspaceState.useMode());
     if (document || canvas)
-        layout.refreshZoom();
-    if (document)
-        widgets.canvas->refreshInteraction();
-    if (!document && (selection || canvas))
-        widgets.canvas->update();
+        pipelineGraphPanel.refreshZoom();
+    pipelineGraphPanel.refreshInteraction(document, selection || canvas);
 
     const bool canUndo{workspaceState.history.canUndo()};
     const bool canRedo{workspaceState.history.canRedo()};
-    widgets.undoButton->setEnabled(canUndo);
-    widgets.redoButton->setEnabled(canRedo);
-    widgets.useUndo->setEnabled(canUndo);
-    widgets.useRedo->setEnabled(canRedo);
+    pipelineGraphPanel.refreshHistory(canUndo, canRedo);
+    usePanel.refreshHistory(canUndo, canRedo);
     if (document || useView)
-        layout.refreshMenus();
+        toolbar.refreshMenus();
     else if (changes.testFlag(WorkspaceChange::GraphList))
-        layout.refreshGraphMenu();
+        toolbar.refreshGraphMenu();
     if (document || selection || changes.testFlag(WorkspaceChange::ComponentLibrary))
         componentsMenu.refreshComponents();
 
     const QString issue{workspaceState.execution.validationMessage(workspaceState.graph())};
     if (document || useView)
-        use.refreshUse(issue);
+    {
+        toolbar.refreshMode(workspaceState.useMode());
+        usePanel.refreshUse(issue);
+    }
     if (document || selection)
-        inspection.refreshInspector();
+        stepInspectorPanel.refreshInspector();
     if (document)
     {
-        layout.refreshRunButton(issue);
+        toolbar.refreshRunButton(issue);
         refreshProgress();
     }
     else
     {
         if (selection)
         {
-            inspection.refreshSelectedRun();
-            gantt.refreshSelection();
+            stepInspectorPanel.refreshSelectedRun();
+            executionGanttPanel.refreshSelection();
+            refreshViewer(workspaceState.execution.report());
         }
         if (useView)
-            inspection.refreshUseRun();
+            usePanel.refreshProgress(workspaceState.execution.report());
     }
     workspaceState.showIssue(issue);
 }
@@ -110,73 +137,54 @@ void WorkspaceUi::refresh(WorkspaceChanges changes)
 void WorkspaceUi::refreshRunState()
 {
     const QString issue{workspaceState.execution.validationMessage(workspaceState.graph())};
-    layout.refreshRunButton(issue);
+    toolbar.refreshRunButton(issue);
     refreshProgress();
     workspaceState.showIssue(issue);
 }
 
 void WorkspaceUi::refreshProgress()
 {
-    inspection.refreshRun();
-    gantt.refreshGantt();
+    const Object snapshot{workspaceState.execution.report()};
+    pipelineGraphPanel.refreshProgress(snapshot.value("nodes").toObject());
+    usePanel.refreshProgress(snapshot);
+    toolbar.refreshStatus(snapshot);
+    stepInspectorPanel.refreshSelectedRun();
+    refreshViewer(snapshot);
+    executionGanttPanel.refreshGantt();
+}
+
+void WorkspaceUi::refreshViewer(const Object& snapshot)
+{
+    const QString nodeId{workspaceState.projectState.workspace().value("selection").toString()};
+    viewerPanel.refresh(workspaceState.graph(), nodeId, snapshot);
 }
 
 void WorkspaceUi::refreshMenus()
 {
-    layout.refreshMenus();
+    toolbar.refreshMenus();
 }
 
 void WorkspaceUi::syncScheduling()
 {
-    runSettings.sync();
-}
-
-void WorkspaceUi::showIssue(const QString& message)
-{
-    currentIssue = message;
-    refreshBanner();
-}
-
-void WorkspaceUi::showRecoveryIssue(const QString& message)
-{
-    recoveryIssue = message;
-    refreshBanner();
-}
-
-void WorkspaceUi::refreshBanner()
-{
-    QString message{currentIssue};
-    if (!message.isEmpty() && !recoveryIssue.isEmpty())
-        message += '\n';
-    message += recoveryIssue;
-    widgets.banner->setText(message);
-    widgets.banner->setVisible(!message.isEmpty());
+    toolbar.syncScheduling();
 }
 
 void WorkspaceUi::discardDrafts()
 {
-    widgets.canvas->resetInteraction();
-    use.discardDrafts();
-    inspection.discardDrafts();
+    pipelineGraphPanel.resetInteraction();
+    usePanel.discardDrafts();
+    stepInspectorPanel.discardDrafts();
+    viewerPanel.resetSelection();
 }
 
-// The inspector and the Use panel are silenced, and the scheduling controls stop reporting changes.
-// The component dialog goes while its callbacks can still run.
 void WorkspaceUi::detach()
 {
     dock.silence();
-    runSettings.silence();
-    if (widgets.canvas)
-        widgets.canvas->resetInteraction();
-    inspection.silence();
-    use.silence();
-    if (widgets.componentDialog)
-    {
-        widgets.componentDialog->disconnect();
-        delete widgets.componentDialog.data();
-    }
-    for (QObject* object : QList<QObject*>{widgets.modeSelector, widgets.useTool, widgets.useOutput})
-        if (object)
-            object->blockSignals(true);
+    toolbar.silence();
+    pipelineGraphPanel.resetInteraction();
+    stepInspectorPanel.silence();
+    usePanel.silence();
+    // Close the dialog while the workspace widget and its state still exist.
+    componentsMenu.dismissDialog();
 }
 } // namespace smartflow

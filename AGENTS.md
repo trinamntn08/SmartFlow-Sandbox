@@ -7,31 +7,31 @@ Codex/GPT, Gemini and Claude Code share these rules. Setup: [Codex](docs/codex-s
 - Check `git status --short --branch` and the intended baseline. Preserve existing edits. Read [README.md](README.md), [host integration](docs/integration.md), and the [verification report](docs/verification.md) for the area being changed.
 - Work in this checkout. Here, "launch SmartFlow" means the native `smartflow-sandbox.exe`, using `SMARTFLOW_TEST_DATA_DIR` for isolated experiments. SmartSmash's browser launcher and npm commands do not apply.
 - Use the [shared workflow](docs/agents/workflow.md) for implementation and review. For work spanning dependent steps or a session handoff, keep one task record using the [handoff template](docs/agents/handoff_template.md).
-- Keep the [system architecture PDF](docs/SmartFlow-Sandbox-System-Architecture.pdf) in sync with the [architecture guide](docs/architecture.md). Refresh the PDF in the same change when component responsibilities, data flows, storage, host interfaces, or its example workflow change. Record the branch and commit examined, update the affected diagrams and source links, and render every page to check readability before committing.
+- Keep the [system architecture PDF](docs/SmartFlow-Sandbox-System-Architecture.pdf) in sync with the [architecture guide](docs/architecture.html). Refresh the PDF in the same change when component responsibilities, data flows, storage, host interfaces, or its example workflow change. Record the branch and commit examined, update the affected diagrams and source links, and render every page to check readability before committing.
 
 ## Repository map
 
 | Paths | Responsibility | Role |
 | --- | --- | --- |
-| `src/workspace/`, `include/smartflow/workflowWorkspaceWidget.h`, `src/app/desktop/`, `src/app/demo/desktopDemo.*` | Native editor, panels, interactions, workspace UI | `ui-builder` |
-| `src/flow/`, `include/smartflow/` (except `workflowWorkspaceWidget.h`) | Portable contracts, components, validation, `execution/`, `persistence/` and Python process bridge | `domain-builder` |
+| `src/workspace/`, `include/smartflow/workflowWorkspaceWidget.h`, `src/app/desktop/`, `src/app/demo/desktopDemo.*` | Native workspace widget, panels, interactions, workspace UI | `ui-builder` |
+| `src/flow/`, `include/smartflow/` (except `workflowWorkspaceWidget.h`) | Graph types, components, validation, `execution/`, `persistence/` and Python process bridge | `domain-builder` |
 | `python/smartflow/`, `src/runtime/`, `src/app/runner/`, `src/app/demo/` (except `desktopDemo.*`), `examples/` | Python SDK, runner, registry and host examples | `domain-builder` |
 | `tests/core.cpp`, `tests/workspace.cpp`, `tests/test_python_host.py`, `tests/desktop.py` | Core, offscreen Qt, Python boundary, installed desktop checks | Owner of changed behavior |
 | `CMakeLists.txt`, `cmake/`, `docs/`, agent configuration | Build, packaging, public documentation and shared setup | Primary agent |
 
-The primary agent coordinates public headers, graph schemas, shared editor state and build changes before splitting work. `src/workspace/ui/workspaceLayout.cpp` builds the UI and calls workspace recovery during startup. Assign ownership explicitly when UI and persistence work overlap.
+The primary agent coordinates public headers, graph schemas, shared workspace widget state and build changes before splitting work. `src/workspace/ui/workspaceUi.cpp` assembles the UI and calls workspace recovery during startup. Assign ownership explicitly when UI and persistence work overlap.
 
 ## C++ coding style
 
 Read and follow [the C++ coding style guide](docs/coding-style.md) before editing or reviewing C++ in this repository. Add new style rules there.
 
-## Contracts to preserve
+## Compatibility and behavior
 
-- Keep version-1 graphs/workspaces compatible with the committed reference fixtures. Version-1 project files wrap those graphs; keep them loadable and retain their unknown keys. Retain unknown contracts and algorithms when loading/saving; execution must report unavailable registrations. A component instance is a version-1 node that embeds its definition; keep it runnable without the project library, keep its step IDs (`instance.node`) stable, and do not nest components. See [provenance](docs/provenance.md).
+- Use graph schema version 2 and the `stepType` field. Reject older graph versions, including when nested in a project, workspace or component. Keep the current fixtures and unknown keys round-trippable. Retain unknown step types and algorithms when loading and saving; execution must report unavailable registrations. A component instance is a node that embeds its definition; keep it runnable without the project library, keep its step IDs (`instance.node`) stable, and do not nest components. See [provenance](docs/provenance.md).
 - Preserve node IDs, wiring, positions and undo/redo behavior. Rejected edits must leave the retained document intact. Preserve atomic recovery writes and stale-writer protection.
 - Keep execution work off the UI thread, signal delivery on the UI thread, cancellation cooperative for native operations, and preview values distinct from settled outputs. Context affecting results belongs in cache identity.
 - Python operations use trusted registry module paths and named module-level functions in a child process. Keep transport JSON-compatible and UTF-8. Imported documents must not choose arbitrary executable code.
-- Keep the SDK and install tree independent of sibling checkouts. Preserve Qt widget ownership and callable lifetime contracts documented in [integration.md](docs/integration.md).
+- Keep the SDK and install tree independent of sibling checkouts. Preserve Qt widget ownership and callable lifetime rules documented in [integration.md](docs/integration.md).
 
 ## Checks
 
@@ -39,8 +39,8 @@ Use the Windows x64 MSVC/Qt kit and configure/build/install commands in [README.
 
 | Change | Minimum meaningful verification |
 | --- | --- |
-| Contracts, graph validation or runner | Release build; `ctest --test-dir build -C Release -R '^core$' --output-on-failure` |
-| Editor, workspace or interactions | Release build; `ctest --test-dir build -C Release -R '^workspace$' --output-on-failure`; observe the affected journey in the native app |
+| Step types, graph validation or runner | Release build; `ctest --test-dir build -C Release -R '^core$' --output-on-failure` |
+| Workspace widget, workspace or interactions | Release build; `ctest --test-dir build -C Release -R '^workspace$' --output-on-failure`; observe the affected journey in the native app |
 | Python SDK or process bridge | Release build; `ctest --test-dir build -C Release -R '^python-host$' --output-on-failure`; include `core`/`workspace` when their paths change |
 | Public API, packaging or host integration | Full CTest suite, install, installed Python checks and external Qt host verification from [integration.md](docs/integration.md) |
 | Agent instructions, roles or skills | `python tools/check_agents.py`; `git diff --check` |
@@ -53,11 +53,11 @@ Run the full `ctest --test-dir build -C Release --output-on-failure` before comp
 | Role | Assign | Codex | Antigravity | Gemini CLI | Claude Code |
 | --- | --- | --- | --- | --- | --- |
 | `ui-builder` | All UI work, including copy, accessibility and interaction fixes | [.toml](.codex/agents/ui-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/ui-builder.md) | [.md](.gemini/agents/ui-builder.md) | [.md](.claude/agents/ui-builder.md) |
-| `domain-builder` | Contracts, execution, Python bridge and assigned persistence work | [.toml](.codex/agents/domain-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/domain-builder.md) | [.md](.gemini/agents/domain-builder.md) | [.md](.claude/agents/domain-builder.md) |
+| `domain-builder` | Graph types, execution, Python bridge and assigned persistence work | [.toml](.codex/agents/domain-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/domain-builder.md) | [.md](.gemini/agents/domain-builder.md) | [.md](.claude/agents/domain-builder.md) |
 | `change-reviewer` | Read-only review of an assigned diff and its evidence | [.toml](.codex/agents/change-reviewer.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/change-reviewer.md) | [.md](.gemini/agents/change-reviewer.md) | [.md](.claude/agents/change-reviewer.md) |
 
 - Assign UI work to `ui-builder` when the client supports delegation. If unavailable, follow that role's instructions directly. For other tasks, delegate when requested or useful within the session's authorization; keep small changes proportional.
-- Give each worker the baseline, owned paths, acceptance criteria, contracts and checks. Workers report changes and evidence without staging or committing. The primary agent owns integration and final validation.
+- Give each worker the baseline, owned paths, acceptance criteria, compatibility requirements and checks. Workers report changes and evidence without staging or committing. The primary agent owns integration and final validation.
 - Keep each role's name, description and instruction body identical in all four formats. Model choices inherit the active session; do not pin a provider model in shared project definitions.
 - Shared skills: [smartflow-sandbox-deliver-feature](.agents/skills/smartflow-sandbox-deliver-feature/SKILL.md) and [smartflow-sandbox-review-change](.agents/skills/smartflow-sandbox-review-change/SKILL.md). Claude Code uses thin wrappers in `.claude/skills/`.
 

@@ -1,12 +1,14 @@
 #pragma once
 #include "imagePreviewWidget.h"
-#include <smartflow/stepRegistry.h>
+#include "../../workspace/ui/workspaceViewer.h"
 #include <QPointer>
 #include <QWidget>
 
-class QComboBox;
+QT_BEGIN_NAMESPACE
+template <typename T> class QFutureWatcher;
 class QLabel;
 class QPushButton;
+QT_END_NAMESPACE
 
 namespace smartflow
 {
@@ -15,32 +17,22 @@ class WorkflowWorkspaceWidget;
 
 namespace demo
 {
-class ImageViewerWidget final : public QWidget
+class ImageViewerWidget final : public QWidget, public smartflow::NodePortViewer
 {
   public:
-    explicit ImageViewerWidget(smartflow::Registry registry, QWidget* parent = nullptr);
-    void attach(smartflow::WorkflowWorkspaceWidget& editor);
+    explicit ImageViewerWidget(QWidget* parent = nullptr);
+    void attach(smartflow::WorkflowWorkspaceWidget& workspaceWidget);
+    void displayNodePort(const smartflow::ViewerDisplay& display) override;
 
   private:
-    struct Output
-    {
-        QString node;
-        QString port;
-        QString label;
-    };
+    struct LoadedInput;
+    struct DecodedImage;
 
-    struct OutputChoices
-    {
-        QList<Output> entries;
-        QString finalNode;
-        int selected{-1};
-        bool usesDemoInput{false};
-    };
-
-    static OutputChoices viewerOutputs(const smartflow::Registry&, const smartflow::Array& nodes,
-                                       const Output& previous);
+    void connectControls();
+    void connectWorkspaceWidget(smartflow::WorkflowWorkspaceWidget& host);
+    void connectImageDecode(QFutureWatcher<DecodedImage>* watcher, quint64 token, const QJsonValue& image);
+    void connectInputLoad(QFutureWatcher<LoadedInput>* watcher, const QString& path);
     void refreshGraph();
-    void refreshRun();
     void refreshInput();
     void applyInput();
     void openImage();
@@ -48,13 +40,10 @@ class ImageViewerWidget final : public QWidget
     void decode(const QJsonValue& image);
     void discardDecode();
 
-    smartflow::Registry registry;
-    QPointer<smartflow::WorkflowWorkspaceWidget> editor;
+    QPointer<smartflow::WorkflowWorkspaceWidget> workspaceWidget;
     smartflow::Object graph;
     smartflow::Object inputContext;
-    QList<Output> outputs;
     QString fileName;
-    QString finalNode;
     QJsonValue shownImage{QJsonValue::Undefined};
     bool loading{false};
     bool usesDemoInput{false};
@@ -62,12 +51,12 @@ class ImageViewerWidget final : public QWidget
     // only when no newer image or status replaced it in the meantime.
     QJsonValue decodingImage{QJsonValue::Undefined};
     quint64 decodeGeneration{0};
+    QLabel* viewedPort{nullptr};
     QLabel* value{nullptr};
     QLabel* inputName{nullptr};
     QLabel* details{nullptr};
     QWidget* imagePage{nullptr};
     QWidget* inputBar{nullptr};
-    QComboBox* steps{nullptr};
     QPushButton* openButton{nullptr};
     QPushButton* sampleButton{nullptr};
     ImagePreviewWidget* preview{nullptr};

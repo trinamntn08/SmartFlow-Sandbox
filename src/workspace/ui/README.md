@@ -8,10 +8,13 @@ In **Use** mode, open the [component project](../../../examples/component.projec
 
 ## Start reading here
 
-- [`workspaceLayout.cpp`](workspaceLayout.cpp) creates the shell and menus. Search for `Run pipeline` to see where the button sends the click.
+- [`workspaceUi.cpp`](workspaceUi.cpp) assembles the workspace widget and routes document and run updates to the controls that display them.
+- [`workspaceToolbar.cpp`](workspaceToolbar.cpp) creates the top toolbar and its File, Graph and Workflows menus. Search for `Run pipeline` to see where the button sends the click.
+- [`workspaceGraphPanel.cpp`](workspaceGraphPanel.cpp) builds the canvas panel, node picker, zoom and history controls.
 - [`workspaceDock.cpp`](workspaceDock.cpp) arranges the supplied panels and connects their selectors and dividers through edit callbacks.
+- [`workspaceBannerWidget.cpp`](workspaceBannerWidget.cpp) displays workspace diagnostics and retains the recovery warning across run updates.
+- [`workspaceViewer.cpp`](workspaceViewer.cpp) tracks the selected node and port, resolves the value from the run, and supplies a text Viewer for workspaces that use the default display.
 - [`workspaceRunSettings.cpp`](workspaceRunSettings.cpp) builds the native scheduling popup, synchronizes its controls with the execution coordinator and silences them during teardown.
 - [`inspection.cpp`](inspection.cpp) has `refreshInspector()` to populate controls and `refreshSelectedRun()` to display the selected step's results.
-- [`workspaceUi.cpp`](workspaceUi.cpp) has `refresh()` and `refreshProgress()`. Compare how it responds to a selection change and how it updates panels during a run.
 
-[Beginner architecture guide](../../../docs/architecture-for-beginners.md) · [Workspace state](../README.md) · [Flow execution](../../flow/execution/README.md)
+[Beginner architecture guide](../../../docs/architecture-for-beginners.html) · [Workspace state](../README.md) · [Flow execution](../../flow/execution/README.md)

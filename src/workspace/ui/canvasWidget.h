@@ -4,11 +4,15 @@
 
 namespace smartflow
 {
+struct ViewerPort;
+
 class CanvasWidget final : public QWidget
 {
   public:
     CanvasWidget(const Registry&, const Object& workspace, QWidget* parent = nullptr);
     std::function<void(QString)> select;
+    std::function<void(const ViewerPort&)> viewPort;
+    std::function<bool(const QString&, const ViewerPort&)> isViewingPort;
     std::function<void(QString)> remove;
     std::function<void(QString)> message;
     std::function<void(QString, QPointF)> moveNode;

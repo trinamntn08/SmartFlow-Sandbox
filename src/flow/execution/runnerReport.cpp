@@ -42,7 +42,7 @@ ComponentReports::ComponentReports(const Object& graph, const Object& scopes)
 
 // Project each instance's inner reports onto its exposed outputs and its aggregate status.
 ReportEntries ComponentReports::snapshot(const Object& reports, const Object& outputs, const Object& settledValues,
-                                         const QHash<NodeId, ContractPorts>& declarations, bool includeUnsettled) const
+                                         const QHash<NodeId, StepTypePorts>& declarations, bool includeUnsettled) const
 {
     ReportEntries entries{reports, outputs, settledValues};
     for (const auto& group : groups)

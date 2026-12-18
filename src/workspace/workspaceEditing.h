@@ -52,7 +52,7 @@ class WorkspaceEditing
 
     WorkspaceDocument prepareWorkspace(Object next, const Object& base = {}) const;
     WorkspaceDocument prepareWorkflow(Object graph) const;
-    Object stepNode(const Object& contract, const Object& graph) const;
+    Object stepNode(const Object& stepType, const Object& graph) const;
     Object makeStarterGraph(QString id) const;
     void acceptWorkspace(WorkspaceDocument next, bool history, bool loading = false);
     void present(WorkspaceDocument next);

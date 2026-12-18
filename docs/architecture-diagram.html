@@ -130,7 +130,7 @@
             <rect class="node-box" x="372" y="184" width="232" height="108" rx="6"/>
             <text class="node-name" x="392" y="220">Qt workspace widget</text>
             <text class="code" x="392" y="241">WorkflowWorkspaceWidget</text>
-            <text class="detail" x="392" y="263">Canvas, dock and run settings</text>
+            <text class="detail" x="392" y="263">Toolbar, canvas and dock panels</text>
             <text class="detail" x="392" y="280">State, history and background runs</text>
           </g>
           <g>
@@ -146,7 +146,7 @@
             <text class="node-name" x="736" y="280">Flow engine</text>
             <text class="code" x="736" y="303">SmartFlow::Flow</text>
             <line class="rule" x1="736" y1="327" x2="936" y2="327"/>
-            <text class="detail" x="736" y="353">Version-1 graphs and components</text>
+            <text class="detail" x="736" y="353">Version-2 graphs, component library</text>
             <text class="detail" x="736" y="380">Typed ports and indexed validation</text>
             <text class="detail" x="736" y="407">Reusable, immutable execution plan</text>
             <text class="detail" x="736" y="434">Session, scheduler and run context</text>
@@ -179,7 +179,7 @@
       <figcaption>
         <p>The workspace state compiles with Qt Core and Concurrent. The widget adds Qt Widgets and delivers progress, results and report invalidation on the UI thread. Workspace state checks the saved revision before each recovery write. Headless C++ hosts can request Flow with Qt Core alone.</p>
         <p>The runner validates the request envelope before executing the graph. The private CPython stage pairs standard-library source with matching bytecode. Each worker loads registered Python source from its trusted module path.</p>
-        <p><a href="architecture.md">Architecture and code map</a> · <a href="integration.md">Host integration guide</a> · <a href="verification.md#workspace-refactor-follow-up-2026-12-16">Windows verification</a></p>
+        <p><a href="architecture.html">Architecture and code map</a> · <a href="integration.md">Host integration guide</a> · <a href="verification.md#workspace-refactor-follow-up-2026-12-16">Windows verification</a></p>
       </figcaption>
     </figure>
   </main>

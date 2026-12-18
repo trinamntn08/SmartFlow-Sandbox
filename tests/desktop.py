@@ -8,7 +8,7 @@ import tempfile
 import time
 
 from PIL import ImageGrab
-from pywinauto import Application, Desktop
+from pywinauto import Application, Desktop, keyboard, mouse
 import win32api
 import win32con
 import win32gui
@@ -86,16 +86,17 @@ def exercise(exe, images):
                 time.sleep(.1)
             wait(lambda: round(saved().get("viewport", {}).get("scale", 0)*100) == 53)
             before_pan = saved()["viewport"]["x"]
-            canvas.set_focus()
-            canvas.type_keys("{LEFT}")
+            # Click an empty part of the canvas to give it native keyboard focus.
+            mouse.click(coords=(bounds.left + 100, bounds.top + 260))
+            keyboard.send_keys("{LEFT}")
             wait(lambda: abs(saved()["viewport"]["x"] - before_pan - 45) < 1e-8)
             split = window.child_window(title="Resize columns")
-            split.set_focus()
-            split.type_keys("{RIGHT}")
+            split.click_input()
+            keyboard.send_keys("{RIGHT}")
             wait(lambda: saved().get("column") == 59)
             split = window.child_window(title="Resize rows")
-            split.set_focus()
-            split.type_keys("{UP}")
+            split.click_input()
+            keyboard.send_keys("{UP}")
             wait(lambda: saved().get("row") == 60)
             selector = window.child_window(title="Viewer display", control_type="ComboBox")
             selector.click_input()

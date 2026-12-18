@@ -1,9 +1,11 @@
 #include "canvasWidget.h"
 #include "../../flow/graphTypes.h"
+#include "workspaceViewer.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
 #include <smartflow/validation.h>
 #include <QFontMetrics>
+#include <QHash>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>
@@ -55,9 +57,9 @@ QPointF CanvasWidget::position(QString id) const
 QStringList CanvasWidget::ports(Object node, bool output) const
 {
     // A registered step or a component instance: one port per declared input and output, by name.
-    const Object contract{contractOf(registry, node)};
-    if (!contract.isEmpty())
-        return (output ? outputsOf(contract) : contract["inputs"].toObject()).keys();
+    const Object stepType{stepTypeOf(registry, node)};
+    if (!stepType.isEmpty())
+        return (output ? outputsOf(stepType) : stepType["inputs"].toObject()).keys();
     QStringList names;
     for (const QJsonValue& edgeValue : workspace["graph"].toObject()["edges"].toArray())
     {
@@ -286,13 +288,13 @@ void CanvasWidget::paintEvent(QPaintEvent*)
         QString id{node["id"].toString()};
         // The card names the step and its algorithm, or the component and that it is one. A step this
         // registry does not know keeps the IDs it was saved with.
-        const Object contract{contractOf(registry, node)};
+        const Object stepType{stepTypeOf(registry, node)};
         const Object algorithm{algorithmOf(registry, node)};
-        auto title{contract["title"].toString()};
+        auto title{stepType["title"].toString()};
         auto subtitle{algorithm["title"].toString()};
         if (title.isEmpty())
             title = isInstance(node) ? node["component"].toObject().value("title").toString("Component")
-                                     : node["contract"].toObject().value("id").toString();
+                                     : node["stepType"].toObject().value("id").toString();
         if (subtitle.isEmpty())
             subtitle = isInstance(node) ? QString("Component") : node["algorithm"].toObject().value("id").toString();
         QStringList ins{ports(node, false)};
@@ -375,7 +377,7 @@ void CanvasWidget::connectTo(Object target)
 
 void CanvasWidget::dispatchWire(Object from, Object target, Object previous)
 {
-    // The edit can synchronously close the editor or load another document.
+    // The edit can synchronously close the workspace widget or load another document.
     const std::function<void(Object, Object, Object)> connectPorts{wire};
     connectPorts(std::move(from), std::move(target), std::move(previous));
 }
@@ -587,23 +589,64 @@ void CanvasWidget::keyPressEvent(QKeyEvent* event)
 
 void CanvasWidget::contextMenuEvent(QContextMenuEvent* event)
 {
-    QPoint local{event->reason() == QContextMenuEvent::Keyboard ? rect().center() : event->pos()};
+    const bool keyboard{event->reason() == QContextMenuEvent::Keyboard};
+    const QPoint local{keyboard ? rect().center() : event->pos()};
     const QPointF pt{world(local)};
-    const QPointer<QMenu> menu{new QMenu(this)};
-    for (const Step& step : registry.steps())
-    {
-        const Object& descriptor{step.descriptor};
-        menu->addAction(descriptor["title"].toString())->setData(descriptor);
-    }
-    const QString target{hitNode(pt)};
-    QAction* removeAction{nullptr};
-    if (!target.isEmpty())
-    {
-        menu->addSeparator();
-        removeAction = menu->addAction("Remove node");
-        removeAction->setEnabled(workspace["graph"].toObject()["nodes"].toArray().size() > 1);
-    }
     const Object graph{workspace["graph"].toObject()};
+    QString target{hitNode(pt)};
+    if (keyboard && !workspace["selection"].toString().isEmpty())
+        target = workspace["selection"].toString();
+    const QPointer<QMenu> menu{new QMenu(this)};
+    QHash<QAction*, ViewerPort> portActions;
+    if (viewPort && !target.isEmpty())
+    {
+        const Object stepType{stepTypeOf(registry, findNode(graph, target))};
+        const QStringList outputs{outputsOf(stepType).keys()};
+        const QStringList inputs{stepType.value("inputs").toObject().keys()};
+        if (!outputs.isEmpty() || !inputs.isEmpty())
+        {
+            QMenu* portMenu{menu->addMenu("View port")};
+            portMenu->setObjectName("viewPortMenu");
+            const auto addPorts{[&](const QStringList& names, bool output)
+                                {
+                                    if (names.isEmpty())
+                                        return;
+                                    QMenu* group{portMenu->addMenu(output ? "Outputs" : "Inputs")};
+                                    group->setObjectName(output ? "viewOutputPorts" : "viewInputPorts");
+                                    for (const QString& name : names)
+                                    {
+                                        QString label{name};
+                                        label.replace("&", "&&");
+                                        const ViewerPort port{name, output};
+                                        QAction* action{group->addAction(label)};
+                                        if (isViewingPort)
+                                        {
+                                            action->setCheckable(true);
+                                            action->setChecked(isViewingPort(target, port));
+                                        }
+                                        portActions.insert(action, port);
+                                    }
+                                }};
+            addPorts(outputs, true);
+            addPorts(inputs, false);
+        }
+    }
+    QAction* removeAction{nullptr};
+    if (target.isEmpty())
+    {
+        for (const Step& step : registry.steps())
+        {
+            const Object& descriptor{step.descriptor};
+            menu->addAction(descriptor["title"].toString())->setData(descriptor);
+        }
+    }
+    else
+    {
+        if (!portActions.isEmpty())
+            menu->addSeparator();
+        removeAction = menu->addAction("Remove node");
+        removeAction->setEnabled(graph["nodes"].toArray().size() > 1);
+    }
     const quint64 revision{documentRevision};
     QAction* action{menu->exec(mapToGlobal(local))};
     if (!menu)
@@ -611,12 +654,23 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* event)
     menu->deleteLater();
     if (!action || revision != documentRevision || graph != workspace["graph"].toObject())
         return;
+    if (const auto viewed{portActions.constFind(action)}; viewed != portActions.constEnd())
+    {
+        const ViewerPort port{viewed.value()};
+        const std::function<void(const ViewerPort&)> show{viewPort};
+        const QPointer<CanvasWidget> alive{this};
+        selectNode(target);
+        if (alive && revision == documentRevision && workspace["graph"].toObject() == graph &&
+            workspace["selection"].toString() == target)
+            show(port);
+        return;
+    }
     if (action == removeAction)
     {
         const std::function<void(QString)> erase{remove};
         erase(target);
     }
-    else
+    else if (target.isEmpty())
     {
         const std::function<void(Object, QPointF)> insert{add};
         insert(action->data().toJsonObject(), pt);

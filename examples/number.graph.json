@@ -1,10 +1,10 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "number-scale",
   "nodes": [
     {
       "id": "source",
-      "contract": {
+      "stepType": {
         "id": "number.source",
         "version": 1
       },
@@ -18,7 +18,7 @@
     },
     {
       "id": "scale",
-      "contract": {
+      "stepType": {
         "id": "number.scale",
         "version": 1
       },

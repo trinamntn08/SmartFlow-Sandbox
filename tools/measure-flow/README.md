@@ -29,7 +29,7 @@ The probe requests the `Flow` component. With an SDK from Phase 7.3 or later,
 configuration fails if this loads Qt Gui, Widgets or Concurrent. To check a
 headless install, add `-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Widgets=ON` and
 `-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Concurrent=ON` to the configure command.
-Older baseline installs always discover the editor dependencies.
+Older baseline installs always discover the workspace widget dependencies.
 
 For installs that expose `ExecutionPlan`, add `-DMEASURE_PLANS=ON` to the
 configure command. Each `execute` series includes compilation. The paired
@@ -97,7 +97,7 @@ try {
   includes in-flight work. Observer counts refer to published snapshots.
   Working set is sampled from the host process at observer entry.
 - Cancellation is elapsed time from the observer's stop request to the
-  returned cancelled report. Qt editor delivery and Python process buffers
+  returned cancelled report. Qt workspace widget delivery and Python process buffers
   are outside this probe's scope.
 
 The follow-up record reports the measured backlog, timing distribution and cancellation results for the December 16 SDK. [Workspace follow-up measurements](../../docs/agents/workspace-follow-up.md#measurements-and-decisions)

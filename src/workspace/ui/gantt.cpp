@@ -1,6 +1,5 @@
 #include "gantt.h"
 #include "../workspaceState.h"
-#include "workspaceUi.h"
 #include <smartflow/workflowWorkspaceWidget.h>
 #include <QHeaderView>
 #include <QHBoxLayout>
@@ -41,83 +40,89 @@ class TimelineDelegate final : public QStyledItemDelegate
     }
 };
 
-WorkspaceGantt::WorkspaceGantt(WorkspaceState& workspaceState, WorkspaceUi& workspaceUi)
-    : workspaceState(workspaceState), workspaceUi(workspaceUi)
+WorkspaceGantt::WorkspaceGantt(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget)
+    : workspaceState(workspaceState), workspaceWidget(workspaceWidget)
 {
 }
 
-void WorkspaceGantt::buildGantt()
+QWidget& WorkspaceGantt::build()
 {
-    workspaceUi.widgets.ganttPanel = new QWidget;
-    auto layout{new QVBoxLayout(workspaceUi.widgets.ganttPanel)};
-    workspaceUi.widgets.ganttEmpty = new QLabel("Run the graph to measure queue and execution time.");
-    layout->addWidget(workspaceUi.widgets.ganttEmpty);
-    auto tools{new QWidget};
+    auto panel{new QWidget};
+    auto layout{new QVBoxLayout(panel)};
+    empty = new QLabel("Run the graph to measure queue and execution time.");
+    layout->addWidget(empty);
+    tools = new QWidget;
     tools->setObjectName("timelineTools");
     auto row{new QHBoxLayout(tools)};
     row->setContentsMargins(0, 0, 0, 0);
     row->addWidget(new QLabel("Ready queue   /   Execution"));
     row->addStretch();
-    auto control{
-        [&](QString label, double factor)
-        {
-            auto button{new QPushButton(label)};
-            row->addWidget(button);
-            QObject::connect(button, &QPushButton::clicked, &workspaceUi.editor,
-                             [=]
-                             {
-                                 timelineZoom = factor == 0 ? 1 : qBound(1., timelineZoom * factor, 8.);
-                                 refreshLayout();
-                             });
-        }};
+    auto control{[&](QString label, double factor)
+                 {
+                     auto button{new QPushButton(label)};
+                     row->addWidget(button);
+                     connectZoomButton(button, factor);
+                 }};
     control("−", .5);
     control("+", 2);
     control("Fit run", 0);
     layout->addWidget(tools);
-    workspaceUi.widgets.gantt = new QTreeWidget;
-    workspaceUi.widgets.gantt->setObjectName("ganttRows");
-    workspaceUi.widgets.gantt->setRootIsDecorated(false);
-    workspaceUi.widgets.gantt->setHeaderLabels({"Step", "State", "Timeline", "Queue", "Run"});
-    workspaceUi.widgets.gantt->header()->setStretchLastSection(false);
-    workspaceUi.widgets.gantt->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
-    workspaceUi.widgets.gantt->setItemDelegateForColumn(2, new TimelineDelegate(workspaceUi.widgets.gantt));
-    layout->addWidget(workspaceUi.widgets.gantt, 1);
+    tree = new QTreeWidget;
+    tree->setObjectName("ganttRows");
+    tree->setRootIsDecorated(false);
+    tree->setHeaderLabels({"Step", "State", "Timeline", "Queue", "Run"});
+    tree->header()->setStretchLastSection(false);
+    tree->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    tree->setItemDelegateForColumn(2, new TimelineDelegate(tree));
+    layout->addWidget(tree, 1);
+    connectRowSelection();
+    return *panel;
+}
+
+void WorkspaceGantt::connectZoomButton(QPushButton* button, double factor)
+{
+    QObject::connect(button, &QPushButton::clicked, &workspaceWidget,
+                     [this, factor]
+                     {
+                         timelineZoom = factor == 0 ? 1 : qBound(1., timelineZoom * factor, 8.);
+                         refreshLayout();
+                     });
+}
+
+void WorkspaceGantt::connectRowSelection()
+{
     // A row carries the node it selects: its own step, or the instance a component's step belongs to.
-    QObject::connect(workspaceUi.widgets.gantt, &QTreeWidget::itemClicked, &workspaceUi.editor,
-                     [this](QTreeWidgetItem* item, int)
-                     { workspaceState.editing.select(item->data(0, Qt::UserRole).toString()); });
-    QObject::connect(workspaceUi.widgets.gantt, &QTreeWidget::itemActivated, &workspaceUi.editor,
-                     [this](QTreeWidgetItem* item, int)
-                     { workspaceState.editing.select(item->data(0, Qt::UserRole).toString()); });
+    const auto selectRow{[this](QTreeWidgetItem* item, int)
+                         { workspaceState.editing.select(item->data(0, Qt::UserRole).toString()); }};
+    QObject::connect(tree, &QTreeWidget::itemClicked, &workspaceWidget, selectRow);
+    QObject::connect(tree, &QTreeWidget::itemActivated, &workspaceWidget, selectRow);
 }
 
 void WorkspaceGantt::refreshSelection()
 {
     const QString selected{workspaceState.projectState.workspace().value("selection").toString()};
-    QTreeWidget* gantt{workspaceUi.widgets.gantt};
     QTreeWidgetItem* firstMatch{nullptr};
-    for (int index{0}; index < gantt->topLevelItemCount(); ++index)
+    for (int index{0}; index < tree->topLevelItemCount(); ++index)
     {
-        QTreeWidgetItem* item{gantt->topLevelItem(index)};
+        QTreeWidgetItem* item{tree->topLevelItem(index)};
         const bool match{item->data(0, Qt::UserRole).toString() == selected};
         item->setSelected(match);
         if (match && !firstMatch)
             firstMatch = item;
     }
-    QTreeWidgetItem* current{gantt->currentItem()};
+    QTreeWidgetItem* current{tree->currentItem()};
     if (!current || current->data(0, Qt::UserRole).toString() != selected)
-        gantt->setCurrentItem(firstMatch, 0, QItemSelectionModel::NoUpdate);
+        tree->setCurrentItem(firstMatch, 0, QItemSelectionModel::NoUpdate);
 }
 
 void WorkspaceGantt::refreshLayout()
 {
-    QTreeWidget* gantt{workspaceUi.widgets.gantt};
     const int first{workspaceState.execution.report().value("scopes").toObject().isEmpty() ? 100 : 160};
-    gantt->setColumnWidth(0, first);
-    gantt->setColumnWidth(1, 96);
-    gantt->setColumnWidth(2, qMax(110, gantt->viewport()->width() - 266 - first) * timelineZoom);
-    gantt->setColumnWidth(3, 78);
-    gantt->setColumnWidth(4, 82);
+    tree->setColumnWidth(0, first);
+    tree->setColumnWidth(1, 96);
+    tree->setColumnWidth(2, qMax(110, tree->viewport()->width() - 266 - first) * timelineZoom);
+    tree->setColumnWidth(3, 78);
+    tree->setColumnWidth(4, 82);
 }
 
 void WorkspaceGantt::refreshGantt()
@@ -126,11 +131,11 @@ void WorkspaceGantt::refreshGantt()
     const auto reports{snapshot.value("nodes").toObject()};
     const auto scopes{snapshot.value("scopes").toObject()};
     // Show the empty state until a run has produced step reports.
-    workspaceUi.widgets.gantt->setVisible(!reports.isEmpty());
-    workspaceUi.widgets.ganttPanel->findChild<QWidget*>("timelineTools")->setVisible(!reports.isEmpty());
-    workspaceUi.widgets.ganttEmpty->setAlignment(Qt::AlignTop);
-    workspaceUi.widgets.ganttEmpty->setVisible(reports.isEmpty());
-    workspaceUi.widgets.gantt->clear();
+    tree->setVisible(!reports.isEmpty());
+    tools->setVisible(!reports.isEmpty());
+    empty->setAlignment(Qt::AlignTop);
+    empty->setVisible(reports.isEmpty());
+    tree->clear();
     if (reports.isEmpty())
         return;
 
@@ -181,12 +186,11 @@ void WorkspaceGantt::refreshGantt()
         if (state == "running" && fraction > 0)
             state += QString(" %1%").arg(qRound(fraction * 100));
         auto item{new QTreeWidgetItem(
-            workspaceUi.widgets.gantt,
-            {name, state, {}, elapsed("startedMs", "readyMs"), elapsed("finishedMs", "startedMs")})};
+            tree, {name, state, {}, elapsed("startedMs", "readyMs"), elapsed("finishedMs", "startedMs")})};
         // Why a step failed or was skipped: the last line of the reason. The inspector shows all of it.
         QStringList lines{report.value("reason").toString().split('\n', Qt::SkipEmptyParts)};
         if (!lines.isEmpty())
-            for (int column{0}; column < workspaceUi.widgets.gantt->columnCount(); ++column)
+            for (int column{0}; column < tree->columnCount(); ++column)
                 item->setToolTip(column, Qt::convertFromPlainText(lines.last().trimmed(), Qt::WhiteSpaceNormal));
         report["duration"] = qMax(.001, snapshot["elapsedMs"].toDouble());
         if (!report.contains("finishedMs") && report.contains("startedMs"))

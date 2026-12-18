@@ -51,16 +51,16 @@ template <typename F> static bool throws(F action)
 static void graphTypes()
 {
     constexpr qint64 version{9'007'199'254'740'993};
-    const Object contract{{"id", "unknown-contract"}, {"version", version}, {"extra", "retained"}};
+    const Object stepType{{"id", "unknown-step-type"}, {"version", version}, {"extra", "retained"}};
     const Object algorithm{{"id", "unknown-algorithm"}, {"version", version + 1}};
-    const Object first{{"id", "first"}, {"contract", contract}, {"algorithm", algorithm}, {"params", Object{}}};
+    const Object first{{"id", "first"}, {"stepType", stepType}, {"algorithm", algorithm}, {"params", Object{}}};
     Object duplicate{first};
     duplicate["extra"] = true;
     const Object from{endpoint("first", "out")};
     const Object to{endpoint("other", "in")};
     const Object connection{{"from", from}, {"to", to}, {"extra", "retained"}};
     const Object graph{
-        {"schemaVersion", 1}, {"id", "typed"}, {"nodes", Array{first, duplicate}}, {"edges", Array{connection}}};
+        {"schemaVersion", 2}, {"id", "typed"}, {"nodes", Array{first, duplicate}}, {"edges", Array{connection}}};
     check(structureIssue(graph).isEmpty());
     check(findNode(graph, "first") == first && findNode(graph, "other").isEmpty());
     const detail::GraphView view{graph};
@@ -70,9 +70,9 @@ static void graphTypes()
     const detail::GraphEdge edge{detail::GraphEdge::fromJson(connection)};
     check(endpoint(edge.from.node.value, edge.from.port) == from);
     check(endpoint(edge.to.node.value, edge.to.port) == to);
-    const detail::VersionedReference typedContract{detail::VersionedReference::fromJson(contract)};
+    const detail::VersionedReference typedStepType{detail::VersionedReference::fromJson(stepType)};
     const detail::VersionedReference typedAlgorithm{detail::VersionedReference::fromJson(algorithm)};
-    check(typedContract.id == contract["id"] && typedContract.version == version);
+    check(typedStepType.id == stepType["id"] && typedStepType.version == version);
     check(typedAlgorithm.id == algorithm["id"] && typedAlgorithm.version == version + 1);
     check(readProject(graph)["graphs"].toArray().first() == graph);
 
@@ -117,7 +117,7 @@ static void graphViewRoundTrip()
     graph["nodes"] = Array{};
     const detail::NodeView* tool{snapshot.findNode({"tool"})};
     check(tool && tool->json() == node && tool->params() == node["params"].toObject());
-    check(tool->contract().id == "smartflow.component" && tool->algorithm().id == "scale-twice");
+    check(tool->stepType().id == "smartflow.component" && tool->algorithm().id == "scale-twice");
     const detail::GraphView body{tool->json()["component"].toObject()["graph"].toObject()};
     check(body.structureIssue().isEmpty() && body.findNode({"first"}));
 
@@ -138,7 +138,7 @@ static void graphViewRoundTrip()
     check(active["graph"] == unavailable);
     const QStringList issues{validate(active["graph"].toObject(), Registry{})};
     check(std::any_of(issues.begin(), issues.end(),
-                      [](const QString& issue) { return issue.contains("missing contract"); }));
+                      [](const QString& issue) { return issue.contains("missing step type"); }));
 }
 
 static void projectViewCoordinateExtensions()
@@ -186,13 +186,13 @@ static void indexedValidation()
     registry.add({descriptor, {{ref("native"), [](const Invocation&) { return QJsonValue{}; }}}});
 
     const auto node = [](const QString& id) {
-        return Object{{"id", id}, {"contract", ref("ports")}, {"algorithm", ref("native")}, {"params", Object{}}};
+        return Object{{"id", id}, {"stepType", ref("ports")}, {"algorithm", ref("native")}, {"params", Object{}}};
     };
     const auto wire = [](const QString& from, const QString& output, const QString& to, const QString& input) {
         return Object{{"from", endpoint(from, output)}, {"to", endpoint(to, input)}};
     };
     Object graph{
-        {"schemaVersion", 1},
+        {"schemaVersion", 2},
         {"id", "indexed"},
         {"nodes", Array{node("a"), node("b"), node("c"), node("tail"), node("end"), node("solo"), node("d")}},
         {"edges", Array{wire("a", "n", "b", "x"), wire("b", "label", "c", "x"), wire("c", "n", "a", "x"),
@@ -220,7 +220,7 @@ static void indexedValidation()
     check(wireIssue(graph, registry, from, to) == "This connection would form a cycle through a.");
     check(validate(graph, registry) == QStringList{"Invalid connection endpoint."});
 
-    Object body{{"schemaVersion", 1},
+    Object body{{"schemaVersion", 2},
                 {"id", "body"},
                 {"nodes", Array{node("left"), node("right")}},
                 {"edges", Array{wire("left", "n", "right", "x"), wire("right", "n", "left", "x")}}};
@@ -252,14 +252,14 @@ static void validationDiagnosticOrder()
     registry.add({pipe, {{native, invoke}, {ref("disabled"), {}}}});
     registry.add({ref("variant"), {{ref("native"), invoke}}});
 
-    const auto node = [](const QString& id, const QString& contract, const QString& algorithm = "native",
+    const auto node = [](const QString& id, const QString& stepType, const QString& algorithm = "native",
                          const Object& params = {}) {
-        return Object{{"id", id}, {"contract", ref(contract)}, {"algorithm", ref(algorithm)}, {"params", params}};
+        return Object{{"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref(algorithm)}, {"params", params}};
     };
     const auto wire = [](const QString& from, const QString& output, const QString& to, const QString& input) {
         return Object{{"from", endpoint(from, output)}, {"to", endpoint(to, input)}};
     };
-    Object graph{{"schemaVersion", 1},
+    Object graph{{"schemaVersion", 2},
                  {"id", "diagnostics"},
                  {"nodes", Array{node("bad", "retired"), node("twice", "pipe", "native", {{"gain", -1}, {"label", 7}}),
                                  node("twice", "variant"), node("off", "pipe", "disabled"),
@@ -268,13 +268,13 @@ static void validationDiagnosticOrder()
                                  wire("bad", "n", "twice", "a")}}};
     check(validate(graph, registry) ==
           QStringList{"algorithm: missing algorithm absent@1", "off: missing algorithm disabled@1",
-                      "bad: missing contract retired@1", "This connection would form a cycle through twice.",
+                      "bad: missing step type retired@1", "This connection would form a cycle through twice.",
                       "off.invalid is incompatible with twice.a. Choose matching port types.",
                       "Multiple connections into twice/a",
                       "bad.n is incompatible with twice.a. Choose matching port types.", "twice: connect input z.",
                       "twice: invalid gain.", "twice: invalid label.", "Duplicate node ID twice"});
 
-    const Object body{{"schemaVersion", 1},
+    const Object body{{"schemaVersion", 2},
                       {"id", "body"},
                       {"nodes", Array{node("available", "pipe"), node("lost", "retired")}},
                       {"edges", Array{}}};
@@ -292,7 +292,7 @@ static void validationDiagnosticOrder()
     Object instance{instanceNode(component, "tool", {{"alias", 3}})};
     graph["nodes"] = Array{instance};
     graph["edges"] = Array{};
-    const QStringList bodyIssues{"tool / lost: missing contract retired@1", "tool / available: connect input a.",
+    const QStringList bodyIssues{"tool / lost: missing step type retired@1", "tool / available: connect input a.",
                                  "tool / available: connect input z.", "tool / available: invalid gain."};
     const QStringList instanceIssues{"tool: component inputs in refers to missing available.missing.",
                                      "tool: component outputs out refers to missing available.missing.",
@@ -302,10 +302,10 @@ static void validationDiagnosticOrder()
                                      "tool: invalid alias."};
     check(validate(graph, registry) == instanceIssues + bodyIssues);
 
-    instance["contract"] = ref("smartflow.component", 2);
+    instance["stepType"] = ref("smartflow.component", 2);
     instance["algorithm"] = ref("old-module");
     graph["nodes"] = Array{instance};
-    check(validate(graph, registry) == QStringList{"tool: missing contract smartflow.component@2"} + bodyIssues);
+    check(validate(graph, registry) == QStringList{"tool: missing step type smartflow.component@2"} + bodyIssues);
 }
 
 static void statefulModels()
@@ -316,7 +316,13 @@ static void statefulModels()
     check(savedWorkspace.graph() == graph && savedWorkspace.workspace() == readWorkspace(graph));
     check(!savedWorkspace.issues(Registry{}).isEmpty()); // unavailable registrations remain loadable
     Object beforeWorkspace{savedWorkspace.workspace()};
-    check(throws([&] { savedWorkspace.replace(Object{{"schemaVersion", 2}}); }));
+    Object oldGraph{graph};
+    oldGraph["schemaVersion"] = 1;
+    check(structureIssue(oldGraph) == "Unsupported graph schema version. Expected version 2.");
+    check(throws([&] { savedWorkspace.replace(oldGraph); }));
+    check(throws([&] { readProject(Object{{"id", "old-project"},
+                                        {"projectVersion", 1},
+                                        {"graphs", Array{oldGraph}}}); }));
     Object brokenGraph{graph};
     brokenGraph["edges"] = Array{Object{{"from", endpoint("source", "number")}, {"to", 1}}};
     check(throws([&] { savedWorkspace.replace(brokenGraph); }));
@@ -475,10 +481,10 @@ static void projects()
         check(readProject(snapshot.json())["graphs"].toArray().first() == w["graph"]);
     }
     auto node{[](QString id) {
-        return Object{{"id", id}, {"contract", ref("count")}, {"algorithm", ref("add")}, {"params", Object{}}};
+        return Object{{"id", id}, {"stepType", ref("count")}, {"algorithm", ref("add")}, {"params", Object{}}};
     }};
     auto graph{[&](QString id, Array nodes) {
-        return Object{{"schemaVersion", 1}, {"id", id}, {"nodes", nodes}, {"edges", Array{}}};
+        return Object{{"schemaVersion", 2}, {"id", id}, {"nodes", nodes}, {"edges", Array{}}};
     }};
     Object noted{node("a")};
     noted["future"] = "kept";
@@ -571,8 +577,8 @@ static Object stableReport(Object run)
 static void compilePlan()
 {
     Registry registry;
-    Object contract{ref("configured")};
-    contract["output"] = Object{{"port", "value"}, {"schema", "checked"}};
+    Object stepType{ref("configured")};
+    stepType["output"] = Object{{"port", "value"}, {"schema", "checked"}};
     Object algorithm{ref("native")};
     algorithm["parameters"] = Object{{"number", Object{{"default", 7}, {"min", 0}}}};
     algorithm["execution"] = Object{{"threadLimit", 3}};
@@ -582,7 +588,7 @@ static void compilePlan()
         ++calls;
         return call.params.value("number").toInt() + call.threads;
     };
-    registry.add({contract, {{algorithm, invoke, invoke}}});
+    registry.add({stepType, {{algorithm, invoke, invoke}}});
     registry.addOutputValidator("checked",
                                 [&](const QJsonValue&)
                                 {
@@ -590,9 +596,9 @@ static void compilePlan()
                                     return QString{};
                                 });
     const Object node{
-        {"id", "first"}, {"contract", ref("configured")}, {"algorithm", ref("native")}, {"params", Object{}}};
+        {"id", "first"}, {"stepType", ref("configured")}, {"algorithm", ref("native")}, {"params", Object{}}};
     Object graph{
-        {"schemaVersion", 1}, {"id", "snapshot"}, {"nodes", Array{node}}, {"edges", Array{}}, {"future", "kept"}};
+        {"schemaVersion", 2}, {"id", "snapshot"}, {"nodes", Array{node}}, {"edges", Array{}}, {"future", "kept"}};
     const ExecutionPlan plan{graph, registry};
     check(plan.diagnostics().isEmpty() && !calls);
     const std::atomic_bool stop{false};
@@ -628,10 +634,10 @@ static void compilePlan()
 static void planLifetime()
 {
     const Object source{
-        {"id", "source"}, {"contract", ref("item")}, {"algorithm", ref("produce")}, {"params", Object{}}};
+        {"id", "source"}, {"stepType", ref("item")}, {"algorithm", ref("produce")}, {"params", Object{}}};
     Object sink{source};
     sink["id"] = "sink";
-    const Object graph{{"schemaVersion", 1},
+    const Object graph{{"schemaVersion", 2},
                        {"id", "retained"},
                        {"nodes", Array{sink, source}},
                        {"edges", Array{Object{{"from", endpoint("source", "out")}, {"to", endpoint("sink", "in")}}}}};
@@ -643,14 +649,14 @@ static void planLifetime()
         Registry registry;
         auto factor{std::make_shared<int>(3)};
         captured = factor;
-        Object contract{ref("item")};
-        contract["inputs"] = Object{{"in", "checked"}};
-        contract["optional"] = Array{"in"};
-        contract["output"] = Object{{"port", "out"}, {"schema", "checked"}};
+        Object stepType{ref("item")};
+        stepType["inputs"] = Object{{"in", "checked"}};
+        stepType["optional"] = Array{"in"};
+        stepType["output"] = Object{{"port", "out"}, {"schema", "checked"}};
         Object algorithm{ref("produce")};
         algorithm["execution"] = Object{{"reentrant", true}};
         const auto scale = [factor](const Invocation& call) { return call.inputs.value("in").toInt() * *factor; };
-        registry.add({contract,
+        registry.add({stepType,
                       {{algorithm,
                         [scale](const Invocation& call)
                         {
@@ -702,8 +708,8 @@ static void planLifetime()
 
 static void planCacheIdentity()
 {
-    const Object node{{"id", "source"}, {"contract", ref("item")}, {"algorithm", ref("produce")}, {"params", Object{}}};
-    const Object graph{{"schemaVersion", 1}, {"id", "cached"}, {"nodes", Array{node}}, {"edges", Array{}}};
+    const Object node{{"id", "source"}, {"stepType", ref("item")}, {"algorithm", ref("produce")}, {"params", Object{}}};
+    const Object graph{{"schemaVersion", 2}, {"id", "cached"}, {"nodes", Array{node}}, {"edges", Array{}}};
     const std::atomic_bool stop{false};
     ExecutionPlanCache plans;
     Registry registry;
@@ -713,10 +719,10 @@ static void planCacheIdentity()
     ExecutionPlanCache worker{plans};
     check(missing.diagnostics().isSharedWith(worker.prepare(graph, registry).diagnostics()));
 
-    Object contract{ref("item")};
-    contract["output"] = Object{{"port", "value"}, {"schema", "checked"}};
+    Object stepType{ref("item")};
+    stepType["output"] = Object{{"port", "value"}, {"schema", "checked"}};
     const auto registration = [&](int number) {
-        return Step{contract, {{ref("produce"), [number](const Invocation&) { return number; }}}};
+        return Step{stepType, {{ref("produce"), [number](const Invocation&) { return number; }}}};
     };
     registry.add(registration(7));
     const Registry copy{registry};
@@ -775,8 +781,8 @@ static void planRunIsolation()
                             secondBudget = call.threads;
                         return value;
                     }}}});
-    const Object node{{"id", "source"}, {"contract", ref("item")}, {"algorithm", ref("produce")}, {"params", Object{}}};
-    const Object graph{{"schemaVersion", 1}, {"id", "overlap"}, {"nodes", Array{node}}, {"edges", Array{}}};
+    const Object node{{"id", "source"}, {"stepType", ref("item")}, {"algorithm", ref("produce")}, {"params", Object{}}};
+    const Object graph{{"schemaVersion", 2}, {"id", "overlap"}, {"nodes", Array{node}}, {"edges", Array{}}};
     ExecutionPlanCache plans;
     const ExecutionPlan plan{plans.prepare(graph, registry)};
     Cache firstCache;
@@ -819,29 +825,29 @@ static void planRunIsolation()
 
 static void runContextSnapshot()
 {
-    Object sourceContract{ref("source")};
-    sourceContract["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
-    Object sinkContract{ref("sink")};
-    sinkContract["inputs"] = Object{{"input", "number@1"}};
-    sinkContract["output"] = sourceContract.value("output");
+    Object sourceStepType{ref("source")};
+    sourceStepType["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
+    Object sinkStepType{ref("sink")};
+    sinkStepType["inputs"] = Object{{"input", "number@1"}};
+    sinkStepType["output"] = sourceStepType.value("output");
     Object algorithm{ref("read")};
     algorithm["execution"] = Object{{"reentrant", true}};
     const auto revision = [](const Invocation& call) { return call.context.value("revision"); };
     Registry registry;
-    registry.add({sourceContract,
+    registry.add({sourceStepType,
                   {{algorithm, [revision](const Invocation& call)
                     {
                         call.publish(10);
                         return revision(call);
                     }}}});
-    registry.add({sinkContract, {{algorithm, revision, [revision](const Invocation& call) {
+    registry.add({sinkStepType, {{algorithm, revision, [revision](const Invocation& call) {
                                       return call.inputs.value("input").toInt() + revision(call).toInt();
                                   }}}});
     const Object source{
-        {"id", "source"}, {"contract", ref("source")}, {"algorithm", ref("read")}, {"params", Object{}}};
-    const Object sink{{"id", "sink"}, {"contract", ref("sink")}, {"algorithm", ref("read")}, {"params", Object{}}};
+        {"id", "source"}, {"stepType", ref("source")}, {"algorithm", ref("read")}, {"params", Object{}}};
+    const Object sink{{"id", "sink"}, {"stepType", ref("sink")}, {"algorithm", ref("read")}, {"params", Object{}}};
     const Object graph{
-        {"schemaVersion", 1},
+        {"schemaVersion", 2},
         {"id", "context-snapshot"},
         {"nodes", Array{source, sink}},
         {"edges", Array{Object{{"from", endpoint("source", "value")}, {"to", endpoint("sink", "input")}}}}};
@@ -885,22 +891,22 @@ static void runContextSnapshot()
 
 static void cachedDefaults()
 {
-    Object contract{ref("default-source")};
-    contract["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
+    Object stepType{ref("default-source")};
+    stepType["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
     auto registryWithDefault{
         [&](int value)
         {
             Object algorithm{ref("configured")};
             algorithm["parameters"] = Object{{"value", Object{{"default", value}}}};
             Registry registry;
-            registry.add({contract, {{algorithm, [](const Invocation& call) { return call.params.value("value"); }}}});
+            registry.add({stepType, {{algorithm, [](const Invocation& call) { return call.params.value("value"); }}}});
             return registry;
         }};
     const Registry seven{registryWithDefault(7)};
     const Registry nine{registryWithDefault(9)};
     Object node{
-        {"id", "source"}, {"contract", ref("default-source")}, {"algorithm", ref("configured")}, {"params", Object{}}};
-    Object graph{{"schemaVersion", 1}, {"id", "defaults"}, {"nodes", Array{node}}, {"edges", Array{}}};
+        {"id", "source"}, {"stepType", ref("default-source")}, {"algorithm", ref("configured")}, {"params", Object{}}};
+    Object graph{{"schemaVersion", 2}, {"id", "defaults"}, {"nodes", Array{node}}, {"edges", Array{}}};
     const std::atomic_bool stop{false};
     Cache cache;
 
@@ -922,13 +928,13 @@ static void cachedDefaults()
 static void cachedIdentity()
 {
     auto registryFor{
-        [](Object contract, qint64 contractVersion, qint64 algorithmVersion, int baseValue)
+        [](Object stepType, qint64 stepTypeVersion, qint64 algorithmVersion, int baseValue)
         {
-            contract["id"] = "identity-source";
-            contract["version"] = contractVersion;
+            stepType["id"] = "identity-source";
+            stepType["version"] = stepTypeVersion;
             const Object algorithm{{"id", "produce"}, {"version", algorithmVersion}};
             Registry registry;
-            registry.add({contract, {{algorithm, [baseValue](const Invocation& call) {
+            registry.add({stepType, {{algorithm, [baseValue](const Invocation& call) {
                                           return Object{{"value", baseValue + call.context["offset"].toInt()}};
                                       }}}});
             return registry;
@@ -937,8 +943,8 @@ static void cachedIdentity()
     const Object revisedSchema{{"output", Object{{"port", "value"}, {"schema", "opaque@2"}}}};
     const Object keyed{{"outputs", Object{{"value", "opaque@2"}}}};
     Object node{
-        {"id", "source"}, {"contract", ref("identity-source")}, {"algorithm", ref("produce")}, {"params", Object{}}};
-    Object graph{{"schemaVersion", 1}, {"id", "identity"}, {"nodes", Array{node}}, {"edges", Array{}}};
+        {"id", "source"}, {"stepType", ref("identity-source")}, {"algorithm", ref("produce")}, {"params", Object{}}};
+    Object graph{{"schemaVersion", 2}, {"id", "identity"}, {"nodes", Array{node}}, {"edges", Array{}}};
     const std::atomic_bool stop{false};
     Cache cache;
     auto checkResult{
@@ -956,7 +962,7 @@ static void cachedIdentity()
 
     node["algorithm"] = ref("produce", 2);
     checkResult(registryFor(single, 1, 2, 8), 0, Object{{"value", 8}}, "complete");
-    node["contract"] = ref("identity-source", 2);
+    node["stepType"] = ref("identity-source", 2);
     checkResult(registryFor(single, 2, 2, 9), 0, Object{{"value", 9}}, "complete");
 
     // Both prior values still pass the new declarations, but the operation needs to run again.
@@ -974,15 +980,15 @@ static void cachedIdentity()
     checkResult(registryFor(keyed, 2, firstWideVersion, 12), 0, 12, "complete");
     node["algorithm"] = Object{{"id", "produce"}, {"version", secondWideVersion}};
     checkResult(registryFor(keyed, 2, secondWideVersion, 13), 0, 13, "complete");
-    node["contract"] = Object{{"id", "identity-source"}, {"version", firstWideVersion}};
+    node["stepType"] = Object{{"id", "identity-source"}, {"version", firstWideVersion}};
     checkResult(registryFor(keyed, firstWideVersion, secondWideVersion, 14), 0, 14, "complete");
-    node["contract"] = Object{{"id", "identity-source"}, {"version", secondWideVersion}};
+    node["stepType"] = Object{{"id", "identity-source"}, {"version", secondWideVersion}};
     checkResult(registryFor(keyed, secondWideVersion, secondWideVersion, 15), 0, 15, "complete");
 
-    const Registry wrongContract{registryFor(keyed, firstWideVersion, secondWideVersion, 16)};
-    const Object missingContract{execute(graph, wrongContract, {{"offset", 0}}, stop, {}, &cache)};
-    check(missingContract["phase"] == "failed" && missingContract["outputs"].toObject().isEmpty() &&
-          missingContract["diagnostics"].toArray().contains("other: missing contract identity-source@2147483649"));
+    const Registry wrongStepType{registryFor(keyed, firstWideVersion, secondWideVersion, 16)};
+    const Object missingStepType{execute(graph, wrongStepType, {{"offset", 0}}, stop, {}, &cache)};
+    check(missingStepType["phase"] == "failed" && missingStepType["outputs"].toObject().isEmpty() &&
+          missingStepType["diagnostics"].toArray().contains("other: missing step type identity-source@2147483649"));
     const Registry wrongAlgorithm{registryFor(keyed, secondWideVersion, firstWideVersion, 17)};
     const Object missingAlgorithm{execute(graph, wrongAlgorithm, {{"offset", 0}}, stop, {}, &cache)};
     check(missingAlgorithm["phase"] == "failed" && missingAlgorithm["outputs"].toObject().isEmpty() &&
@@ -991,13 +997,13 @@ static void cachedIdentity()
 
 static void cachedResultsStayBounded()
 {
-    Object contract{ref("cached-source")};
-    contract["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
+    Object stepType{ref("cached-source")};
+    stepType["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
     Registry registry;
-    registry.add({contract, {{ref("produce"), [](const Invocation& call) { return call.context.value("value"); }}}});
+    registry.add({stepType, {{ref("produce"), [](const Invocation& call) { return call.context.value("value"); }}}});
     const Object node{
-        {"id", "source"}, {"contract", ref("cached-source")}, {"algorithm", ref("produce")}, {"params", Object{}}};
-    const Object graph{{"schemaVersion", 1}, {"id", "bounded-cache"}, {"nodes", Array{node}}, {"edges", Array{}}};
+        {"id", "source"}, {"stepType", ref("cached-source")}, {"algorithm", ref("produce")}, {"params", Object{}}};
+    const Object graph{{"schemaVersion", 2}, {"id", "bounded-cache"}, {"nodes", Array{node}}, {"edges", Array{}}};
     const std::atomic_bool stop{false};
     Cache cache;
     check(execute(graph, registry, {{"value", 7}}, stop, {}, &cache)["outputs"] == Object{{"source", 7}});
@@ -1083,10 +1089,10 @@ static void scheduling()
                          int i{0};
                          for (auto id : {"a", "b", "c", "d"})
                              nodes.append(Object{{"id", id},
-                                                 {"contract", ref("work")},
+                                                 {"stepType", ref("work")},
                                                  {"algorithm", ref(algorithms[i++ % algorithms.size()])},
                                                  {"params", Object{}}});
-                         return Object{{"schemaVersion", 1}, {"id", "wide"}, {"nodes", nodes}, {"edges", Array{}}};
+                         return Object{{"schemaVersion", 2}, {"id", "wide"}, {"nodes", nodes}, {"edges", Array{}}};
                      }};
     auto peakOf{[&](QString algorithms, ExecutionOptions options, int expectOverlap)
                 {
@@ -1128,13 +1134,13 @@ static void scheduling()
                  order << QString::number(c.inputs["x"].toInt());
                  return c.inputs["x"].toInt() + 1;
              }}}});
-    auto node{[](QString id, QString contract, Object params = {}) {
-        return Object{{"id", id}, {"contract", ref(contract)}, {"algorithm", ref("free")}, {"params", params}};
+    auto node{[](QString id, QString stepType, Object params = {}) {
+        return Object{{"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref("free")}, {"params", params}};
     }};
     auto wire{[](QString from, QString to, QString output = "n", QString input = "x") {
         return Object{{"from", endpoint(from, output)}, {"to", endpoint(to, input)}};
     }};
-    Object branches{{"schemaVersion", 1},
+    Object branches{{"schemaVersion", 2},
                     {"id", "branches"},
                     {"nodes", Array{node("c", "next"), node("b", "next"), node("a", "flaky", {{"fail", true}}),
                                     node("e", "next"), node("d", "flaky", {{"value", 5}})}},
@@ -1161,7 +1167,7 @@ static void scheduling()
                      throw std::runtime_error("Device failed.");
                  return 3;
              }}}});
-    const Object recovery{{"schemaVersion", 1},
+    const Object recovery{{"schemaVersion", 2},
                           {"id", "release"},
                           {"nodes", Array{node("after", "next"), node("fail", "exclusive", {{"fail", true}}),
                                           node("other", "exclusive"), node("skipped", "next")}},
@@ -1234,7 +1240,7 @@ static void scheduling()
              }}}});
     check(outputsOf(split).keys() == QStringList({"high", "low", "name"}) &&
           outputsOf(work) == Object{{"n", "number"}});
-    Object fan{{"schemaVersion", 1},
+    Object fan{{"schemaVersion", 2},
                {"id", "fan"},
                {"nodes", Array{node("in", "flaky", {{"value", 10}}), node("s", "split"), node("lo", "next"),
                                node("hi", "next")}},
@@ -1269,7 +1275,7 @@ static void scheduling()
                          return c.params["raw"].toBool() ? QJsonValue(7) : QJsonValue(Object{{"only", 7}});
                      }}}});
     r.add({sink, {{reentrant, [](const Invocation& c) { return c.inputs["x"]; }}}});
-    Object ends{{"schemaVersion", 1},
+    Object ends{{"schemaVersion", 2},
                 {"id", "ends"},
                 {"nodes", Array{node("one", "single"), node("end", "sink")}},
                 {"edges", Array{wire("one", "end", "only")}}};
@@ -1283,7 +1289,7 @@ static void scheduling()
     Object wider{single};
     wider["outputs"] = Object{{"only", "number"}, {"more", "number"}};
     changed.add({wider, {{reentrant, [](const Invocation&) { return Object{{"only", 1}, {"more", 2}}; }}}});
-    Object alone{{"schemaVersion", 1}, {"id", "alone"}, {"nodes", Array{node("one", "single")}}, {"edges", Array{}}};
+    Object alone{{"schemaVersion", 2}, {"id", "alone"}, {"nodes", Array{node("one", "single")}}, {"edges", Array{}}};
     Cache shared;
     check(execute(alone, r, {}, stop, {}, &shared)["outputs"] == Object{{"one", 7}});
     Object again{execute(alone, changed, {}, stop, {}, &shared)};
@@ -1377,7 +1383,7 @@ static void scheduling()
                  std::this_thread::sleep_for(milliseconds(30));
                  return 1;
              }}}});
-    Object two{{"schemaVersion", 1},
+    Object two{{"schemaVersion", 2},
                {"id", "two"},
                {"nodes", Array{node("p", "paced"), node("q", "paced")}},
                {"edges", Array{}}};
@@ -1416,7 +1422,7 @@ static void scheduling()
                  helper.join();
                  return 6;
              }}}});
-    Object far{{"schemaVersion", 1}, {"id", "far"}, {"nodes", Array{node("p", "remote")}}, {"edges", Array{}}};
+    Object far{{"schemaVersion", 2}, {"id", "far"}, {"nodes", Array{node("p", "remote")}}, {"edges", Array{}}};
     for (auto options : {ExecutionOptions{}, parallel4})
     {
         bool half{false};
@@ -1472,7 +1478,7 @@ static void scheduling()
                     n["algorithm"] = ref(algorithm);
                     return n;
                 }};
-    Object watched{{"schemaVersion", 1},
+    Object watched{{"schemaVersion", 2},
                    {"id", "watched"},
                    {"nodes", Array{node("e", "emit", {{"ms", 10}}), viewer("v", "free")}},
                    {"edges", Array{wire("e", "v")}}};
@@ -1526,7 +1532,7 @@ static void scheduling()
                  received.append(call.inputs.value("x"));
                  return call.inputs.value("x");
              }}}});
-    const Object series{{"schemaVersion", 1},
+    const Object series{{"schemaVersion", 2},
                         {"id", "series"},
                         {"nodes", Array{node("last", "tail"), node("middle", "relay"), node("first", "burst")}},
                         {"edges", Array{wire("middle", "last", "alias"), wire("first", "middle")}}};
@@ -1628,7 +1634,7 @@ static void scheduling()
                  return echo(call);
              }}}});
     const Object contention{
-        {"schemaVersion", 1},
+        {"schemaVersion", 2},
         {"id", "contention"},
         {"nodes", Array{node("a", "signal"), node("b", "unstable"), node("c", "protected"), node("d", "merge"),
                         node("gate", "signal", {{"gate", true}}), node("x", "protected", {{"hold", true}})}},
@@ -1658,7 +1664,7 @@ static void scheduling()
                  return 1;
              }}}});
     Object held{
-        {"schemaVersion", 1},
+        {"schemaVersion", 2},
         {"id", "held"},
         {"nodes", Array{node("p", "patient"), node("q", "patient"), node("r", "patient"), node("after", "next")}},
         {"edges", Array{wire("p", "after")}}};
@@ -1728,16 +1734,16 @@ static void observerAbortsWorkers()
         return 7;
     };
     Registry registry;
-    Object contract{ref("worker")};
-    contract["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
+    Object stepType{ref("worker")};
+    stepType["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
     Object algorithm{ref("parallel")};
     algorithm["execution"] = Object{{"reentrant", true}};
-    registry.add({contract, {{algorithm, operation}}});
+    registry.add({stepType, {{algorithm, operation}}});
     const Object first{
-        {"id", "first"}, {"contract", ref("worker")}, {"algorithm", ref("parallel")}, {"params", Object{}}};
+        {"id", "first"}, {"stepType", ref("worker")}, {"algorithm", ref("parallel")}, {"params", Object{}}};
     Object second{first};
     second["id"] = "second";
-    const Object graph{{"schemaVersion", 1}, {"id", "shutdown"}, {"nodes", Array{first, second}}, {"edges", Array{}}};
+    const Object graph{{"schemaVersion", 2}, {"id", "shutdown"}, {"nodes", Array{first, second}}, {"edges", Array{}}};
     const ExecutionPlan plan{graph, registry};
     const ExecutionOptions options{ExecutionOptions::Parallel, 2};
     const std::atomic_bool stop{false};
@@ -1905,7 +1911,7 @@ static void componentExpansionKeepsConnections()
     check(packed.value("edges") == Array{inlet, outlet} && expanded(packed, "tool") == open);
 }
 
-static void componentContractionRejectsNewCycles()
+static void componentCollapseRejectsNewCycles()
 {
     const Object sample{readFile(QString(FIXTURES) + "/../../examples/component.project.json")};
     const Object graph{expanded(sample.value("graphs").toArray().first().toObject(), "tool")};
@@ -1996,8 +2002,8 @@ static void components()
             reserved.add({ref("smartflow.component"), {}});
         }));
 
-    auto node{[](QString id, QString contract, QString algorithm, Object params = {}) {
-        return Object{{"id", id}, {"contract", ref(contract)}, {"algorithm", ref(algorithm)}, {"params", params}};
+    auto node{[](QString id, QString stepType, QString algorithm, Object params = {}) {
+        return Object{{"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref(algorithm)}, {"params", params}};
     }};
     auto wire{[](QString from, QString out, QString to, QString in) {
         return Object{{"from", endpoint(from, out)}, {"to", endpoint(to, in)}};
@@ -2019,7 +2025,7 @@ static void components()
                     }};
     auto sink{[](const Object& run) { return run["outputs"].toObject().value("sink"); }};
     const Object graph{
-        {"schemaVersion", 1},
+        {"schemaVersion", 2},
         {"id", "g"},
         {"nodes", Array{node("src", "num", "const", {{"value", 3}}), node("a1", "add", "sum", {{"extra", 1}}),
                         node("p", "pair", "calc"), node("sink", "add", "sum")}},
@@ -2065,12 +2071,12 @@ static void components()
     const Object instance{findNode(packed, "tool")};
     check(isInstance(instance) && !isInstance(findNode(packed, "sink")) && instance["component"] == tool &&
           instance["algorithm"] == ref("scale-pair"));
-    const Object contract{contractOf(r, instance)};
-    check(contract["inputs"] == Object{{"a", "number"}, {"b", "number"}} && contract["optional"] == Array{"b"} &&
-          outputsOf(contract) == Object{{"double", "number"}, {"half", "number"}} && contract["title"] == "Scale pair");
+    const Object stepType{stepTypeOf(r, instance)};
+    check(stepType["inputs"] == Object{{"a", "number"}, {"b", "number"}} && stepType["optional"] == Array{"b"} &&
+          outputsOf(stepType) == Object{{"double", "number"}, {"half", "number"}} && stepType["title"] == "Scale pair");
     const auto field{algorithmOf(r, instance)["parameters"].toObject()["extra"].toObject()};
     check(field["default"] == 1 && field["max"] == 50 && field["label"] == "extra");
-    check(contractOf(r, findNode(packed, "sink")) == add && algorithmOf(r, findNode(packed, "sink")) == sum);
+    check(stepTypeOf(r, findNode(packed, "sink")) == add && algorithmOf(r, findNode(packed, "sink")) == sum);
     QList<Object> seen;
     ExecutionPlanCache plans;
     const ExecutionPlan packedPlan{plans.prepare(packed, r)};
@@ -2194,7 +2200,7 @@ static void components()
     check(knownControls.size() == 1 && knownControls[0].toObject()["param"] == "extra");
 
     // Unknown instance versions and mismatched embedded definitions remain loadable but cannot run.
-    for (auto changed : {Object{{"contract", ref("smartflow.component", 99)}},
+    for (auto changed : {Object{{"stepType", ref("smartflow.component", 99)}},
                          Object{{"algorithm", ref("scale-pair", 99)}}, Object{{"algorithm", ref("different")}}})
     {
         Object invalid{packed};
@@ -2232,7 +2238,7 @@ static void components()
     check(throws([&] { expanded(packed, "sink"); }) && throws([&] { expanded(packed, "missing"); }));
 
     // Two instances of one component run side by side; expanding next to a used ID picks a fresh one.
-    const Object twice{{"schemaVersion", 1},
+    const Object twice{{"schemaVersion", 2},
                        {"id", "twice"},
                        {"nodes", Array{node("src", "num", "const", {{"value", 3}}), instanceNode(tool, "one"),
                                        instanceNode(tool, "two", {{"extra", 0}}), node("a1", "add", "sum")}},
@@ -2261,7 +2267,7 @@ static void components()
                          {"id", "fragile"},
                          {"version", 2},
                          {"title", "Fragile"},
-                         {"graph", Object{{"schemaVersion", 1},
+                         {"graph", Object{{"schemaVersion", 2},
                                           {"id", "body"},
                                           {"nodes", Array{node("ok", "add", "sum"), node("x", "bad", "boom")}},
                                           {"edges", Array{}}}},
@@ -2270,7 +2276,7 @@ static void components()
                          {"outputs", Array{Object{{"id", "sum"}, {"node", "ok"}, {"port", "out"}},
                                            Object{{"id", "out"}, {"node", "x"}, {"port", "out"}}}}};
     check(componentIssue(fragile).isEmpty());
-    const Object broken{{"schemaVersion", 1},
+    const Object broken{{"schemaVersion", 2},
                         {"id", "broken"},
                         {"nodes", Array{node("src", "num", "const", {{"value", 3}}), instanceNode(fragile, "f"),
                                         node("after", "add", "sum"), node("side", "add", "sum")}},
@@ -2350,9 +2356,9 @@ static void components()
     Object away{packed};
     away["nodes"] = Array{findNode(packed, "src"), instanceNode(foreign, "tool"), findNode(packed, "sink")};
     check(componentIssue(foreign).isEmpty() && structureIssue(away).isEmpty());
-    check(validate(away, r).contains("tool / p: missing contract gone@1") &&
+    check(validate(away, r).contains("tool / p: missing step type gone@1") &&
           execute(away, r, {}, stop)["phase"] == "failed");
-    check(outputsOf(contractOf(r, findNode(away, "tool")))["double"].isNull());
+    check(outputsOf(stepTypeOf(r, findNode(away, "tool")))["double"].isNull());
 
     // A long instance ID still gives every step an ID of its own.
     const QString longId{QString(79, 'i')};
@@ -2454,8 +2460,8 @@ int main()
                  c.publish(2);
                  return 3;
              }}}});
-    auto node{Object{{"id", "first"}, {"contract", ref("count")}, {"algorithm", alg}, {"params", Object{}}}};
-    Object graph{{"schemaVersion", 1}, {"id", "test"}, {"nodes", Array{node}}, {"edges", Array{}}};
+    auto node{Object{{"id", "first"}, {"stepType", ref("count")}, {"algorithm", alg}, {"params", Object{}}}};
+    Object graph{{"schemaVersion", 2}, {"id", "test"}, {"nodes", Array{node}}, {"edges", Array{}}};
     check(validate(graph, r).isEmpty());
     Object w{workspaceFor(graph)};
     check(readWorkspace(w) == w);
@@ -2483,7 +2489,7 @@ int main()
              [](const Invocation& c) { return c.inputs.value("x").toInt() * 2; }}}});
     Object sink{node};
     sink["id"] = "second";
-    sink["contract"] = consumer;
+    sink["stepType"] = consumer;
     Object wired{graph};
     wired["nodes"] = Array{node, sink};
     wired["edges"] = Array{Object{{"from", endpoint("first", "n")}, {"to", endpoint("second", "x")}}};
@@ -2497,7 +2503,7 @@ int main()
     check(sawPreview && completed.value("outputs").toObject().value("second") == 6);
     check(!wireIssue(wired, r, endpoint("second", "out"), endpoint("second", "x")).isEmpty());
     check(!wireIssue(wired, r, endpoint("first", "wrong"), endpoint("second", "x")).isEmpty());
-    node["contract"] = ref("missing");
+    node["stepType"] = ref("missing");
     graph["nodes"] = Array{node};
     check(!validate(graph, r).isEmpty());
     check(execute(graph, r, {}, stop)["phase"] == "failed");
@@ -2505,6 +2511,6 @@ int main()
     scheduling();
     observerAbortsWorkers();
     componentExpansionKeepsConnections();
-    componentContractionRejectsNewCycles();
+    componentCollapseRejectsNewCycles();
     components();
 }

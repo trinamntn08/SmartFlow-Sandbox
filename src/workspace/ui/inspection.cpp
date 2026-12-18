@@ -1,8 +1,6 @@
 #include "inspection.h"
 #include "../../flow/graphTypes.h"
 #include "../workspaceState.h"
-#include "workspaceUi.h"
-#include "canvasWidget.h"
 #include "widgetHelpers.h"
 #include <smartflow/workflowWorkspaceWidget.h>
 #include <smartflow/component.h>
@@ -47,29 +45,28 @@ class InspectorTextField final : public QLineEdit
     }
 };
 
-static QString jsonText(QJsonValue value)
+static void connectCheckField(QCheckBox* check, WorkflowWorkspaceWidget* owner, const QString& name,
+                              const std::shared_ptr<bool>& live,
+                              const std::function<void(QString, QJsonValue, bool)>& commit)
 {
-    if (value.isUndefined())
-        return {};
-    QByteArray json{QJsonDocument(Array{value}).toJson(QJsonDocument::Compact)};
-    return QString::fromUtf8(json.mid(1, json.size() - 2));
+    QObject::connect(check, &QCheckBox::toggled, owner,
+                     [name, live, commit](bool checked)
+                     {
+                         if (*live)
+                             commit(name, checked, false);
+                     });
 }
 
-static QString display(QJsonValue value)
+template <typename Commit> static void connectTextField(QLineEdit* field, const Commit& commit)
 {
-    const auto image{value.toObject()};
-    const auto width{image.value("width").toInteger()};
-    const auto height{image.value("height").toInteger()};
-    if (image.size() == 4 && image.value("format") == "png" && width > 0 && height > 0 &&
-        image.value("data").toString().startsWith("iVBORw0KGgo"))
-        return QString("PNG image · %1 × %2 pixels").arg(width).arg(height);
-    return jsonText(value);
+    QObject::connect(field, &QLineEdit::returnPressed, field, [commit] { commit(true); });
+    QObject::connect(field, &QLineEdit::editingFinished, field, [commit] { commit(false); });
 }
 
 // The inspector and the Use panel edit parameters by the same rules: a checkbox for a boolean, and a
 // line for a number within its range, a text or any other JSON value.
-WorkspaceInspection::WorkspaceInspection(WorkspaceState& workspaceState, WorkspaceUi& workspaceUi)
-    : workspaceState(workspaceState), workspaceUi(workspaceUi)
+WorkspaceInspection::WorkspaceInspection(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget)
+    : workspaceState(workspaceState), workspaceWidget(workspaceWidget)
 {
 }
 
@@ -102,12 +99,7 @@ WorkspaceInspection::buildFields(QVBoxLayout* layout, const Object& algorithm, c
             layout->addWidget(check);
             check->setAccessibleName(label);
             check->setObjectName(prefix + name);
-            QObject::connect(check, &QCheckBox::toggled, &workspaceUi.editor,
-                             [=](bool checked)
-                             {
-                                 if (*live)
-                                     commit(name, checked, false);
-                             });
+            connectCheckField(check, &workspaceWidget, name, live, commit);
             made << Field{name, check,
                           [=](QJsonValue fieldValue)
                           {
@@ -120,7 +112,7 @@ WorkspaceInspection::buildFields(QVBoxLayout* layout, const Object& algorithm, c
                   {
                       if (fieldValue.isUndefined())
                           fieldValue = fallback;
-                      return fieldValue.isString() ? fieldValue.toString() : jsonText(fieldValue);
+                      return fieldValue.isString() ? fieldValue.toString() : widget_helpers::jsonText(fieldValue);
                   }};
         QLineEdit* field{prefix == "param-" ? new InspectorTextField(text(val)) : new QLineEdit(text(val))};
         field->setAccessibleName(label);
@@ -166,8 +158,7 @@ WorkspaceInspection::buildFields(QVBoxLayout* layout, const Object& algorithm, c
                                       commit(name, fieldValue, keepFocus && field->hasFocus());
                                   }
                               }};
-        QObject::connect(field, &QLineEdit::returnPressed, field, [commitText] { commitText(true); });
-        QObject::connect(field, &QLineEdit::editingFinished, field, [commitText] { commitText(false); });
+        connectTextField(field, commitText);
         // What the person is typing stays; anything else follows the saved value.
         made << Field{name, field,
                       [=](QJsonValue fieldValue)
@@ -179,6 +170,14 @@ WorkspaceInspection::buildFields(QVBoxLayout* layout, const Object& algorithm, c
                       }};
     }
     return made;
+}
+
+QWidget& WorkspaceInspection::build()
+{
+    inspector = new QScrollArea;
+    inspector->setFrameShape(QFrame::NoFrame);
+    inspector->setWidgetResizable(true);
+    return *inspector;
 }
 
 void WorkspaceInspection::discardDrafts()
@@ -197,7 +196,7 @@ void WorkspaceInspection::silence()
 void WorkspaceInspection::travelFromKeyboard(bool back)
 {
     auto field{qobject_cast<QLineEdit*>(QApplication::focusWidget())};
-    QWidget* body{workspaceUi.widgets.inspector->widget()};
+    QWidget* body{inspector->widget()};
     if (field)
     {
         const bool local{back ? field->isUndoAvailable() : field->isRedoAvailable()};
@@ -211,7 +210,7 @@ void WorkspaceInspection::travelFromKeyboard(bool back)
         }
         focusAfterCommit = field->objectName();
     }
-    const QPointer<WorkflowWorkspaceWidget> owner{&workspaceUi.editor};
+    const QPointer<WorkflowWorkspaceWidget> owner{&workspaceWidget};
     workspaceState.editing.travel(back);
     if (owner)
         focusAfterCommit.clear();
@@ -229,13 +228,13 @@ void WorkspaceInspection::refreshInspector()
         requestedFocus.clear();
     inspectorGraph = graph;
     inspectorId = id;
-    workspaceUi.widgets.inspectReport = nullptr;
+    reportLabel = nullptr;
     // Taking the body away ends the edit of a field in it. What was typed there belongs to the step
     // that was shown, so that body's callbacks are switched off first.
     if (inspectorLive)
         *inspectorLive = false;
     std::shared_ptr<bool> live{inspectorLive = std::make_shared<bool>(true)};
-    QWidget* old{workspaceUi.widgets.inspector->takeWidget()};
+    QWidget* old{inspector->takeWidget()};
     if (old)
     {
         old->hide();
@@ -248,21 +247,21 @@ void WorkspaceInspection::refreshInspector()
     if (node.isEmpty())
     {
         layout->addWidget(new QLabel("Select a step to inspect it."));
-        workspaceUi.widgets.inspector->setWidget(body);
+        inspector->setWidget(body);
         return;
     }
     // A registered step offers its algorithms. A component instance has one definition, and its
     // exposed controls are edited like parameters and saved in the instance's params.
-    const Step* step{workspaceState.registry.step(node["contract"].toObject())};
-    const Object contract{contractOf(workspaceState.registry, node)};
+    const Step* step{workspaceState.registry.step(node["stepType"].toObject())};
+    const Object stepType{stepTypeOf(workspaceState.registry, node)};
     const Object algorithm{algorithmOf(workspaceState.registry, node)};
     auto heading{new QLabel};
     heading->setTextFormat(Qt::PlainText);
     heading->setObjectName("inspectorTitle");
-    auto title{contract["title"].toString()};
+    auto title{stepType["title"].toString()};
     if (title.isEmpty())
         title = isInstance(node) ? node["component"].toObject().value("title").toString("Component")
-                                 : node["contract"].toObject().value("id").toString();
+                                 : node["stepType"].toObject().value("id").toString();
     if (!algorithm.isEmpty())
         title += " – " + algorithm["title"].toString();
     heading->setText(title);
@@ -288,22 +287,7 @@ void WorkspaceInspection::refreshInspector()
             box->addItem(descriptor["title"].toString(), reference);
         }
         box->setCurrentIndex(selectedIndex);
-        QObject::connect(box, &QComboBox::activated, &workspaceUi.editor,
-                         [=](int index)
-                         {
-                             if (!*live || index < 0 || index >= step->algorithms.size() || index == selectedIndex)
-                                 return;
-                             Object updatedNode{node};
-                             Object selectedAlgorithm{step->algorithms[index].descriptor};
-                             updatedNode["algorithm"] = box->itemData(index).toJsonObject();
-                             Object next{defaults(selectedAlgorithm)};
-                             auto prev{updatedNode["params"].toObject()};
-                             for (const QString& name : next.keys())
-                                 if (prev.value(name).type() == next.value(name).type())
-                                     next[name] = prev[name];
-                             updatedNode["params"] = next;
-                             workspaceState.editing.updateNode(updatedNode);
-                         });
+        connectAlgorithmChoice(box, step, selectedIndex, node, live);
     }
     if (!algorithm.isEmpty())
         buildFields(layout, algorithm, node["params"].toObject(), "param-", live,
@@ -317,14 +301,14 @@ void WorkspaceInspection::refreshInspector()
                         current["params"] = settings;
                         if (keepFocus)
                             focusAfterCommit = "param-" + name;
-                        const QPointer<WorkflowWorkspaceWidget> owner{&workspaceUi.editor};
+                        const QPointer<WorkflowWorkspaceWidget> owner{&workspaceWidget};
                         workspaceState.editing.updateNode(current);
                         if (owner)
                             focusAfterCommit.clear();
                     });
-    if (!contract.isEmpty())
+    if (!stepType.isEmpty())
     {
-        const auto inputs{contract["inputs"].toObject()};
+        const auto inputs{stepType["inputs"].toObject()};
         for (const QString& port : inputs.keys())
         {
             layout->addWidget(widget_helpers::plainLabel("Input · " + port + "  (" + inputs[port].toString() + ")"));
@@ -343,7 +327,7 @@ void WorkspaceInspection::refreshInspector()
             for (const QJsonValue& nodeValue : graph["nodes"].toArray())
             {
                 const auto candidate{nodeValue.toObject()};
-                QStringList names{outputsOf(contractOf(workspaceState.registry, candidate)).keys()};
+                QStringList names{outputsOf(stepTypeOf(workspaceState.registry, candidate)).keys()};
                 for (const QString& name : names)
                 {
                     Object from{endpoint(candidate["id"].toString(), name)};
@@ -362,29 +346,19 @@ void WorkspaceInspection::refreshInspector()
             }
             choice->setCurrentIndex(qMax(0, idx));
             layout->addWidget(choice);
-            QObject::connect(choice, &QComboBox::activated, &workspaceUi.editor,
-                             [=](int i)
-                             {
-                                 if (*live)
-                                     workspaceState.editing.connectPorts(choice->itemData(i).toJsonObject(), to, {});
-                             });
+            connectInputChoice(choice, to, live);
         }
     }
-    workspaceUi.widgets.inspectReport = new QLabel;
-    workspaceUi.widgets.inspectReport->setObjectName("inspectorReport");
-    workspaceUi.widgets.inspectReport->setTextFormat(Qt::PlainText);
-    workspaceUi.widgets.inspectReport->setWordWrap(true);
-    layout->addWidget(workspaceUi.widgets.inspectReport);
+    reportLabel = new QLabel;
+    reportLabel->setObjectName("inspectorReport");
+    reportLabel->setTextFormat(Qt::PlainText);
+    reportLabel->setWordWrap(true);
+    layout->addWidget(reportLabel);
     auto remove{new QPushButton("Remove node")};
     remove->setEnabled(graph["nodes"].toArray().size() > 1);
     layout->addWidget(remove);
-    QObject::connect(remove, &QPushButton::clicked, &workspaceUi.editor,
-                     [=]
-                     {
-                         if (*live)
-                             workspaceState.editing.erase(id);
-                     });
-    workspaceUi.widgets.inspector->setWidget(body);
+    connectNodeRemoval(remove, id, live);
+    inspector->setWidget(body);
     if (!requestedFocus.isEmpty())
     {
         QLineEdit* field{body->findChild<QLineEdit*>(requestedFocus)};
@@ -393,57 +367,50 @@ void WorkspaceInspection::refreshInspector()
     }
 }
 
-// The result and progress of the Use panel: the chosen output of the chosen tool in the shown run.
-void WorkspaceInspection::refreshUseRun()
+void WorkspaceInspection::connectAlgorithmChoice(QComboBox* box, const Step* step, int selectedIndex,
+                                                 const Object& node, const std::shared_ptr<bool>& live)
 {
-    if (!workspaceUi.widgets.usePanel)
-        return;
-    const Object snapshot{workspaceState.execution.report()};
-    const auto tool{workspaceUi.widgets.useTool->currentData().toString()};
-    const auto output{workspaceUi.widgets.useOutput->currentData().toString()};
-    const auto report{snapshot.value("nodes").toObject().value(tool).toObject()};
-    const auto values{snapshot.value("values").toObject().value(tool).toObject()};
-    const auto phase{snapshot.value("phase").toString()};
-    QString text;
-    bool problem{false};
-    if (values.contains(output))
-        text = display(values.value(output));
-    else if (report.contains("reason"))
-    {
-        text = report.value("reason").toString();
-        problem = true;
-    }
-    else if (workspaceState.execution.isRunning())
-        // Instance previews use the exposed output IDs, just like their settled values.
-        text = report.value("preview").toObject().contains(output)
-                   ? "Preview " + display(report.value("preview").toObject().value(output))
-                   : QString("Running…");
-    else if (phase == "cancelled" || phase == "failed" || phase == "complete")
-    {
-        text = phase == "cancelled" ? "The run was cancelled before this output was ready."
-               : phase == "failed"  ? "The run failed before this output was ready."
-                                    : "The run produced no value for this output.";
-        problem = true;
-    }
-    else
-        text = "Run the pipeline to view its output";
-    QLabel* result{workspaceUi.widgets.useResult};
-    if (result->property("problem").toBool() != problem)
-        result->setProperty("problem", problem);
-    result->setText(text);
-    const int total{snapshot.value("total").toInt()};
-    const int completed{snapshot.value("completed").toInt()};
-    const QString count{QString("%1/%2 %3").arg(completed).arg(total).arg(total == 1 ? "step" : "steps")};
-    workspaceUi.widgets.useProgress->setText(
-        workspaceState.execution.isCancelling() ? (total > 0 ? count + " · cancelling" : QString("Cancelling…"))
-        : workspaceState.execution.isRunning()  ? (total > 0 ? count + " · running" : QString("Starting…"))
-        : phase.isEmpty()                       ? QString("Not run yet")
-                                                : count + " · " + phase);
+    QObject::connect(box, &QComboBox::activated, &workspaceWidget,
+                     [this, box, step, selectedIndex, node, live](int index)
+                     {
+                         if (!*live || index < 0 || index >= step->algorithms.size() || index == selectedIndex)
+                             return;
+                         Object updatedNode{node};
+                         Object selectedAlgorithm{step->algorithms[index].descriptor};
+                         updatedNode["algorithm"] = box->itemData(index).toJsonObject();
+                         Object next{defaults(selectedAlgorithm)};
+                         auto prev{updatedNode["params"].toObject()};
+                         for (const QString& name : next.keys())
+                             if (prev.value(name).type() == next.value(name).type())
+                                 next[name] = prev[name];
+                         updatedNode["params"] = next;
+                         workspaceState.editing.updateNode(updatedNode);
+                     });
+}
+
+void WorkspaceInspection::connectInputChoice(QComboBox* choice, const Object& to, const std::shared_ptr<bool>& live)
+{
+    QObject::connect(choice, &QComboBox::activated, &workspaceWidget,
+                     [this, choice, to, live](int index)
+                     {
+                         if (*live)
+                             workspaceState.editing.connectPorts(choice->itemData(index).toJsonObject(), to, {});
+                     });
+}
+
+void WorkspaceInspection::connectNodeRemoval(QPushButton* remove, const QString& id, const std::shared_ptr<bool>& live)
+{
+    QObject::connect(remove, &QPushButton::clicked, &workspaceWidget,
+                     [this, id, live]
+                     {
+                         if (*live)
+                             workspaceState.editing.erase(id);
+                     });
 }
 
 void WorkspaceInspection::refreshSelectedRun()
 {
-    if (!workspaceUi.widgets.inspectReport)
+    if (!reportLabel)
         return;
     const Object snapshot{workspaceState.execution.report()};
     const QString id{workspaceState.projectState.workspace().value("selection").toString()};
@@ -453,59 +420,14 @@ void WorkspaceInspection::refreshSelectedRun()
     QString text{report.value("status").toString("Run to inspect this step.")};
     if (ports.size() > 1)
         for (const QString& port : ports.keys())
-            text += "\n" + port + " · " + display(ports.value(port));
+            text += "\n" + port + " · " + widget_helpers::displayValue(ports.value(port));
     else if (outputs.contains(id))
-        text += " · " + display(outputs.value(id));
+        text += " · " + widget_helpers::displayValue(outputs.value(id));
     if (report.contains("preview"))
-        text += " · Preview " + display(report.value("preview"));
+        text += " · Preview " + widget_helpers::displayValue(report.value("preview"));
     if (report.contains("reason"))
         text += "\n" + report.value("reason").toString();
-    workspaceUi.widgets.inspectReport->setText(text);
+    reportLabel->setText(text);
 }
 
-void WorkspaceInspection::refreshRun()
-{
-    const Object snapshot{workspaceState.execution.report()};
-    const auto reports{snapshot.value("nodes").toObject()};
-    const auto outputs{snapshot.value("outputs").toObject()};
-    const auto scopes{snapshot.value("scopes").toObject()};
-    // A step of a component instance is named after both, as the run's own messages name it.
-    auto named{[&](const QString& step)
-               {
-                   const auto scope{scopes.value(step).toObject()};
-                   return scope.isEmpty() ? step : scope["instance"].toString() + " / " + scope["node"].toString();
-               }};
-    workspaceUi.widgets.canvas->reports = reports;
-    workspaceUi.widgets.canvas->update();
-    refreshUseRun();
-    const auto phase{snapshot.value("phase").toString()};
-    const int total{snapshot.value("total").toInt()};
-    QString active{"Pipeline running…"};
-    if (total > 0)
-    {
-        const int completed{snapshot.value("completed").toInt()};
-        active += QString(" %1/%2 %3").arg(completed).arg(total).arg(total == 1 ? "step" : "steps");
-    }
-    workspaceUi.widgets.status->setText(workspaceState.execution.isCancelling() ? "Cancelling…"
-                                        : workspaceState.execution.isRunning()  ? active
-                                        : phase.isEmpty()                       ? "Ready"
-                                                                                : QString("Pipeline %1.").arg(phase));
-    workspaceUi.widgets.status->setToolTip(workspaceUi.widgets.status->text());
-    refreshSelectedRun();
-    if (workspaceUi.widgets.defaultViewer)
-    {
-        auto ns{workspaceState.graph()["nodes"].toArray()};
-        auto key{ns.last().toObject()["id"].toString()};
-        QString text{outputs.contains(key) ? display(outputs[key]) : "Run the pipeline to view its output"};
-        workspaceUi.widgets.defaultViewer->setText(text);
-    }
-    if (workspaceUi.widgets.defaultResults)
-    {
-        QStringList lines;
-        for (const QString& stepId : outputs.keys())
-            lines << named(stepId) + "   " + display(outputs[stepId]);
-        workspaceUi.widgets.defaultResults->setText(lines.isEmpty() ? "Run the pipeline to inspect results."
-                                                                    : lines.join("\n"));
-    }
-}
 } // namespace smartflow

@@ -68,7 +68,7 @@ QString WorkspaceRecovery::restore(WorkspaceEditing& editing)
     {
         try
         {
-            // Recovery can contain a version-1 workspace from before project files were introduced.
+            // Recovery can contain a standalone workspace instead of a project.
             editing.restore(std::move(saved.project));
             return {};
         }

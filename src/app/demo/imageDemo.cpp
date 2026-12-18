@@ -219,24 +219,24 @@ Object numeric(QString label, int value, int min, int max)
 void addStep(Registry& registry, QString id, QString title, Object inputs, QString method, QString methodTitle,
              Object parameters, Operation operation, bool findsContours = false)
 {
-    Object contract{ref(id)};
-    // The headless host can already own this contract ID and version.
-    if (registry.step(contract))
+    Object stepType{ref(id)};
+    // The headless host can already own this step type ID and version.
+    if (registry.step(stepType))
         return;
-    contract["title"] = title;
-    contract["inputs"] = inputs;
+    stepType["title"] = title;
+    stepType["inputs"] = inputs;
     if (findsContours)
     {
-        contract["outputs"] = Object{{"image", "image@1"}, {"objects", "number@1"}};
-        contract["optional"] = Array{"background"};
+        stepType["outputs"] = Object{{"image", "image@1"}, {"objects", "number@1"}};
+        stepType["optional"] = Array{"background"};
     }
     else
-        contract["output"] = Object{{"port", "image"}, {"schema", "image@1"}};
+        stepType["output"] = Object{{"port", "image"}, {"schema", "image@1"}};
     Object algorithm{ref(method)};
     algorithm["title"] = methodTitle;
     algorithm["parameters"] = parameters;
     algorithm["execution"] = Object{{"reentrant", true}};
-    registry.add({contract, {{algorithm, std::move(operation)}}});
+    registry.add({stepType, {{algorithm, std::move(operation)}}});
 }
 } // namespace
 
@@ -304,7 +304,7 @@ void addImageSteps(Registry& registry)
                                         imageFromValue(value);
                                         return QString{};
                                     });
-    // The sample source feeds the same image contracts used by the remaining operations.
+    // The sample source feeds the same image step types used by the remaining operations.
     addStep(registry, "image.source", "Image source", {}, "sample", "Sample or loaded image", {},
             [](const Invocation& call) -> QJsonValue
             {

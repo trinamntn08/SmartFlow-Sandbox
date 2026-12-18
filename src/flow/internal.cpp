@@ -25,13 +25,13 @@ QString detail::referenceKey(const Object& reference)
 }
 
 // A single output uses the whole value. An outputs declaration uses the value keyed by port.
-static Object collectOutputPorts(const detail::ContractPorts& contract, const QJsonValue& value,
+static Object collectOutputPorts(const detail::StepTypePorts& stepType, const QJsonValue& value,
                                  const Registry* registry)
 {
-    const bool keyed{contract.outputForm == detail::OutputForm::Keyed};
+    const bool keyed{stepType.outputForm == detail::OutputForm::Keyed};
     const Object values{keyed ? value.toObject() : Object{}};
     Object ports;
-    for (auto declaration{contract.outputs.constBegin()}; declaration != contract.outputs.constEnd(); ++declaration)
+    for (auto declaration{stepType.outputs.constBegin()}; declaration != stepType.outputs.constEnd(); ++declaration)
     {
         const QString name{declaration.key()};
         const QJsonValue portValue{keyed ? values.value(name) : value};
@@ -52,13 +52,13 @@ static Object collectOutputPorts(const detail::ContractPorts& contract, const QJ
     return ports;
 }
 
-Object detail::outputPorts(const ContractPorts& contract, const QJsonValue& value)
+Object detail::outputPorts(const StepTypePorts& stepType, const QJsonValue& value)
 {
-    return collectOutputPorts(contract, value, nullptr);
+    return collectOutputPorts(stepType, value, nullptr);
 }
 
-Object detail::settledOutputPorts(const Registry& registry, const ContractPorts& contract, const QJsonValue& value)
+Object detail::settledOutputPorts(const Registry& registry, const StepTypePorts& stepType, const QJsonValue& value)
 {
-    return collectOutputPorts(contract, value, &registry);
+    return collectOutputPorts(stepType, value, &registry);
 }
 } // namespace smartflow

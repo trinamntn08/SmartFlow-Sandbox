@@ -17,33 +17,33 @@ namespace demo
 {
 desktop::DesktopWorkspace createDesktopWorkspace(const QString& autosaveFile)
 {
-    WorkflowWorkspaceWidgetOptions editorOptions;
-    demo::addNumberSteps(editorOptions.registry);
-    addImageSteps(editorOptions.registry);
+    WorkflowWorkspaceWidgetOptions workspaceWidgetOptions;
+    demo::addNumberSteps(workspaceWidgetOptions.registry);
+    addImageSteps(workspaceWidgetOptions.registry);
 
     const QString examples{runtime::prefix() + "/examples/"};
     const Object numberGraph{readFile(examples + "number.graph.json")};
-    editorOptions.initialWorkflowData = readFile(examples + "number.workspace.json");
-    editorOptions.presets.insert("Number scale", numberGraph);
-    editorOptions.presets.insert("Image contours", readFile(examples + "image-contours.graph.json"));
-    editorOptions.autosaveFile = autosaveFile;
+    workspaceWidgetOptions.initialWorkflowData = readFile(examples + "number.workspace.json");
+    workspaceWidgetOptions.presets.insert("Number scale", numberGraph);
+    workspaceWidgetOptions.presets.insert("Image contours", readFile(examples + "image-contours.graph.json"));
+    workspaceWidgetOptions.autosaveFile = autosaveFile;
 
-    const QPointer<ImageViewerWidget> viewer{new ImageViewerWidget(editorOptions.registry)};
-    // The editor can reject the startup document before Qt adopts the Viewer.
+    const QPointer<ImageViewerWidget> viewer{new ImageViewerWidget};
+    // The workspace widget can reject the startup document before Qt adopts the Viewer.
     auto discardUnparented = qScopeGuard(
         [&viewer]
         {
             if (viewer && !viewer->parent())
                 delete viewer.data();
         });
-    editorOptions.viewer = viewer;
-    auto editor{std::make_unique<WorkflowWorkspaceWidget>(std::move(editorOptions))};
+    workspaceWidgetOptions.viewer = viewer;
+    auto workspaceWidget{std::make_unique<WorkflowWorkspaceWidget>(std::move(workspaceWidgetOptions))};
     discardUnparented.dismiss();
     const auto attach = [viewer](WorkflowWorkspaceWidget& workspace)
     {
         if (viewer)
             viewer->attach(workspace);
     };
-    return {std::move(editor), attach};
+    return {std::move(workspaceWidget), attach};
 }
 } // namespace demo
