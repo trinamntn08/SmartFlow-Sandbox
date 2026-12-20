@@ -10,14 +10,15 @@ The guide describes `main` at `a33e4e8`. This Markdown file is the source for th
 
 ## System boundaries
 
-```text
-Desktop app / embedded Qt host
-    -> WorkflowWorkspaceWidget -> Flow
-           |                       |-- C++ operation in the caller's process
-           +-- local JSON files    +-- registered Python operation -> worker process
-
-Headless C++ host ----------------> Flow
-Python host -> SDK -> smartflow-run -> Flow
+```mermaid
+flowchart LR
+    Qt["Desktop app or embedded Qt host"] --> Widget["WorkflowWorkspaceWidget"]
+    Widget <-.-> Files[("Local JSON files")]
+    Widget --> Flow["Flow engine"]
+    Cpp["Headless C++ host"] --> Flow
+    Py["Python host"] --> SDK["Python SDK"] --> Runner["smartflow-run"] --> Flow
+    Flow --> Native["C++ operation<br/>In-process"]
+    Flow --> Worker["Python operation<br/>Separate worker process"]
 ```
 
 | Layer | Responsibility |
