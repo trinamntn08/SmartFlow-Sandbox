@@ -17,4 +17,4 @@ In **Use** mode, open the [component project](../../../examples/component.projec
 - [`workspaceRunSettings.cpp`](workspaceRunSettings.cpp) builds the native scheduling popup, synchronizes its controls with the execution coordinator and silences them during teardown.
 - [`inspection.cpp`](inspection.cpp) has `refreshInspector()` to populate controls and `refreshSelectedRun()` to display the selected step's results.
 
-[Beginner architecture guide](../../../docs/architecture-for-beginners.html) · [Workspace state](../README.md) · [Flow execution](../../flow/execution/README.md)
+[Architecture walkthrough](../../../docs/architecture.md#follow-one-run) · [Workspace state](../README.md) · [Flow execution](../../flow/execution/README.md)

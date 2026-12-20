@@ -1,6 +1,6 @@
 # Task — Refactor SmartFlow Sandbox around its existing responsibilities
 
-This handoff records the initial source split and the checks run at that checkpoint. The later refactoring roadmap records the completed execution, workspace and packaging changes. [Current architecture](../architecture.html) · [Refactoring closeout](../roadmap.md#final-architecture-review)
+This handoff records the initial source split and the checks run at that checkpoint. The later refactoring roadmap records the completed execution, workspace and packaging changes. [Current architecture](../architecture.md) · [Refactoring closeout](../roadmap.md#final-architecture-review)
 
 ## Baseline and acceptance
 

@@ -14,4 +14,4 @@ Component collapse refuses a cycle involving the new instance. Expansion preserv
 - [`validation.cpp`](validation.cpp) has `validate()` for the complete graph and `wireIssue()` for checking a proposed connection in the workspace widget.
 - [`component.cpp`](component.cpp) has `collapsed()` and `expanded()` for editing a graph and `flattened()` for preparing runnable steps with their component scopes.
 
-[Beginner architecture guide](../../docs/architecture-for-beginners.html) · [Flow execution](execution/README.md) · [Saved documents](persistence/README.md)
+[Architecture walkthrough](../../docs/architecture.md#follow-one-run) · [Flow execution](execution/README.md) · [Saved documents](persistence/README.md)

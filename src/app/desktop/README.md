@@ -11,4 +11,4 @@ After running the number demo, select **Scale number** to see its output, `21`. 
 - [`desktopOptions.cpp`](desktopOptions.cpp) shows the optional startup file, `--use` and the `SMARTFLOW_TEST_DATA_DIR` profile override.
 - [`imageViewerWidget.cpp`](imageViewerWidget.cpp) shows how `displayNodePort()` renders the selected port and how `attach()` connects the image input controls to the workspace.
 
-[Beginner architecture guide](../../../docs/architecture-for-beginners.html) · [Demo setup](../demo/README.md) · [Workspace UI](../../workspace/ui/README.md)
+[Architecture walkthrough](../../../docs/architecture.md#follow-one-run) · [Demo setup](../demo/README.md) · [Workspace UI](../../workspace/ui/README.md)

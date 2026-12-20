@@ -4,7 +4,7 @@
 
 This roadmap records the December 13 milestones. The work started on `codex/refactorization` at `5f0755b` and used `b388e9d` as its verified application baseline. All 38 tasks across Phases 0–8 are complete. The December 16 follow-up has its own 26-card implementation and verification record. [Integrated checkpoints](#integrated-checkpoints) · [Workspace follow-up](agents/workspace-follow-up.md)
 
-The goal is a single workflow engine that the desktop workspace widget, embedded Qt hosts and headless C++ and Python hosts can use independently. Keep each step releasable. See the [current architecture](architecture.html), [host integration](integration.md) and [verification guide](verification.md).
+The goal is a single workflow engine that the desktop workspace widget, embedded Qt hosts and headless C++ and Python hosts can use independently. Keep each step releasable. See the [current architecture](architecture.md), [host integration](integration.md) and [verification guide](verification.md).
 
 | Milestone | Phases | Completion condition |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ The goal is a single workflow engine that the desktop workspace widget, embedded
 
 ### Implemented architecture
 
-This diagram traces requests through the architecture at the December 13 closeout. The current module diagram also shows how the widget connects workspace state and UI. [Current architecture](architecture.html#2-high-level-architecture)
+This diagram traces requests through the architecture at the December 13 closeout. The current design traces the workspace state and UI boundaries. [Current architecture](architecture.md#system-boundaries)
 
 ```mermaid
 flowchart LR
@@ -413,10 +413,10 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 
 ### Final architecture review
 
-Independent reviews covered the cumulative changes from `5f0755b`, the worker packaging and the final measurements. The reviews led to regression tests for direct callback destruction, queued runs crossing graph replacements, recovery warnings lost during a refresh, and Python module collisions. The fixes and their evidence are recorded above. The final review found no outstanding implementation defects. See the [architecture and code map](architecture.html), [system diagram](architecture-diagram.html), [host integration](integration.md) and [verification report](verification.md).
+Independent reviews covered the cumulative changes from `5f0755b`, the worker packaging and the final measurements. The reviews led to regression tests for direct callback destruction, queued runs crossing graph replacements, recovery warnings lost during a refresh, and Python module collisions. The fixes and their evidence are recorded above. The final review found no outstanding implementation defects. See the [architecture and code map](architecture.md), [host integration](integration.md) and [verification report](verification.md).
 
 ## Resume
 
-M1 through M6 closed on 2026-12-13. `badf4a7` is the implementation checkpoint for those milestones and `31d7b0a` records their closeout. The December 16 implementation is at `5e67828`, with measurements and verification recorded at `8e54bf6`. [Current architecture](architecture.html) · [December 13 verification](verification.md#refactoring-verification-2026-12-13) · [December 16 follow-up](agents/workspace-follow-up.md)
+M1 through M6 closed on 2026-12-13. `badf4a7` is the implementation checkpoint for those milestones and `31d7b0a` records their closeout. The December 16 implementation is at `5e67828`, with measurements and verification recorded at `8e54bf6`. [Current architecture](architecture.md) · [December 13 verification](verification.md#refactoring-verification-2026-12-13) · [December 16 follow-up](agents/workspace-follow-up.md)
 
 The December 13 Python run used `build/road/release8/install`. The Flow and native workspace widget measurements for that review used `build/road/final/install` with byte-identical C++ binaries. These are local, ignored outputs. The measured choices retain synchronous recovery, fresh Python processes and JSON pipes.

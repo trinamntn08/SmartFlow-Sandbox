@@ -14,4 +14,4 @@ The two paths meet in Flow. In [python_host.py](../../examples/python_host.py), 
 - [`worker.py`](worker.py) has `main()`. Follow the invocation from standard input to the Python function, then follow the return value back to standard output.
 - [`pythonOperation.cpp`](../../src/flow/pythonOperation.cpp) shows how C++ starts the worker and receives previews, progress, and the return value.
 
-[Beginner architecture guide](../../docs/architecture-for-beginners.html) · [Command-line runner](../../src/app/runner/README.md) · [Runtime paths](../../src/runtime/README.md)
+[Architecture walkthrough](../../docs/architecture.md#follow-one-run) · [Command-line runner](../../src/app/runner/README.md) · [Runtime paths](../../src/runtime/README.md)

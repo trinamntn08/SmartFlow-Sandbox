@@ -13,4 +13,4 @@ When you start a run, the workspace hands snapshots of the graph, registry and i
 - [`workspaceRecovery.cpp`](workspaceRecovery.cpp) has `restore()` and `store()`. Follow the saved project between the workspace widget and the local recovery file.
 - [`workspaceWorkflowLibrary.cpp`](workspaceWorkflowLibrary.cpp) has `remember()`, which updates the file-backed library before publishing an entry to the session.
 
-[Beginner architecture guide](../../docs/architecture-for-beginners.html) · [Workspace UI](ui/README.md) · [Saved documents](../flow/persistence/README.md)
+[Architecture walkthrough](../../docs/architecture.md#follow-one-run) · [Workspace UI](ui/README.md) · [Saved documents](../flow/persistence/README.md)

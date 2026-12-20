@@ -1,6 +1,6 @@
 # Workspace refactor follow-up
 
-The December 16 follow-up started from `a178228`. Its application changes are in `5e67828`. It protects the native workspace widget and embedded Qt host during edits and run transitions, preserves saved version-1 graphs and their extensions, and keeps the Flow library independently consumable. The task IDs below match the implementation cards in the architecture review. [Current architecture](../architecture.html)
+The December 16 follow-up started from `a178228`. Its application changes are in `5e67828`. It protects the native workspace widget and embedded Qt host during edits and run transitions, preserves saved version-1 graphs and their extensions, and keeps the Flow library independently consumable. The task IDs below match the implementation cards in the architecture review. [Current architecture](../architecture.md)
 
 ## Completed changes
 

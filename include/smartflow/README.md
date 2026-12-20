@@ -13,4 +13,4 @@ To **run a graph without opening a window**, include [`smartflow/flow.h`](flow.h
 - [`runner.h`](runner.h) leads to `execute()` and `ExecutionPlan`. Look at how a graph, registry, context, and cancellation flag enter a run.
 - [`project.h`](project.h) leads to the project model, including `removeComponentVersion()` and `withoutComponentVersion()` for exact `qint64` library versions.
 
-[Beginner architecture guide](../../docs/architecture-for-beginners.html) · [Host integration and build commands](../../docs/integration.md) · [Flow execution](../../src/flow/execution/README.md)
+[Architecture walkthrough](../../docs/architecture.md#follow-one-run) · [Host integration and build commands](../../docs/integration.md) · [Flow execution](../../src/flow/execution/README.md)

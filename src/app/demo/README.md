@@ -10,4 +10,4 @@ The demo code supplies workflows you can try as soon as the app opens. It reads 
 - [`demo.cpp`](demo.cpp) has `addNumberSteps()`. Compare how the C++ multiply callable and the Python adapter are registered under the same step type.
 - [`imageDemo.cpp`](imageDemo.cpp) has `addImageSteps()`. Look for the `image.contours` registration and its named image and count outputs.
 
-[Beginner architecture guide](../../../docs/architecture-for-beginners.html) · [Desktop startup](../desktop/README.md) · [Graph model](../../flow/README.md)
+[Architecture walkthrough](../../../docs/architecture.md#follow-one-run) · [Desktop startup](../desktop/README.md) · [Graph model](../../flow/README.md)
