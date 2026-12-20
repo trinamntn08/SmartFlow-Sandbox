@@ -24,4 +24,4 @@ Named workflows use a separate `workspace.json.workflows.json` file. An imported
 - [`project.cpp`](project.cpp) has `readProject()` for opening any of these three shapes and `workspaceOf()` for reading one graph with its saved view.
 - [`jsonFile.cpp`](jsonFile.cpp) shows how the reader checks the file size and parses JSON.
 
-[Beginner architecture guide](../../../docs/architecture-for-beginners.md) · [Workspace state](../../workspace/README.md)
+[Architecture walkthrough](../../../docs/architecture.md#follow-one-run) · [Workspace state](../../workspace/README.md)

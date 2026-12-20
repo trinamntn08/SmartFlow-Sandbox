@@ -17,7 +17,7 @@ The goal is a single workflow engine that the desktop editor, embedded Qt hosts 
 
 ### Implemented architecture
 
-This diagram traces requests through the architecture at the December 13 closeout. The current module diagram also shows how the widget connects workspace state and UI. [Current architecture](architecture.md#2-high-level-architecture)
+This diagram traces requests through the architecture at the December 13 closeout. The current design traces the workspace state and UI boundaries. [Current architecture](architecture.md#system-boundaries)
 
 ```mermaid
 flowchart LR
@@ -413,7 +413,7 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 
 ### Final architecture review
 
-Independent reviews covered the cumulative changes from `5f0755b`, the worker packaging and the final measurements. The reviews led to regression tests for direct callback destruction, queued runs crossing graph replacements, recovery warnings lost during a refresh, and Python module collisions. The fixes and their evidence are recorded above. The final review found no outstanding implementation defects. See the [architecture and code map](architecture.md), [system diagram](architecture-diagram.html), [host contracts](integration.md) and [verification report](verification.md).
+Independent reviews covered the cumulative changes from `5f0755b`, the worker packaging and the final measurements. The reviews led to regression tests for direct callback destruction, queued runs crossing graph replacements, recovery warnings lost during a refresh, and Python module collisions. The fixes and their evidence are recorded above. The final review found no outstanding implementation defects. See the [architecture and code map](architecture.md), [host contracts](integration.md) and [verification report](verification.md).
 
 ## Resume
 

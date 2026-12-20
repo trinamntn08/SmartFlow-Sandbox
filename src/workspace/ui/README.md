@@ -14,4 +14,4 @@ In **Use** mode, open the [component project](../../../examples/component.projec
 - [`inspection.cpp`](inspection.cpp) has `refreshInspector()` to populate controls and `refreshSelectedRun()` to display the selected step's results.
 - [`workspaceUi.cpp`](workspaceUi.cpp) has `refresh()` and `refreshProgress()`. Compare how it responds to a selection change and how it updates panels during a run.
 
-[Beginner architecture guide](../../../docs/architecture-for-beginners.md) · [Workspace state](../README.md) · [Flow execution](../../flow/execution/README.md)
+[Architecture walkthrough](../../../docs/architecture.md#follow-one-run) · [Workspace state](../README.md) · [Flow execution](../../flow/execution/README.md)

@@ -79,11 +79,9 @@ Choose **Use** in the Build/Use selector to work with a component's exposed cont
 
 C++ hosts can embed `smartflow::WorkflowWorkspaceWidget` or link `SmartFlow::Flow` directly with Qt Core alone. Python hosts register module-level functions and execute version-1 graphs through the same C++ engine. The integration guide covers the installed package, widget ownership, reusable execution plans, callback contracts and interpreter behavior. [Host integration](docs/integration.md)
 
-Start with the [system architecture PDF](docs/SmartFlow-Sandbox-System-Architecture.pdf) for a one-page overview, a workflow walkthrough, and a short reading path. The [beginner architecture guide](docs/architecture-for-beginners.md) follows the Number scale demo from the Run button to the Viewer and links to reading guides for each subsystem. The [architecture diagram](docs/architecture-diagram.html) shows the app, shared engine and host integrations. The [system architecture](docs/architecture.md) covers the design and implementation flows. [Reference comparison and verification](docs/verification.md) records screenshots, compatibility, test commands and differences. [Source provenance](docs/provenance.md) records both reference revisions.
+The architecture guide follows Number scale from Run to Viewer, then covers the workspace, Flow engine, documents, and host boundaries in code. [System architecture](docs/architecture.md) · [PDF](docs/SmartFlow-Sandbox-System-Architecture.pdf) · [Verification](docs/verification.md) · [Source provenance](docs/provenance.md)
 
 The December 13 closeout records the measured decisions to keep synchronous recovery and fresh Python workers with JSON pipes. The December 16 follow-up adds the editor lifetime, identity, undo and run changes, the workspace build boundary and the latest Windows verification. [December 13 closeout](docs/roadmap.md#final-architecture-review) · [Workspace follow-up](docs/agents/workspace-follow-up.md) · [Latest verification](docs/verification.md#workspace-refactor-follow-up-2026-12-16)
-
-The [source map](docs/architecture.md#9-architecture-navigation-guide) starts in `src/flow/` for the domain model, with `execution/` for plans and runs and `persistence/` for documents. `src/workspace/` coordinates editor state and `src/workspace/ui/` holds the canvas and panels. The desktop and CLI under `src/app/` use `src/runtime/` for Python registration and paths. Public headers for embedding are in `include/smartflow/`.
 
 ## C++ formatting
 

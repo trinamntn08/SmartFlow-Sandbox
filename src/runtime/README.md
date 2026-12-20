@@ -10,4 +10,4 @@ For **Number scale**, the [demo registration](../app/demo/demo.cpp) uses those p
 - [`demo.cpp`](../app/demo/demo.cpp) has `addNumberSteps()`, which connects the bundled paths to the number demo.
 - [`pythonOperation.cpp`](../flow/pythonOperation.cpp) shows what the returned callable does when Flow actually invokes the step.
 
-[Beginner architecture guide](../../docs/architecture-for-beginners.md) · [Command-line runner](../app/runner/README.md) · [Python SDK and worker](../../python/smartflow/README.md)
+[Architecture walkthrough](../../docs/architecture.md#follow-one-run) · [Command-line runner](../app/runner/README.md) · [Python SDK and worker](../../python/smartflow/README.md)

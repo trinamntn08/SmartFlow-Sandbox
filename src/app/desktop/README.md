@@ -11,4 +11,4 @@ For example, opening `examples/number.graph.json` loads the two-node graph into 
 - [`desktopOptions.cpp`](desktopOptions.cpp) shows the optional startup file, `--use` and the `SMARTFLOW_TEST_DATA_DIR` profile override.
 - [`imageViewerWidget.cpp`](imageViewerWidget.cpp) shows how `attach()` subscribes to progress, completion and invalidation signals and how `refreshRun()` renders the latest report.
 
-[Beginner architecture guide](../../../docs/architecture-for-beginners.md) · [Demo setup](../demo/README.md) · [Workspace UI](../../workspace/ui/README.md)
+[Architecture walkthrough](../../../docs/architecture.md#follow-one-run) · [Demo setup](../demo/README.md) · [Workspace UI](../../workspace/ui/README.md)

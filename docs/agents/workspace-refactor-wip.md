@@ -2,7 +2,7 @@
 
 ## Baseline and acceptance
 
-The manual walkthrough started on `codex/refactorization` from `f8bca28`. This checkpoint records the source split and the walkthrough at that stage. For the current structure and completed follow-up, use the architecture guide and the December 16 record. [Current source map](../architecture.md#9-architecture-navigation-guide) · [Workspace follow-up](workspace-follow-up.md)
+The manual walkthrough started on `codex/refactorization` from `f8bca28`. This checkpoint records the source split and the walkthrough at that stage. For the current structure and completed follow-up, use the architecture guide and the December 16 record. [Current source map](../architecture.md#source-reading-order) · [Workspace follow-up](workspace-follow-up.md)
 
 ## Source map
 

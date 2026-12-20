@@ -14,4 +14,4 @@ The workspace also keeps a cache of settled outputs. Run Number scale twice with
 - [`runScheduler.cpp`](runScheduler.cpp) shows how `settle()` makes a consumer ready when the last upstream dependency finishes.
 - [`runSession.cpp`](runSession.cpp) shows how `run()` gathers settled inputs and checks the [result cache](resultCache.cpp), and how `finish()` checks and records the output.
 
-[Beginner architecture guide](../../../docs/architecture-for-beginners.md) · [Graph model](../README.md) · [Python worker](../../../python/smartflow/README.md)
+[Architecture walkthrough](../../../docs/architecture.md#follow-one-run) · [Graph model](../README.md) · [Python worker](../../../python/smartflow/README.md)
