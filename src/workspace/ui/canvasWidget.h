@@ -1,6 +1,11 @@
 #pragma once
+#include "canvasScene.h"
 #include <smartflow/stepRegistry.h>
 #include <QWidget>
+
+QT_BEGIN_NAMESPACE
+class QPainter;
+QT_END_NAMESPACE
 
 namespace smartflow
 {
@@ -41,6 +46,7 @@ class CanvasWidget final : public QWidget
     const Registry& registry;
     // Display snapshot supplied by WorkspaceGraphPanel after project edits.
     Object workspace;
+    CanvasScene scene;
 
     enum class Phase
     {
@@ -67,16 +73,14 @@ class CanvasWidget final : public QWidget
 
     Object focusedPart;
     quint64 documentRevision{0};
-    QList<Object> keyboardParts() const;
+    qint64 wheelDistance{0};
+    void paintGrid(QPainter& painter, const QColor& color) const;
+    void paintWires(QPainter& painter, const QColor& accent, const QColor& text) const;
+    void paintCards(QPainter& painter, const QPalette& colors, const QColor& accent) const;
+    void paintFocus(QPainter& painter, const QColor& text) const;
     QPointF translation() const;
     double scale() const;
     QPointF world(QPointF p) const;
-    QPointF position(QString) const;
-    QStringList ports(Object node, bool output) const;
-    QSizeF extent(Object node) const;
-    QPointF anchor(Object, bool) const;
-    Object hitPort(QPointF, bool) const;
-    QString hitNode(QPointF) const;
     void commitView(QPointF, double);
     void selectNode(QString);
     void connectTo(Object target);

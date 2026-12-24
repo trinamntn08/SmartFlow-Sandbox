@@ -3,30 +3,6 @@
 
 namespace smartflow
 {
-QPointF freeSpot(const Object& positions, QPointF wanted, int count)
-{
-    auto taken{
-        [&](QPointF at)
-        {
-            for (const QJsonValue& positionValue : positions)
-            {
-                const auto position{positionValue.toObject()};
-                if (qAbs(position["x"].toDouble() - at.x()) < 198 && qAbs(position["y"].toDouble() - at.y()) < 140)
-                    return true;
-            }
-            return false;
-        }};
-    for (;;)
-    {
-        bool occupied{false};
-        for (int i{0}; i < count && !occupied; ++i)
-            occupied = taken(wanted + QPointF(226 * i, 0));
-        if (!occupied)
-            return wanted;
-        wanted.ry() += 156;
-    }
-}
-
 QString slug(QString text, QString fallback)
 {
     QString out;
@@ -49,9 +25,13 @@ QString slug(QString text, QString fallback)
 
 QString unusedId(QString base, const std::function<bool(const QString&)>& used)
 {
-    QString id{base};
+    constexpr qsizetype maxIdLength{80};
+    QString id{base.left(maxIdLength)};
     for (int i{2}; used(id); ++i)
-        id = base + "-" + QString::number(i);
+    {
+        const QString suffix{"-" + QString::number(i)};
+        id = base.left(maxIdLength - suffix.size()) + suffix;
+    }
     return id;
 }
 

@@ -1,0 +1,341 @@
+// The editor's state layer without any widget: startup, saving and graph edits.
+#include "../src/workspace/graphEdits.h"
+#include "../src/workspace/workspaceState.h"
+#include "../src/workspace/workspaceView.h"
+#include <smartflow/graphData.h>
+#include <smartflow/project.h>
+#include <smartflow/workspaceData.h>
+#include <QFile>
+#include <QPointer>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QUuid>
+#include <utility>
+using namespace smartflow;
+
+class WorkspaceStateTests : public QObject
+{
+    Q_OBJECT
+    QTemporaryDir tmp;
+
+    static Object step(QString id, QString title, Object inputs)
+    {
+        Object stepType{ref(id)};
+        stepType["title"] = title;
+        stepType["inputs"] = inputs;
+        stepType["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
+        return stepType;
+    }
+
+    static WorkspaceStartup startup(QString recoveryFile = {})
+    {
+        WorkspaceStartup options;
+        Object constant{ref("constant")};
+        constant["title"] = "Constant";
+        constant["parameters"] = Object{{"value", Object{{"default", 7}}}};
+        options.registry.add({step("number.source", "Number source", {}),
+                              {{constant, [](const Invocation& call) { return call.params.value("value"); }}}});
+        Object multiply{ref("multiply")};
+        multiply["title"] = "Multiply";
+        multiply["parameters"] = Object{{"factor", Object{{"default", 3}}}};
+        options.registry.add({step("number.scale", "Scale number", {{"number", "number@1"}}),
+                              {{multiply, [](const Invocation& call) {
+                                    return call.inputs.value("number").toDouble() *
+                                           call.params.value("factor").toDouble();
+                                }}}});
+        options.workflowData = numbers("start");
+        options.autosaveFile = recoveryFile;
+        return options;
+    }
+
+    static Object node(QString id, QString stepType, QString algorithm, Object params = {})
+    {
+        return {{"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref(algorithm)}, {"params", params}};
+    }
+
+    static Object numbers(QString id)
+    {
+        return {{"schemaVersion", graphSchemaVersion},
+                {"id", id},
+                {"nodes", Array{node("source", "number.source", "constant", {{"value", 7}}),
+                                node("scale", "number.scale", "multiply", {{"factor", 3}})}},
+                {"edges", Array{Object{{"from", endpoint("source", "number")}, {"to", endpoint("scale", "number")}}}}};
+    }
+
+    QString path() const
+    {
+        return tmp.filePath(QUuid::createUuid().toString(QUuid::WithoutBraces) + ".json");
+    }
+
+    static QByteArray bytes(const QString& file)
+    {
+        QFile saved{file};
+        return saved.open(QIODevice::ReadOnly) ? saved.readAll() : QByteArray{};
+    }
+
+  private slots:
+
+    void nothingIsSavedBeforeTheViewsAreReady()
+    {
+        const QString file{path()};
+        writeFile(file, readProject(numbers("recovered")));
+        const QByteArray original{bytes(file)};
+        WorkspaceState state{startup(file)};
+        const WorkspaceState::RestoreIssues issues{state.restore()};
+        QCOMPARE(state.activeGraph()["id"].toString(), QString("recovered"));
+        QVERIFY(issues.recovery.isEmpty() && issues.library.isEmpty());
+
+        state.editing.select("scale");
+        state.storeRecovery();
+        QCOMPARE(bytes(file), original);
+
+        state.viewsReady(issues);
+        QCOMPARE(bytes(file), original); // showing the document is not an edit
+        state.editing.select("source");
+        QVERIFY(bytes(file) != original);
+        QCOMPARE(readFile(file)["workspace"].toObject()["active"].toString(), QString("recovered"));
+    }
+
+    void restoreIssuesAreReportedOnceTheViewsAreReady()
+    {
+        const QString file{path()};
+        QFile damaged{file};
+        QVERIFY(damaged.open(QIODevice::WriteOnly) && damaged.write("not json") > 0);
+        damaged.close();
+        WorkspaceState state{startup(file)};
+        QStringList order;
+        connect(&state, &WorkspaceState::workspaceUpdated, this, [&] { order << "shown"; });
+        connect(&state, &WorkspaceState::issuesChanged, this,
+                [&](const QStringList& issues) { order << "issue:" + issues.join('\n'); });
+        connect(&state, &WorkspaceState::recoveryIssueChanged, this, [&] { order << "recovery"; });
+        QSignalSpy diagnostics{&state, &WorkspaceState::diagnostic};
+        const WorkspaceState::RestoreIssues issues{state.restore()};
+        QVERIFY(issues.recovery.startsWith("Could not restore the last workspace."));
+        QVERIFY(order.isEmpty() && diagnostics.isEmpty());
+        state.viewsReady(issues);
+        QCOMPARE(order, QStringList({"shown", "issue:", "recovery"}));
+        QCOMPARE(diagnostics.size(), 1);
+        QCOMPARE(diagnostics.first().first().toString(), issues.recovery);
+    }
+
+    void aReceiverCanDeleteTheStateAtStartup()
+    {
+        const auto survives{[this](auto signal)
+                            {
+                                WorkspaceStartup options{startup()};
+                                options.liveUpdates = true;
+                                QPointer<WorkspaceState> state{new WorkspaceState{options}};
+                                connect(state, signal, this, [&state] { delete state; });
+                                state->viewsReady({"recovery issue", "library issue"});
+                                return !state.isNull();
+                            }};
+        QVERIFY(!survives(&WorkspaceState::workspaceUpdated));
+        QVERIFY(!survives(&WorkspaceState::issuesChanged));
+        QVERIFY(!survives(&WorkspaceState::recoveryIssueChanged));
+    }
+
+    void theRestoredUseModeIsNotAChange()
+    {
+        const QString file{path()};
+        writeFile(file, withViewValue(readProject(numbers("tool")), "use", Object{{"mode", "use"}}));
+        WorkspaceState state{startup(file)};
+        QSignalSpy modes{&state, &WorkspaceState::useModeChanged};
+        state.viewsReady(state.restore());
+        QVERIFY(state.useMode());
+        state.editing.select("scale");
+        QCOMPARE(modes.size(), 0);
+        state.editing.setBuildMode();
+        QCOMPARE(modes.size(), 1);
+        QCOMPARE(modes.first().first().toBool(), false);
+    }
+
+    // The host hears about an invalid graph from the state, whether or not a view is attached. The views are
+    // updated first, once per change.
+    void validationIsReportedWithoutAView()
+    {
+        WorkspaceState state{startup()};
+        state.viewsReady(state.restore());
+        QStringList order;
+        connect(&state, &WorkspaceState::workspaceUpdated, this, [&] { order << "shown"; });
+        connect(&state, &WorkspaceState::runStateChanged, this, [&] { order << "run"; });
+        connect(&state, &WorkspaceState::diagnostic, this, [&](const QString& message) { order << message; });
+        state.editing.connectPorts({}, endpoint("scale", "number"), {});
+        const QString issue{state.execution.validationIssues(state.activeGraph()).join('\n')};
+        QVERIFY(!issue.isEmpty());
+        QCOMPARE(order, QStringList({"shown", issue}));
+        order.clear();
+        state.execution.setInputContext(Object{{"changed", true}});
+        QCOMPARE(order, QStringList({"run", issue}));
+        order.clear();
+        QVERIFY(state.editing.addGraph(numbers("other")));
+        QCOMPARE(order, QStringList({"shown"})); // the new active graph is valid
+        order.clear();
+        QVERIFY(state.editing.activate("start"));
+        QCOMPARE(order, QStringList({"shown", issue}));
+        order.clear();
+        QVERIFY(state.editing.removeGraph("other")); // the active graph and its issue stay as they are
+        QCOMPARE(order, QStringList({"shown"}));
+    }
+
+    // source -> scale and source -> last, with keys this version does not know at every level.
+    static Object annotated()
+    {
+        Object graph{numbers("annotated")};
+        auto nodes{graph["nodes"].toArray()};
+        nodes.append(node("last", "number.scale", "multiply"));
+        auto source{nodes[0].toObject()};
+        source["note"] = "node";
+        nodes[0] = source;
+        graph["nodes"] = nodes;
+        Object to{endpoint("scale", "number")};
+        to["note"] = "end";
+        graph["edges"] = Array{Object{{"from", endpoint("source", "number")}, {"to", to}, {"note", "first"}},
+                               Object{{"from", endpoint("source", "number")}, {"to", endpoint("last", "number")}}};
+        graph["note"] = "graph";
+        return graph;
+    }
+
+    void nodeEditsKeepTheRestOfTheGraph()
+    {
+        const Object graph{annotated()};
+        const Object changed{
+            graph_edits::replaceNode(graph, node("scale", "number.scale", "multiply", {{"factor", 9}}))};
+        QCOMPARE(findNode(changed, "scale")["params"].toObject()["factor"].toInt(), 9);
+        QCOMPARE(findNode(changed, "source"), findNode(graph, "source"));
+        QCOMPARE(changed["edges"], graph["edges"]);
+        QCOMPARE(changed["note"].toString(), QString("graph"));
+        QCOMPARE(graph_edits::replaceNode(graph, node("absent", "number.scale", "multiply")), graph);
+
+        const Object removed{graph_edits::removeNode(graph, "scale")};
+        QCOMPARE(removed["nodes"].toArray().size(), 2);
+        QCOMPARE(removed["edges"].toArray(), Array{graph["edges"].toArray().at(1)});
+        QCOMPARE(removed["note"].toString(), QString("graph"));
+        QCOMPARE(graph_edits::removeNode(graph, "source")["edges"].toArray(), Array{});
+    }
+
+    void connectionsKeepTheirPlaceAndKeys()
+    {
+        const Registry registry{startup().registry};
+        const Object graph{annotated()};
+        const auto edges{graph["edges"].toArray()};
+        const Object source{endpoint("source", "number")};
+        const Object scale{endpoint("scale", "number")};
+        const Object last{endpoint("last", "number")};
+        // Making a wire that exists already changes nothing.
+        graph_edits::ConnectionEdit edit{graph_edits::connectPorts(graph, registry, source, scale, {})};
+        QVERIFY(edit.issue.isEmpty());
+        QCOMPARE(edit.graph, graph);
+        // Another source replaces what feeds the input and keeps the saved input end.
+        edit = graph_edits::connectPorts(graph, registry, last, scale, {});
+        QVERIFY(edit.issue.isEmpty());
+        const Object expected{{"from", last}, {"to", edges[0].toObject()["to"]}};
+        QCOMPARE(edit.graph["edges"].toArray(), (Array{edges[1], expected}));
+        // A wire dragged from one input to another leaves the first one free.
+        edit = graph_edits::connectPorts(graph_edits::connectPorts(graph, registry, {}, last, {}).graph, registry,
+                                         source, last, scale);
+        QVERIFY(edit.issue.isEmpty());
+        QCOMPARE(edit.graph["edges"].toArray(), (Array{Object{{"from", source}, {"to", last}}}));
+        // An empty source disconnects.
+        edit = graph_edits::connectPorts(graph, registry, {}, scale, {});
+        QVERIFY(edit.issue.isEmpty());
+        QCOMPARE(edit.graph["edges"].toArray(), Array{edges[1]});
+        QCOMPARE(edit.graph["note"].toString(), QString("graph"));
+    }
+
+    void refusedConnectionsSayWhy()
+    {
+        const Registry registry{startup().registry};
+        const Object graph{annotated()};
+        const Object chained{
+            graph_edits::connectPorts(graph, registry, endpoint("scale", "number"), endpoint("last", "number"), {})
+                .graph};
+        graph_edits::ConnectionEdit edit{
+            graph_edits::connectPorts(chained, registry, endpoint("last", "number"), endpoint("scale", "number"), {})};
+        QVERIFY2(edit.issue.contains("cycle"), qPrintable(edit.issue));
+        QVERIFY(edit.graph.isEmpty());
+
+        Array nodes{node("source", "number.source", "constant"), node("scale", "number.scale", "multiply")};
+        Array edges;
+        for (int i{0}; i < 256; ++i)
+            edges.append(Object{{"from", endpoint("source", "number")}, {"to", endpoint("scale", QString::number(i))}});
+        const Object full{{"schemaVersion", graphSchemaVersion}, {"id", "full"}, {"nodes", nodes}, {"edges", edges}};
+        edit = graph_edits::connectPorts(full, registry, endpoint("source", "number"), endpoint("scale", "number"), {});
+        QCOMPARE(edit.issue, QString("Connection limit reached."));
+    }
+
+    void viewWritersKeepOtherKeys()
+    {
+        const Object workspace{{"selection", "a"},
+                               {"positions", Object{{"a", Object{{"x", 1}, {"y", 2}, {"note", "kept"}}}}},
+                               {"viewport", Object{{"x", 0}, {"y", 0}, {"scale", 1}, {"note", "kept"}}}};
+        QCOMPARE(workspace_view::selection(workspace), QString("a"));
+        Object positions{workspace_view::positions(workspace)};
+        positions["a"] = workspace_view::positionValue({30, 40}, positions.value("a").toObject());
+        QCOMPARE(workspace_view::position(positions, "a"), QPointF(30, 40));
+        QCOMPARE(positions["a"].toObject()["note"].toString(), QString("kept"));
+        QCOMPARE(workspace_view::position(positions, "unsaved"), QPointF(16, 20));
+        const Object moved{workspace_view::viewportValue({5, 6}, .5, workspace.value("viewport").toObject())};
+        QCOMPARE(moved, (Object{{"x", 5}, {"y", 6}, {"scale", .5}, {"note", "kept"}}));
+    }
+
+    // An ID has at most 80 characters, and the number that tells two steps apart has to fit in them.
+    void stepsWithTheLongestStepTypeIdCanBeAddedTwice()
+    {
+        WorkspaceStartup options{startup()};
+        const QString stepType(80, 'x');
+        options.registry.add({step(stepType, "Long", {}), {{ref("only"), [](const Invocation&) { return 1; }}}});
+        WorkspaceState state{std::move(options)};
+        QSignalSpy diagnostics{&state, &WorkspaceState::diagnostic};
+        state.viewsReady(state.restore());
+        for (int i{0}; i < 11; ++i)
+            state.editing.add(ref(stepType), QPointF{300. * i, 0});
+        QVERIFY2(diagnostics.isEmpty(), qPrintable(diagnostics.value(0).value(0).toString()));
+        QStringList ids;
+        for (const QJsonValue& value : state.activeGraph()["nodes"].toArray())
+            ids << value.toObject()["id"].toString();
+        QCOMPARE(ids.size(), 13);
+        QCOMPARE(ids[2], stepType);
+        QCOMPARE(ids[3], QString(78, 'x') + "-2");
+        QCOMPARE(ids.last(), QString(77, 'x') + "-11");
+    }
+
+    // A card grows by one row per port. A new card leaves room for the one it goes below, whatever its height.
+    void newCardsClearTallCards()
+    {
+        WorkspaceStartup options{startup()};
+        Object inputs;
+        for (int i{0}; i < 8; ++i)
+            inputs[QString("in%1").arg(i)] = "number@1";
+        Object merge{step("number.merge", "Merge", inputs)};
+        merge["optional"] = Array::fromStringList(inputs.keys());
+        options.registry.add({merge, {{ref("sum"), [](const Invocation&) { return 1; }}}});
+        WorkspaceState state{std::move(options)};
+        state.viewsReady(state.restore());
+        auto place{[&](const QString& id)
+                   { return workspace_view::position(workspace_view::positions(state.projectState.workspace()), id); }};
+
+        state.editing.add(ref("number.merge"), QPointF{1000, 0});
+        const double height{48 + 21 * 8 + 10};
+        state.editing.add(ref("number.source"));
+        const QPointF below{place("number-source")};
+        QCOMPARE(below.x(), 1000.);
+        QVERIFY2(below.y() > height, qPrintable(QString::number(below.y())));
+
+        // A tall card placed above another one clears it too.
+        state.editing.add(ref("number.source"), QPointF{2000, 0});
+        state.editing.add(ref("number.source"), QPointF{2000, 330});
+        state.editing.select("number-source-2");
+        state.editing.add(ref("number.merge"));
+        const QPointF tall{place("number-merge-2")};
+        QVERIFY2(tall.y() > 330, qPrintable(QString::number(tall.y())));
+
+        // Cards of ordinary height keep the usual distance.
+        state.editing.add(ref("number.source"), QPointF{3000, 0});
+        state.editing.add(ref("number.scale"));
+        QCOMPARE(place("number-scale"), QPointF(3000, 156));
+    }
+};
+
+QTEST_GUILESS_MAIN(WorkspaceStateTests)
+#include "workspaceState.moc"

@@ -1,7 +1,7 @@
 #pragma once
-#include "inspection.h"
+#include "parameterForm.h"
 #include <smartflow/types.h>
-#include <QString>
+#include <QStringList>
 #include <memory>
 
 QT_BEGIN_NAMESPACE
@@ -23,11 +23,10 @@ class WorkflowWorkspaceWidget;
 class WorkspaceUse
 {
   public:
-    WorkspaceUse(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget,
-                 WorkspaceInspection& stepInspectorPanel);
+    WorkspaceUse(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget);
 
     void build(QHBoxLayout* middle);
-    void refreshUse(const QString& issue);
+    void refreshUse(const QStringList& issues);
     void refreshProgress(const Object& snapshot);
     void refreshHistory(bool canUndo, bool canRedo);
     void discardDrafts(); // the controls stop committing and the next refresh builds them again
@@ -38,7 +37,6 @@ class WorkspaceUse
 
     WorkspaceState& workspaceState;
     WorkflowWorkspaceWidget& workspaceWidget;
-    WorkspaceInspection& stepInspectorPanel;
     QFrame* panel{nullptr};
     QScrollArea* bodyScroll{nullptr};
     QWidget* controls{nullptr};
@@ -50,8 +48,7 @@ class WorkspaceUse
     QLabel* issueLabel{nullptr};
     QPushButton* undoButton{nullptr};
     QPushButton* redoButton{nullptr};
-    QList<WorkspaceInspection::Field> useFields;
-    Object useShown;               // the tool and controls already displayed
-    std::shared_ptr<bool> useLive; // invalidates callbacks from the old Use panel controls
+    std::unique_ptr<ParameterForm> parameterForm;
+    Object useShown; // the tool and controls already displayed
 };
 } // namespace smartflow

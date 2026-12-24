@@ -1,5 +1,4 @@
 #include "workspaceGraphPanel.h"
-#include "../workspaceHelpers.h"
 #include "../workspaceState.h"
 #include "canvasWidget.h"
 #include "widgetHelpers.h"
@@ -33,17 +32,8 @@ QWidget& WorkspaceGraphPanel::build(std::function<void(const ViewerPort&)> viewP
     for (const Step& step : workspaceState.registry.steps())
         choices->addItem(step.descriptor["title"].toString(), step.descriptor);
     tools->addWidget(choices, 1);
-    QPushButton* addButton{
-        button(tools, "Add node",
-               [this, choices]
-               {
-                   const Object workspace{workspaceState.projectState.workspace()};
-                   const auto pos{workspace.value("positions").toObject()};
-                   const QString selection{workspace.value("selection").toString()};
-                   const auto origin{pos[selection].toObject()};
-                   QPointF position{origin["x"].toDouble(16), origin["y"].toDouble(20) + 156};
-                   workspaceState.editing.add(choices->currentData().toJsonObject(), freeSpot(pos, position));
-               })};
+    QPushButton* addButton{button(
+        tools, "Add node", [this, choices] { workspaceState.editing.add(choices->currentData().toJsonObject()); })};
     addButton->setEnabled(false);
     connectStepChooser(choices, addButton);
     undoButton = button(tools, "Undo", [this] { workspaceWidget.undo(); });

@@ -1,7 +1,9 @@
 #include "workspaceEditing.h"
-#include "../flow/graphTypes.h"
+#include "cardGeometry.h"
+#include "graphEdits.h"
 #include "workspaceHelpers.h"
 #include "workspaceState.h"
+#include "workspaceView.h"
 #include <smartflow/workspaceData.h>
 #include <smartflow/graphData.h>
 #include <smartflow/validation.h>
@@ -13,10 +15,8 @@ namespace smartflow
 {
 WorkspaceEditing::WorkspaceEditing(WorkspaceState& workspaceState) : workspaceState(workspaceState) {}
 
-void WorkspaceEditing::travel(bool back)
+void WorkspaceEditing::travel(WorkspaceHistory::Direction direction)
 {
-    const WorkspaceHistory::Direction direction{back ? WorkspaceHistory::Direction::Undo
-                                                     : WorkspaceHistory::Direction::Redo};
     const Object current{workspaceState.projectState.workspace()};
     Object destination{workspaceState.history.destination(current, direction)};
     if (destination.isEmpty())
@@ -194,7 +194,10 @@ void WorkspaceEditing::publish(Object nextProject, Publication publication)
     {
         if (publication != Publication::Startup)
         {
+            const quint64 revision{documentRevision};
             emit workspaceState.workspaceUpdated(changes);
+            if (alive && revision == documentRevision && changes != WorkspaceChanges{WorkspaceChange::GraphList})
+                alive->reportValidation();
             if (alive)
                 alive->execution.announceRunInvalidation();
         }
@@ -213,8 +216,10 @@ void WorkspaceEditing::publish(Object nextProject, Publication publication)
     if (selectionChanged)
         selectionRevision = revision;
     emit workspaceState.workspaceUpdated(changes);
+    if (alive && revision == documentRevision && changes != WorkspaceChanges{WorkspaceChange::GraphList})
+        alive->reportValidation();
     if (alive && revision == documentRevision)
-        workspaceState.files.store();
+        alive->storeRecovery();
     if (alive)
         alive->execution.announceRunInvalidation();
     if (alive && replacement && revision == documentRevision)
@@ -227,6 +232,16 @@ void WorkspaceEditing::publish(Object nextProject, Publication publication)
         emit alive->selectionChanged(nextWorkspace.value("selection").toString());
     if (alive && revision == documentRevision)
         announceUse();
+}
+
+bool WorkspaceEditing::applyView(Object next)
+{
+    return apply(std::move(next), false);
+}
+
+bool WorkspaceEditing::applyEdit(Object next, Object base, QString* refusal)
+{
+    return apply(std::move(next), true, std::move(base), refusal);
 }
 
 bool WorkspaceEditing::apply(Object next, bool history, Object base, QString* refusal)
@@ -273,18 +288,14 @@ void WorkspaceEditing::select(QString id)
 {
     Object next{workspaceState.projectState.workspace()};
     next["selection"] = id;
-    apply(next);
+    applyView(std::move(next));
 }
 
 void WorkspaceEditing::setView(QPointF offset, double scale)
 {
     Object next{workspaceState.projectState.workspace()};
-    auto viewport{next["viewport"].toObject()};
-    viewport["x"] = offset.x();
-    viewport["y"] = offset.y();
-    viewport["scale"] = scale;
-    next["viewport"] = viewport;
-    apply(std::move(next));
+    next["viewport"] = workspace_view::viewportValue(offset, scale, next.value("viewport").toObject());
+    applyView(std::move(next));
 }
 
 void WorkspaceEditing::moveNode(QString id, QPointF point)
@@ -299,12 +310,9 @@ void WorkspaceEditing::moveNode(QString id, QPointF point)
     auto positions{next["positions"].toObject()};
     if (!positions.contains(id))
         return;
-    auto position{positions[id].toObject()};
-    position["x"] = point.x();
-    position["y"] = point.y();
-    positions[id] = position;
+    positions[id] = workspace_view::positionValue(point, positions.value(id).toObject());
     next["positions"] = positions;
-    apply(std::move(next), true);
+    applyEdit(std::move(next));
 }
 
 bool WorkspaceEditing::editGraph(Object graph, Object positions, QString selection)
@@ -313,7 +321,7 @@ bool WorkspaceEditing::editGraph(Object graph, Object positions, QString selecti
     nextWorkspace["graph"] = graph;
     nextWorkspace["positions"] = positions;
     nextWorkspace["selection"] = selection;
-    return apply(nextWorkspace, true);
+    return applyEdit(std::move(nextWorkspace));
 }
 
 void WorkspaceEditing::updateNode(Object node)
@@ -326,11 +334,7 @@ void WorkspaceEditing::updateNode(Object node)
         workspaceState.refuse(issue);
         return;
     }
-    auto nodes{graph["nodes"].toArray()};
-    for (int i{0}; i < nodes.size(); ++i)
-        if (nodes[i].toObject()["id"] == node["id"])
-            nodes[i] = node;
-    graph["nodes"] = nodes;
+    graph = graph_edits::replaceNode(std::move(graph), node);
     editGraph(graph, workspaceState.projectState.workspace()["positions"].toObject(), id);
 }
 
@@ -342,9 +346,7 @@ Object WorkspaceEditing::stepNode(const Object& stepType, const Object& graph) c
         return {};
     const Object algorithm{step->algorithms.first().descriptor};
     QString base{stepType.value("id").toString().replace('.', '-')};
-    QString id{base};
-    for (int i{2}; !findNode(graph, id).isEmpty(); ++i)
-        id = base + "-" + QString::number(i);
+    const QString id{unusedId(base, [&](const QString& candidate) { return !findNode(graph, candidate).isEmpty(); })};
     const Object stepTypeReference{{"id", stepType["id"].toString()}, {"version", stepType["version"].toInteger()}};
     const Object algorithmReference{{"id", algorithm["id"].toString()}, {"version", algorithm["version"].toInteger()}};
     return {{"id", id},
@@ -353,11 +355,10 @@ Object WorkspaceEditing::stepNode(const Object& stepType, const Object& graph) c
             {"params", defaults(algorithm)}};
 }
 
-void WorkspaceEditing::add(Object stepType, QPointF position)
+void WorkspaceEditing::add(Object stepType, std::optional<QPointF> position)
 {
     Object graph{workspaceState.activeGraph()};
-    auto nodes{graph["nodes"].toArray()};
-    if (nodes.size() >= 64)
+    if (graph.value("nodes").toArray().size() >= 64)
     {
         workspaceState.showIssue("The graph already has 64 steps.");
         return;
@@ -365,19 +366,25 @@ void WorkspaceEditing::add(Object stepType, QPointF position)
     const Object node{stepNode(stepType, graph)};
     if (node.isEmpty())
         return;
-    auto id{node.value("id").toString()};
-    nodes.append(node);
-    graph["nodes"] = nodes;
-    auto positions{workspaceState.projectState.workspace()["positions"].toObject()};
-    positions[id] = Object{{"x", position.x()}, {"y", position.y()}};
+    const QString id{node.value("id").toString()};
+    const Object view{workspaceState.projectState.workspace()};
+    Object positions{workspace_view::positions(view)};
+    if (!position)
+    {
+        const QPointF selected{workspace_view::position(positions, workspace_view::selection(view))};
+        position =
+            card::freeSpot(card::placed(workspaceState.registry, graph, positions),
+                           selected + QPointF{0, card::rowStep}, {card::size(workspaceState.registry, graph, node)});
+    }
+    graph = graph_edits::appendNode(std::move(graph), node);
+    positions[id] = workspace_view::positionValue(*position);
     editGraph(graph, positions, id);
 }
 
 void WorkspaceEditing::erase(QString id)
 {
     Object graph{workspaceState.activeGraph()};
-    auto existingNodes{graph["nodes"].toArray()};
-    if (existingNodes.size() <= 1 || findNode(graph, id).isEmpty())
+    if (graph.value("nodes").toArray().size() <= 1 || findNode(graph, id).isEmpty())
         return;
     const QString issue{ambiguousNodeIssue(graph, {id})};
     if (!issue.isEmpty())
@@ -385,19 +392,8 @@ void WorkspaceEditing::erase(QString id)
         workspaceState.refuse(issue);
         return;
     }
-    Array nodes;
-    Array edges;
-    for (const QJsonValue& value : existingNodes)
-        if (value.toObject()["id"] != id)
-            nodes.append(value);
-    for (const QJsonValue& value : graph["edges"].toArray())
-    {
-        auto edge{value.toObject()};
-        if (edge["from"].toObject()["node"] != id && edge["to"].toObject()["node"] != id)
-            edges.append(edge);
-    }
-    graph["nodes"] = nodes;
-    graph["edges"] = edges;
+    graph = graph_edits::removeNode(std::move(graph), id);
+    const Array nodes{graph.value("nodes").toArray()};
     auto positions{workspaceState.projectState.workspace()["positions"].toObject()};
     positions.remove(id);
     auto selected{workspaceState.projectState.workspace()["selection"].toString()};
@@ -414,58 +410,15 @@ void WorkspaceEditing::connectPorts(Object from, Object to, Object previous)
         workspaceState.refuse(ambiguity);
         return;
     }
-    const detail::PortEndpoint source{detail::PortEndpoint::fromJson(from)};
-    const detail::PortEndpoint target{detail::PortEndpoint::fromJson(to)};
-    const detail::PortEndpoint oldTarget{detail::PortEndpoint::fromJson(previous)};
-    Object savedTarget;
-    Object savedEdge;
-    qsizetype savedIndex{-1};
-    Array edges;
-    for (const QJsonValue& edgeValue : graph["edges"].toArray())
+    const graph_edits::ConnectionEdit edit{
+        graph_edits::connectPorts(std::move(graph), workspaceState.registry, std::move(from), to, previous)};
+    if (!edit.issue.isEmpty())
     {
-        const auto edge{edgeValue.toObject()};
-        const detail::GraphEdge identity{detail::GraphEdge::fromJson(edge)};
-        const bool sameTarget{detail::sameEndpoint(identity.to, target)};
-        const bool previousTarget{detail::sameEndpoint(identity.to, oldTarget)};
-        if (!sameTarget && !previousTarget)
-        {
-            edges.append(edgeValue);
-            continue;
-        }
-        if (sameTarget && savedTarget.isEmpty())
-            savedTarget = edge["to"].toObject();
-        if (detail::sameEndpoint(identity.from, source))
-        {
-            if (previousTarget)
-                from = edge["from"].toObject();
-            if (sameTarget && savedIndex < 0)
-            {
-                savedIndex = edges.size();
-                savedEdge = edge;
-            }
-        }
+        workspaceState.showIssue(edit.issue);
+        return;
     }
-    graph["edges"] = edges;
-    if (!from.isEmpty())
-    {
-        QString issue{wireIssue(graph, workspaceState.registry, from, to)};
-        if (!issue.isEmpty())
-        {
-            workspaceState.showIssue(issue);
-            return;
-        }
-        if (edges.size() >= 256)
-        {
-            workspaceState.showIssue("Connection limit reached.");
-            return;
-        }
-        if (savedIndex >= 0)
-            edges.insert(savedIndex, savedEdge);
-        else
-            edges.append(Object{{"from", from}, {"to", savedTarget.isEmpty() ? to : savedTarget}});
-        graph["edges"] = edges;
-    }
-    editGraph(graph, workspaceState.projectState.workspace()["positions"].toObject(), to["node"].toString());
+    editGraph(edit.graph, workspace_view::positions(workspaceState.projectState.workspace()),
+              to.value("node").toString());
 }
 
 void WorkspaceEditing::setProject(Object next)
@@ -474,13 +427,31 @@ void WorkspaceEditing::setProject(Object next)
         publish(std::move(next));
 }
 
+void WorkspaceEditing::setBuildMode()
+{
+    setUse("mode", "build");
+}
+
+void WorkspaceEditing::setUseMode()
+{
+    setUse("mode", "use");
+}
+
+void WorkspaceEditing::setUseTool(const QString& id)
+{
+    setUse("tool", id);
+}
+
+void WorkspaceEditing::setUseOutput(const QString& port)
+{
+    setUse("output", port);
+}
+
 void WorkspaceEditing::setUse(QString key, QJsonValue value)
 {
-    // Read through a constant object: what else the view keeps under "use" stays as it is.
-    const auto saved{viewValue(workspaceState.projectState.project(), "use").toObject()};
-    if (saved.value(key) == value)
+    Object next{workspace_view::useSettings(workspaceState.projectState.project())};
+    if (next.value(key) == value)
         return;
-    Object next{saved};
     next[key] = value;
     try
     {
@@ -492,12 +463,17 @@ void WorkspaceEditing::setUse(QString key, QJsonValue value)
     }
 }
 
+void WorkspaceEditing::adoptUseMode()
+{
+    announcedUse = workspaceState.useMode();
+}
+
 void WorkspaceEditing::announceUse()
 {
     const bool on{workspaceState.useMode()};
-    if (on == workspaceState.projectState.announcedUse)
+    if (on == announcedUse)
         return;
-    workspaceState.projectState.announcedUse = on;
+    announcedUse = on;
     emit workspaceState.useModeChanged(on);
 }
 

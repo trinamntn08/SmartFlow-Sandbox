@@ -10,8 +10,6 @@
 namespace smartflow
 {
 using detail::algorithmDescriptor;
-using detail::stepTypePorts;
-using detail::StepTypePorts;
 using detail::GraphConnections;
 using detail::GraphEdge;
 using detail::GraphView;
@@ -20,6 +18,8 @@ using detail::NodeView;
 using detail::PortEndpoint;
 using detail::referenceKey;
 using detail::StepRegistration;
+using detail::stepTypePorts;
+using detail::StepTypePorts;
 
 static QString wireTypeIssue(const GraphEdge& edge, const StepTypePorts& source, const StepTypePorts& destination)
 {
@@ -239,13 +239,12 @@ QStringList detail::validateGraph(const Object& graph, const Registry& registry,
     if (!issue.isEmpty())
         return {issue};
     QStringList errors{levelIssues(view, registry, {}, {}, result)};
-    ComponentBodies bodies;
-    const Object flat{flattenGraph(view, &bodies)};
+    FlattenedGraph flat{flattenGraph(view)};
     int steps{0};
     for (qsizetype index{0}; index < view.nodes().size(); ++index)
     {
         const NodeView& node{view.nodes().at(index)};
-        const std::optional<GraphView>& body{bodies.at(index)};
+        const std::optional<GraphView>& body{flat.bodies.at(index)};
         if (!body)
         {
             ++steps;
@@ -258,13 +257,12 @@ QStringList detail::validateGraph(const Object& graph, const Registry& registry,
         steps += body->nodes().size();
         errors += levelIssues(*body, registry, open, node.id(), result);
     }
-    for (auto issueValue : flat["issues"].toArray())
-        errors << issueValue.toString();
+    errors += flat.issues;
     if (steps > 1024)
         errors << QString("The graph runs %1 steps; at most 1024 are supported.").arg(steps);
     errors.removeDuplicates();
     if (result && errors.isEmpty())
-        result->flat = flat;
+        result->flat = std::move(flat);
     return errors;
 }
 

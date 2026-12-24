@@ -2,7 +2,6 @@
 #include "workspaceState.h"
 #include <smartflow/workspaceData.h>
 #include <QFileInfo>
-#include <QPointer>
 #include <exception>
 #include <utility>
 
@@ -10,41 +9,42 @@ namespace smartflow
 {
 WorkspaceFiles::WorkspaceFiles(WorkspaceState& workspaceState) : workspaceState(workspaceState) {}
 
-WorkspaceFiles::RestoreIssues WorkspaceFiles::restoreFiles()
-{
-    return {workspaceState.recovery.restore(workspaceState.editing), workspaceState.workflowLibrary.restore()};
-}
-
-void WorkspaceFiles::showRecoveryIssue(const QString& issue)
-{
-    const QPointer<WorkspaceState> alive{&workspaceState};
-    emit workspaceState.recoveryIssueChanged(issue);
-    if (alive && !issue.isEmpty())
-        emit alive->diagnostic(issue);
-}
-
-void WorkspaceFiles::store()
-{
-    showRecoveryIssue(workspaceState.recovery.store(workspaceState.projectState.project()));
-}
-
-// Open accepts a project, workspace or graph. Import accepts a graph and names it in the workflow library.
-void WorkspaceFiles::open(const QString& path, bool any)
+void WorkspaceFiles::open(const QString& path)
 {
     if (path.isEmpty())
         return;
     try
     {
-        Object data{readFile(path)};
-        if (any)
-            workspaceState.editing.load(std::move(data));
-        else
-            workspaceState.editing.importWorkflow(std::move(data), QFileInfo(path).completeBaseName());
+        workspaceState.editing.load(readFile(path));
     }
     catch (const std::exception& e)
     {
         workspaceState.showIssue(QString::fromUtf8(e.what()));
     }
+}
+
+void WorkspaceFiles::importWorkflow(const QString& path)
+{
+    if (path.isEmpty())
+        return;
+    try
+    {
+        workspaceState.editing.importWorkflow(readFile(path), QFileInfo(path).completeBaseName());
+    }
+    catch (const std::exception& e)
+    {
+        workspaceState.showIssue(QString::fromUtf8(e.what()));
+    }
+}
+
+WorkspaceFiles::Export WorkspaceFiles::exportGraph() const
+{
+    return exportChoice(false);
+}
+
+WorkspaceFiles::Export WorkspaceFiles::exportWorkspace() const
+{
+    return exportChoice(true);
 }
 
 WorkspaceFiles::Export WorkspaceFiles::exportChoice(bool workspace) const

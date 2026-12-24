@@ -1,4 +1,5 @@
 #include "workspaceViewer.h"
+#include "displayText.h"
 #include "widgetHelpers.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
@@ -157,7 +158,7 @@ void WorkspaceViewer::display(const ViewerDisplay& view)
     {
         portLabel->setText(view.label);
         portLabel->setVisible(!view.label.isEmpty());
-        defaultViewer->setText(view.value.isUndefined() ? view.status : widget_helpers::displayValue(view.value));
+        defaultViewer->setText(view.value.isUndefined() ? view.status : valueText(view.value));
     }
     else if (auto* viewer = dynamic_cast<NodePortViewer*>(customViewer.data()))
         viewer->displayNodePort(view);

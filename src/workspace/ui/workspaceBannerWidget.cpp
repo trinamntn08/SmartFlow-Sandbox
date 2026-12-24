@@ -1,5 +1,7 @@
 #include "workspaceBannerWidget.h"
 #include "../workspaceState.h"
+#include "displayText.h"
+#include <QTextDocument>
 
 namespace smartflow
 {
@@ -19,14 +21,14 @@ WorkspaceBannerWidget::WorkspaceBannerWidget(WorkspaceState& state, QWidget* par
 
 void WorkspaceBannerWidget::connectIssues(WorkspaceState& state)
 {
-    connect(&state, &WorkspaceState::issueChanged, this, &WorkspaceBannerWidget::showIssue, Qt::DirectConnection);
+    connect(&state, &WorkspaceState::issuesChanged, this, &WorkspaceBannerWidget::showIssues, Qt::DirectConnection);
     connect(&state, &WorkspaceState::recoveryIssueChanged, this, &WorkspaceBannerWidget::showRecoveryIssue,
             Qt::DirectConnection);
 }
 
-void WorkspaceBannerWidget::showIssue(const QString& message)
+void WorkspaceBannerWidget::showIssues(const QStringList& issues)
 {
-    currentIssue = message;
+    currentIssues = issues;
     refresh();
 }
 
@@ -38,11 +40,20 @@ void WorkspaceBannerWidget::showRecoveryIssue(const QString& message)
 
 void WorkspaceBannerWidget::refresh()
 {
-    QString message{currentIssue};
-    if (!message.isEmpty() && !recoveryIssue.isEmpty())
-        message += '\n';
-    message += recoveryIssue;
-    setText(message);
-    setVisible(!message.isEmpty());
+    QString summary{issueSummary(currentIssues)};
+    QString full{currentIssues.join('\n')};
+    if (!recoveryIssue.isEmpty())
+    {
+        if (!summary.isEmpty())
+            summary += '\n';
+        if (!full.isEmpty())
+            full += '\n';
+        summary += recoveryIssue;
+        full += recoveryIssue;
+    }
+    setText(summary);
+    setToolTip(full.isEmpty() ? QString{} : Qt::convertFromPlainText(full, Qt::WhiteSpaceNormal));
+    setAccessibleDescription(full);
+    setVisible(!full.isEmpty());
 }
 } // namespace smartflow

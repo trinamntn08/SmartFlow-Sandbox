@@ -1,5 +1,6 @@
 #include "../src/flow/graphView.h"
 #include "../src/flow/execution/resultCache.h"
+#include "../src/flow/execution/runnerReport.h"
 #include <smartflow/component.h>
 #include <smartflow/workspaceData.h>
 #include <smartflow/runner.h>
@@ -329,9 +330,10 @@ static void statefulModels()
     oldGraph["schemaVersion"] = 1;
     check(structureIssue(oldGraph) == "Unsupported graph schema version. Expected version 2.");
     check(throws([&] { savedWorkspace.replace(oldGraph); }));
-    check(throws([&] { readProject(Object{{"id", "old-project"},
-                                        {"projectVersion", 1},
-                                        {"graphs", Array{oldGraph}}}); }));
+    check(throws(
+        [&] {
+            readProject(Object{{"id", "old-project"}, {"projectVersion", 1}, {"graphs", Array{oldGraph}}});
+        }));
     Object brokenGraph{graph};
     brokenGraph["edges"] = Array{Object{{"from", endpoint("source", "number")}, {"to", 1}}};
     check(throws([&] { savedWorkspace.replace(brokenGraph); }));
@@ -1860,6 +1862,173 @@ static void observerAbortsWorkers()
     check(fresh["outputs"] == Object{{"first", 7}, {"second", 7}});
 }
 
+static void instanceSummary()
+{
+    using detail::InstanceSummary;
+    using detail::StepStatus;
+    const QStringList names{"waiting", "ready", "running", "reused", "complete", "failed", "skipped", "cancelled"};
+    for (const QString& name : names)
+    {
+        const std::optional<StepStatus> status{detail::statusFromText(name)};
+        check(status && detail::statusText(*status) == name);
+    }
+    check(!detail::statusFromText("") && !detail::statusFromText("Ready"));
+
+    struct Rule
+    {
+        QStringList steps;
+        QString instance;
+    };
+
+    const QList<Rule> rules{
+        {{"waiting", "ready", "complete", "reused", "skipped", "cancelled", "running", "failed"}, "failed"},
+        {{"waiting", "ready", "complete", "reused", "skipped", "cancelled", "running"}, "running"},
+        {{"waiting", "ready", "complete", "reused", "skipped", "cancelled"}, "cancelled"},
+        {{"waiting", "ready", "complete", "reused", "skipped"}, "skipped"},
+        {{"reused", "reused"}, "reused"},
+        {{"reused", "complete"}, "complete"},
+        {{"complete", "complete"}, "complete"},
+        {{"waiting", "ready", "complete"}, "running"},
+        {{"waiting", "reused"}, "running"},
+        {{"waiting", "ready"}, "ready"},
+        {{"waiting", "waiting"}, "waiting"},
+    };
+    for (const Rule& rule : rules)
+    {
+        InstanceSummary forward;
+        InstanceSummary backward;
+        for (qsizetype index{0}; index < rule.steps.size(); ++index)
+        {
+            forward.add("step", {{"status", rule.steps.at(index)}});
+            backward.add("step", {{"status", rule.steps.at(rule.steps.size() - 1 - index)}});
+        }
+        check(detail::statusText(forward.status()) == rule.instance && backward.status() == forward.status());
+        check(forward.report()["status"] == rule.instance);
+        check(forward.settled() == (rule.instance == "reused" || rule.instance == "complete"));
+    }
+
+    // Times and reasons are listed only when they are known and final.
+    const auto combined = [](const QList<Object>& reports)
+    {
+        InstanceSummary summary;
+        for (qsizetype index{0}; index < reports.size(); ++index)
+            summary.add("s" + QString::number(index), reports.at(index));
+        return summary.report();
+    };
+    const Object done{{"status", "complete"}, {"fraction", 1}, {"readyMs", 4}, {"startedMs", 5}, {"finishedMs", 9}};
+    const Object reused{{"status", "reused"}, {"fraction", 1}, {"readyMs", 2}, {"finishedMs", 3}};
+    const Object boom{{"status", "failed"}, {"fraction", 0}, {"finishedMs", 8}, {"reason", "boom"}};
+    const Object cancelled{{"status", "cancelled"}};
+    const Object skipped{{"status", "skipped"}, {"reason", "Upstream step failed."}};
+    const Object waiting{{"status", "waiting"}};
+    check(combined({waiting}) == Object{{"status", "waiting"}, {"fraction", 0}});
+    check(combined({done, reused}) ==
+          Object{{"status", "complete"}, {"fraction", 1}, {"readyMs", 2}, {"startedMs", 5}, {"finishedMs", 9}});
+    check(combined({done, waiting}) ==
+          Object{{"status", "running"}, {"fraction", .5}, {"readyMs", 4}, {"startedMs", 5}});
+    check(combined({boom, skipped, boom, cancelled}) ==
+          Object{{"status", "failed"}, {"fraction", 0}, {"finishedMs", 8}, {"reason", "s0: boom s2: boom"}});
+    check(combined({skipped, reused}) == Object{{"status", "skipped"},
+                                                {"fraction", .5},
+                                                {"readyMs", 2},
+                                                {"finishedMs", 3},
+                                                {"reason", "Upstream step failed."}});
+    check(combined({skipped, cancelled}) == Object{{"status", "cancelled"}, {"fraction", 0}});
+}
+
+static void flattenedGraphOutput()
+{
+    const auto node = [](const QString& id, const Object& params = {}) {
+        return Object{{"id", id}, {"stepType", ref("step")}, {"algorithm", ref("native")}, {"params", params}};
+    };
+    const auto marked = [](const QString& id, const QString& port) {
+        return Object{{"node", id}, {"port", port}, {"marker", "retained"}};
+    };
+    const auto wire = [](const Object& from, const Object& to, const QString& note) {
+        return Object{{"from", from}, {"to", to}, {"note", note}};
+    };
+    Object annotated{node("one", {{"gain", 1}, {"other", 2}})};
+    annotated["label"] = "First";
+    const Object body{{"schemaVersion", graphSchemaVersion},
+                      {"id", "body"},
+                      {"nodes", Array{annotated, node("two")}},
+                      {"edges", Array{wire(marked("one", "n"), marked("two", "x"), "inner"),
+                                      wire(endpoint("gone", "n"), endpoint("two", "y"), "unknown step")}}};
+    const Object definition{{"componentVersion", 1},
+                            {"id", "duo"},
+                            {"version", 1},
+                            {"title", "Duo"},
+                            {"graph", body},
+                            {"inputs", Array{Object{{"id", "in"}, {"node", "one"}, {"port", "x"}}}},
+                            {"outputs", Array{Object{{"id", "out"}, {"node", "two"}, {"port", "n"}}}},
+                            {"controls", Array{Object{{"id", "level"}, {"node", "one"}, {"param", "gain"}}}}};
+    Object untitled{definition};
+    untitled["title"] = " ";
+    const QString longId{QString(79, 'i')};
+    const Object graph{{"schemaVersion", graphSchemaVersion},
+                       {"id", "flat"},
+                       {"future", "retained"},
+                       {"nodes", Array{node("source"), instanceNode(untitled, "broken"),
+                                       instanceNode(definition, "tool", {{"level", 7}}),
+                                       instanceNode(definition, "tool", {{"level", 8}}), node("tool.two"),
+                                       node("source"), instanceNode(definition, longId)}},
+                       {"edges", Array{wire(marked("source", "n"), marked("tool", "in"), "into"),
+                                       wire(marked("tool", "out"), marked(longId, "in"), "between"),
+                                       wire(marked("tool", "ghost"), marked(longId, "lost"), "both unknown"),
+                                       wire(marked("source", "n"), marked("tool", "phantom"), "unknown input"),
+                                       wire(marked("tool", "ghost"), marked("source", "x"), "unknown again"),
+                                       wire(marked("source", "n"), marked("broken", "in"), "unusable"),
+                                       Object{{"to", marked("source", "x")}},
+                                       wire(marked(longId, "out"), marked("source", "x"), "out of")}}};
+
+    // instance.node is too long here, so the step ID is "c." and 40 digits of the SHA-256 of "<instance>\n<node>".
+    const QString longOne{"c.0f0f378236147b9b55bbd60733002ced17fcb15d"};
+    const QString longTwo{"c.581cc28df3055d23c2a3046d3a9eec962699337a"};
+    const auto step = [&](const QString& id, const Object& params)
+    {
+        Object inner{annotated};
+        inner["id"] = id;
+        inner["params"] = params;
+        return inner;
+    };
+    const auto innerWires = [&](const QString& one, const QString& two, const QString& gone)
+    {
+        return Array{wire(marked(one, "n"), marked(two, "x"), "inner"),
+                     wire(endpoint(gone, "n"), endpoint(two, "y"), "unknown step")};
+    };
+    // Inner wires come first. An outer endpoint on an instance becomes a plain inner endpoint without its extra keys.
+    Array edges{innerWires("tool.one", "tool.two", "tool.gone")};
+    for (const QJsonValue inner : innerWires(longOne, longTwo, longId + ".gone"))
+        edges.append(inner);
+    edges.append(wire(marked("source", "n"), endpoint("tool.one", "x"), "into"));
+    edges.append(wire(endpoint("tool.two", "n"), endpoint(longOne, "x"), "between"));
+    edges.append(wire(marked("source", "n"), marked("broken", "in"), "unusable"));
+    edges.append(wire(endpoint(longTwo, "n"), marked("source", "x"), "out of"));
+    const Object flat{
+        {"schemaVersion", graphSchemaVersion},
+        {"id", "flat"},
+        {"future", "retained"},
+        {"nodes", Array{node("source"), step("tool.one", {{"gain", 7}, {"other", 2}}), node("tool.two"),
+                        node("tool.two"), node("source"), step(longOne, {{"gain", 1}, {"other", 2}}), node(longTwo)}},
+        {"edges", edges}};
+    const Object scopes{{"tool.one", Object{{"instance", "tool"}, {"node", "one"}}},
+                        {"tool.two", Object{{"instance", "tool"}, {"node", "two"}}},
+                        {longOne, Object{{"instance", longId}, {"node", "one"}}},
+                        {longTwo, Object{{"instance", longId}, {"node", "two"}}}};
+    const Array issues{"broken: Expected a version-1 component with a valid ID, version and title.",
+                       "Node ID tool.two collides with a step of component tool.",
+                       "tool: Duplicate node ID.",
+                       "tool has no output ghost.",
+                       longId + " has no input lost.",
+                       "tool has no input phantom."};
+    const Object result{flattened(graph)};
+    check(result["graph"].toObject()["nodes"] == flat["nodes"]);
+    check(result["graph"].toObject()["edges"] == flat["edges"]);
+    check(result["scopes"] == scopes);
+    check(result["issues"] == issues);
+    check(result == Object{{"graph", flat}, {"scopes", scopes}, {"issues", issues}});
+}
+
 static void componentExpansionKeepsConnections()
 {
     const Object project{readFile(QString(FIXTURES) + "/../../examples/component.project.json")};
@@ -2470,6 +2639,8 @@ static void components()
 int main()
 {
     graphTypes();
+    instanceSummary();
+    flattenedGraphOutput();
     graphViewRoundTrip();
     projectViewCoordinateExtensions();
     indexedValidation();

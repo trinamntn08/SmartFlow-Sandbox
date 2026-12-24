@@ -10,6 +10,7 @@
 #include <smartflow/stepRegistry.h>
 #include <QMap>
 #include <QObject>
+#include <QStringList>
 
 namespace smartflow
 {
@@ -30,6 +31,12 @@ struct WorkspaceState final : QObject
 {
     Q_OBJECT
   public:
+    struct RestoreIssues
+    {
+        QString recovery;
+        QString library;
+    };
+
     const Registry registry;
     QMap<QString, Object> presets;
 
@@ -46,8 +53,6 @@ struct WorkspaceState final : QObject
 
         Object workspace() const;
         Object activeGraph() const;
-
-        bool announcedUse{false}; // the Use mode useModeChanged last reported
 
       private:
         friend class WorkspaceEditing;
@@ -68,9 +73,15 @@ struct WorkspaceState final : QObject
     WorkspaceComponentCommands componentCommands;
 
     explicit WorkspaceState(WorkspaceStartup startup);
+    RestoreIssues restore();
+    void viewsReady(const RestoreIssues& issues);
     Object activeGraph() const;
     bool useMode() const;
+    void storeRecovery();
+    void reportValidation();
+    void notifyRunState();
     void showIssue(QString);
+    void showIssues(const QStringList& issues);
     bool refuse(QString message, QString* reason = nullptr);
 
   signals:
@@ -80,7 +91,7 @@ struct WorkspaceState final : QObject
     void runProgressChanged();
     void schedulingChanged();
     void workflowExported();
-    void issueChanged(const QString& message);
+    void issuesChanged(const QStringList& issues);
     void recoveryIssueChanged(const QString& message);
 
     void workspaceChanged(QJsonObject workspace);
@@ -91,5 +102,8 @@ struct WorkspaceState final : QObject
     void finished(QJsonObject snapshot);
     void lastRunInvalidated();
     void diagnostic(QString message);
+
+  private:
+    void showRecoveryIssue(const QString& issue);
 };
 } // namespace smartflow

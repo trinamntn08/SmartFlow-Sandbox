@@ -1,6 +1,7 @@
 #include "workspaceToolbar.h"
 #include "../workspaceHelpers.h"
 #include "../workspaceState.h"
+#include "displayText.h"
 #include "widgetHelpers.h"
 #include "workspaceComponents.h"
 #include <smartflow/graphData.h>
@@ -10,7 +11,6 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QComboBox>
-#include <QFileDialog>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -59,7 +59,7 @@ class GraphMenuButton final : public QPushButton
 WorkspaceToolbar::WorkspaceToolbar(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget,
                                    WorkspaceComponents& components)
     : workspaceState(workspaceState), workspaceWidget(workspaceWidget), components(components),
-      runSettings(workspaceState.execution, workspaceWidget)
+      fileDialogs(workspaceState, workspaceWidget), runSettings(workspaceState.execution, workspaceWidget)
 {
 }
 
@@ -135,8 +135,8 @@ void WorkspaceToolbar::build(QVBoxLayout* root)
     flows = graphMenu->addMenu("Workflows");
     flows->setObjectName("workflowMenu");
     workflowSeparator = flows->addSeparator();
-    flows->addAction("Import graph JSON…", &workspaceWidget, [this] { openFile(false); });
-    flows->addAction("Export graph JSON…", &workspaceWidget, [this] { exportFile(false); });
+    flows->addAction("Import graph JSON…", &workspaceWidget, [this] { fileDialogs.importGraph(); });
+    flows->addAction("Export graph JSON…", &workspaceWidget, [this] { fileDialogs.exportGraph(); });
     components.build(*graphMenu);
     header->addSpacing(8);
     header->addWidget(modeSelector);
@@ -169,25 +169,11 @@ void WorkspaceToolbar::buildFileMenu(QPushButton& fileButton)
 {
     auto menu{new QMenu(&fileButton)};
     fileButton.setMenu(menu);
-    menu->addAction("Open…", &workspaceWidget, [this] { openFile(true); });
-    menu->addAction("Save project…", &workspaceWidget, [this] { saveProject(); });
-    menu->addAction("Export workspace JSON…", &workspaceWidget, [this] { exportFile(true); });
-    QAction* diagnostics{menu->addAction("Export diagnostics…", &workspaceWidget,
-                                         [this]
-                                         {
-                                             const QPointer<WorkflowWorkspaceWidget> owner{&workspaceWidget};
-                                             QString path{QFileDialog::getSaveFileName(owner, "Export run diagnostics",
-                                                                                       "run.json", "JSON (*.json)")};
-                                             if (owner && !path.isEmpty())
-                                                 try
-                                                 {
-                                                     writeFile(path, workspaceState.execution.report());
-                                                 }
-                                                 catch (const std::exception& e)
-                                                 {
-                                                     workspaceState.showIssue(e.what());
-                                                 }
-                                         })};
+    menu->addAction("Open…", &workspaceWidget, [this] { fileDialogs.open(); });
+    menu->addAction("Save project…", &workspaceWidget, [this] { fileDialogs.saveProject(); });
+    menu->addAction("Export workspace JSON…", &workspaceWidget, [this] { fileDialogs.exportWorkspace(); });
+    QAction* diagnostics{
+        menu->addAction("Export diagnostics…", &workspaceWidget, [this] { fileDialogs.exportDiagnostics(); })};
     connectFileMenu(menu, diagnostics);
 }
 
@@ -308,10 +294,9 @@ void WorkspaceToolbar::refreshMenus()
         action->setChecked(entries.value(action->data().toString()) == workspaceState.activeGraph());
 }
 
-void WorkspaceToolbar::refreshRunButton(const QString& issue)
+void WorkspaceToolbar::refreshRunButton(bool ready)
 {
-    runButton->setEnabled(!workspaceState.execution.isCancelling() &&
-                          (workspaceState.execution.isRunning() || issue.isEmpty()));
+    runButton->setEnabled(!workspaceState.execution.isCancelling() && (workspaceState.execution.isRunning() || ready));
     runButton->setText(workspaceState.execution.isCancelling() ? "Cancelling…"
                        : workspaceState.execution.isRunning()  ? "Cancel pipeline"
                                                                : "Run pipeline");
@@ -326,53 +311,13 @@ void WorkspaceToolbar::refreshStatus(const Object& snapshot)
     if (total > 0)
     {
         const int completed{snapshot.value("completed").toInt()};
-        active += QString(" %1/%2 %3").arg(completed).arg(total).arg(total == 1 ? "step" : "steps");
+        active += " " + stepCount(completed, total);
     }
     status->setText(workspaceState.execution.isCancelling() ? "Cancelling…"
                     : workspaceState.execution.isRunning()  ? active
                     : phase.isEmpty()                       ? "Ready"
                                                             : QString("Pipeline %1.").arg(phase));
     status->setToolTip(status->text());
-}
-
-// Open accepts a project, workspace or graph. Import accepts a graph and names it in the workflow library.
-void WorkspaceToolbar::openFile(bool any)
-{
-    const QPointer<WorkflowWorkspaceWidget> owner{&workspaceWidget};
-    QString path{QFileDialog::getOpenFileName(owner, any ? "Open project, workspace or graph" : "Import graph", {},
-                                              "JSON (*.json)")};
-    if (owner)
-        workspaceState.files.open(path, any);
-}
-
-void WorkspaceToolbar::exportFile(bool workspace)
-{
-    const QPointer<WorkflowWorkspaceWidget> owner{&workspaceWidget};
-    WorkspaceFiles::Export choice{workspaceState.files.exportChoice(workspace)};
-    if (choice.askName)
-    {
-        bool ok{false};
-        choice.name =
-            QInputDialog::getText(owner, "Export graph JSON", "Workflow name", QLineEdit::Normal, choice.name, &ok)
-                .trimmed();
-        if (!owner || !ok || choice.name.isEmpty())
-            return;
-    }
-    QString path{QFileDialog::getSaveFileName(owner, workspace ? "Export workspace" : "Export graph",
-                                              choice.name + (workspace ? ".workspace.json" : ".json"),
-                                              "JSON (*.json)")};
-    if (owner)
-        workspaceState.files.save(path, choice);
-}
-
-void WorkspaceToolbar::saveProject()
-{
-    const QPointer<WorkflowWorkspaceWidget> owner{&workspaceWidget};
-    QString path{QFileDialog::getSaveFileName(owner, "Save project",
-                                              workspaceState.projectState.project()["id"].toString() + ".project.json",
-                                              "JSON (*.json)")};
-    if (owner)
-        workspaceState.files.saveProject(path);
 }
 
 void WorkspaceToolbar::newGraph()

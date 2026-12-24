@@ -1,10 +1,10 @@
 #include "component.h"
 #include "graphData.h"
 #include "graphView.h"
-#include "graphValidation.h"
+#include "componentDefinition.h"
+#include "graphFlattening.h"
 #include "internal.h"
 #include "stepRegistry.h"
-#include <QCryptographicHash>
 #include <QHash>
 #include <QSet>
 #include <optional>
@@ -12,6 +12,10 @@
 
 namespace smartflow
 {
+using detail::checkedComponentBody;
+using detail::componentInterfaceEntry;
+using detail::componentParameters;
+using detail::componentStepTypeId;
 using detail::fail;
 using detail::GraphConnections;
 using detail::GraphEdge;
@@ -21,7 +25,6 @@ using detail::NodeId;
 using detail::NodeView;
 using detail::PortEndpoint;
 using detail::VersionedReference;
-static const QString instanceStepType{"smartflow.component"};
 
 static QString target(const Object& entryObject, const char* member)
 {
@@ -40,14 +43,6 @@ static Object withEndpoint(Object original, const PortEndpoint& endpoint)
     return original;
 }
 
-static Object entry(const QJsonValue& list, const QString& id)
-{
-    for (auto itemValue : list.toArray())
-        if (itemValue.toObject()["id"] == id)
-            return itemValue.toObject();
-    return {};
-}
-
 static QString text(const QJsonValue& itemValue)
 {
     return itemValue.toString();
@@ -55,77 +50,13 @@ static QString text(const QJsonValue& itemValue)
 
 bool isInstance(const Object& node)
 {
-    return node["stepType"].toObject()["id"] == instanceStepType;
-}
-
-static QString componentBodyIssue(const Object& definition, const GraphView& body)
-{
-    const QString issue{body.structureIssue()};
-    if (!issue.isEmpty())
-        return issue;
-    for (const NodeView& node : body.nodes())
-        if (node.stepType().id == instanceStepType)
-            return "A component cannot contain another component.";
-    QSet<QString> fed;
-    for (const GraphEdge& edge : body.edges())
-        fed.insert(target(edge.to));
-    for (QString section : {"inputs", "outputs", "controls"})
-    {
-        if ((definition.contains(section) && !definition[section].isArray()) ||
-            definition[section].toArray().size() > 256)
-            return "Invalid component interface.";
-        const char* member{section == "controls" ? "param" : "port"};
-        QSet<QString> ids;
-        QSet<QString> targets;
-        for (auto itemValue : definition[section].toArray())
-        {
-            auto entryObject{itemValue.toObject()};
-            QString id{text(entryObject["id"])};
-            QString where{target(entryObject, member)};
-            bool named{section == "controls" ? !text(entryObject[member]).isEmpty() : identifier(entryObject[member])};
-            if (!identifier(entryObject["id"]))
-                return QString("The %1 name \"%2\" is not valid. Use letters, digits, '.', '_' or '-', "
-                               "starting with a letter or digit, up to 80 characters.")
-                    .arg(section.chopped(1), id);
-            if (!body.findNode(NodeId::fromJson(entryObject["node"])) || !named)
-                return "Invalid component interface.";
-            if (ids.contains(id))
-                return QString("Duplicate component %1 %2.").arg(section.chopped(1), id);
-            if (section != "outputs" && targets.contains(where))
-                return "The component exposes " + where + " twice.";
-            if (section == "inputs" && fed.contains(where))
-                return "Component input " + id + " is already connected inside the component.";
-            ids.insert(id);
-            targets.insert(where);
-        }
-    }
-    return {};
-}
-
-static std::optional<GraphView> checkedBody(const Object& definition, QString& issue)
-{
-    const VersionedReference reference{VersionedReference::fromJson(definition)};
-    if (definition["componentVersion"] != 1 || !identifier(reference.id) || reference.version < 1 ||
-        definition["title"].toString().trimmed().isEmpty())
-    {
-        issue = "Expected a version-1 component with a valid ID, version and title.";
-        return {};
-    }
-    const auto body{definition["graph"].toObject()};
-    issue = GraphView::shapeIssue(body);
-    if (!issue.isEmpty())
-        return {};
-    GraphView view{body};
-    issue = componentBodyIssue(definition, view);
-    if (!issue.isEmpty())
-        return {};
-    return view;
+    return node["stepType"].toObject()["id"] == componentStepTypeId;
 }
 
 QString componentIssue(const Object& definition)
 {
     QString issue;
-    checkedBody(definition, issue);
+    checkedComponentBody(definition, issue);
     return issue;
 }
 
@@ -138,7 +69,7 @@ static Object componentReference(const Object& definition)
 Object instanceNode(const Object& component, QString nodeId, Object params)
 {
     return {{"id", nodeId},
-            {"stepType", ref(instanceStepType)},
+            {"stepType", ref(componentStepTypeId)},
             {"algorithm", componentReference(component)},
             {"params", params},
             {"component", component}};
@@ -153,7 +84,7 @@ Object stepTypeOf(const Registry& registry, const Object& node)
     }
     const auto definition{node["component"].toObject()};
     QString issue;
-    const std::optional<GraphView> body{checkedBody(definition, issue)};
+    const std::optional<GraphView> body{checkedComponentBody(definition, issue)};
     if (!body)
         return {};
     Object inputs;
@@ -179,7 +110,7 @@ Object stepTypeOf(const Registry& registry, const Object& node)
         const QJsonValue schema{outputsOf(stepTypeOf(registry, targetNode->json())).value(exposed.port)};
         outputs[text(entryObject["id"])] = schema.isString() ? schema : QJsonValue();
     }
-    Object descriptor{ref(instanceStepType)};
+    Object descriptor{ref(componentStepTypeId)};
     descriptor["title"] = definition["title"];
     descriptor["inputs"] = inputs;
     descriptor["outputs"] = outputs;
@@ -197,7 +128,7 @@ Object algorithmOf(const Registry& registry, const Object& node)
     }
     const auto definition{node["component"].toObject()};
     QString issue;
-    const std::optional<GraphView> body{checkedBody(definition, issue)};
+    const std::optional<GraphView> body{checkedComponentBody(definition, issue)};
     if (!body)
         return {};
     Object fields;
@@ -223,142 +154,10 @@ Object algorithmOf(const Registry& registry, const Object& node)
     return descriptor;
 }
 
-// Apply instance controls to the saved parameters of one component step.
-static Object controlled(const Object& component, const Object& inner, const Object& values)
-{
-    auto params{inner["params"].toObject()};
-    for (auto itemValue : component["controls"].toArray())
-    {
-        auto entryObject{itemValue.toObject()};
-        if (entryObject["node"] == inner["id"] && values.contains(text(entryObject["id"])))
-            params[text(entryObject["param"])] = values[text(entryObject["id"])];
-    }
-    return params;
-}
-
 Object flattened(const Object& graph)
 {
-    return detail::flattenGraph(detail::GraphView{graph}, nullptr);
-}
-
-Object detail::flattenGraph(const GraphView& view, ComponentBodies* bodies)
-{
-    // Keep the controlled body under its original local IDs for scoped validation.
-    const Object& graph{view.json()};
-    Array nodes;
-    Array edges;
-    Object scopes;
-    QStringList issues;
-    QSet<QString> used;
-    QHash<QString, Object> definitions;
-    QHash<QString, QHash<QString, QString>> scoped; // instance -> body node -> step ID
-    for (const NodeView& node : view.nodes())
-        used.insert(node.id().value);
-    if (bodies)
-        bodies->resize(view.nodes().size());
-    for (qsizetype index{0}; index < view.nodes().size(); ++index)
-    {
-        const NodeView& node{view.nodes().at(index)};
-        const QString& id{node.id().value};
-        if (node.stepType().id != instanceStepType)
-        {
-            nodes.append(node.json());
-            continue;
-        }
-        const auto definition{node.json()["component"].toObject()};
-        QString issue;
-        const std::optional<GraphView> body{checkedBody(definition, issue)};
-        if (!body)
-        {
-            issues << id + ": " + issue;
-            continue;
-        }
-        const bool duplicate{definitions.contains(id)};
-        if (duplicate)
-            issues << id + ": Duplicate node ID.";
-        else
-            definitions[id] = definition;
-        const Object params{node.params()};
-        Array localNodes;
-        for (const NodeView& bodyNode : body->nodes())
-        {
-            Object inner{bodyNode.json()};
-            inner["params"] = controlled(definition, inner, params);
-            if (bodies)
-                localNodes.append(inner);
-            if (duplicate)
-                continue;
-            const QString& local{bodyNode.id().value};
-            QString step{id + "." + local};
-            if (step.size() > 80)
-                step = "c." + QString::fromLatin1(
-                                  QCryptographicHash::hash((id + "\n" + local).toUtf8(), QCryptographicHash::Sha256)
-                                      .toHex()
-                                      .left(40));
-            if (used.contains(step))
-                issues << "Node ID " + step + " collides with a step of component " + id + ".";
-            used.insert(step);
-            scoped[id][local] = step;
-            inner["id"] = step;
-            nodes.append(inner);
-            scopes[step] = Object{{"instance", id}, {"node", local}};
-        }
-        if (bodies)
-        {
-            Object local{body->json()};
-            local["nodes"] = localNodes;
-            (*bodies)[index].emplace(local);
-        }
-        if (duplicate)
-            continue;
-        const auto mapped{[&](Object endpointObject, const NodeId& local)
-                          {
-                              endpointObject["node"] = scoped[id].value(local.value, id + "." + local.value);
-                              return endpointObject;
-                          }};
-        const auto bodyEdges{body->json()["edges"].toArray()};
-        for (qsizetype i{0}; i < bodyEdges.size(); ++i)
-        {
-            auto entryObject{bodyEdges.at(i).toObject()};
-            const GraphEdge& edge{body->edges().at(i)};
-            entryObject["from"] = mapped(entryObject["from"].toObject(), edge.from.node);
-            entryObject["to"] = mapped(entryObject["to"].toObject(), edge.to.node);
-            edges.append(entryObject);
-        }
-    }
-    // Replace external component ports with the corresponding inner endpoints.
-    auto resolve{[&](const Object& saved, const PortEndpoint& end, const char* section, QString kind)
-                 {
-                     const QString& id{end.node.value};
-                     if (!definitions.contains(id))
-                         return saved;
-                     const Object entryObject{entry(definitions.value(id).value(QLatin1String(section)), end.port)};
-                     if (entryObject.isEmpty())
-                     {
-                         issues << QString("%1 has no %2 %3.").arg(id, kind, end.port);
-                         return Object{};
-                     }
-                     const PortEndpoint inner{PortEndpoint::fromJson(entryObject)};
-                     return endpoint(scoped[id].value(inner.node.value), inner.port);
-                 }};
-    const auto savedEdges{graph["edges"].toArray()};
-    for (qsizetype i{0}; i < savedEdges.size(); ++i)
-    {
-        auto entryObject{savedEdges.at(i).toObject()};
-        const GraphEdge& edge{view.edges().at(i)};
-        const Object from{resolve(entryObject["from"].toObject(), edge.from, "outputs", "output")};
-        const Object to{resolve(entryObject["to"].toObject(), edge.to, "inputs", "input")};
-        if (from.isEmpty() || to.isEmpty())
-            continue;
-        entryObject["from"] = from;
-        entryObject["to"] = to;
-        edges.append(entryObject);
-    }
-    Object flat{graph};
-    flat["nodes"] = nodes;
-    flat["edges"] = edges;
-    issues.removeDuplicates();
-    return {{"graph", flat}, {"scopes", scopes}, {"issues", Array::fromStringList(issues)}};
+    const detail::FlattenedGraph flat{detail::flattenGraph(GraphView{graph})};
+    return {{"graph", flat.graph}, {"scopes", flat.scopes}, {"issues", Array::fromStringList(flat.issues)}};
 }
 
 Object componentCandidates(const Object& graph, const Registry& registry, QStringList chosen)
@@ -386,7 +185,7 @@ Object componentCandidates(const Object& graph, const Registry& registry, QStrin
     for (const NodeView& node : view.nodes())
     {
         const QString& id{node.id().value};
-        if (!inside.contains(id) || node.stepType().id == instanceStepType)
+        if (!inside.contains(id) || node.stepType().id == componentStepTypeId)
             continue;
         Object descriptor{stepTypeOf(registry, node.json())};
         auto inputs{descriptor["inputs"].toObject()};
@@ -449,12 +248,12 @@ Object makeComponent(const Object& graph, const Registry& registry, QStringList 
             open.insert(target(edge.to));
         }
     }
-    Object definition{{"componentVersion", 1},
-                      {"id", id},
-                      {"version", 1},
-                      {"title", title.trimmed()},
-                      {"graph",
-                       Object{{"schemaVersion", graphSchemaVersion}, {"id", "body"}, {"nodes", nodes}, {"edges", edges}}}};
+    Object definition{
+        {"componentVersion", 1},
+        {"id", id},
+        {"version", 1},
+        {"title", title.trimmed()},
+        {"graph", Object{{"schemaVersion", graphSchemaVersion}, {"id", "body"}, {"nodes", nodes}, {"edges", edges}}}};
     for (QString section : {"inputs", "outputs", "controls"})
     {
         const char* member{section == "controls" ? "param" : "port"};
@@ -552,7 +351,7 @@ Object expanded(const Object& graph, QString instanceId, Object* ids)
         fail(instanceId + " is not a usable component.");
     const auto definition{instance["component"].toObject()};
     QString issue;
-    const std::optional<GraphView> bodyView{checkedBody(definition, issue)};
+    const std::optional<GraphView> bodyView{checkedComponentBody(definition, issue)};
     if (!bodyView)
         fail(instanceId + " is not a usable component: " + issue);
     const auto nodesBefore{graph["nodes"].toArray()};
@@ -577,7 +376,7 @@ Object expanded(const Object& graph, QString instanceId, Object* ids)
             id = local.left(76) + "-" + QString::number(suffix);
         used.insert(id);
         fresh[local] = id;
-        inner["params"] = controlled(definition, inner, params);
+        inner["params"] = componentParameters(definition, inner, params);
         inner["id"] = id;
         body.append(inner);
     }
@@ -609,7 +408,7 @@ Object expanded(const Object& graph, QString instanceId, Object* ids)
     }
     const auto exposed = [&](const Object& original, const QString& port, const char* section, const char* direction)
     {
-        const Object inner{entry(definition[section], port)};
+        const Object inner{componentInterfaceEntry(definition[section], port)};
         if (inner.isEmpty())
             fail(QString("%1 has no exposed %2 %3.").arg(instanceId, direction, port));
         return moved(original, PortEndpoint::fromJson(inner));

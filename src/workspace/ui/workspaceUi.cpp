@@ -13,13 +13,11 @@ namespace smartflow
 WorkspaceUi::WorkspaceUi(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget, QString viewerTitle)
     : workspaceState(workspaceState), componentsMenu(workspaceState, workspaceWidget),
       toolbar(workspaceState, workspaceWidget, componentsMenu), pipelineGraphPanel(workspaceState, workspaceWidget),
-      stepInspectorPanel(workspaceState, workspaceWidget),
-      usePanel(workspaceState, workspaceWidget, stepInspectorPanel),
-      executionGanttPanel(workspaceState, workspaceWidget),
-      viewerPanel(workspaceState.registry),
+      stepInspectorPanel(workspaceState, workspaceWidget), usePanel(workspaceState, workspaceWidget),
+      executionGanttPanel(workspaceState, workspaceWidget), viewerPanel(workspaceState.registry),
       dock(
           workspaceWidget, std::move(viewerTitle), [this] { return this->workspaceState.projectState.workspace(); },
-          [this](Object next) { this->workspaceState.editing.apply(std::move(next)); },
+          [this](Object next) { this->workspaceState.editing.applyView(std::move(next)); },
           [this] { executionGanttPanel.refreshLayout(); })
 {
 }
@@ -28,12 +26,10 @@ void WorkspaceUi::build(QWidget& workspaceWidget, QWidget* viewer)
 {
     workspaceWidget.setObjectName("SmartFlowWorkspaceWidget");
     workspaceWidget.setAutoFillBackground(true);
-    // Build the shell and file actions before restoring the saved project and panels.
     QVBoxLayout* root{widget_helpers::column(&workspaceWidget, 8)};
     root->setSpacing(8);
     toolbar.build(root);
     root->addWidget(new WorkspaceBannerWidget(workspaceState, &workspaceWidget));
-    const WorkspaceFiles::RestoreIssues issues{workspaceState.files.restoreFiles()};
     auto middle{new QHBoxLayout};
     middle->setContentsMargins(0, 0, 0, 0);
     middle->setSpacing(7);
@@ -58,13 +54,6 @@ void WorkspaceUi::build(QWidget& workspaceWidget, QWidget* viewer)
     QWidget& inspector{stepInspectorPanel.build()};
     dock.attachPanels({graph, viewerWidget, inspector, timeline});
     connectHistoryShortcuts(workspaceWidget);
-    workspaceState.projectState.announcedUse = workspaceState.useMode(); // the initial mode is not a change
-    workspaceState.recovery.enableWrites();
-    refresh(WorkspaceChange::Document);
-    if (!issues.recovery.isEmpty())
-        workspaceState.files.showRecoveryIssue(issues.recovery);
-    if (!issues.library.isEmpty())
-        workspaceState.showIssue(issues.library);
 }
 
 void WorkspaceUi::connectHistoryShortcuts(QWidget& workspaceWidget)
@@ -91,18 +80,26 @@ void WorkspaceUi::refresh(WorkspaceChanges changes)
     const bool useView{changes.testFlag(WorkspaceChange::UseView)};
     const bool selection{changes.testFlag(WorkspaceChange::Selection)};
     const bool canvas{changes.testFlag(WorkspaceChange::Canvas)};
-    if (useView && workspaceState.useMode() != dock.showingUseMode())
+    const bool switchingMode{useView && workspaceState.useMode() != dock.showingUseMode()};
+    const bool closingInspector{
+        changes.testFlag(WorkspaceChange::Panels) && !workspaceState.useMode() &&
+        !workspaceState.projectState.workspace().value("panels").toArray().contains("inspector")};
+    const QPointer<WorkspaceState> alive{&workspaceState};
+    if (switchingMode || closingInspector)
     {
         // A host can delete the workspace from a parameter notification. Publish the draft
         // before hiding its panel, while Qt is clear of the focus change.
-        const QPointer<WorkspaceState> alive{&workspaceState};
         stepInspectorPanel.commitFocusedParameter();
         if (!alive)
             return;
     }
     pipelineGraphPanel.refreshCanvas(document, selection || canvas);
     if (document || useView || changes.testFlag(WorkspaceChange::Panels))
+    {
         dock.refresh(workspaceState.useMode());
+        if (!alive)
+            return;
+    }
     if (document || canvas)
         pipelineGraphPanel.refreshZoom();
 
@@ -117,17 +114,21 @@ void WorkspaceUi::refresh(WorkspaceChanges changes)
     if (document || selection || changes.testFlag(WorkspaceChange::ComponentLibrary))
         componentsMenu.refreshComponents();
 
-    const QString issue{workspaceState.execution.graphValidationError(workspaceState.activeGraph())};
+    const QStringList issues{workspaceState.execution.validationIssues(workspaceState.activeGraph())};
     if (document || useView)
     {
         toolbar.refreshMode(workspaceState.useMode());
-        usePanel.refreshUse(issue);
+        usePanel.refreshUse(issues);
     }
     if (document || selection)
+    {
         stepInspectorPanel.refreshInspector();
+        if (!alive)
+            return;
+    }
     if (document)
     {
-        toolbar.refreshRunButton(issue);
+        toolbar.refreshRunButton(issues.isEmpty());
         refreshProgress();
     }
     else
@@ -137,19 +138,19 @@ void WorkspaceUi::refresh(WorkspaceChanges changes)
             stepInspectorPanel.refreshSelectedRun();
             executionGanttPanel.refreshSelection();
             refreshViewer(workspaceState.execution.report());
+            if (!alive)
+                return;
         }
         if (useView)
             usePanel.refreshProgress(workspaceState.execution.report());
     }
-    workspaceState.showIssue(issue);
 }
 
 void WorkspaceUi::refreshRunState()
 {
-    const QString issue{workspaceState.execution.graphValidationError(workspaceState.activeGraph())};
-    toolbar.refreshRunButton(issue);
+    const QStringList issues{workspaceState.execution.validationIssues(workspaceState.activeGraph())};
+    toolbar.refreshRunButton(issues.isEmpty());
     refreshProgress();
-    workspaceState.showIssue(issue);
 }
 
 void WorkspaceUi::refreshProgress()
@@ -159,8 +160,11 @@ void WorkspaceUi::refreshProgress()
     usePanel.refreshProgress(snapshot);
     toolbar.refreshStatus(snapshot);
     stepInspectorPanel.refreshSelectedRun();
+    // A custom Viewer can synchronously close the workspace.
+    const QPointer<WorkspaceState> alive{&workspaceState};
     refreshViewer(snapshot);
-    executionGanttPanel.refreshGantt();
+    if (alive)
+        executionGanttPanel.refreshGantt();
 }
 
 void WorkspaceUi::refreshViewer(const Object& snapshot)

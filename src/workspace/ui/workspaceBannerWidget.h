@@ -1,6 +1,6 @@
 #pragma once
 #include <QLabel>
-#include <QString>
+#include <QStringList>
 
 namespace smartflow
 {
@@ -14,11 +14,11 @@ class WorkspaceBannerWidget final : public QLabel
 
   private:
     void connectIssues(WorkspaceState& state);
-    void showIssue(const QString& message);
+    void showIssues(const QStringList& issues);
     void showRecoveryIssue(const QString& message);
     void refresh();
 
-    QString currentIssue;
+    QStringList currentIssues;
     QString recoveryIssue;
 };
 } // namespace smartflow

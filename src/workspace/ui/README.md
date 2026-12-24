@@ -10,11 +10,17 @@ In **Use** mode, open the [component project](../../../examples/component.projec
 
 - [`workspaceUi.cpp`](workspaceUi.cpp) assembles the workspace widget and routes document and run updates to the controls that display them.
 - [`workspaceToolbar.cpp`](workspaceToolbar.cpp) creates the top toolbar and its File, Graph and Workflows menus. Search for `Run pipeline` to see where the button sends the click.
-- [`workspaceGraphPanel.cpp`](workspaceGraphPanel.cpp) builds the canvas panel, node picker, zoom and history controls.
+- [`workspaceFileDialogs.cpp`](workspaceFileDialogs.cpp) chooses document and component paths before dispatching file commands.
+- [`workspaceGraphPanel.cpp`](workspaceGraphPanel.cpp) builds the canvas panel, node picker, zoom and history controls. [`canvasScene.cpp`](canvasScene.cpp) indexes card bounds, ports and wires for painting and hit testing.
+- [`canvasScene.cpp`](canvasScene.cpp) retains card layout and port names for the current graph. The canvas draws that scene and handles pointer and keyboard gestures.
 - [`workspaceDock.cpp`](workspaceDock.cpp) arranges the supplied panels and connects their selectors and dividers through edit callbacks.
-- [`workspaceBannerWidget.cpp`](workspaceBannerWidget.cpp) displays workspace diagnostics and retains the recovery warning across run updates.
+- [`workspaceBannerWidget.cpp`](workspaceBannerWidget.cpp) summarizes workspace diagnostics, exposes their full text to assistive technology and keeps the recovery warning visible across run updates.
 - [`workspaceViewer.cpp`](workspaceViewer.cpp) tracks the selected node and port, resolves the value from the run, and supplies a text Viewer for workspaces that use the default display.
 - [`workspaceRunSettings.cpp`](workspaceRunSettings.cpp) builds the native scheduling popup, synchronizes its controls with the execution coordinator and silences them during teardown.
-- [`inspection.cpp`](inspection.cpp) has `refreshInspector()` to populate controls and `refreshSelectedRun()` to display the selected step's results.
+- [`inspection.cpp`](inspection.cpp) has `refreshInspector()` to populate controls and `refreshSelectedRun()` to display the selected step's results. Build and Use both create parameter controls with [`parameterForm.cpp`](parameterForm.cpp).
+- [`componentDialog.cpp`](componentDialog.cpp) manages the selected steps and the exposed interface while creating a component. [`workspaceFileDialogs.cpp`](workspaceFileDialogs.cpp) routes file choices to state commands.
+- [`parameterForm.cpp`](parameterForm.cpp) builds and validates the parameter fields shared by the inspector and Use panel.
+- [`componentDialog.cpp`](componentDialog.cpp) owns the step selection and exposed-port tables for a new component.
+- [`gantt.cpp`](gantt.cpp) projects the run report into timeline rows and updates those rows in place as progress arrives.
 
 [Architecture walkthrough](../../../docs/architecture.md#follow-one-run) · [Workspace state](../README.md) · [Flow execution](../../flow/execution/README.md)

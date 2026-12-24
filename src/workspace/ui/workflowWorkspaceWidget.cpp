@@ -70,10 +70,11 @@ WorkflowWorkspaceWidget::WorkflowWorkspaceWidget(WorkflowWorkspaceWidgetOptions 
     impl = std::make_unique<Private>(WorkspaceStartup{
         std::move(options.registry), std::move(options.presets), std::move(options.initialWorkflowData),
         std::move(options.context), std::move(options.autosaveFile), options.execution, options.liveUpdates});
+    const WorkspaceState::RestoreIssues issues{impl->state.restore()};
     impl->view = std::make_unique<WorkspaceUi>(impl->state, *this, std::move(viewerTitle));
     impl->connectSignals(*this);
     impl->view->build(*this, viewer);
-    impl->state.execution.startInitialLiveRun();
+    impl->state.viewsReady(issues);
 }
 
 WorkflowWorkspaceWidget::~WorkflowWorkspaceWidget() = default;
@@ -156,7 +157,12 @@ bool WorkflowWorkspaceWidget::useMode() const
 void WorkflowWorkspaceWidget::setUseMode(bool on)
 {
     if (on != useMode())
-        impl->state.editing.setUse("mode", on ? "use" : "build");
+    {
+        if (on)
+            impl->state.editing.setUseMode();
+        else
+            impl->state.editing.setBuildMode();
+    }
 }
 
 void WorkflowWorkspaceWidget::setInputContext(Object ctx)
@@ -196,11 +202,11 @@ void WorkflowWorkspaceWidget::cancel()
 
 void WorkflowWorkspaceWidget::undo()
 {
-    impl->state.editing.travel(true);
+    impl->state.editing.travel(WorkspaceHistory::Direction::Undo);
 }
 
 void WorkflowWorkspaceWidget::redo()
 {
-    impl->state.editing.travel(false);
+    impl->state.editing.travel(WorkspaceHistory::Direction::Redo);
 }
 } // namespace smartflow

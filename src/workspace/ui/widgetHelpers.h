@@ -1,8 +1,6 @@
 #pragma once
-#include <smartflow/types.h>
 #include <QFont>
 #include <QHBoxLayout>
-#include <QJsonDocument>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPointer>
@@ -25,25 +23,6 @@ inline QLabel* plainLabel(const QString& text, QWidget* parent = nullptr)
     label->setTextFormat(Qt::PlainText);
     label->setText(text);
     return label;
-}
-
-inline QString jsonText(QJsonValue value)
-{
-    if (value.isUndefined())
-        return {};
-    QByteArray json{QJsonDocument(Array{value}).toJson(QJsonDocument::Compact)};
-    return QString::fromUtf8(json.mid(1, json.size() - 2));
-}
-
-inline QString displayValue(QJsonValue value)
-{
-    const auto image{value.toObject()};
-    const auto width{image.value("width").toInteger()};
-    const auto height{image.value("height").toInteger()};
-    if (image.size() == 4 && image.value("format") == "png" && width > 0 && height > 0 &&
-        image.value("data").toString().startsWith("iVBORw0KGgo"))
-        return QString("PNG image · %1 × %2 pixels").arg(width).arg(height);
-    return jsonText(value);
 }
 
 inline QVBoxLayout* column(QWidget* widget, int margins = 0)

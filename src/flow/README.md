@@ -12,6 +12,6 @@ Component collapse refuses a cycle involving the new instance. Expansion preserv
 
 - [`stepRegistry.cpp`](stepRegistry.cpp) shows how `Registry::add()` stores a step type with its implementations.
 - [`validation.cpp`](validation.cpp) has `validate()` for the complete graph and `wireIssue()` for checking a proposed connection in the workspace widget.
-- [`component.cpp`](component.cpp) has `collapsed()` and `expanded()` for editing a graph and `flattened()` for preparing runnable steps with their component scopes.
+- [`component.cpp`](component.cpp) has `collapsed()` and `expanded()` for editing a graph. [`componentDefinition.cpp`](componentDefinition.cpp) checks definitions. [`graphFlattening.cpp`](graphFlattening.cpp) prepares runnable steps with their component scopes.
 
 [Architecture walkthrough](../../docs/architecture.md#follow-one-run) · [Flow execution](execution/README.md) · [Saved documents](persistence/README.md)

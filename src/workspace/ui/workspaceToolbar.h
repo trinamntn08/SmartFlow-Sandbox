@@ -1,4 +1,5 @@
 #pragma once
+#include "workspaceFileDialogs.h"
 #include "workspaceRunSettings.h"
 #include <smartflow/types.h>
 #include <QList>
@@ -32,7 +33,7 @@ class WorkspaceToolbar
     void refreshGraphMenu();
     void refreshMenus();
     void refreshMode(bool use);
-    void refreshRunButton(const QString& issue);
+    void refreshRunButton(bool ready);
     void refreshStatus(const Object& snapshot);
     void syncScheduling();
     void silence();
@@ -43,13 +44,11 @@ class WorkspaceToolbar
     void connectModeSelector();
     void connectWorkflowAction(QAction* item, const Object& graph);
     void newGraph();
-    void openFile(bool any);
-    void exportFile(bool workspace);
-    void saveProject();
 
     WorkspaceState& workspaceState;
     WorkflowWorkspaceWidget& workspaceWidget;
     WorkspaceComponents& components;
+    WorkspaceFileDialogs fileDialogs;
     WorkspaceRunSettings runSettings;
     QPushButton* graphButton{nullptr};
     QMenu* flows{nullptr};

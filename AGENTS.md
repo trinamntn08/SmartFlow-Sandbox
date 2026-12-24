@@ -16,7 +16,7 @@ Codex/GPT, Gemini and Claude Code share these rules. Setup: [Codex](docs/codex-s
 | `src/workspace/`, `include/smartflow/workflowWorkspaceWidget.h`, `src/app/desktop/`, `src/app/demo/desktopDemo.*` | Native workspace widget, panels, interactions, workspace UI | `ui-builder` |
 | `src/flow/`, `include/smartflow/` (except `workflowWorkspaceWidget.h`) | Graph types, components, validation, `execution/`, `persistence/` and Python process bridge | `domain-builder` |
 | `python/smartflow/`, `src/runtime/`, `src/app/runner/`, `src/app/demo/` (except `desktopDemo.*`), `examples/` | Python SDK, runner, registry and host examples | `domain-builder` |
-| `tests/core.cpp`, `tests/workspace.cpp`, `tests/test_python_host.py`, `tests/desktop.py` | Core, offscreen Qt, Python boundary, installed desktop checks | Owner of changed behavior |
+| `tests/core.cpp`, `tests/workspace/`, `tests/workspaceState.cpp`, `tests/test_python_host.py`, `tests/desktop.py` | Core, offscreen Qt, Python boundary, installed desktop checks | Owner of changed behavior |
 | `CMakeLists.txt`, `cmake/`, `docs/`, agent configuration | Build, packaging, public documentation and shared setup | Primary agent |
 
 The primary agent coordinates public headers, graph schemas, shared workspace widget state and build changes before splitting work. `src/workspace/ui/workspaceUi.cpp` assembles the UI and calls workspace recovery during startup. Assign ownership explicitly when UI and persistence work overlap.
@@ -40,7 +40,7 @@ Use the Windows x64 MSVC/Qt kit and configure/build/install commands in [README.
 | Change | Minimum meaningful verification |
 | --- | --- |
 | Step types, graph validation or runner | Release build; `ctest --test-dir build -C Release -R '^core$' --output-on-failure` |
-| Workspace widget, workspace or interactions | Release build; `ctest --test-dir build -C Release -R '^workspace$' --output-on-failure`; observe the affected journey in the native app |
+| Workspace widget, workspace or interactions | Release build; `ctest --test-dir build -C Release -R '^workspace' --output-on-failure`; observe the affected journey in the native app |
 | Python SDK or process bridge | Release build; `ctest --test-dir build -C Release -R '^python-host$' --output-on-failure`; include `core`/`workspace` when their paths change |
 | Public API, packaging or host integration | Full CTest suite, install, installed Python checks and external Qt host verification from [integration.md](docs/integration.md) |
 | Agent instructions, roles or skills | `python tools/check_agents.py`; `git diff --check` |

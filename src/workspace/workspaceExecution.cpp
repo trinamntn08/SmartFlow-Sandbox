@@ -42,12 +42,12 @@ ExecutionOptions WorkspaceExecution::boundedExecution(ExecutionOptions execution
     return executionOptions;
 }
 
-QString WorkspaceExecution::graphValidationError(const Object& graph)
+QStringList WorkspaceExecution::validationIssues(const Object& graph)
 {
     // The registry is fixed for this workspace. The graph excludes the view and run settings.
     if (!validated || validated->graph != graph)
-        validated = GraphValidation{graph, validate(graph, workspaceState.registry).join("\n")};
-    return validated->message;
+        validated = GraphValidation{graph, validate(graph, workspaceState.registry)};
+    return validated->issues;
 }
 
 const Object& WorkspaceExecution::report() const
@@ -125,7 +125,7 @@ void WorkspaceExecution::setInputContext(Object next)
     invalidate();
     context = std::move(next);
     const QPointer<WorkspaceState> alive{&workspaceState};
-    emit workspaceState.runStateChanged();
+    workspaceState.notifyRunState();
     if (alive)
         announceRunInvalidation();
 }
@@ -183,7 +183,7 @@ void WorkspaceExecution::runPending()
     const bool automatic{pending.automatic == PendingRequests::Automatic::Ready};
     pending = {};
     if (manual || automatic)
-        begin(manual ? RunTrigger::Manual : RunTrigger::Automatic);
+        begin(manual ? RunMode::Manual : RunMode::Automatic);
 }
 
 void WorkspaceExecution::resumePending()
@@ -203,25 +203,25 @@ void WorkspaceExecution::start()
         pending.manual = true;
         return;
     }
-    begin(RunTrigger::Manual);
+    begin(RunMode::Manual);
 }
 
-void WorkspaceExecution::begin(RunTrigger trigger)
+void WorkspaceExecution::begin(RunMode mode)
 {
     if (isRunning())
         return;
     const Object graphToRun{workspaceState.activeGraph()};
-    const QString issue{graphValidationError(graphToRun)};
-    if (!issue.isEmpty())
+    const QStringList issues{validationIssues(graphToRun)};
+    if (!issues.isEmpty())
     {
-        if (trigger == RunTrigger::Manual)
-            workspaceState.showIssue(issue);
+        if (mode == RunMode::Manual)
+            workspaceState.showIssues(issues);
         return;
     }
     if (job)
     {
         requestStop();
-        if (trigger == RunTrigger::Automatic)
+        if (mode == RunMode::Automatic)
             pending.automatic = PendingRequests::Automatic::Ready;
         else
             pending.manual = true;
@@ -242,7 +242,7 @@ void WorkspaceExecution::begin(RunTrigger trigger)
     status = Status::Running;
     clearReport();
     const QPointer<QTimer> alive{&pendingTimer};
-    emit workspaceState.runStateChanged();
+    workspaceState.notifyRunState();
     if (!alive)
         return;
     announceRunInvalidation();
@@ -297,7 +297,7 @@ void WorkspaceExecution::finish(quint64 token, Caches& completedCaches)
     displayedReport = result;
     status = Status::Idle;
     const QPointer<QTimer> alive{&pendingTimer};
-    emit workspaceState.runStateChanged();
+    workspaceState.notifyRunState();
     if (!alive)
         return;
     const auto issues{result.value("diagnostics").toArray()};
@@ -335,7 +335,7 @@ void WorkspaceExecution::stopActiveRun()
     if (status == Status::Running)
     {
         status = Status::Cancelling;
-        emit workspaceState.runStateChanged();
+        workspaceState.notifyRunState();
     }
 }
 

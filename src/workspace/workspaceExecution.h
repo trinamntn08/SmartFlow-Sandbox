@@ -19,7 +19,7 @@ class WorkspaceExecution
     WorkspaceExecution(WorkspaceState& workspaceState, Object context, ExecutionOptions options, bool liveUpdates);
     ~WorkspaceExecution();
 
-    QString graphValidationError(const Object& graph);
+    QStringList validationIssues(const Object& graph);
     const Object& report() const;
     ExecutionOptions options() const;
     bool liveUpdates() const;
@@ -36,7 +36,7 @@ class WorkspaceExecution
     void cancelRun();
 
   private:
-    enum class RunTrigger
+    enum class RunMode
     {
         Manual,
         Automatic
@@ -81,7 +81,7 @@ class WorkspaceExecution
     void deferLiveRun();
     void runPending();
     void resumePending();
-    void begin(RunTrigger trigger);
+    void begin(RunMode mode);
     void finish(quint64 token, Caches& completedCaches);
     void publishProgress(quint64 token, const Object& snapshot);
     void clearReport();
@@ -91,7 +91,7 @@ class WorkspaceExecution
     struct GraphValidation
     {
         Object graph;
-        QString message;
+        QStringList issues;
     };
 
     WorkspaceState& workspaceState;
