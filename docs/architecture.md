@@ -2,7 +2,7 @@
 
 SmartFlow Sandbox is a native Qt workspace for authoring and running directed workflows. The workspace holds the project being edited. The shared C++ Flow library validates and runs a snapshot of a graph. A standalone window, an embedded Qt host, a headless C++ host, and a Python host reach the same engine through different entry points.
 
-The guide describes `codex/refactorization` at `cccc47d`. This Markdown file is the source for the [matching PDF](SmartFlow-Sandbox-System-Architecture.pdf).
+The guide describes the issue #3 integration at `047d43a` on `codex/issue-3-refactor-integration`, based on `7211267`. This Markdown file is the source for the [matching PDF](SmartFlow-Sandbox-System-Architecture.pdf).
 
 **Start here** · [System boundaries](#system-boundaries) · [Follow one run](#follow-one-run) · [Source reading order](#source-reading-order)
 
@@ -93,27 +93,37 @@ The embeddable `WorkflowWorkspaceWidget` is the public Qt entry point. Its priva
 | --- | --- |
 | `WorkspaceEditing` and `WorkspaceHistory` | Candidate project edits, per-graph undo and redo, state publication, and targeted refresh flags. |
 | `WorkspaceComponentCommands` | Creating, inserting, expanding, and updating component instances through graph and project commands. |
-| `WorkspaceFiles` | Explicit open, save, import and export, plus coordination of recovery and the named workflow library. |
+| `WorkspaceFiles` | Explicit open, save, import and export. |
+| `WorkspaceState` | Startup, diagnosis publication, and recovery coordination. |
 | `WorkspaceExecution` | Validation memo, run settings, debounce timer, active job, pending requests, caches, and the displayed report. |
 | `WorkspaceUi` | Assembly and refresh routing. Toolbar, graph panel, dock, Inspector, Use panel, Gantt, and Viewer own their respective controls. |
 
-Startup creates the toolbar, restores the project and named workflows, then builds the dock using the restored panel arrangement. Canvas gestures resolve node IDs and ports and pass commands to state. The Inspector derives fields from the registered algorithm. Run snapshots refresh result displays and Gantt without rebuilding parameter controls. The Viewer follows a selected output or traces an input back to its producer. The desktop image Viewer decodes in a background job and discards results for a superseded selection. The demo's image value carries base64 PNG data, width and height in JSON, with a limit of 1024 pixels per side. [Image demo](../src/app/demo/imageDemo.cpp)
+Startup restores the project and named workflows before building the dock from the saved panel arrangement. Once the controls are ready, state enables recovery writes, publishes validation and recovery issues, and schedules the initial Live run if enabled.
+
+```mermaid
+flowchart LR
+    Restore["State restores<br/>project and workflows"] --> Build["Widget builds<br/>controls and panels"]
+    Build --> Ready["State enables writes<br/>and reports issues"]
+    Ready --> Live["Schedule Live run<br/>when enabled"]
+```
+
+The canvas scene indexes card bounds, ports and wires for painting and hit testing. Canvas gestures pass node IDs and ports to state commands. Build and Use share a parameter form driven by the registered algorithm. Run snapshots refresh results and update the existing Gantt rows while the step IDs stay the same. The Viewer follows a selected output or traces an input back to its producer. The desktop image Viewer decodes in a background job and discards results for a superseded selection. The demo's image value carries base64 PNG data, width and height in JSON, with a limit of 1024 pixels per side. [Image demo](../src/app/demo/imageDemo.cpp)
 
 **Build** exposes the canvas and graph editing. **Use** displays the selected component instance's exposed controls and output while Run executes the whole active graph, including upstream steps. The per-graph `use` entry retains mode, tool, and output. Control edits share the ordinary graph history.
 
 Host notifications such as `workspaceChanged`, `projectChanged`, `lastRunInvalidated`, `progress`, and `finished` are on the UI thread. Internal state signals can keep the UI current while the widget's public signals are blocked. The widget takes Qt parent ownership of a supplied Viewer. During teardown it detaches the view, stops and joins the run job through state destruction, and then destroys the view.
 
-[Widget implementation](../src/workspace/ui/workflowWorkspaceWidget.cpp) · [Workspace state](../src/workspace/workspaceState.h) · [UI assembly](../src/workspace/ui/workspaceUi.cpp) · [Toolbar](../src/workspace/ui/workspaceToolbar.cpp) · [Host contracts](integration.md)
+[Widget implementation](../src/workspace/ui/workflowWorkspaceWidget.cpp) · [Workspace state](../src/workspace/workspaceState.h) · [UI assembly](../src/workspace/ui/workspaceUi.cpp) · [Canvas scene](../src/workspace/ui/canvasScene.cpp) · [Parameter form](../src/workspace/ui/parameterForm.cpp) · [Host contracts](integration.md)
 
 ## Edits and recovery
 
 ```text
 UI or host command -> prepare candidate project
     |-- refused -> report diagnostic
-    +-- accepted -> commit state -> refresh UI -> try recovery -> notify host
+    +-- accepted -> commit state -> refresh UI -> report validation -> try recovery -> notify host
 ```
 
-**Edit transaction.** A command prepares and checks a candidate before updating the retained state. A refusal leaves the project and history intact. Edits can combine graph changes with positions and selection. Reloading a graph or workspace is one undoable edit, and opening an entire project replaces its graphs and clears history. Switching graphs restores that graph's history and invalidates the displayed run. Removing an inactive graph preserves the active graph's run and history.
+**Edit transaction.** A command prepares and checks a candidate before updating the retained state. A refusal leaves the project and history intact. Pure graph operations prepare node and wire edits. Commands can combine those changes with positions and selection. Reloading a graph or workspace is one undoable edit, and opening an entire project replaces its graphs and clears history. Switching graphs restores that graph's history and invalidates the displayed run. Removing an inactive graph preserves the active graph's run and history.
 
 **Undo and refresh.** Each graph has up to 100 undo entries. A workspace-load entry can also restore selection, viewport, and panel fields changed by that load. For shared layout fields, undo and redo restore a value only when the current value matches the expected one. A graph change triggers document refresh. Selection, viewport and graph-list changes have narrower refresh paths. Replacement clears stale gestures and draft controls even when IDs match. Publication guards object lifetime and revision because a direct Qt receiver can issue a newer edit or destroy the widget.
 
@@ -123,7 +133,7 @@ UI or host command -> prepare candidate project
 
 **Named workflows.** The library uses `workspace.json.workflows.json` and its own lock. An entry becomes visible to the session after the locked write succeeds. A library failure can coexist with a successful import or export. An embedded widget can omit its autosave file and work in memory.
 
-[Edit publication](../src/workspace/workspaceEditing.cpp) · [History](../src/workspace/workspaceHistory.cpp) · [File commands](../src/workspace/workspaceFiles.cpp) · [Recovery](../src/workspace/workspaceRecovery.cpp) · [Named workflows](../src/workspace/workspaceWorkflowLibrary.cpp)
+[Edit publication](../src/workspace/workspaceEditing.cpp) · [Graph edits](../src/workspace/graphEdits.cpp) · [History](../src/workspace/workspaceHistory.cpp) · [File commands](../src/workspace/workspaceFiles.cpp) · [Recovery](../src/workspace/workspaceRecovery.cpp) · [Named workflows](../src/workspace/workspaceWorkflowLibrary.cpp)
 
 ## Validation and compilation
 
@@ -188,7 +198,7 @@ An instance is a graph node with the reserved step type `smartflow.component` ve
 
 **Authoring path.** `componentCandidates()` lists interfaces for selected nodes. `makeComponent()` validates a definition. `collapsed()` replaces the selected subgraph with one instance and rewires supported external connections, rejecting a cycle through the collapsed node. The reverse `expanded()` applies current control values to the restored steps, remaps wires and refuses an unmappable connection. Each graph transform is one undoable operation. Undoing creation leaves the saved library entry available.
 
-**Execution path.** Validation checks the instance's declared identity, its embedded definition and the availability of the inner registrations. The plan applies control overrides and flattens runnable steps to stable `instance.node` IDs. Wires that crossed the instance boundary now connect to the mapped inner ports. The plan tracks scopes for the report. Each inner step has its own status, timings, and cache entry. The outer node projects exposed provisional and settled ports separately.
+**Execution path.** Validation checks the instance's declared identity, its embedded definition and the availability of the inner registrations. The plan applies control overrides and flattens runnable steps to stable `instance.node` IDs. It uses a deterministic shortened ID when that name exceeds 80 characters. Wires that crossed the instance boundary now connect to the mapped inner ports. The plan tracks scopes for the report. Each inner step has its own status, timings, and cache entry. `InstanceSummary` combines the inner step reports using the documented status precedence in the report builder. The outer node projects exposed provisional and settled ports separately.
 
 ```text
 Saved graph:      source(7) -> tool[Scale twice] -> exposed number
@@ -196,7 +206,7 @@ Execution plan:   source(7) -> tool.first(21) -> tool.second(42)
 Report:           values for the inner steps and exposed value 42 on tool
 ```
 
-[Component API](../include/smartflow/component.h) · [Graph transforms](../src/flow/component.cpp) · [Workspace component commands](../src/workspace/workspaceComponentCommands.cpp) · [Scale twice example](../examples/component.project.json)
+[Component API](../include/smartflow/component.h) · [Graph transforms](../src/flow/component.cpp) · [Definition checks](../src/flow/componentDefinition.cpp) · [Flattening](../src/flow/graphFlattening.cpp) · [Workspace component commands](../src/workspace/workspaceComponentCommands.cpp) · [Scale twice example](../examples/component.project.json)
 
 ## Build and verification
 
@@ -206,7 +216,7 @@ Report:           values for the inner steps and exposed value 42 on tool
 | Embedded Qt | `SmartFlow::WorkflowWorkspaceWidget` adds the Widgets and Concurrent dependencies. Internal `WorkspaceStateObjects` compile separately from the UI and are included in the widget library. |
 | Installed app and runner | The install prefix contains the executables, private Python runtime, SDK, examples, headers, libraries, and CMake package. The desktop deployment includes the Qt runtime and platform plugin. |
 | Core tests | Validate graph shape, components, execution, failure propagation, preview and cache behavior. |
-| Workspace tests | Exercise Qt edits, undo, recovery, run transitions and widget lifetime offscreen. The installed desktop journey exercises native interaction. |
+| Workspace tests | `workspace-state` checks startup, recovery and graph edits without widgets. The area-based `workspace` suite exercises Qt edits, undo, recovery, run transitions and widget lifetime offscreen. The installed desktop journey exercises native interaction. |
 | Python and SDK tests | Exercise the CLI and worker transport, check public headers and module boundaries, and verify installed consumers. |
 
 Keep a consistent Windows x64 MSVC and Qt ABI between the SDK and its native host. The flow library can be used headlessly. The desktop executable additionally needs the Qt platform plugin. For build, install, and external-host commands, use the repository README and integration guide.
@@ -224,4 +234,4 @@ Current design choices include synchronous recovery writes and fresh Python work
 | Where do wired values go? | Find `RunSession::run()` for gathering settled inputs and `RunScheduler::settle()` for releasing consumers. [Session](../src/flow/execution/runSession.cpp) · [Scheduler](../src/flow/execution/runScheduler.cpp) |
 | Where is the project changed? | Follow an inspector edit into `WorkspaceEditing::updateNode()`, then publication and recovery. [Inspector](../src/workspace/ui/inspection.cpp) · [Edit commands](../src/workspace/workspaceEditing.cpp) · [Recovery](../src/workspace/workspaceRecovery.cpp) |
 | Where is a Python result converted back? | Follow the C++ adapter through `worker.py`, then final output checks in the execution session. [Bridge](../src/flow/pythonOperation.cpp) · [Worker](../python/smartflow/worker.py) · [Session](../src/flow/execution/runSession.cpp) |
-| How does a component become runnable? | Read `flattened()` and follow the scopes into plan construction and the report. [Components](../src/flow/component.cpp) · [Plan](../src/flow/execution/executionPlan.cpp) · [Report](../src/flow/execution/runnerReport.cpp) |
+| How does a component become runnable? | Read `flattenGraph()` and follow the scopes into plan construction and the report. [Flattening](../src/flow/graphFlattening.cpp) · [Plan](../src/flow/execution/executionPlan.cpp) · [Report](../src/flow/execution/runnerReport.cpp) |

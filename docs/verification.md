@@ -84,11 +84,21 @@ These are local Windows checks. They do not establish clean-machine deployment, 
 
 The follow-up started from `a178228` and its application changes landed at `5e67828`. The Windows x64 Release build passed all five CTest suites with MSVC 19.37 and Qt 6.11.1. The fresh installation passed the native layout and restart journey, 20 installed Python tests under each interpreter, and the external Qt host. Eleven public headers compiled independently, and seven CMake discovery cases passed from the relocated SDK. The direct runner comparison matched 162 stable reports against the retained baseline. The task record maps the 26 cards to their behavior, evidence and stress measurements. [Workspace follow-up](agents/workspace-follow-up.md)
 
+## Issue #3 schema 2 integration (2026-12-24)
+
+The port started from `7211267` and includes the existing `RunMode` rename. Code at `047d43a` built in Release on Windows x64 with MSVC 19.37 and Qt 6.11.1. All six CTest suites passed in 54.27 seconds. The area-based workspace suite retains 88 pre-existing test functions and adds 18 for the issue and custom Viewer lifetime. It covers proportional wheel events, keypad Enter, timeline interactions during progress, recovery, and validation display. The new `workspace-state` suite verifies the headless edit and startup paths. [Issue #3](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/3)
+
+The installed runner matched 162 stable CLI reports against the retained schema 2 installation. The installed Python suite passed 20 tests under both system and bundled Python. The external Qt host built against the refreshed installation and passed `--verify`. Agent setup, public header and include-boundary checks passed.
+
+The installed desktop produced 21 and passed layout, zoom and restart checks. In Use mode, editing the first factor changed the result from 42 to 56. Undo and redo restored each factor, and reopening recovered factor 4. In Build mode, the component dialog opened and Cancel preserved the project. Expanding the component and selecting the second timeline row showed 56, and Undo restored the component. Run settings accepted Parallel with four threads and dismissed with Escape. The native file picker refused a JSON array, retained the runnable graph, and summarized eight validation issues after opening a structurally valid graph with missing registrations.
+
+The wheel regressions use simulated deltas. A physical precision trackpad and a screen reader were unavailable for native checks. All eight pages of the refreshed architecture PDF were rendered and reviewed.
+
 ## Reproduce the checks
 
 To compare two installations that support graph schema version 2, run `python tools/compare_reports.py <baseline-install> <candidate-install>` from the checkout. The [comparison tool](../tools/compare_reports.py) sends the same 81 graphs to both installed runners in sequential and parallel modes. It checks all report fields except the generated run ID and elapsed, ready, start and finish times. Cases include a component with a Python step, independent branches, invalid registrations, duplicate nodes and wires, bad interfaces and 60 seeded cyclic graphs.
 
-Run the Release configure, build, CTest and install commands in the [README](../README.md). CTest runs `core`, `workspace`, `python-host`, `cpp-headers` and `boundaries`. The Qt suite uses the offscreen platform so it can also run unattended. The following commands exercise the installed package:
+Run the Release configure, build, CTest and install commands in the [README](../README.md). CTest runs `core`, `workspace-state`, `workspace`, `python-host`, `cpp-headers` and `boundaries`. The Qt suite uses the offscreen platform so it can also run unattended. The following commands exercise the installed package:
 
 ```powershell
 python tests/test_python_host.py out -v
