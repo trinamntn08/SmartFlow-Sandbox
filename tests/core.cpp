@@ -92,6 +92,15 @@ static void graphTypes()
     badVersion["algorithm"] = Object{{"id", "unknown-algorithm"}, {"version", 1.5}};
     malformed["nodes"] = Array{badVersion};
     check(structureIssue(malformed) == "Invalid node identity, version or parameters.");
+
+    malformed = graph;
+    malformed["id"] = "typed\n";
+    check(!structureIssue(malformed).isEmpty());
+    malformed = graph;
+    Object badId{first};
+    badId["id"] = "first\n";
+    malformed["nodes"] = Array{badId};
+    check(!structureIssue(malformed).isEmpty());
 }
 
 static void graphViewRoundTrip()
@@ -449,6 +458,34 @@ static void projectFileSize()
     check(QJsonDocument(project).toJson(QJsonDocument::Compact).size() == limit + 1);
     check(throws([&] { writeFile(path, project); }));
     check(fileBytes() == saved && readProject(readFile(path)) == lastSaved);
+}
+
+static void unreadableJsonFiles()
+{
+    QTemporaryDir directory;
+    check(directory.isValid());
+    const QString path{directory.filePath("input.json")};
+    const auto issueOf = [&](const QByteArray& bytes)
+    {
+        QFile file{path};
+        check(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size());
+        file.close();
+        try
+        {
+            readFile(path);
+        }
+        catch (const std::exception& error)
+        {
+            return QString::fromUtf8(error.what());
+        }
+        return QString{};
+    };
+    check(issueOf("{}").isEmpty());
+    QJsonParseError error;
+    QJsonDocument::fromJson("{\"id\":", &error);
+    check(issueOf("{\"id\":") == "Unreadable JSON file: " + error.errorString());
+    check(issueOf("[]") ==
+          "Unreadable JSON file: expected an object ({...}) at the top level, not a list or a single value.");
 }
 
 static void projects()
@@ -2438,6 +2475,7 @@ int main()
     indexedValidation();
     validationDiagnosticOrder();
     projectFileSize();
+    unreadableJsonFiles();
     statefulModels();
     projectRemovesExactComponentVersion();
     compilePlan();

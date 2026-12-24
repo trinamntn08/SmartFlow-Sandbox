@@ -14,7 +14,8 @@ void detail::fail(const QString& message)
 
 bool detail::identifier(const QJsonValue& value)
 {
-    static QRegularExpression pattern{"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$"};
+    // $ would also match in front of a line break at the end of the ID.
+    static QRegularExpression pattern{"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}\\z"};
     return value.isString() && pattern.match(value.toString()).hasMatch();
 }
 
