@@ -17,7 +17,7 @@ The goal is a single workflow engine that the desktop workspace widget, embedded
 
 ### Implemented architecture
 
-This diagram traces requests through the architecture at the December 13 closeout. The current design traces the workspace state and UI boundaries. [Current architecture](architecture.md#system-boundaries)
+This diagram traces requests through the architecture at the December 13 closeout. The current design traces the workspace state and UI boundaries. [Current architecture](architecture.md#b1-where-the-code-lives)
 
 ```mermaid
 flowchart LR

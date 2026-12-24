@@ -23,4 +23,4 @@ In **Use** mode, open the [component project](../../../examples/component.projec
 - [`componentDialog.cpp`](componentDialog.cpp) owns the step selection and exposed-port tables for a new component.
 - [`gantt.cpp`](gantt.cpp) projects the run report into timeline rows and updates those rows in place as progress arrives.
 
-[Architecture walkthrough](../../../docs/architecture.md#follow-one-run) · [Workspace state](../README.md) · [Flow execution](../../flow/execution/README.md)
+[Architecture walkthrough](../../../docs/architecture.md#b7-a-run-end-to-end) · [Workspace state](../README.md) · [Flow execution](../../flow/execution/README.md)

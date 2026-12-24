@@ -10,4 +10,4 @@ If the [Python SDK](../../../python/smartflow/README.md) sends [number.graph.jso
 - [`runnerRequest.cpp`](runnerRequest.cpp) has `readRequest()` and `validateRequest()` for transport and envelope validation, `graphFor()` for project selection, and `executeRequest()` for calling Flow.
 - [`runner.cpp`](../../flow/execution/runner.cpp) shows how the public `execute()` function prepares and runs the plan.
 
-[Architecture walkthrough](../../../docs/architecture.md#follow-one-run) · [Runtime paths](../../runtime/README.md) · [Flow execution](../../flow/execution/README.md)
+[Architecture walkthrough](../../../docs/architecture.md#b7-a-run-end-to-end) · [Runtime paths](../../runtime/README.md) · [Flow execution](../../flow/execution/README.md)

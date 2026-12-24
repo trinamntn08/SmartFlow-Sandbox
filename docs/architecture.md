@@ -1,237 +1,1159 @@
-# SmartFlow Sandbox system architecture
+# SmartFlow Sandbox: user guide, technical guide, reuse
 
-SmartFlow Sandbox is a native Qt workspace for authoring and running directed workflows. The workspace holds the project being edited. The shared C++ Flow library validates and runs a snapshot of a graph. A standalone window, an embedded Qt host, a headless C++ host, and a Python host reach the same engine through different entry points.
+Reviewed on `main` `4245f40` (2026-12-22). The structure described here comes from the refactoring
+closed on 2026-12-13 (milestones M1 to M6, implementation `badf4a7`, closeout `31d7b0a`), the
+workspace follow-up of 2026-12-16 (`5e67828`, measurements `8e54bf6`) and the split of the editor
+state and UI into smaller classes of 2026-12-22. This Markdown file is the source of the
+[PDF](SmartFlow-Sandbox-System-Architecture.pdf).
 
-The guide describes the issue #3 integration at `047d43a` on `codex/issue-3-refactor-integration`, based on `7211267`. This Markdown file is the source for the [matching PDF](SmartFlow-Sandbox-System-Architecture.pdf).
+| Part | For whom | What it answers |
+|---|---|---|
+| [Part A: User guide](#part-a-user-guide) | Anyone who builds, launches or uses the editor | How to build it, what the window does, how runs, components and Python steps behave |
+| [Part B: Technical guide](#part-b-technical-guide) | Developers of SmartFlow Sandbox | How the code is split, how an edit and a run flow, how to add a step, how it is tested |
+| [Part C: Can we reuse it in another app?](#part-c-can-we-reuse-it-in-another-app) | Architects, host application teams | The three integration routes, what transfers, the contracts a host must keep, the limits |
 
-**Start here** · [System boundaries](#system-boundaries) · [Follow one run](#follow-one-run) · [Source reading order](#source-reading-order)
+---
 
-**Technical design** · [Documents and identities](#documents-and-identities) · [Workspace widget](#workspace-widget) · [Edits and recovery](#edits-and-recovery) · [Validation and compilation](#validation-and-compilation) · [Scheduling and reports](#scheduling-and-reports) · [Python boundary](#python-boundary) · [Components](#components) · [Build and verification](#build-and-verification)
+## In one minute
 
-## System boundaries
+- **SmartFlow Sandbox is a native Qt workflow editor and engine.** A workflow is a small directed
+  graph of *steps* (nodes) joined by *wires* (edges). You build it on a canvas, press **Run
+  pipeline**, and read the result in the Viewer.
+- **The graph names what to do, the host supplies how.** A node refers to a versioned *contract*
+  (`number.scale@1`: ports and types) and a versioned *algorithm* (`multiply-python@1`: parameters
+  and code). The code comes from a *registry* the application builds. A saved graph can never choose
+  the code that runs.
+- **One engine, four entry points.** The library `Flow` (Qt Core only) validates, plans and runs a
+  graph. The desktop app, an embedding Qt application, a headless C++ program and a Python program
+  (through `smartflow-run.exe`) all call the same `ExecutionPlan`.
+- **Steps run in C++ or in Python.** A C++ step is a callable. A Python step runs a trusted
+  module-level function in a fresh child process, with JSON over pipes.
+- **The editor never blocks on a run.** Runs execute on a background job; progress returns to the UI
+  thread; every edit cancels and invalidates the displayed run; settled results are cached and
+  reused.
+- **Edits are atomic and undoable.** Each accepted edit replaces the whole project value at once, is
+  recorded per graph for undo, and is saved to a recovery file with protection against an older
+  window overwriting a newer one.
+- **Reuse:** a Qt application can embed the whole editor as one widget, or run graphs with Qt Core
+  alone. Details in Part C.
 
-```mermaid
-flowchart LR
-    Qt["Desktop app or embedded Qt host"] --> Widget["WorkflowWorkspaceWidget"]
-    Widget <-.-> Files[("Local JSON files")]
-    Widget --> Flow["Flow engine"]
-    Cpp["Headless C++ host"] --> Flow
-    Py["Python host"] --> SDK["Python SDK"] --> Runner["smartflow-run"] --> Flow
-    Flow --> Native["C++ operation<br/>In-process"]
-    Flow --> Worker["Python operation<br/>Separate worker process"]
-```
+The example used throughout is **Number scale**: a `source` step produces `7`, a `scale` step
+multiplies it by `3` in Python, and the Viewer shows `21`.
 
-| Layer | Responsibility |
-| --- | --- |
-| Desktop app | Creates the window, finds local paths, registers demo operations, opens a startup document, and supplies its image Viewer. |
-| Workspace widget | Owns an editing session. Coordinates the retained project, canvas and panels, history, file commands, and background runs. |
-| Flow | Defines graph and project operations, validates the graph against a registry, compiles dependencies, and executes operations. It can run with Qt Core alone. |
-| Runtime and CLI | Locate the Python runtime and worker, bind trusted registrations, and translate a JSON request into a Flow run. |
-| Python SDK and worker | The SDK starts the CLI for an entire graph. A separate worker runs one Python operation when Flow dispatches it. |
+---
 
-The graph supplies **which operations to run, how they are wired, and their settings**. The host supplies **implementations and external input context**. The project adds editing state, and the run report carries transient execution state. The desktop path uses local files and processes.
+# Part A: User guide
 
-[Desktop startup](../src/app/desktop/desktopApplication.cpp) · [Workspace widget API](../include/smartflow/workflowWorkspaceWidget.h) · [Flow API](../include/smartflow/flow.h) · [CLI](../src/app/runner/main.cpp) · [Python SDK](../python/smartflow/__init__.py)
+## A1. What you can do with it
 
-## Follow one run
+| You want to | Where |
+|---|---|
+| Build a workflow from registered steps | Canvas: **Add node**, or right-click to place a step at the pointer |
+| Wire two steps | Drag an output to an input, click output then input, or choose a source in the inspector |
+| Change a step's settings or implementation | Select it; the inspector shows its algorithm and parameters |
+| Run the workflow and see the result | **Run pipeline**; the Viewer shows the result, the Gantt shows timings |
+| Run independent branches at once | **Run settings** → **Parallel**, **Threads** |
+| Rerun automatically after each change | **Run settings** → **Live updates** |
+| Keep several workflows in one file | **Graph** menu: switch, add, remove graphs of the project |
+| Package steps as one reusable node | **Graph → Components → Create component…** |
+| Give someone a simple form over a workflow | **Use** mode: one component's exposed controls and output |
+| Try image processing | **Graph → Workflows → Image contours** |
+| Run a workflow from Python or a script | `smartflow.Registry.run()`, or `smartflow-run.exe` with a JSON request |
+| Put the editor inside your own Qt app | `smartflow::WorkflowWorkspaceWidget` (Part C) |
 
-Open the **Number scale** example in the native window and select **Scale number**. The graph contains `source` and `scale`. One edge maps `source.number` to `scale.number` and the scale node sets `factor` to `3`. [Number scale graph](../examples/number.graph.json)
+## A2. Requirements
+
+| Requirement | Detail |
+|---|---|
+| Operating system | Windows x64. The packaging (interpreter staging, `windeployqt`, `.rc` icon) targets Windows |
+| Compiler | MSVC 2022 x64, C++17 |
+| Build system | CMake 3.23 or newer |
+| Qt | 6.5 or newer, MSVC x64 kit with Core, Gui, Widgets, Concurrent and Test. Tested with Qt 6.11.1 |
+| Python | A standard Windows x64 CPython 3.9 or newer. The build copies it into the install as a private runtime |
+| Network | None. Editing and running need no network service |
+
+## A3. Building and launching
 
 ```powershell
-$profileDir = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
-$env:SMARTFLOW_TEST_DATA_DIR = $profileDir
-& .\out\bin\smartflow-sandbox.exe .\examples\number.graph.json
-Remove-Item Env:SMARTFLOW_TEST_DATA_DIR
+$qtKit = 'C:/Qt/6.11.1/msvc2022_64'
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$qtKit"
+cmake --build build --config Release --parallel 8
+ctest --test-dir build -C Release --output-on-failure
+cmake --install build --config Release --prefix "$PWD/out"
+& .\out\bin\smartflow-sandbox.exe
 ```
 
-1. **Run pipeline** invokes `WorkflowWorkspaceWidget::start()`. The workspace captures the active graph, registry, context and execution options. `WorkspaceExecution::begin()` starts a Qt background job.
-2. The job prepares an `ExecutionPlan`. The `source` node has no upstream dependency. The `scale` node waits for `source` even though both operations are already registered.
-3. The native `constant` operation produces `7`. Once it settles, the scheduler releases `scale`. The bridge calls `scale(inputs, params, context)` in a fresh Python process with `inputs.number = 7` and `params.factor = 3`.
-4. The Python process returns `21`. Flow verifies and settles the output. The workspace receives the report on the UI thread, and the selected output appears in Viewer. Read `values["scale"]["number"]` for the named output or `outputs["scale"]` for the primary output.
-5. Change **Factor** to `4` and run again. The edit invalidates the displayed report. Flow can reuse the unchanged source output and computes `28` for the scale step. Undo restores the previous factor.
+Add `-DPython3_EXECUTABLE=C:/path/to/python.exe` to choose the interpreter to ship. The install
+folder is self-contained (Qt runtime, MSVC runtime, private CPython, SDK, examples): copy the whole
+folder to move it. Install into a fresh prefix when you change Python versions.
 
-The Inspector also lets you switch `scale` to `multiply-native`. Both algorithms are registered under `number.scale`, so the same port schema and wire apply.
+| Command line | Effect |
+|---|---|
+| `smartflow-sandbox.exe` | Opens the recovered session, or Number scale the first time |
+| `smartflow-sandbox.exe <file>` | Opens a graph, workspace or project JSON file |
+| `smartflow-sandbox.exe --use <file>` | Same, in Use mode |
+| `SMARTFLOW_TEST_DATA_DIR=<dir>` (environment) | Keeps recovery data in `<dir>` instead of the local app data folder. Use it for experiments and automation |
+
+VS Code users select the **Windows x64 MSVC (QTDIR)** configure preset and a **Release**,
+**RelWithDebInfo** or **Debug** build preset (see the [README](../README.md#build-and-debug-in-vs-code)).
+
+## A4. The window
 
 ```text
-Click Run -> snapshot graph -> prepare plan -> source settles 7
-         -> scale receives 7 -> Python returns 21 -> report -> Viewer
++--------------------------------------------------------------------------+
+| File  Graph  Build|Use  status...          [Run pipeline] [Run settings]  |  header
++-------------------------------------+------------------------------------+
+| Graph (canvas)                      | Viewer                             |
+|   [source] --number--> [scale]      |   21                               |
+|   Add node, zoom, Fit graph, undo   |                                    |
++-------------------------------------+------------------------------------+
+| Gantt (timeline)                    | Inspector                          |
+|   source  #       complete          |   Scale number                     |
+|   scale    ####   complete          |   Multiply - Python, Factor [3]    |
++-------------------------------------+------------------------------------+
 ```
 
-[Run coordinator](../src/workspace/workspaceExecution.cpp) · [Plan compiler](../src/flow/execution/executionPlan.cpp) · [Number registrations](../src/app/demo/demo.cpp) · [Scale operation](../examples/scale.py) · [Viewer value lookup](../src/workspace/ui/workspaceViewer.cpp)
+| Element | What it does |
+|---|---|
+| **File** | Open a project, workspace or graph; save the project; export the active graph; export run diagnostics |
+| **Graph** | Shows the active graph; switch, add or remove graphs; **Workflows** (presets, import/export) and **Components** submenus |
+| **Build / Use** | Switches between editing the graph and using one component as a tool (A7) |
+| **Run pipeline** | Starts a run. While a run is active it reads **Cancel pipeline**, then **Cancelling…** |
+| **Run settings** | Sequential or Parallel, the thread budget, Live updates |
+| Canvas | Nodes, ports and wires. Drag to move, drag the background or use arrow keys to pan, wheel to zoom |
+| Viewer | The run's main result. The application can supply its own widget (the desktop app's shows images and lets you pick an output) |
+| Inspector | The selected step: algorithm choice, parameters, input sources, and its result after a run |
+| Gantt | Each step's time waiting in the ready queue and running, with progress percentages and `reused` marks |
+| Results | An optional panel the application can supply |
 
-## Documents and identities
+Each panel has a selector to swap it for another display. Dividers can be dragged or moved with the
+arrow keys. The layout is saved with the project.
 
-| Document | Stored representation |
-| --- | --- |
-| Graph | `schemaVersion: 2`, `id`, `nodes`, and directed `edges`. Every node has its own ID, versioned `stepType` and `algorithm` references, and saved `params`. |
-| Workspace | `workspaceVersion: 1`, one graph, node positions, selection, viewport, and panel layout. |
-| Project | `projectVersion: 1`, a project ID, one or more graphs, a component library, `workspace.active`, per-graph views, and shared panel layout. |
-| Component | `componentVersion: 1`, a versioned identity, title, body graph, and mappings for exposed inputs, outputs, and controls. |
+## A5. Documents and where they live
 
-Each wire stores two endpoint objects in JSON. For example, `source.number` is represented as `{"node":"source","port":"number"}`. Equality uses node ID and port name. Additional endpoint annotations can survive a round trip. A node ID identifies the instance graph-wide. A registry reference identifies a declaration by ID and exact version. Algorithm selection is scoped to the node's step type.
+SmartFlow reads and writes plain JSON, versioned at 1.
+
+| Kind | Top-level key | Holds | Example |
+|---|---|---|---|
+| Graph | `schemaVersion: 1` | `id`, `nodes` (id, contract, algorithm, params), `edges` (from/to node and port) | [number.graph.json](../examples/number.graph.json) |
+| Workspace | `workspaceVersion: 1` | One `graph` plus its view: `positions`, `selection`, `viewport`, `panels`, `column`, `row` | [number.workspace.json](../examples/number.workspace.json) |
+| Project | `projectVersion: 1` | `graphs[]`, a component library `components[]`, and `workspace` (active graph, a view per graph, shared panel layout) | [number.project.json](../examples/number.project.json) |
+| Component | `componentVersion: 1` | A small graph behind chosen `inputs`, `outputs` and `controls` | [scale-twice.component.json](../examples/scale-twice.component.json) |
+
+Rules worth knowing:
+
+- **Opening** a graph or workspace replaces the active graph as one undoable edit. Opening a
+  project replaces every graph and starts a fresh undo history.
+- **Unknown keys are kept.** A file written by a newer tool keeps its extra fields through load and
+  save. A step whose contract or algorithm is not registered stays in the graph; the run reports it
+  as unavailable.
+- **Limits:** a graph has 1 to 64 nodes and at most 256 edges; a run has at most 1,024 steps after
+  components are expanded; a JSON file is at most 16 MiB.
+
+The editor also keeps two files of its own, in `%LOCALAPPDATA%\SmartFlow\SmartFlow Sandbox\` (or in
+`SMARTFLOW_TEST_DATA_DIR`):
+
+| File | Content |
+|---|---|
+| `workspace.json` | The **recovery file**: the whole project, saved after every accepted change, plus an `autosaveRevision` |
+| `workspace.json.workflows.json` | The **workflow library**: named graphs imported or exported through **Graph → Workflows** |
+| `workspace.json.unreadable` | A copy of a recovery file that could not be restored, kept for you to inspect |
+
+## A6. Running a workflow
+
+Press **Run pipeline**. The editor validates the graph first; if something is wrong (a missing
+registration, an unwired required input, a cycle) the header shows why and nothing runs.
+
+A run starts with the steps that have no upstream step. When a step settles, the steps that depend
+on it become ready. Each step goes through these states, shown in the Gantt and inspector:
+
+| Status | Meaning |
+|---|---|
+| `waiting` | An upstream step has not settled yet |
+| `ready` | All inputs are available; waiting for a free slot |
+| `running` | The operation is executing. A step can publish a **preview** value and a progress fraction meanwhile |
+| `complete` | The operation returned a value that passed its output checks |
+| `reused` | An identical earlier invocation was found in the result cache; the operation was not called |
+| `failed` | The operation threw or returned an invalid value. The reason is shown on the step |
+| `skipped` | An upstream step failed. Independent branches still finish |
+| `cancelled` | The run was cancelled or superseded before the step finished |
+
+| Setting | Effect |
+|---|---|
+| **Sequential** (default) | One step at a time, in document order |
+| **Parallel** + **Threads** (1 to 64) | Independent ready steps run together within the thread budget, if their algorithms allow it (B8) |
+| **Live updates** | Runs again about 80 ms after the last change to the graph or input |
+| **Cancel pipeline** | Stops the current run cooperatively and drops queued requests |
+
+**The result cache.** Run Number scale twice and both steps show `reused`. Change only the factor:
+`source` is reused, `scale` runs again. The cache matches the step, the contract and algorithm
+versions, the effective parameters, the input values, the output declaration and the host context.
+
+**Any change clears the displayed run.** Editing the graph, changing the input, opening a document
+or starting a new run clears the Viewer and report first, so you never read a result that belongs
+to a different graph.
+
+## A7. Components and Use mode
+
+A **component** packages several steps as one node with chosen inputs, outputs and parameters
+(called *controls*).
+
+- **Create component…** asks for a title, the steps to include, and what to expose. Every connection
+  between the chosen steps and the rest of the graph must be exposed. A selection that would create a
+  cycle through the new node is refused.
+- An **instance** is a node that carries its own copy of the definition, so a graph with instances
+  runs without the library it came from. **Insert** adds a library component as one node or as plain
+  steps; **Expand selected component** turns an instance back into its steps; **Update selected from
+  library** takes a higher version when its wired ports still fit; **Edit a copy of selected…** opens
+  its steps as a new graph.
+- Components are **one level deep**: a component cannot contain an instance.
+- At run time an instance runs as its inner steps. In
+  [component.project.json](../examples/component.project.json), `tool.first` multiplies 7 by 3 in
+  C++, `tool.second` multiplies 21 by 2 in Python, and the report gives `42` under `tool`.
+
+**Use mode** turns the active graph into a simple tool: choose a **Tool** (an instance), edit its
+exposed controls, choose an **Output**, and run. The whole graph still runs, including steps that
+feed the tool. Undo and redo apply to control edits. The mode, tool and output are saved per graph.
+
+## A8. Python steps and the command-line runner
+
+Python appears in two roles.
+
+| Role | Who starts it | What happens |
+|---|---|---|
+| **Python step** (worker) | The engine, when it reaches a step implemented in Python | A fresh `python.exe` process imports the registered module, calls the function, returns JSON |
+| **Python host** | Your Python program | `smartflow.Registry.run()` sends the graph to `smartflow-run.exe` and returns the report |
+
+A Python step function takes three dictionaries and returns a JSON value:
+
+```python
+def scale(inputs, params, context):
+    return inputs["number"] * params["factor"]
+```
+
+A generator can `yield` preview values or `smartflow.Progress(fraction)` and `return` the final
+value. Anything the function prints goes to stderr; stdout is reserved for the protocol.
+
+A Python host registers functions and runs a graph ([python_host.py](../examples/python_host.py)):
+
+```python
+from smartflow import Registry
+registry = Registry()
+registry.register(contract, [(algorithm, offset)])   # offset is a module-level function
+run = registry.run(graph)                            # or registry.run(project, graph_id="...")
+assert run["phase"] == "complete" and run["outputs"]["offset"] == 12
+```
+
+The runner can also be called directly. It reads one JSON request on stdin and writes one report on
+stdout:
+
+```powershell
+$graph = Get-Content examples/number.graph.json -Raw | ConvertFrom-Json
+$request = @{ graph = $graph } | ConvertTo-Json -Depth 20 -Compress
+$report = $request | & .\out\bin\smartflow-run.exe | ConvertFrom-Json
+$report.outputs.scale   # 21
+```
+
+| Request field | Meaning |
+|---|---|
+| `graph` or `project` | Exactly one. With a project, optional `graphId` picks a graph, else the active one runs |
+| `steps` | Trusted Python registrations: `{contract, algorithms: [{descriptor, module, function}]}` |
+| `context` | An object every operation receives |
+| `options` | `{mode: "sequential" or "parallel", threads: 1..64}` |
+| `interpreter` | The Python to use for registered steps (the SDK passes its own interpreter) |
+
+Exit status 0 means a report was written, **including a report with `phase: "failed"`**. Exit status
+2 means the request itself was invalid; the reason is on stderr.
+
+## A9. What the editor refuses, and why
+
+The rule: **a refused edit leaves the document exactly as it was** and says why in the header.
+
+| Situation | Refusal |
+|---|---|
+| A wire between incompatible port types | The wire is not created; the type mismatch is named |
+| A wire that would close a loop | *"This connection would form a cycle through …"* |
+| A second wire into the same input | *"Multiple connections into …"* |
+| Adding a 65th step | *"The graph already has 64 steps."* |
+| Deleting the last step | Ignored: a graph keeps at least one node |
+| An edit addressing a node ID that appears twice | Refused: the editor cannot know which node is meant |
+| A component selection that would form a cycle, or leaves a connection unexposed | Refused at **Create component…** |
+| Expanding an instance whose exposed wires cannot be mapped back | Refused |
+| Running a graph with a missing contract or algorithm, an unwired required input, an invalid parameter | The run does not start; the header lists the problem |
+| Opening a file over 16 MiB, or with an invalid structure | The file is not opened; the current document stays |
+
+## A10. Security and trust
+
+- **A document cannot choose code.** A graph names a contract and algorithm by ID and version. Only
+  the registry (C++ code, or the `steps` of a runner request built by a trusted host) maps them to
+  callables or to Python module paths and function names.
+- **Python steps run in isolated child processes**, started with `-I` (isolated mode: no user site,
+  no `PYTHON*` environment variables), one process per invocation. A crash or a hang affects one
+  step; cancellation kills the process.
+- **Only JSON crosses process boundaries**, encoded as UTF-8. Non-finite numbers are refused.
+- **No network.** Nothing listens on a port. The runner talks over its own stdin and stdout.
+- **The recovery file is local** and written atomically. Another editor window cannot silently
+  overwrite a newer save (B10).
+
+## A11. Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| **Run pipeline** is disabled, the header shows an issue | The graph does not validate. Read the issue: missing registration, unwired input, invalid parameter |
+| A step shows `failed` with a Python traceback | The function raised. The trace is the worker's stderr (last 4 KiB) |
+| A step fails with *"Python worker crashed (exit code …)"* | The process died without writing to stderr. Run the function by hand with the same inputs |
+| *"Python worker returned an invalid response."* | Something other than the protocol reached the worker's stdout, for example a C extension writing directly to file descriptor 1 |
+| A changed Python function still gives the old result | The result was `reused` from the cache. Bump the algorithm version or put a revision in the context |
+| *"Another window saved a newer project. Use Save project to keep this copy."* | Two editor windows share a recovery file. Save this window's project to a file of your own |
+| *"Could not restore the last workspace…"* at startup | The recovery file was unreadable. A copy was kept as `workspace.json.unreadable` |
+| Parallel mode runs steps one at a time | Their algorithms are not declared `reentrant`, or share an `exclusive` name, or the thread budget is used up |
+| A Python step is slow to start | Each invocation starts a fresh process: about 80 ms with the precompiled bundled runtime |
+
+---
+
+# Part B: Technical guide
+
+## B1. Where the code lives
+
+```text
+include/smartflow/                  public headers: one-line forwards to smartflow/detail/<name>.h
+├─ flow.h                           includes every headless header (for hosts, not for production code)
+├─ types.h                          Object = QJsonObject, Array = QJsonArray
+└─ stepRegistry.h, graphData.h, validation.h, component.h, runner.h, pythonOperation.h,
+   workspaceData.h, project.h, workflowWorkspaceWidget.h
+
+src/flow/                           library Flow (Qt Core only, ~4,000 lines)
+├─ stepRegistry.{h,cpp}             Registry, Step, Implementation, Invocation, Operation
+├─ stepDescriptors.{h,cpp}          typed reading of contracts and algorithms: ports, parameters, policy
+├─ graphTypes.h, graphView.{h,cpp}  NodeId, PortEndpoint, GraphEdge; GraphView, GraphConnections
+├─ graphData.{h,cpp}                public helpers: endpoint(), findNode(), structureIssue()
+├─ validation.{h,cpp}               validate(), wireIssue(); graphValidation.h: validateGraph()
+├─ component.{h,cpp}                Component; collapsed(), expanded(), flattened()
+├─ componentDefinition.{h,cpp}      checks a definition, finds its interface rows, applies control values
+├─ graphFlattening.{h,cpp}          FlattenedGraph: instances replaced by their steps, step IDs, scopes
+├─ pythonOperation.{h,cpp}          the C++ side of the Python bridge (QProcess)
+├─ internal.{h,cpp}                 shared helpers: fail(), referenceKey(), settledOutputPorts()
+├─ execution/                       (~1,400 lines)
+│  ├─ runner.{h,cpp}                execute(), ExecutionPlan, ExecutionPlanCache, ExecutionOptions
+│  ├─ executionPlan.{h,cpp}         ExecutionPlan::Data: CompiledStep list, dependencies
+│  ├─ runSession.{h,cpp}            RunSession: one run's coordinator loop
+│  ├─ runScheduler.{h,cpp}          readiness, thread budget, reentrancy and exclusive resources
+│  ├─ runWorkers.{h,cpp}            operation threads and the event queue back to the coordinator
+│  ├─ runPreviews.{h,cpp}           provisional values and preview propagation
+│  ├─ resultCache.{h,cpp}           settled-result cache keyed by invocation identity
+│  └─ runnerReport.{h,cpp}          the run report; StepStatus, InstanceSummary: a component's combined status
+└─ persistence/                     (~650 lines)
+   ├─ workspaceData.{h,cpp}         WorkspaceData, readWorkspace(), readFile(), writeFile()
+   ├─ project.{h,cpp}               Project, readProject(), with…/without… project transforms
+   ├─ jsonFile.{h,cpp}              bounded file read, JSON parse
+   └─ componentLibrary.h            exact-version library removal
+
+src/workspace/                      editor state, Qt Core + Concurrent, no widgets (~2,500 lines)
+├─ workspaceState.{h,cpp}           WorkspaceState: owns everything below, startup order, change signals
+├─ workspaceEditing.{h,cpp}         every edit: prepare → accept → publish
+├─ graphEdits.{h,cpp}               plain functions that return an edited graph: replace, remove, connect
+├─ workspaceView.h                  the saved view fields: selection, positions, viewport
+├─ cardGeometry.{h,cpp}             card sizes, port positions and free places, in graph coordinates
+├─ workspaceHistory.{h,cpp}         per-graph undo and redo
+├─ workspaceExecution.{h,cpp}       run jobs, cancellation, Live updates, displayed report
+├─ workspaceRecovery.{h,cpp}        recovery file: restore, atomic store, stale-writer check
+├─ workspaceWorkflowLibrary.{h,cpp} named workflows file
+├─ workspaceFiles.{h,cpp}           open, import, export, save project
+├─ workspaceComponentCommands.{h,cpp} create, insert, expand, update components
+├─ workspaceChanges.h               WorkspaceChange flags: what a publication changed
+├─ workspaceHelpers.{h,cpp}         small shared helpers
+└─ ui/                              Qt Widgets (~4,700 lines)
+   ├─ workflowWorkspaceWidget.{h,cpp} the public widget; owns WorkspaceState and WorkspaceUi
+   ├─ workspaceUi.{h,cpp}           WorkspaceUi: assembles the parts, tells each one what changed
+   ├─ workspaceHeader.{h,cpp}       File and Graph menus, mode, run button, status, banner
+   ├─ workspaceFileDialogs.{h,cpp}  asks for the paths of files to open, import, export and save
+   ├─ workspaceDock.{h,cpp}         panel arrangement, selectors, dividers
+   ├─ workspaceRunSettings.{h,cpp}  Sequential/Parallel, threads, Live popup
+   ├─ graphPanel.{h,cpp}            step chooser, undo and redo, the canvas, zoom tools
+   ├─ canvasWidget.{h,cpp}          paints the graph; mouse gestures and keyboard focus
+   ├─ canvasScene.{h,cpp}           where cards, ports and wires are; what is under a point
+   ├─ inspection.{h,cpp}            the selected step: algorithm, parameters, inputs, run result
+   ├─ parameterForm.{h,cpp}         ParameterForm: one field per parameter (inspector, Use mode)
+   ├─ resultPanels.{h,cpp}          the host's Viewer and Results, or the default ones
+   ├─ gantt.{h,cpp}                 execution timeline
+   ├─ workspaceComponents.{h,cpp}   Components menu
+   ├─ componentDialog.{h,cpp}       Create component dialog
+   ├─ workspaceUse.{h,cpp}          Use mode panel
+   ├─ displayText.{h,cpp}           titles, values and counts as the panels write them
+   └─ widgetHelpers.h
+
+src/runtime/runtime.{h,cpp}         install paths (python.exe, worker.py); addPython() registrations
+src/app/demo/                       Number scale and Image contours registrations, desktop factory
+src/app/desktop/                    smartflow-sandbox.exe: startup, options, image Viewer
+src/app/runner/                     smartflow-run.exe: request → execute → report
+python/smartflow/                   SDK (__init__.py: Registry, Progress, instance) and worker.py
+
+tests/core.cpp                      core: Flow, headless (~2,700 lines)
+tests/workspaceState.cpp            workspace-state: the state layer alone, without widgets
+tests/workspace/                    workspace: editor and widgets, offscreen Qt (~6,700 lines);
+                                    one file per area, support.{h,cpp} shared by all
+tests/test_python_host.py           python-host: SDK, runner, worker
+tests/desktop.py                    installed native desktop checks (manual run)
+tools/check_boundaries.py           layer rules and SDK exports (CTest: boundaries)
+tools/check_cpp_headers.py          header naming and include rules (CTest: cpp-headers)
+tools/measure-*/                    performance probes for Flow, workspace and Python
+```
+
+How the layers depend on each other. Arrows point to what is used; `tools/check_boundaries.py`
+fails the build when a production `#include` breaks these rules.
+
+```mermaid
+flowchart TB
+    subgraph hosts["Entry points"]
+        Desktop["smartflow-sandbox.exe<br/>src/app/desktop"]
+        Runner["smartflow-run.exe<br/>src/app/runner"]
+        QtHost["Embedding Qt app"]
+        CppHost["Headless C++ app"]
+        PyHost["Python host<br/>python/smartflow"]
+    end
+    subgraph widget["WorkflowWorkspaceWidget (Qt Widgets)"]
+        UI["ui: WorkspaceUi, canvas,<br/>inspector, Gantt, dock"]
+        State["state: WorkspaceState<br/>editing, history, execution,<br/>recovery (Qt Core + Concurrent)"]
+    end
+    subgraph flow["Flow (Qt Core only)"]
+        Model["model: Registry, graph views,<br/>validation, components"]
+        Exec["execution: ExecutionPlan,<br/>RunSession, scheduler, cache"]
+        Persist["persistence: WorkspaceData,<br/>Project, JSON files"]
+        Adapter["adapter: pythonOperation"]
+    end
+    Demo["demo + runtime<br/>registrations, install paths"]
+    Worker["worker.py<br/>child process"]
+
+    Desktop --> UI
+    Desktop --> Demo
+    QtHost --> UI
+    UI --> State
+    State --> Exec
+    State --> Persist
+    State --> Model
+    Exec --> Model
+    Persist --> Model
+    Adapter --> Model
+    Runner --> Exec
+    Runner --> Persist
+    Runner --> Demo
+    CppHost --> Exec
+    PyHost -- "JSON on stdin/stdout" --> Runner
+    Demo --> Adapter
+    Adapter -- "QProcess, JSON lines" --> Worker
+```
+
+| Layer (`check_boundaries.py`) | May include | Qt modules allowed |
+|---|---|---|
+| model (`src/flow/*`) | nothing else | Core |
+| persistence, execution, adapter | model | Core |
+| state (`src/workspace/*`) | model, persistence, execution | Core, Concurrent |
+| ui (`src/workspace/ui/*`) | model, persistence, execution, state | Core, Gui, Widgets, Concurrent |
+| runtime | model, adapter | Core |
+| demo | model, adapter, runtime | Core, Gui |
+| runner | model, persistence, execution, runtime, demo | Core, Gui |
+| desktop | model, persistence, execution, ui, runtime, demo | all |
+
+State and UI code must reach Flow through its public `smartflow/…` headers (two private headers are
+allowed). Production code may not include the aggregate `smartflow/flow.h`. The SDK must export
+exactly two targets, `Flow` and `WorkflowWorkspaceWidget`.
+
+## B2. Build targets and the SDK layout
+
+| CMake target | Kind | Contains | Links |
+|---|---|---|---|
+| `Flow` | static, **exported** | `src/flow/**` | Qt6::Core |
+| `WorkspaceStateObjects` | object library, private | `src/workspace/*.cpp` | Flow, Qt Core, Concurrent |
+| `WorkflowWorkspaceWidget` | static, **exported** | the state objects + `src/workspace/ui/*` | Flow, Qt Widgets, Concurrent |
+| `Runtime` | static, private | install paths, `addPython()` | Flow |
+| `Demo` | static, private | Number and image registrations | Flow, Qt Gui, Runtime |
+| `DesktopWidgets` | static, private | options, image Viewer and preview | Demo, WorkflowWorkspaceWidget |
+| `smartflow-sandbox` | executable | desktop startup | DesktopWidgets, Runtime |
+| `smartflow-run` | executable | runner | Demo, Runtime |
+| `python-runtime` | custom target | stages the private CPython into `libexec/python` | |
+
+**Headers live next to their sources.** Each public header in `include/smartflow/` is a one-line
+forward to `<smartflow/detail/NAME.h>`. In the build tree, CMake generates `detail/NAME.h` as an
+include of the real `src/…/NAME.h`; at install, it copies the real header into
+`include/smartflow/detail/`. The installed SDK therefore needs no source checkout.
+
+**The private Python runtime.** `cmake/package_python.py` copies the chosen interpreter into
+`libexec/python`, with a standard library ZIP that holds both sources and matching bytecode
+(precompiled: fresh-worker start fell from about 330 ms to about 80 ms). A hash of the interpreter
+path, its version and the recipe decides when it is restaged.
+
+**The package.** `find_package(SmartFlow CONFIG COMPONENTS Flow)` needs only Qt Core;
+`COMPONENTS WorkflowWorkspaceWidget` also finds Qt Widgets and Concurrent. With no component list,
+both targets are loaded.
+
+## B3. Startup and lifecycle
+
+```text
+smartflow-sandbox.exe [--use] [file]
+└─ main()                                                          src/app/desktop/main.cpp
+   ├─ QApplication, initializeDesktop()               app name, organisation, icon
+   ├─ parseDesktopOptions()                           ◄── file, --use, SMARTFLOW_TEST_DATA_DIR
+   │                                                     → autosaveFile = <data dir>/workspace.json
+   └─ launchDesktop(options, demo::createDesktopWorkspace)         desktopApplication.cpp
+      ├─ createDesktopWorkspace(autosaveFile)                      src/app/demo/desktopDemo.cpp
+      │  ├─ addNumberSteps(registry), addImageSteps(registry)      ◄── the registry is built once
+      │  ├─ initialWorkflowData = examples/number.workspace.json
+      │  ├─ presets: "Number scale", "Image contours"
+      │  ├─ viewer = new ImageViewerWidget(registry)               (deleted if never adopted)
+      │  └─ new WorkflowWorkspaceWidget(options)                   src/workspace/ui/workflowWorkspaceWidget.cpp
+      │     ├─ Private{ WorkspaceState(startup) }                  src/workspace/workspaceState.cpp
+      │     │  └─ ProjectState(initial data)        ◄── readProject(): graph | workspace | project
+      │     ├─ connect state signals → widget signals (for the host)
+      │     ├─ issues = state.restore()             ◄── a readable recovery file replaces the initial data;
+      │     │                                           the workflow library is loaded beside it
+      │     ├─ WorkspaceUi(state, widget, viewer, results)
+      │     ├─ connect state signals → WorkspaceUi refreshers (Qt::DirectConnection)
+      │     ├─ ui.build()                            ◄── header, panels, canvas, timeline, in tab order
+      │     └─ state.viewsReady(issues)                              src/workspace/workspaceState.cpp
+      │        ├─ recovery.enableWrites()           ◄── no write can happen before the restore
+      │        ├─ workspaceUpdated(Document), then the validation issue
+      │        ├─ any recovery or library warning
+      │        └─ execution.startInitialLiveRun()   only when Live updates start on
+      ├─ editor.loadDocument(readFile(file))        when a file was given: one undoable edit
+      ├─ editor.setUseMode(true)                    when --use
+      ├─ attachViewer(editor)                       Viewer subscribes to progress / finished / invalidated
+      └─ editor.show(); QApplication::exec()
+```
+
+A startup exception (an unreadable example file, for instance) shows a message box and exits with 1.
+
+Shutdown is ordered by member declaration in `WorkflowWorkspaceWidget::Private`: the view is
+declared first so it is destroyed **after** the state. `~WorkspaceExecution` blocks the job's
+signals, requests a stop and waits for the worker, so no callback can reach a destroyed widget.
+
+## B4. The model: registry, contracts, algorithms
+
+A **graph** names steps; the **registry** says what they are. The registry is built by the
+application, never read from a document.
+
+```cpp
+struct Invocation {                       // what an operation receives
+  Object inputs;                          // {port: settled value}
+  Object params;                          // saved params with algorithm defaults applied
+  Object context;                         // the host's input, the same for the whole run
+  std::function<bool()> cancelled;        // poll it in long operations
+  std::function<void(QJsonValue)> publish;// a provisional (preview) value
+  std::function<void(double)> progress;   // completed fraction, 0..1
+  int threads{1};                         // threads this invocation may use itself
+};
+using Operation = std::function<QJsonValue(const Invocation&)>;
+
+struct Implementation { Object descriptor; Operation invoke; Operation preview{}; };  // an algorithm
+struct Step { Object descriptor; QList<Implementation> algorithms; };                // a contract
+
+class Registry {
+ public:
+  void add(Step step);                                          // key: contract id@version
+  const Step* step(Object ref) const;
+  const Implementation* algorithm(const Step*, Object ref) const;
+  void addOutputValidator(QString schema, OutputValidator validator);  // e.g. "image@1"
+  ...
+};
+```
+
+| Descriptor | Fields | Example (`number.scale`) |
+|---|---|---|
+| Contract | `id`, `version`, `title`, `inputs {port: schema}`, then `output {port, schema}` (one value) or `outputs {port: schema}` (an object keyed by port), optional `optional [ports]` | `inputs {number: "number@1"}`, `output {port: "number", schema: "number@1"}` |
+| Algorithm | `id`, `version`, `title`, `parameters {name: {default, label, min, max}}`, optional `execution {reentrant, threadLimit, exclusive}` | `multiply-python@1` and `multiply-native@1`, both with `factor` (default 3) |
+
+One contract can have several algorithms: Number scale offers `multiply-python` and
+`multiply-native` under `number.scale@1`, so the inspector can swap the implementation without
+touching the wires.
+
+Two kinds of code read these JSON objects:
+
+- `src/flow/stepDescriptors.*` turns them into typed values once: `ContractPorts` (inputs, outputs,
+  primary output, single or keyed form), `AlgorithmDescriptor` (parameter declarations, defaults,
+  bounds, `ExecutionPolicy`).
+- `src/flow/graphView.*` gives a typed view of a graph without copying away its JSON: `NodeView`,
+  `GraphEdge`, `GraphConnections` (adjacency, reachability, strongly connected components).
+
+Identities are **exact**: `VersionedReference{id, qint64 version}` compares both. A higher version
+is a different algorithm.
+
+**Settled outputs are checked.** When an operation returns, `settledOutputPorts()` requires every
+declared port and checks it against its schema (`number@1` must be a finite number; a schema with a
+registered `OutputValidator`, such as `image@1`, runs the validator). A value that fails the check
+fails the step and is never cached.
+
+## B5. Validation
+
+Two entry points, `src/flow/validation.cpp`:
+
+| Function | Called by | Checks |
+|---|---|---|
+| `wireIssue(graph, registry, from, to)` | The canvas and inspector, before creating a wire | Port types match; the new wire does not reach back to its source |
+| `validate(graph, registry)` | The editor before a run (cached per graph), `WorkspaceData::issues()`, the plan compiler | Everything below |
+
+`validate` reports every problem it finds, not only the first:
+
+| Problem | Message (abridged) |
+|---|---|
+| Structure: version, IDs, array sizes (1..64 nodes, ≤256 edges) | *"A graph needs 1–64 nodes and at most 256 edges."* |
+| Two nodes with one ID | *"Duplicate node ID …"* |
+| Unregistered contract or algorithm | *"… missing contract number.scale@2"* |
+| A component instance whose algorithm does not match its embedded definition | *"component algorithm does not match its embedded definition."* |
+| Exposed component ports or controls that refer to missing inner steps | *"component inputs … refers to missing …"* |
+| An unconnected required input | *"… connect input number."* |
+| A parameter out of bounds or of the wrong type | *"… invalid factor."* |
+| Two wires into one input, a type mismatch, a cycle | *"Multiple connections into …"*, *"…would form a cycle through …"* |
+| Too many steps once components are flattened | *"The graph runs N steps; at most 1024 are supported."* |
+
+The editor keeps the last `(graph, issues)` pair in `WorkspaceExecution::validated`, so moving a
+node or changing the selection (which does not change the graph object) does not revalidate.
+
+## B6. An edit, end to end
+
+The user changes `scale`'s factor from 3 to 4 in the inspector. `◄──` marks what matters.
+
+```text
+Inspector field commits 4                                         src/workspace/ui/parameterForm.cpp
+└─ WorkspaceEditing::updateNode(node)                             src/workspace/workspaceEditing.cpp
+   ├─ ambiguousNodeIssue(graph, {id})        ◄── a duplicated ID refuses the edit
+   ├─ withReplacedNode(graph, node)                               src/workspace/graphEdits.cpp
+   └─ editGraph(graph, positions, selection)
+      └─ applyEdit(nextWorkspace)            ◄── one undo step; applyView() is for selection, viewport, panels
+         ├─ prepareWorkspace(next)          → withWorkspace(project, next)      src/flow/persistence/project.cpp
+         │                                    ◄── throws on an invalid result: refuse(), nothing changed
+         └─ acceptWorkspace(prepared)
+            ├─ history.record(previous, next, GraphEdit)                  workspaceHistory.cpp
+            ├─ graph changed → execution.invalidate()                     workspaceExecution.cpp
+            │  ├─ ++generation; stop flag set on the running job
+            │  ├─ displayed report cleared
+            │  └─ Live on → run scheduled in 80 ms
+            └─ publish(next, Edit)
+               ├─ changes = changedViews(old, new)  → WorkspaceChange::Document
+               ├─ projectState.document = next      ◄── project and workspace swap together
+               ├─ emit workspaceUpdated(changes)    → WorkspaceUi::refresh(changes)   (direct call)
+               ├─ reportValidation()                        → issuesChanged(), and diagnostic() for the host
+               ├─ storeRecovery() → recovery.store(project) ◄── synchronous, atomic, stale-writer check
+               ├─ execution.announceRunInvalidation()       → lastRunInvalidated()
+               └─ emit workspaceChanged / projectChanged / selectionChanged (only what changed)
+```
+
+Design points visible in this tree:
+
+- **Prepare, then commit.** Every edit builds the complete next `{project, workspace}` pair first.
+  Only when it is valid does `publish` swap it in. A refused edit leaves nothing half-applied.
+- **One value, not many fields.** The document is a pair of JSON objects. Undo stores which fields
+  changed; the canvas, inspector and dock read the current value. There is no second model to keep in
+  sync.
+- **Targeted refresh.** `WorkspaceChange` flags (`Document`, `Selection`, `Canvas`, `Panels`,
+  `ComponentLibrary`, `UseView`, `GraphList`) let `WorkspaceUi::refresh` redraw only what changed: a
+  selection change repaints the canvas but does not rebuild the inspector's controls for another node.
+- **Reentrancy guards.** A host slot connected directly to a signal can make another edit, or even
+  delete the editor. `publish` holds a `QPointer` to the state and revision counters
+  (`documentRevision`, `projectRevision`, …), so a newer nested publication takes over the save and
+  the notifications it changed, and nothing runs on a destroyed object.
+
+## B7. A run, end to end
+
+The user presses **Run pipeline** on Number scale.
+
+```text
+Click "Run pipeline"                                              src/workspace/ui/workspaceHeader.cpp
+└─ the run button's handler                  ◄── a host calls WorkflowWorkspaceWidget::start() instead
+   └─ WorkspaceExecution::start() → begin(automatic = false)      src/workspace/workspaceExecution.cpp
+      ├─ validationIssues(graph)             ◄── issues are shown in the header; no run
+      ├─ a cancelled job still finishing? → remember the request, return (it starts afterwards)
+      ├─ token = ++generation                ◄── identifies this run's callbacks
+      ├─ snapshot registry, context, options, caches (plan cache + result cache)
+      ├─ status = Running; report cleared; emit runStateChanged      button → "Cancel pipeline"
+      ├─ announceRunInvalidation() → lastRunInvalidated()             Viewer clears the old result
+      └─ QtConcurrent::run(…)                ◄── leaves the UI thread
+         ├─ plans.prepare(graph, registry)                            src/flow/execution/executionPlan.cpp
+         │  ├─ matches(): same graph JSON and same registry snapshot → reuse the compiled plan
+         │  └─ else ExecutionPlan::Data(graph, registry)
+         │     ├─ validateGraph() + flatten components               src/flow/validation.cpp
+         │     └─ one CompiledStep per step: effective params, ports, policy, sources, consumers
+         └─ plan.run(context, stop, observer, &results, options)    src/flow/execution/runner.cpp
+            └─ RunSession::run()                                    src/flow/execution/runSession.cpp
+               ├─ RunScheduler: source ready (no producers), scale waiting      runScheduler.cpp
+               ├─ source: ResultCache::lookup(step, inputs {})     ◄── hit → "reused", no call
+               │          miss → RunWorkers::start → C++ lambda returns 7       runWorkers.cpp
+               ├─ finish(source): settledOutputPorts() ✓ → report.settle → cache.store
+               │                  scheduler.settle → scale ready
+               ├─ scale: inputs {number: 7} → pythonOperation()                 src/flow/pythonOperation.cpp
+               │  └─ python.exe -I -X utf8 -u worker.py examples/scale.py scale
+               │     stdin  {"inputs":{"number":7},"params":{"factor":3},"context":{}}
+               │     stdout {"value": 21}
+               ├─ finish(scale) → report.settle
+               └─ report.finish() → {phase: "complete", outputs: {source: 7, scale: 21}, …}
+            observer(snapshot) at each change
+            └─ QMetaObject::invokeMethod(watcher, …, Qt::QueuedConnection)  ◄── back to the UI thread
+   … UI thread: publishProgress(token, snapshot)
+      ├─ token ≠ generation → dropped (an edit superseded this run)
+      └─ displayedReport = snapshot; runProgressChanged → WorkspaceUi::refreshProgress(); progress()
+   … watcher finished → finish(token, caches)
+      ├─ caches = job's caches                ◄── kept even when the run was superseded
+      ├─ token ≠ generation → start any queued request, return
+      └─ displayedReport = report; runStateChanged; finished(report) → Viewer shows 21
+```
+
+The engine call is a plain function of its inputs: a graph, a registry, a context, a stop flag, an
+observer, an optional cache and options. Everything about *which* run is current lives in the
+workspace, not in Flow.
+
+## B8. The execution engine in detail
+
+### Plan
+
+`ExecutionPlan` is an immutable, shareable compilation of `(graph, registry)`. Building it
+validates, flattens components, resolves each step's `Implementation`, applies parameter defaults,
+and records for each step its input `sources`, its distinct `producers` and its `consumers`. It
+invokes no operation. A plan keeps its own copy of the registry, so later registrations do not
+affect it. `matches()` compares the graph JSON and checks that the registry's maps are **shared**
+with the plan's copy (Qt implicit sharing): equal descriptor text with different callables still
+recompiles. `ExecutionPlanCache` keeps one plan.
+
+### Coordinator, scheduler, workers
+
+```text
+RunSession (the calling thread: the coordinator)
+├─ RunScheduler      which step may start now
+├─ ResultCache       settled values from earlier runs
+├─ RunPreviews       provisional values and derived previews
+├─ RunnerReport      the report and observer snapshots
+└─ RunWorkers        operation threads; post RunEvents {Preview, Progress, Done, Failed} back
+```
+
+Only the coordinator changes the report, the settled values and the cache, and only it calls the
+observer. In **Sequential** mode it invokes each operation inline. In **Parallel** mode it starts
+one `QThread` per running step; those threads only post events to a queue the coordinator drains
+(waking at least every 25 ms).
+
+The scheduler walks ready steps **in document order** and starts one when:
+
+| Rule | Source |
+|---|---|
+| Sequential: nothing else is running | `ExecutionOptions::Sequential` |
+| Its thread demand fits the remaining budget (1..64) | `ExecutionOptions::maxThreads`, the algorithm's `threadLimit` |
+| It is `reentrant`, or no non-reentrant step is running | `execution.reentrant` (default `false`) |
+| None of its `exclusive` names is held by a running step | `execution.exclusive: ["gpu", …]` |
+
+A failure marks the failed step and skips its transitive consumers; other branches continue. When
+nothing can run any more, the remaining steps are cancelled and the phase is `complete`, `failed`
+(with diagnostics) or `cancelled`.
+
+### Previews and progress
+
+`Invocation::publish(value)` posts a provisional value. The report shows it under the step's
+`preview`, separate from settled `values`, and `RunPreviews` re-evaluates the `preview` function of
+downstream algorithms that have one, so a slow step can show an approximate downstream result before
+it settles. Preview values are never cached and never become inputs. `progress(fraction)` feeds the
+Gantt percentage.
+
+### Result cache
+
+`ResultCache` keys each invocation by a SHA-256 of
+`[step id, contract id, contract version, algorithm id, algorithm version, effective params, inputs,
+full context, contract output, contract outputs]`. A cached value is revalidated against the current
+output checks before reuse; a value that no longer passes is dropped. The cache holds at most 256
+entries and belongs to one coordinator at a time. Failed, provisional and unfinished results never
+enter it; results that completed before a cancellation stay.
+
+The workspace copies its caches into each job and adopts the job's caches when it finishes, even
+when the run was superseded, so work done before an edit is not lost.
+
+### The run report
+
+Abridged, with illustrative timings:
 
 ```json
 {
-  "id": "scale",
-  "stepType": {"id": "number.scale", "version": 1},
-  "algorithm": {"id": "multiply-python", "version": 1},
-  "params": {"factor": 3}
+  "id": "…", "graph": { … }, "phase": "complete",
+  "nodes":   { "source": {"status": "complete", "readyMs": 0.1, "startedMs": 0.1, "finishedMs": 0.2},
+               "scale":  {"status": "complete", "readyMs": 0.2, "startedMs": 0.2, "finishedMs": 84.0} },
+  "outputs": { "source": 7, "scale": 21 },
+  "values":  { "source": {"number": 7}, "scale": {"number": 21} },
+  "completed": 2, "total": 2, "elapsedMs": 84.3, "scopes": {}, "diagnostics": []
 }
 ```
 
-Flow uses Qt JSON values for interchange. Private `GraphView` and typed endpoints and references index the original objects and preserve document order. `readProject()` wraps either a graph or a workspace as a project. `workspaceOf()` composes a graph and its view for editing or export. `withWorkspace()` applies the resulting graph and view back to a project. The installed model classes `Project`, `WorkspaceData`, and `Component` wrap the same operations.
+`outputs` holds each step's primary output; `values` holds every port. A component instance appears
+both as its inner steps (`tool.first`, `tool.second`, with `scopes` mapping each back to
+`{instance, node}`) and as a summary entry under its own ID. `InstanceSummary::status()` in
+`runnerReport.cpp` states how the inner steps decide the status of that entry.
 
-Document loading rejects unsupported graph schema versions in standalone graphs, workspace graphs and a project's graph list. Component validation also rejects an unsupported body graph at insertion or execution. A loaded document can retain an unregistered step or an invalid embedded definition for inspection and export, with diagnostics when execution is attempted. Unknown JSON keys can survive load and save, including opaque fields within a retained node position or viewport. Known view coordinates are normalized and bounded.
-
-[Graph view](../src/flow/graphView.cpp) · [Reference types](../src/flow/graphTypes.h) · [Project format](../src/flow/persistence/project.h) · [Workspace example](../examples/number.workspace.json) · [Project example](../examples/number.project.json)
-
-## Workspace widget
-
-The embeddable `WorkflowWorkspaceWidget` is the public Qt entry point. Its private implementation owns `WorkspaceState` and `WorkspaceUi`. The widget gives state the nonvisual startup options through `WorkspaceStartup`. Within state, `ProjectState` retains one current project. `activeGraph()` and `workspace()` derive snapshots from it. Changing those returned JSON values does not edit the widget.
-
-| Part | Owns or coordinates |
-| --- | --- |
-| `WorkspaceEditing` and `WorkspaceHistory` | Candidate project edits, per-graph undo and redo, state publication, and targeted refresh flags. |
-| `WorkspaceComponentCommands` | Creating, inserting, expanding, and updating component instances through graph and project commands. |
-| `WorkspaceFiles` | Explicit open, save, import and export. |
-| `WorkspaceState` | Startup, diagnosis publication, and recovery coordination. |
-| `WorkspaceExecution` | Validation memo, run settings, debounce timer, active job, pending requests, caches, and the displayed report. |
-| `WorkspaceUi` | Assembly and refresh routing. Toolbar, graph panel, dock, Inspector, Use panel, Gantt, and Viewer own their respective controls. |
-
-Startup restores the project and named workflows before building the dock from the saved panel arrangement. Once the controls are ready, state enables recovery writes, publishes validation and recovery issues, and schedules the initial Live run if enabled.
-
-```mermaid
-flowchart LR
-    Restore["State restores<br/>project and workflows"] --> Build["Widget builds<br/>controls and panels"]
-    Build --> Ready["State enables writes<br/>and reports issues"]
-    Ready --> Live["Schedule Live run<br/>when enabled"]
-```
-
-The canvas scene indexes card bounds, ports and wires for painting and hit testing. Canvas gestures pass node IDs and ports to state commands. Build and Use share a parameter form driven by the registered algorithm. Run snapshots refresh results and update the existing Gantt rows while the step IDs stay the same. The Viewer follows a selected output or traces an input back to its producer. The desktop image Viewer decodes in a background job and discards results for a superseded selection. The demo's image value carries base64 PNG data, width and height in JSON, with a limit of 1024 pixels per side. [Image demo](../src/app/demo/imageDemo.cpp)
-
-**Build** exposes the canvas and graph editing. **Use** displays the selected component instance's exposed controls and output while Run executes the whole active graph, including upstream steps. The per-graph `use` entry retains mode, tool, and output. Control edits share the ordinary graph history.
-
-Host notifications such as `workspaceChanged`, `projectChanged`, `lastRunInvalidated`, `progress`, and `finished` are on the UI thread. Internal state signals can keep the UI current while the widget's public signals are blocked. The widget takes Qt parent ownership of a supplied Viewer. During teardown it detaches the view, stops and joins the run job through state destruction, and then destroys the view.
-
-[Widget implementation](../src/workspace/ui/workflowWorkspaceWidget.cpp) · [Workspace state](../src/workspace/workspaceState.h) · [UI assembly](../src/workspace/ui/workspaceUi.cpp) · [Canvas scene](../src/workspace/ui/canvasScene.cpp) · [Parameter form](../src/workspace/ui/parameterForm.cpp) · [Host contracts](integration.md)
-
-## Edits and recovery
+## B9. The Python bridge
 
 ```text
-UI or host command -> prepare candidate project
-    |-- refused -> report diagnostic
-    +-- accepted -> commit state -> refresh UI -> report validation -> try recovery -> notify host
+Flow (C++)                                   child process
+pythonOperation(interpreter, worker, module, function)    src/flow/pythonOperation.cpp
+└─ QProcess: <interpreter> -I -X utf8 -u worker.py <module.py> <function>
+   ├─ stdin  ← {"inputs":…, "params":…, "context":…}   then close        python/smartflow/worker.py
+   │                                                    ├─ load the registered module by path
+   │                                                    ├─ stdout redirected to stderr for user code
+   │                                                    ├─ call function(inputs, params, context)
+   ├─ stdout → one JSON object per line:                └─ generator? stream its yields
+   │     {"preview": v}  → Invocation::publish
+   │     {"progress": f} → Invocation::progress
+   │     {"value": v}    → the settled result (last line)
+   ├─ poll every 15 ms: cancelled() → kill the process, return
+   └─ non-zero exit → throw the last 4 KiB of stderr, or "Python worker crashed/exited (exit code N)"
 ```
 
-**Edit transaction.** A command prepares and checks a candidate before updating the retained state. A refusal leaves the project and history intact. Pure graph operations prepare node and wire edits. Commands can combine those changes with positions and selection. Reloading a graph or workspace is one undoable edit, and opening an entire project replaces its graphs and clears history. Switching graphs restores that graph's history and invalidates the displayed run. Removing an inactive graph preserves the active graph's run and history.
+| Choice | Why |
+|---|---|
+| One fresh process per invocation | Isolation: crashes, global state and cancellation stay per step. Measured alternatives (a resident worker) were faster for tiny steps but change the lifetime contract (see the [roadmap](roadmap.md#python-worker-decision)) |
+| `-I` isolated mode | The user's environment variables and site packages cannot change what runs |
+| JSON lines on pipes | Encode and decode cost under 0.2 ms for a 45 KB image request; shared memory was not worth its complexity |
+| Module path and function from the registry | A document cannot pick code. The SDK refuses functions that are not module-level |
+| The worker loads the registered file itself | Same-size edits within a second still reload; package-relative imports work; a conflicting already-imported package is refused |
 
-**Undo and refresh.** Each graph has up to 100 undo entries. A workspace-load entry can also restore selection, viewport, and panel fields changed by that load. For shared layout fields, undo and redo restore a value only when the current value matches the expected one. A graph change triggers document refresh. Selection, viewport and graph-list changes have narrower refresh paths. Replacement clears stale gestures and draft controls even when IDs match. Publication guards object lifetime and revision because a direct Qt receiver can issue a newer edit or destroy the widget.
+On the host side, `runtime::addPython()` (`src/runtime/runtime.cpp`) wraps each `{descriptor,
+module, function}` from a runner request into an `Implementation` whose `invoke` is
+`pythonOperation(...)`.
 
-**Explicit persistence.** The workspace file commands use Flow's bounded JSON reader and atomic complete-file writes. The reader and writer enforce a 16 MiB limit on document files. Saving a project writes graphs, components and views. Exporting a graph writes only the selected workflow. Run diagnostics can be exported separately.
+## B10. Workspace state
 
-**Recovery.** The standalone app uses `workspace.json` in local app data. For an isolated profile, set `SMARTFLOW_TEST_DATA_DIR`. The recovery file contains the project plus `autosaveRevision`. At startup the widget records the observed file identity. For a revisionless file it compares a fingerprint of the original bytes. Every synchronous recovery write takes a file lock, rechecks identity and commits an atomic replacement. A stale, busy or unverifiable file blocks replacement. If the file can be read but fails to parse or restore, recovery attempts to back it up to `workspace.json.unreadable`. A later write can replace it if the observed identity still matches. A failed write leaves explicit Save project available and reports a recovery warning separately from run diagnostics.
+`WorkspaceState` (`src/workspace/workspaceState.h`) is a `QObject` that owns, by value:
 
-**Named workflows.** The library uses `workspace.json.workflows.json` and its own lock. An entry becomes visible to the session after the locked write succeeds. A library failure can coexist with a successful import or export. An embedded widget can omit its autosave file and work in memory.
+| Member | Role |
+|---|---|
+| `registry` (const) | Fixed for the editor session |
+| `presets` | Named starting graphs for **Graph → Workflows** |
+| `projectState` | The current `{project, workspace}` pair (the workspace is the active graph's view) |
+| `history` | `WorkspaceHistory`: undo and redo per graph |
+| `recovery` | `WorkspaceRecovery`: the recovery file |
+| `workflowLibrary` | `WorkspaceWorkflowLibrary`: named workflows file |
+| `editing` | `WorkspaceEditing`: all edits, publication |
+| `execution` | `WorkspaceExecution`: jobs, Live updates, displayed report |
+| `files` | `WorkspaceFiles`: opens, imports, exports and saves the files a person chooses |
+| `componentCommands` | `WorkspaceComponentCommands`: create, insert, expand, update |
 
-[Edit publication](../src/workspace/workspaceEditing.cpp) · [Graph edits](../src/workspace/graphEdits.cpp) · [History](../src/workspace/workspaceHistory.cpp) · [File commands](../src/workspace/workspaceFiles.cpp) · [Recovery](../src/workspace/workspaceRecovery.cpp) · [Named workflows](../src/workspace/workspaceWorkflowLibrary.cpp)
+It has no widget pointer. It talks to the UI only through signals. It also owns the order of a
+session's start: `restore()` before the views are built, `viewsReady()` after, and no write to the
+recovery file in between.
 
-## Validation and compilation
+Commands read and write the saved view through `workspaceView.h`, and build the next graph with the
+plain functions in `graphEdits.h`, which take a graph and return a new one.
 
-**Registry.** `Registry::add()` binds versioned step types and algorithms to native or Python-backed callables. Step descriptors define input and output ports and their schemas. Algorithm descriptors define defaults, parameter bounds and scheduling policy. A registered value validator can enforce a host schema. The image demo owns its image validation, while Flow uses it as a registry callback.
+### History
 
-**Structural validation.** A saved graph has 1 to 64 nodes and up to 256 edges. Parameter JSON is bounded by nesting depth and container size. Flow checks the document shape and then checks runnable semantics against the registry. It resolves exact versions, checks parameters and endpoints, detects duplicate nodes or wires, enforces one producer per input, checks required inputs and compatible ports, and identifies cyclic connections. A proposed wire takes the narrower `wireIssue()` path and checks reachability from its destination back to its source. Whole-graph validation builds adjacency indexes and uses strongly connected components to identify cyclic edges, then emits relevant diagnostics in document order. A component instance is a vertex in the outer check. Its body gets a separate check with exposed inputs open and control overrides applied.
+Undo entries store the changed **fields** of the workspace, not snapshots of everything.
+`WorkspaceHistory` keeps one stack pair for the active graph and one per inactive graph, so
+switching graphs keeps each graph's undo. A `WorkspaceLoad` entry (opening a graph or workspace)
+restores a shared panel-layout field only if it still has the value the load wrote, so undoing a load
+does not overwrite a layout change made since.
 
-**Plan construction.** The compiler resolves declarations and flattens components into executable nodes and mapped wires. It overlays saved parameters on algorithm defaults and compiles source-port mappings, distinct producer counts, downstream consumers, scheduling policy and component scopes. Multiple wires from one producer count once for readiness. An invalid plan retains diagnostics. Running that plan yields a failed report with zero operations dispatched.
+### Run coordination
 
-```text
-Graph + registry -> validate and flatten -> immutable ExecutionPlan
-ExecutionPlan + context + options + stop + observer [+ cache] -> run report
+| Mechanism | What it prevents |
+|---|---|
+| `generation` token, captured by every job callback | A late progress or finish from a superseded run reaching the screen |
+| `invalidate()` on every graph or context change | Showing a report that belongs to another graph |
+| `lastRunInvalidated()` emitted before replacement progress | A host keeping a stale result |
+| Pending requests (manual, Live debouncing, Live ready) | Starting a second job while one is stopping; losing a Run pressed during a cancellation |
+| `QPointer` checks after each emit | Continuing after a host slot destroyed the editor |
+| `~WorkspaceExecution` waits for the job | A worker thread outliving the editor |
+
+### Recovery
+
+`WorkspaceRecovery::store()` runs after every accepted publication (synchronously; measured at
+about 3 ms for a standalone write, and kept synchronous on purpose, see the
+[roadmap](roadmap.md#recovery-decision-after-the-workspace-changes)):
+
+1. Take `workspace.json.lock` (`QLockFile`, 100 ms), else report *"Workspace is busy."*
+2. Read the file on disk and compare it with what this window last saw (`autosaveRevision`, or a
+   SHA-256 of the bytes for older files). A different file means **another window saved**: refuse
+   and ask the user to save a copy.
+3. Write the project with a new `autosaveRevision` UUID through `QSaveFile` (written in full, then
+   renamed over the old file).
+
+`restore()` runs once at startup, before writes are enabled. An unreadable file is reported and
+copied to `workspace.json.unreadable`; the old copy is replaced only once the new one is written.
+
+## B11. The UI layer
+
+`WorkflowWorkspaceWidget` is a thin public facade: its methods forward to `WorkspaceState`
+members, and its signals are re-emitted from the state's. `WorkspaceUi` assembles the editor from
+one collaborator per area and tells each of them what changed. A collaborator builds its own
+controls and is the only one that changes them:
+
+| Collaborator | File | Area |
+|---|---|---|
+| `WorkspaceHeader` | `workspaceHeader.cpp` | File and Graph menus, mode selector, run button and status, banner |
+| `WorkspaceFileDialogs` | `workspaceFileDialogs.cpp` | The path of every file a menu opens, imports, exports or saves |
+| `WorkspaceDock` | `workspaceDock.cpp` | The five panels, their selectors and dividers |
+| `WorkspaceRunSettings` | `workspaceRunSettings.cpp` | The scheduling popup |
+| `GraphPanel` | `graphPanel.cpp` | Step chooser, undo and redo, the canvas and its zoom tools |
+| `CanvasWidget` | `canvasWidget.cpp` | Painting, drag gestures, keyboard focus |
+| `CanvasScene` | `canvasScene.cpp` | Where the cards, ports and wires are and what is under a point. Reads contracts again only when the graph changed |
+| `WorkspaceInspection` | `inspection.cpp` | The selected step: algorithm, parameters, inputs, run result |
+| `ParameterForm` | `parameterForm.cpp` | One field per parameter, used by the inspector and Use mode |
+| `ResultPanels` | `resultPanels.cpp` | The host's Viewer and Results panels, or the default ones |
+| `WorkspaceGantt` | `gantt.cpp` | The timeline |
+| `WorkspaceComponents` | `workspaceComponents.cpp` | Components menu |
+| `ComponentDialog` | `componentDialog.cpp` | The Create component dialog |
+| `WorkspaceUse` | `workspaceUse.cpp` | Use mode panel |
+
+| State signal | UI entry point | When |
+|---|---|---|
+| `workspaceUpdated(changes)` | `WorkspaceUi::refresh(changes)` | After each publication |
+| `workspaceAboutToBeReplaced()` | `discardDrafts()` | Before a document replacement, so a half-typed value cannot commit into the new document |
+| `runStateChanged()` | `refreshRunState()` | Run starts, stops, cancels |
+| `runProgressChanged()` | `refreshProgress()` | Each progress snapshot |
+| `schedulingChanged()` | `syncScheduling()` | Run settings changed |
+| `issuesChanged(list)`, `recoveryIssueChanged(msg)` | `showIssues()`, `showRecoveryIssue()` | Validation issues, refusals and recovery warnings. The banner shows the first three issues and counts the rest |
+
+These connections are `Qt::DirectConnection`: the UI is up to date **before** the state continues
+and before the host's own slots run. Widgets never edit the document directly; they call
+`WorkspaceEditing` or `WorkspaceComponentCommands`, or pass a whole new workspace to
+`editing.applyView()` (the dock does this for layout changes).
+
+## B12. Components inside the engine
+
+| Function (`src/flow/component.h`) | Used for |
+|---|---|
+| `componentCandidates(graph, registry, nodes)` | The rows the **Create component** dialog offers: ports and parameters that could be exposed, and which ones must be |
+| `makeComponent(...)`, `Component::fromGraph(...)` | Builds a definition from the chosen nodes and rows |
+| `collapsed(graph, nodes, component, instanceId)` | Replaces the nodes by one instance; refuses a cycle through it |
+| `expanded(graph, instanceId, &ids)` | Replaces an instance by its steps, keeping mapped wires |
+| `flattened(graph)` | The graph as it runs: instances replaced by their steps, with `scopes` |
+
+Flattened step IDs are `instance.node` (`tool.first`), or `c.<hash>` when that would exceed 80
+characters. They are stable, so cache entries and timeline rows survive edits elsewhere. Exposed
+control values are applied to the inner steps before they are validated. Flattening itself is in
+`graphFlattening.cpp`, which validation and the execution plan also use.
+
+## B13. Compatibility rules
+
+These are contracts, enforced by `tests/core.cpp` against the reference fixtures in
+`tests/fixtures/`:
+
+- Version-1 graphs, workspaces and projects stay loadable. Unknown keys are retained.
+- Unknown contracts and algorithms are retained on load and save; execution reports them as
+  unavailable.
+- A component instance keeps its embedded definition and its step IDs, and runs without the project
+  library.
+- Node IDs, wiring and positions survive undo and redo. A refused edit leaves the document intact.
+- Recovery writes are atomic and protected against stale writers.
+
+## B14. Tests
+
+| CTest name | Executable or script | What it covers |
+|---|---|---|
+| `core` | `tests/core.cpp` (links `Flow` only) | Registry, validation, components, persistence, plan reuse, scheduling, previews, cache identity, report shape, fixture compatibility |
+| `workspace-state` | `tests/workspaceState.cpp` (Qt Core, no widgets) | Startup order, restore issues, validation reports, graph edits, placement of new steps, step IDs |
+| `workspace` | `tests/workspace/` (Qt Test, offscreen) | Edits and refusals, undo/redo, recovery and stale writers, run lifecycle and invalidation, Live updates, Use mode, canvas and inspector interactions, host reentrancy |
+| `python-host` | `tests/test_python_host.py` | Bundled interpreter, worker event order and isolation, crashes, runner request envelope, projects, components, image demo, parallel overlap |
+| `cpp-headers` | `tools/check_cpp_headers.py` | File names, matching headers, first includes, include-only public stubs |
+| `boundaries` | `tools/check_boundaries.py` | Layer include rules, headless Qt modules, exported targets (B1) |
+
+While you work on one area, run only its tests: `workspace-test canvas` runs an area,
+`workspace-test contextInsertDragDeleteUndo` one test, and `workspace-test -functions` lists them all.
+
+Offscreen tests do not prove native desktop usability. `tests/desktop.py` and the external Qt host
+check the installed application; see the [verification guide](verification.md#reproduce-the-checks).
+
+| Change | Minimum check |
+|---|---|
+| Contracts, validation, runner | Release build; `ctest -C Release -R '^core$'` |
+| Editor, workspace, interactions | Release build; `ctest -C Release -R '^workspace'`; try the journey in the native app |
+| Python SDK or bridge | Release build; `ctest -C Release -R '^python-host$'` |
+| Public API, packaging, host integration | Full CTest, install, installed Python checks, external Qt host |
+
+## B15. Adding a step: recipe
+
+Example: a C++ `number.offset` step with one native algorithm.
+
+**1. Describe the contract and the algorithm** in the code that builds your registry (for the
+sandbox, `src/app/demo/demo.cpp`):
+
+```cpp
+Object contract{ref("number.offset")};                     // {id, version: 1}
+contract["title"] = "Offset number";
+contract["inputs"] = Object{{"number", "number@1"}};
+contract["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
+
+Object algorithm{ref("add-native")};
+algorithm["title"] = "Add · C++";
+algorithm["parameters"] = Object{{"amount", Object{{"label", "Amount"}, {"default", 1}}}};
+algorithm["execution"] = Object{{"reentrant", true}};      // no shared state: may run in parallel
 ```
 
-`execute()` is the one-shot API. `ExecutionPlan::run()` reuses a compiled plan across runs. `ExecutionPlanCache` keeps one plan matched by equal graph JSON and shared registry data, including output validators. A changed callable requires a new registration snapshot. Context and thread budget are per-run inputs, so changing them leaves the existing compilation reusable. The one-shot report clock includes plan construction. The compiled-plan report clock starts when the run begins.
+**2. Write the operation** as a function of its `Invocation`. Read inputs and parameters; for a
+long loop, check `call.cancelled()` and report `call.progress(f)`; throw `std::runtime_error` to
+fail the step with a message.
 
-The plan keeps its registry snapshot alive. A host still owns any objects its callbacks capture by reference. Give concurrent runs separate stop flags and mutable result caches. Coordinate shared host resources across runs since scheduler limits apply within one run.
-
-[Registry API](../include/smartflow/stepRegistry.h) · [Validation](../src/flow/validation.cpp) · [Plan compiler](../src/flow/execution/executionPlan.cpp) · [Runner API](../include/smartflow/runner.h) · [Compiled-plan example](integration.md#reuse-a-compiled-graph)
-
-## Scheduling and reports
-
-**Job coordination.** The widget starts at most one background run at a time. It checks the graph, clears a previous report, and hands the worker snapshots and private copies of the plan and result caches. A run token gates progress and completion. When a job finishes, the UI coordinator adopts its caches even if the report has been superseded. Only then can queued work start. An active graph or context change invalidates the report and requests cancellation. Live updates debounce edits by 80 ms. Explicit Cancel also clears pending manual and Live requests.
-
-**Scheduling.** Each `RunSession` owns its scheduler, report, worker events, and provisional values. Steps with no unfinished producers start ready. Sequential mode runs one operation at a time on the coordinator. Parallel mode dispatches ready operations in document order as capacity allows, using a budget of 1 to 64 and each operation's declared allowance. Non-reentrant steps serialize with each other. Matching exclusive resource names also prevent overlap. A settled producer releases its consumers when their final dependency completes. Failure marks dependent steps skipped while independent branches can finish.
-
-**Invocation and cancellation.** An operation receives named settled inputs, effective parameters, a context snapshot, reporting callbacks, a cancellation check, and its thread allowance. Parallel operation threads queue events to the coordinator. A sequential operation can deliver its own events inline. The coordinator owns report and cache mutation and calls the observer. The widget queues observations back to the UI thread. C++ operations must poll for cancellation, and invocation callbacks must finish by the return of the operation. Worker ownership joins active threads on exceptional exits.
-
-**Output and preview.** A step declaring `output` returns the raw value. A step declaring `outputs` returns an object keyed by port, even when it declares only one port. Flow checks the settled values against the registered declarations, including the finite value required by `number@1`. A producer can publish provisional data for inspection, and a downstream preview callback can derive a provisional view from available inputs. Preview callbacks obey resource and reentrancy rules. Only settled outputs unblock normal downstream execution.
-
-**Report.** `phase` describes the run. `nodes` carries per-step status, timings, fractions, and reasons. `outputs` carries primary outputs and `values` carries settled values by named port. The report also includes diagnostics, counts and component scopes. The preview fields are separate from `values`. Gantt reads the ready, start, and finish timings.
-
-**Result cache.** The cache key combines the flattened step ID, step type and algorithm identities, output declarations, effective parameters, settled inputs, and full context. Every hit passes the current output validation. An invalid hit is dropped and recomputed. The cache keeps up to 256 values and uses deterministic hash-order eviction. Progress, previews and failures contribute no cache entries. Hosts supply changing external input identity through context and bump algorithm versions when behavior changes.
-
-[Workspace run lifecycle](../src/workspace/workspaceExecution.cpp) · [Session](../src/flow/execution/runSession.cpp) · [Scheduler](../src/flow/execution/runScheduler.cpp) · [Preview handling](../src/flow/execution/runPreviews.cpp) · [Report](../src/flow/execution/runnerReport.cpp) · [Cache](../src/flow/execution/resultCache.cpp)
-
-## Python boundary
-
-**Python as a host.** `smartflow.Registry.register()` binds metadata to an importable, named module-level function. `Registry.run()` starts `smartflow-run.exe` synchronously. The runner reads a UTF-8 JSON object on stdin with either `graph` or `project`. A project request uses `graphId` to select a graph and defaults to the active graph. Optional fields include `steps`, `context`, `interpreter` and `options`. The CLI assembles a registry and calls Flow. A completed runner request writes a run report to stdout and exits 0, even for an execution failure in the report. Request errors are reported on stderr with exit status 2. The SDK raises `RuntimeError` on runner failure.
-
-**Python as an operation.** Flow invokes the C++ adapter registered for the node. That adapter launches the configured interpreter with `-I -X utf8 -u`, the worker script, a trusted module path and function name. It sends one JSON object with `inputs`, `params`, and `context`. The worker loads the registered module, checks its origin on reuse and supports imports relative to the package. The selected function receives the three dictionaries.
-
-```text
-Host SDK ---- one JSON request ----> C++ runner ----> Flow
-Host SDK <----- run report --------- C++ runner <---- Flow
-
-Flow operation -- inputs / params / context --> Python worker
-Flow operation <-- preview / progress / value -- Python worker
+```cpp
+const Operation add{[](const Invocation& call) {
+  return call.inputs.value("number").toDouble() + call.params.value("amount").toDouble();
+}};
 ```
 
-**Events and errors.** The worker sends line-delimited JSON on stdout. A regular function returns the final value. A generator can yield provisional values or `smartflow.Progress` updates and return its final value. Worker exceptions and unsuccessful exits fail the step. The bridge keeps up to 4 KiB of stderr and falls back to exit status and code if stderr is empty. A missing terminal value is an invalid response. Cancellation terminates the child. Parallel runs can have several independent Python workers in flight.
+**3. Register it:** `registry.add({contract, {{algorithm, add}}});`. It now appears in **Add
+node**, and the inspector builds a numeric field for `amount` from the descriptor.
 
-**Authority and deployment.** A saved graph selects registered IDs and versions. The trusted host supplies the interpreter, file path and entry point. The child process isolates process lifetime, and the registered code runs with the interpreter's OS permissions. The desktop demo uses the packaged interpreter under `libexec/python/`. SDK-registered functions use the Python host's interpreter. CMake stages the selected runtime, including matching standard-library source and bytecode. The SDK, worker and registered operations are installed outside the standard-library ZIP.
+**4. For a Python implementation instead**, write a module-level function and register
+`pythonOperation(runtime::python(), runtime::worker(), modulePath, "offset")` as the operation, or,
+from Python, `Registry.register(contract, [(algorithm, offset)])`.
 
-[Python SDK](../python/smartflow/__init__.py) · [Runner request](../src/app/runner/runnerRequest.cpp) · [Runtime paths](../src/runtime/runtime.cpp) · [C++ bridge](../src/flow/pythonOperation.cpp) · [Worker](../python/smartflow/worker.py) · [Packaging](../cmake/package_python.py)
+**5. Version deliberately.** Change the algorithm version when the same inputs could give a
+different result (the cache keys on it). Change the contract version when ports change
+incompatibly. Never change the meaning of an existing `id@version`.
 
-## Components
+**6. Test it** in `tests/core.cpp` (headless, through `execute()` or an `ExecutionPlan`), and in
+`tests/test_python_host.py` for a Python implementation.
 
-A reusable component contains a body graph and an explicit interface. Input and output mappings name an exposed ID, a body node and a port. Control mappings name an exposed ID, a body node and a declared parameter. An exposed input has no producer inside the body. The body contains ordinary nodes, with nesting rejected by validation.
+Checklist:
 
-An instance is a graph node with the reserved step type `smartflow.component` version 1. Its algorithm identifies the exact component version. Its `params` carry the exposed controls and its `component` field embeds the whole definition. The project library supports discovery and updates. The embedding keeps an existing instance runnable when moved into a graph without that library. Library versions are exact, and an update requires a higher compatible version for wired ports.
+- [ ] Contract and algorithm IDs and versions are new or unchanged in meaning
+- [ ] Parameters have defaults and, for numbers, `min`/`max`
+- [ ] The operation is a pure function of inputs, params and context, or declares what it shares
+      (`reentrant: false`, `exclusive`)
+- [ ] Long operations poll `cancelled()`
+- [ ] Output schema matches what the operation returns (checked at settle time)
+- [ ] `core` (and `python-host`) green
 
-**Authoring path.** `componentCandidates()` lists interfaces for selected nodes. `makeComponent()` validates a definition. `collapsed()` replaces the selected subgraph with one instance and rewires supported external connections, rejecting a cycle through the collapsed node. The reverse `expanded()` applies current control values to the restored steps, remaps wires and refuses an unmappable connection. Each graph transform is one undoable operation. Undoing creation leaves the saved library entry available.
+---
 
-**Execution path.** Validation checks the instance's declared identity, its embedded definition and the availability of the inner registrations. The plan applies control overrides and flattens runnable steps to stable `instance.node` IDs. It uses a deterministic shortened ID when that name exceeds 80 characters. Wires that crossed the instance boundary now connect to the mapped inner ports. The plan tracks scopes for the report. Each inner step has its own status, timings, and cache entry. `InstanceSummary` combines the inner step reports using the documented status precedence in the report builder. The outer node projects exposed provisional and settled ports separately.
+# Part C: Can we reuse it in another app?
 
-```text
-Saved graph:      source(7) -> tool[Scale twice] -> exposed number
-Execution plan:   source(7) -> tool.first(21) -> tool.second(42)
-Report:           values for the inner steps and exposed value 42 on tool
+## C1. Verdict
+
+**Yes, and it is designed for it, if the other app uses Qt 6.**
+
+- `Flow` depends only on Qt Core and the standard library. It knows nothing about widgets, the
+  desktop app, the demo steps or Python packaging.
+- The editor is one widget, `WorkflowWorkspaceWidget`, configured with a registry and initial data.
+  It does not create windows or menus outside itself and needs no global state.
+- The SDK installs as a CMake package (`SmartFlow::Flow`, `SmartFlow::WorkflowWorkspaceWidget`)
+  with its own headers. It was verified from a relocated install with an external Qt host and seven
+  CMake discovery cases.
+- For an application that is not Qt, the engine can still be used **out of process** through
+  `smartflow-run.exe` and JSON, as the Python SDK does.
+
+## C2. Three integration routes
+
+| Route | Link | You provide | You get |
+|---|---|---|---|
+| **Embed the editor** | `SmartFlow::WorkflowWorkspaceWidget` | `WorkflowWorkspaceWidgetOptions`: registry, initial workflow data, optional context, presets, autosave path, Viewer and Results widgets, run options | The full editor in your window; signals `progress`, `finished`, `lastRunInvalidated`, `workspaceChanged`, `projectChanged`, `diagnostic`… |
+| **Headless C++** | `SmartFlow::Flow` (Qt Core only) | A registry and a graph | `validate()`, `execute()`, `ExecutionPlan` for repeated runs, project and component helpers |
+| **Out of process** | `smartflow-run.exe` | A JSON request on stdin | A JSON report on stdout. The Python SDK wraps this |
+
+The [Qt host example](../examples/qt-host/main.cpp) embeds the editor in about 50 lines. The essential part:
+
+```cpp
+WorkflowWorkspaceWidgetOptions opts;
+opts.registry.add({step, {{alg, [](const Invocation& c) { return c.context.value("greeting"); }}}});
+opts.context = {{"greeting", "Hello from the external application"}};
+opts.initialWorkflowData = WorkspaceData{graph}.workspace();
+opts.viewer = label;                                       // the host's own Viewer widget
+auto editor{new WorkflowWorkspaceWidget(std::move(opts), &host)};
+QObject::connect(editor, &WorkflowWorkspaceWidget::finished, label, [&](Object run) {
+  label->setText(run["outputs"].toObject()["greet"].toString());
+});
 ```
 
-[Component API](../include/smartflow/component.h) · [Graph transforms](../src/flow/component.cpp) · [Definition checks](../src/flow/componentDefinition.cpp) · [Flattening](../src/flow/graphFlattening.cpp) · [Workspace component commands](../src/workspace/workspaceComponentCommands.cpp) · [Scale twice example](../examples/component.project.json)
+A headless host reuses a compiled plan:
 
-## Build and verification
+```cpp
+smartflow::ExecutionPlanCache plans;
+const smartflow::ExecutionPlan plan{plans.prepare(graph, registry)};
+if (plan.diagnostics().isEmpty()) {
+  std::atomic_bool stop{false};
+  smartflow::Cache cache;
+  const smartflow::Object first{plan.run({}, stop, {}, &cache)};
+  const smartflow::Object second{plan.run({{"revision", 2}}, stop, {}, &cache,
+                                          {smartflow::ExecutionOptions::Parallel, 4})};
+}
+```
 
-| Boundary | Build or verification path |
-| --- | --- |
-| Headless C++ | `SmartFlow::Flow` links Qt Core. The external package can request `COMPONENTS Flow` without Qt Widgets. |
-| Embedded Qt | `SmartFlow::WorkflowWorkspaceWidget` adds the Widgets and Concurrent dependencies. Internal `WorkspaceStateObjects` compile separately from the UI and are included in the widget library. |
-| Installed app and runner | The install prefix contains the executables, private Python runtime, SDK, examples, headers, libraries, and CMake package. The desktop deployment includes the Qt runtime and platform plugin. |
-| Core tests | Validate graph shape, components, execution, failure propagation, preview and cache behavior. |
-| Workspace tests | `workspace-state` checks startup, recovery and graph edits without widgets. The area-based `workspace` suite exercises Qt edits, undo, recovery, run transitions and widget lifetime offscreen. The installed desktop journey exercises native interaction. |
-| Python and SDK tests | Exercise the CLI and worker transport, check public headers and module boundaries, and verify installed consumers. |
+## C3. What transfers, piece by piece
 
-Keep a consistent Windows x64 MSVC and Qt ABI between the SDK and its native host. The flow library can be used headlessly. The desktop executable additionally needs the Qt platform plugin. For build, install, and external-host commands, use the repository README and integration guide.
+| Piece | Reusable in another Qt app? | Notes |
+|---|---|---|
+| `Flow`: registry, validation, plan, scheduler, cache, report | **As is** | Qt Core only. Operations are `std::function`s |
+| Persistence: `WorkspaceData`, `Project`, `Component` | **As is** | Version-1 JSON, unknown keys retained |
+| `pythonOperation` and `worker.py` | **As is** | Needs a Python interpreter and the worker script path. The bundled runtime is optional |
+| `WorkflowWorkspaceWidget` | **As is** | Supply your own Viewer and Results widgets |
+| Recovery file and workflow library | **Optional** | Off when `autosaveFile` is empty |
+| `smartflow-run.exe` | **Almost** | Its registry includes the demo's number and image steps; a product runner would register its own |
+| `src/app/demo/*`, the image Viewer | **No** | Sandbox samples. The *pattern* (a registry factory, a Viewer attached to signals) is the reusable part |
+| Windows packaging (`package_python.py`, `windeployqt`) | **Windows only** | Other platforms need their own staging |
 
-Current design choices include synchronous recovery writes and fresh Python workers with JSON pipes. The repository records measured local Windows behavior, including the cost of large documents and repeated worker launch. Consult the verification report for the exact checkpoints, test environments and coverage. Platform behavior beyond the recorded Windows runs remains unverified there.
+## C4. Contracts a host must keep
 
-[CMake targets and installation](../CMakeLists.txt) · [Build commands](../README.md#build-and-launch-on-windows) · [External host guide](integration.md) · [Verification report](verification.md) · [Measured decisions](roadmap.md#final-architecture-review) · [Source provenance](provenance.md)
+| Contract | Detail |
+|---|---|
+| **Widget ownership** | The editor takes Qt parent ownership of the Viewer and Results widgets you pass. Omit `autosaveFile` for a memory-only session. Create and destroy the editor on the UI thread |
+| **Signals on the UI thread** | Every widget signal is emitted on the UI thread. A slot may call back into the editor, or delete it: the editor checks for that |
+| **Callable lifetime** | A plan keeps the registry's callables alive, but objects they capture by reference belong to the host and must outlive every invocation, including background jobs |
+| **Thread safety of operations** | An operation may run on a worker thread. Declare `reentrant: true` only if concurrent calls are safe; use `exclusive` names for shared resources. Limits apply within one run, not across runs |
+| **Cancellation** | Cooperative: long native operations must poll `Invocation::cancelled()` |
+| **Context** | Snapshotted at the start of each run. Anything that changes results (a data revision, a time, a seed) belongs in the context, or the cache will reuse old results |
+| **Versioning** | Bump the algorithm version when an implementation's results change; the cache cannot see code changes |
+| **Observer** | Called on the thread that started the run. If it throws, the run is cancelled and the exception reaches the host after the workers stop |
+| **One cache per coordinator** | Give concurrent runs their own `Cache` and stop flag |
+| **Trust** | Only the host's registry maps documents to code. Do not build registrations from document content |
 
-## Source reading order
+## C5. The design principles, for any app
 
-| Question | Start in the code |
-| --- | --- |
-| Where does the widget come from? | Follow desktop startup to the public widget constructor, then the state and UI assembly. [Desktop app](../src/app/desktop/desktopApplication.cpp) · [Widget](../src/workspace/ui/workflowWorkspaceWidget.cpp) · [UI assembly](../src/workspace/ui/workspaceUi.cpp) |
-| What does pressing Run do? | Follow `WorkspaceExecution::begin()`, plan construction, then `ExecutionPlan::run()`. [Workspace execution](../src/workspace/workspaceExecution.cpp) · [Plan](../src/flow/execution/executionPlan.cpp) · [Runner](../src/flow/execution/runner.cpp) |
-| Where do wired values go? | Find `RunSession::run()` for gathering settled inputs and `RunScheduler::settle()` for releasing consumers. [Session](../src/flow/execution/runSession.cpp) · [Scheduler](../src/flow/execution/runScheduler.cpp) |
-| Where is the project changed? | Follow an inspector edit into `WorkspaceEditing::updateNode()`, then publication and recovery. [Inspector](../src/workspace/ui/inspection.cpp) · [Edit commands](../src/workspace/workspaceEditing.cpp) · [Recovery](../src/workspace/workspaceRecovery.cpp) |
-| Where is a Python result converted back? | Follow the C++ adapter through `worker.py`, then final output checks in the execution session. [Bridge](../src/flow/pythonOperation.cpp) · [Worker](../python/smartflow/worker.py) · [Session](../src/flow/execution/runSession.cpp) |
-| How does a component become runnable? | Read `flattenGraph()` and follow the scopes into plan construction and the report. [Flattening](../src/flow/graphFlattening.cpp) · [Plan](../src/flow/execution/executionPlan.cpp) · [Report](../src/flow/execution/runnerReport.cpp) |
+These made SmartFlow easy to embed and safe to extend; they apply to other stacks.
+
+1. **Documents describe, registries implement.** A saved graph names versioned contracts and
+   algorithms; only the host maps them to code. Imported files can never run arbitrary code.
+2. **One engine, many entry points.** The desktop app, an embedded widget, a C++ program and a
+   Python script call the same plan and scheduler, so behaviour cannot drift between them.
+3. **The engine is a function.** `run(graph, registry, context, stop, observer, cache, options) →
+   report`. Which run is current, what is displayed, and when to rerun are the caller's business.
+4. **Compile once, run many.** An immutable plan shared by value; a registry snapshot taken at
+   compile time; recompilation only when the graph or the registrations really change.
+5. **Prepare, then publish.** Every edit computes the complete next document first; a refusal
+   changes nothing. One value, swapped atomically, instead of many fields kept in sync.
+6. **Background work, foreground truth.** Runs execute off the UI thread; their results come back
+   tagged with a generation token, and only the current generation reaches the screen.
+7. **Cache by full identity.** Step, versions, effective parameters, inputs, outputs and context.
+   Settled results are rechecked before reuse; provisional ones never enter.
+8. **Process isolation for foreign code.** Python steps run in fresh, isolated children with a
+   JSON protocol; a crash, a hang or a cancellation affects one step.
+9. **Keep unknown data.** Unknown keys and unregistered steps survive load and save, so newer files
+   pass through older tools.
+10. **Enforce the architecture in CI.** Layer rules, headless Qt modules and SDK exports are
+    checked by a script in the test suite, not only described in a document.
+
+## C6. Limits to know before reusing it
+
+| Limit | Consequence | Where to change it |
+|---|---|---|
+| 64 nodes, 256 edges per graph; 1,024 flattened steps | Sized for interactive editing; large batch graphs are refused | `GraphView::shapeIssue`, `validation.cpp` |
+| Components one level deep | No nested components | `componentDefinition.cpp` |
+| A fresh Python process per invocation (~80 ms) | Many tiny Python steps are dominated by start-up | `pythonOperation.cpp`; a resident worker was measured and rejected for now ([roadmap](roadmap.md#python-worker-decision)) |
+| JSON values everywhere | Large binary data (images) is base64 PNG; images limited to 1024 px per side in the demo | `imageDemo.cpp`; a handle-based transport would be needed for big data |
+| Result cache in memory, 256 entries | No reuse across sessions | `resultCache.cpp` |
+| Synchronous recovery writes | Each edit waits for a small local write (~3 ms measured) | `workspaceRecovery.cpp`; the roadmap lists what a background writer would need |
+| One run at a time per editor | A new run cancels or queues behind the current one | `workspaceExecution.cpp` |
+| Windows-only packaging | Interpreter staging and deployment are Windows-specific | `CMakeLists.txt`, `cmake/package_python.py` |
+| JSON file limit 16 MiB | Very large projects are refused | `jsonFile.cpp` |
+
+---
+
+## Appendix: glossary
+
+| Term | Meaning |
+|---|---|
+| Step / node | One box in a graph: an ID, a contract reference, an algorithm reference, parameters |
+| Contract | A versioned step type: input ports with schemas, output port(s) |
+| Algorithm | A versioned implementation of a contract: parameters, execution policy, code |
+| Registry | The host's table of contracts and algorithms, with their callables |
+| Operation | The callable that runs an algorithm: `QJsonValue(const Invocation&)` |
+| Invocation | What an operation receives: inputs, params, context, cancellation, publish, progress |
+| Settled value | A step's final, checked output; the only kind used as input and cached |
+| Preview | A provisional value published during a run; displayed, never used as input |
+| Execution plan | A compiled, immutable `(graph, registry)` ready to run many times |
+| Context | Host-supplied JSON every operation receives; part of the cache key |
+| Workspace | A graph plus its view (positions, selection, viewport, panels) |
+| Project | Several graphs, a component library, and a view per graph |
+| Component | A small graph packaged behind exposed inputs, outputs and controls |
+| Instance | A node that embeds a component definition |
+| Use mode | The editor showing one instance as a simple tool |
+| Live updates | Automatic rerun after each change |
+| Recovery file | The editor's autosave, `workspace.json`, with stale-writer protection |
+| Host | The application that supplies the registry and embeds or calls SmartFlow |

@@ -15,4 +15,4 @@ The workspace also keeps a cache of settled outputs. Run Number scale twice with
 - [`runnerReport.cpp`](runnerReport.cpp) combines scoped step states and projects the exposed outputs for component instances.
 - [`runSession.cpp`](runSession.cpp) shows how `run()` gathers settled inputs and checks the [result cache](resultCache.cpp), and how `finish()` checks and records the output.
 
-[Architecture walkthrough](../../../docs/architecture.md#follow-one-run) · [Graph model](../README.md) · [Python worker](../../../python/smartflow/README.md)
+[Architecture walkthrough](../../../docs/architecture.md#b7-a-run-end-to-end) · [Graph model](../README.md) · [Python worker](../../../python/smartflow/README.md)
