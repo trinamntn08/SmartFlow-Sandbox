@@ -1,6 +1,9 @@
 #include "workspaceComponentCommands.h"
+#include "cardGeometry.h"
+#include "graphEdits.h"
 #include "workspaceHelpers.h"
 #include "workspaceState.h"
+#include "workspaceView.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
 #include <smartflow/validation.h>
@@ -10,17 +13,6 @@
 
 namespace smartflow
 {
-static Object spot(QPointF position)
-{
-    return {{"x", position.x()}, {"y", position.y()}};
-}
-
-static QPointF placed(const Object& positions, const QString& id)
-{
-    const auto position{positions[id].toObject()};
-    return {position["x"].toDouble(16), position["y"].toDouble(20)};
-}
-
 // Whether a node of the graph has this ID or one that a step of an instance with this ID would take.
 static std::function<bool(const QString&)> nodeTaken(const Object& graph)
 {
@@ -96,7 +88,7 @@ bool WorkspaceComponentCommands::removeComponent(QString id, qint64 version)
 
 QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString title, Object choice, QString* refusal)
 {
-    const Object graph{workspaceState.graph()};
+    const Object graph{workspaceState.activeGraph()};
     const QString ambiguity{ambiguousNodeIssue(graph, nodes)};
     if (!ambiguity.isEmpty())
     {
@@ -129,13 +121,13 @@ QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString t
                 first = positions.value(replaced);
             positions.remove(replaced);
         }
-        positions[nodeId] = first.isObject() ? first : QJsonValue(spot({16, 20}));
+        positions[nodeId] = first.isObject() ? first : QJsonValue(workspace_view::positionValue({16, 20}));
         Object next{workspaceState.projectState.workspace()};
         next["graph"] = packed;
         next["positions"] = positions;
         next["selection"] = nodeId;
         Object updated{withComponent(workspaceState.projectState.project(), component)};
-        return workspaceState.editing.apply(std::move(next), true, std::move(updated), refusal) ? nodeId : QString();
+        return workspaceState.editing.applyEdit(std::move(next), std::move(updated), refusal) ? nodeId : QString();
     }
     catch (const std::exception& e)
     {
@@ -146,7 +138,7 @@ QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString t
 
 QStringList WorkspaceComponentCommands::insertComponent(Object definition, bool asInstance)
 {
-    const Object graph{workspaceState.graph()};
+    const Object graph{workspaceState.activeGraph()};
     const Object& component{definition};
     try
     {
@@ -154,10 +146,7 @@ QStringList WorkspaceComponentCommands::insertComponent(Object definition, bool 
         if (!issue.isEmpty())
             throw std::runtime_error(issue.toStdString());
         QString nodeId{unusedId(component["id"].toString().left(60), nodeTaken(graph))};
-        auto nodes{graph["nodes"].toArray()};
-        nodes.append(instanceNode(component, nodeId));
-        Object next{graph};
-        next["nodes"] = nodes;
+        Object next{graph_edits::appendNode(graph, instanceNode(component, nodeId))};
         QStringList added{nodeId};
         if (!asInstance)
         {
@@ -168,11 +157,16 @@ QStringList WorkspaceComponentCommands::insertComponent(Object definition, bool 
                 added << ids[value.toObject()["id"].toString()].toString();
         }
         // The new cards go below the selected step, side by side.
-        auto positions{workspaceState.projectState.workspace().value("positions").toObject()};
-        const QString selection{workspaceState.projectState.workspace().value("selection").toString()};
-        QPointF at{freeSpot(positions, placed(positions, selection) + QPointF(0, 156), int(added.size()))};
-        for (int i{0}; i < added.size(); ++i)
-            positions[added[i]] = spot(at + QPointF(226 * i, 0));
+        const Object view{workspaceState.projectState.workspace()};
+        Object positions{workspace_view::positions(view)};
+        const QPointF selected{workspace_view::position(positions, workspace_view::selection(view))};
+        QList<QSizeF> sizes;
+        for (const QString& id : added)
+            sizes.append(card::size(workspaceState.registry, next, findNode(next, id)));
+        const QPointF at{card::freeSpot(card::placed(workspaceState.registry, graph, positions),
+                                        selected + QPointF{0, card::rowStep}, sizes)};
+        for (qsizetype i{0}; i < added.size(); ++i)
+            positions[added.at(i)] = workspace_view::positionValue(at + QPointF{card::columnStep * i, 0});
         return workspaceState.editing.editGraph(next, positions, added.first()) ? added : QStringList();
     }
     catch (const std::exception& e)
@@ -184,7 +178,7 @@ QStringList WorkspaceComponentCommands::insertComponent(Object definition, bool 
 
 bool WorkspaceComponentCommands::expandInstance(QString nodeId)
 {
-    const Object graph{workspaceState.graph()};
+    const Object graph{workspaceState.activeGraph()};
     const QString ambiguity{ambiguousNodeIssue(graph, {nodeId})};
     if (!ambiguity.isEmpty())
         return workspaceState.refuse(ambiguity);
@@ -193,16 +187,25 @@ bool WorkspaceComponentCommands::expandInstance(QString nodeId)
         Object ids;
         const Object next{expanded(graph, nodeId, &ids)};
         // The first step takes the place of the instance and the others follow to its right.
-        auto positions{workspaceState.projectState.workspace().value("positions").toObject()};
-        QPointF origin{placed(positions, nodeId)};
+        const Object view{workspaceState.projectState.workspace()};
+        Object positions{workspace_view::positions(view)};
+        const QPointF origin{workspace_view::position(positions, nodeId)};
+        const Object remaining{graph_edits::removeNode(graph, nodeId)};
+        QList<QRectF> cards{card::placed(workspaceState.registry, remaining, positions)};
         positions.remove(nodeId);
         QStringList steps;
         for (const QJsonValue& value :
              findNode(graph, nodeId)["component"].toObject()["graph"].toObject()["nodes"].toArray())
             steps << ids[value.toObject()["id"].toString()].toString();
-        for (int i{0}; i < steps.size(); ++i)
-            positions[steps[i]] = spot(freeSpot(positions, origin + QPointF(226 * i, 0)));
-        auto selected{workspaceState.projectState.workspace().value("selection").toString()};
+        for (qsizetype i{0}; i < steps.size(); ++i)
+        {
+            const QString& id{steps.at(i)};
+            const QSizeF size{card::size(workspaceState.registry, next, findNode(next, id))};
+            const QPointF at{card::freeSpot(cards, origin + QPointF{card::columnStep * i, 0}, {size})};
+            positions[id] = workspace_view::positionValue(at);
+            cards.append(QRectF{at, size});
+        }
+        const QString selected{workspace_view::selection(view)};
         return workspaceState.editing.editGraph(next, positions, selected == nodeId ? steps.value(0) : selected);
     }
     catch (const std::exception& e)
@@ -215,7 +218,7 @@ bool WorkspaceComponentCommands::expandInstance(QString nodeId)
 // the new definition as it fitted the old one.
 bool WorkspaceComponentCommands::updateInstance(QString nodeId)
 {
-    const Object graph{workspaceState.graph()};
+    const Object graph{workspaceState.activeGraph()};
     const QString ambiguity{ambiguousNodeIssue(graph, {nodeId})};
     if (!ambiguity.isEmpty())
         return workspaceState.refuse(ambiguity);
@@ -237,8 +240,8 @@ bool WorkspaceComponentCommands::updateInstance(QString nodeId)
             values[control] = saved[control];
     }
     next["params"] = values;
-    const Object before{contractOf(workspaceState.registry, node)};
-    const Object after{contractOf(workspaceState.registry, next)};
+    const Object before{stepTypeOf(workspaceState.registry, node)};
+    const Object after{stepTypeOf(workspaceState.registry, next)};
     for (const QJsonValue& value : graph["edges"].toArray())
         for (bool output : {true, false})
         {

@@ -43,11 +43,16 @@ inline QHBoxLayout* bar(QVBoxLayout* parent)
     return row;
 }
 
+inline void connectButton(QPushButton* button, const std::function<void()>& action)
+{
+    QObject::connect(button, &QPushButton::clicked, button, action);
+}
+
 inline QPushButton* button(QHBoxLayout* layout, QString title, std::function<void()> action)
 {
     auto button{new QPushButton(title)};
     layout->addWidget(button);
-    QObject::connect(button, &QPushButton::clicked, button, action);
+    connectButton(button, action);
     return button;
 }
 

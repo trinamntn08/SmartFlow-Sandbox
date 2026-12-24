@@ -1,13 +1,40 @@
 #include "workspaceState.h"
+#include "../flow/persistence/projectView.h"
+#include "workspaceView.h"
 #include <smartflow/project.h>
 #include <QPointer>
 #include <utility>
 
 namespace smartflow
 {
-WorkspaceState::ProjectState::ProjectState(Object workflowData) : document{readProject(std::move(workflowData)), {}}
+WorkspaceState::ProjectState::ProjectState(Object workflowData) : projectData{readProject(std::move(workflowData))} {}
+
+Object WorkspaceState::ProjectState::activeGraphForProject(const Object& project)
 {
-    document.workspace = workspaceOf(document.project);
+    const auto id{project.value("workspace").toObject().value("active").toString()};
+    for (const QJsonValue& value : project.value("graphs").toArray())
+    {
+        const auto graph{value.toObject()};
+        if (graph.value("id") == id)
+            return graph;
+    }
+    return {};
+}
+
+Object WorkspaceState::ProjectState::workspaceForProject(const Object& project)
+{
+    // The retained project already contains the validated graph and its workspace defaults.
+    return detail::storedWorkspace(project, activeGraphForProject(project));
+}
+
+Object WorkspaceState::ProjectState::workspace() const
+{
+    return workspaceForProject(projectData);
+}
+
+Object WorkspaceState::ProjectState::activeGraph() const
+{
+    return activeGraphForProject(projectData);
 }
 
 WorkspaceState::WorkspaceState(WorkspaceStartup startup)
@@ -19,22 +46,74 @@ WorkspaceState::WorkspaceState(WorkspaceStartup startup)
 {
 }
 
-Object WorkspaceState::graph() const
+WorkspaceState::RestoreIssues WorkspaceState::restore()
 {
-    return projectState.workspace()["graph"].toObject();
+    return {recovery.restore(editing), workflowLibrary.restore()};
+}
+
+void WorkspaceState::viewsReady(const RestoreIssues& issues)
+{
+    const QPointer<WorkspaceState> alive{this};
+    editing.adoptUseMode();
+    recovery.enableWrites();
+    emit workspaceUpdated(WorkspaceChange::Document);
+    if (alive)
+        reportValidation();
+    if (alive && !issues.recovery.isEmpty())
+        showRecoveryIssue(issues.recovery);
+    if (alive && !issues.library.isEmpty())
+        showIssue(issues.library);
+    if (alive)
+        execution.startInitialLiveRun();
+}
+
+Object WorkspaceState::activeGraph() const
+{
+    return projectState.activeGraph();
 }
 
 bool WorkspaceState::useMode() const
 {
-    return viewValue(projectState.project(), "use").toObject().value("mode") == "use";
+    return workspace_view::useSettings(projectState.project()).value("mode") == "use";
+}
+
+void WorkspaceState::storeRecovery()
+{
+    showRecoveryIssue(recovery.store(projectState.project()));
+}
+
+void WorkspaceState::showRecoveryIssue(const QString& issue)
+{
+    const QPointer<WorkspaceState> alive{this};
+    emit recoveryIssueChanged(issue);
+    if (alive && !issue.isEmpty())
+        emit diagnostic(issue);
+}
+
+void WorkspaceState::reportValidation()
+{
+    showIssues(execution.validationIssues(activeGraph()));
+}
+
+void WorkspaceState::notifyRunState()
+{
+    const QPointer<WorkspaceState> alive{this};
+    emit runStateChanged();
+    if (alive)
+        reportValidation();
 }
 
 void WorkspaceState::showIssue(QString message)
 {
+    showIssues(message.isEmpty() ? QStringList{} : QStringList{std::move(message)});
+}
+
+void WorkspaceState::showIssues(const QStringList& issues)
+{
     const QPointer<WorkspaceState> alive{this};
-    emit issueChanged(message);
-    if (alive && !message.isEmpty())
-        emit diagnostic(message);
+    emit issuesChanged(issues);
+    if (alive && !issues.isEmpty())
+        emit diagnostic(issues.size() == 1 ? issues.first() : issues.join('\n'));
 }
 
 bool WorkspaceState::refuse(QString message, QString* reason)

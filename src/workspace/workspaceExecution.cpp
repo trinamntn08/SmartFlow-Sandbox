@@ -14,7 +14,7 @@ WorkspaceExecution::WorkspaceExecution(WorkspaceState& workspaceState, Object co
       liveEnabled(liveUpdates)
 {
     pendingTimer.setSingleShot(true);
-    QObject::connect(&pendingTimer, &QTimer::timeout, &pendingTimer, [this] { runPending(); });
+    connectPendingTimer();
 }
 
 WorkspaceExecution::~WorkspaceExecution()
@@ -29,6 +29,11 @@ WorkspaceExecution::~WorkspaceExecution()
     }
 }
 
+void WorkspaceExecution::connectPendingTimer()
+{
+    QObject::connect(&pendingTimer, &QTimer::timeout, &pendingTimer, [this] { runPending(); });
+}
+
 ExecutionOptions WorkspaceExecution::boundedExecution(ExecutionOptions executionOptions)
 {
     executionOptions.mode =
@@ -37,12 +42,12 @@ ExecutionOptions WorkspaceExecution::boundedExecution(ExecutionOptions execution
     return executionOptions;
 }
 
-QString WorkspaceExecution::validationMessage(const Object& graph)
+QStringList WorkspaceExecution::validationIssues(const Object& graph)
 {
     // The registry is fixed for this workspace. The graph excludes the view and run settings.
     if (!validated || validated->graph != graph)
-        validated = GraphValidation{graph, validate(graph, workspaceState.registry).join("\n")};
-    return validated->message;
+        validated = GraphValidation{graph, validate(graph, workspaceState.registry)};
+    return validated->issues;
 }
 
 const Object& WorkspaceExecution::report() const
@@ -120,7 +125,7 @@ void WorkspaceExecution::setInputContext(Object next)
     invalidate();
     context = std::move(next);
     const QPointer<WorkspaceState> alive{&workspaceState};
-    emit workspaceState.runStateChanged();
+    workspaceState.notifyRunState();
     if (alive)
         announceRunInvalidation();
 }
@@ -159,7 +164,7 @@ void WorkspaceExecution::setLive(bool on)
 
 void WorkspaceExecution::deferLiveRun()
 {
-    pending.automatic = PendingRequests::Automatic::Debouncing;
+    pending.automatic = PendingRequests::Automatic::Delayed;
     pendingTimer.start(pending.manual && !job ? 0 : 80);
 }
 
@@ -170,7 +175,7 @@ bool WorkspaceExecution::runInvalidationInProgress() const
 
 void WorkspaceExecution::runPending()
 {
-    if (pending.automatic == PendingRequests::Automatic::Debouncing)
+    if (pending.automatic == PendingRequests::Automatic::Delayed)
         pending.automatic = PendingRequests::Automatic::Ready;
     if (job || runInvalidationInProgress())
         return;
@@ -178,7 +183,7 @@ void WorkspaceExecution::runPending()
     const bool automatic{pending.automatic == PendingRequests::Automatic::Ready};
     pending = {};
     if (manual || automatic)
-        begin(!manual);
+        begin(manual ? RunMode::Manual : RunMode::Automatic);
 }
 
 void WorkspaceExecution::resumePending()
@@ -198,25 +203,25 @@ void WorkspaceExecution::start()
         pending.manual = true;
         return;
     }
-    begin(false);
+    begin(RunMode::Manual);
 }
 
-void WorkspaceExecution::begin(bool automatic)
+void WorkspaceExecution::begin(RunMode mode)
 {
     if (isRunning())
         return;
-    const Object graph{workspaceState.graph()};
-    const QString issue{validationMessage(graph)};
-    if (!issue.isEmpty())
+    const Object graphToRun{workspaceState.activeGraph()};
+    const QStringList issues{validationIssues(graphToRun)};
+    if (!issues.isEmpty())
     {
-        if (!automatic)
-            workspaceState.showIssue(issue);
+        if (mode == RunMode::Manual)
+            workspaceState.showIssues(issues);
         return;
     }
     if (job)
     {
         requestStop();
-        if (automatic)
+        if (mode == RunMode::Automatic)
             pending.automatic = PendingRequests::Automatic::Ready;
         else
             pending.manual = true;
@@ -237,7 +242,7 @@ void WorkspaceExecution::begin(bool automatic)
     status = Status::Running;
     clearReport();
     const QPointer<QTimer> alive{&pendingTimer};
-    emit workspaceState.runStateChanged();
+    workspaceState.notifyRunState();
     if (!alive)
         return;
     announceRunInvalidation();
@@ -252,12 +257,11 @@ void WorkspaceExecution::begin(bool automatic)
         return;
     }
 
-    QObject::connect(watcher, &QFutureWatcher<Object>::finished, watcher,
-                     [this, token, workerCaches] { finish(token, *workerCaches); });
+    connectJobCompletion(watcher, token, workerCaches);
     watcher->setFuture(QtConcurrent::run(
-        [this, watcher, graph, registrySnapshot, runContext, stop, token, workerCaches, options]
+        [this, watcher, graphToRun, registrySnapshot, runContext, stop, token, workerCaches, options]
         {
-            const ExecutionPlan plan{workerCaches->plans.prepare(graph, registrySnapshot)};
+            const ExecutionPlan plan{workerCaches->plans.prepare(graphToRun, registrySnapshot)};
             return plan.run(
                 runContext, *stop,
                 [this, watcher, token](const Object& snapshot)
@@ -267,6 +271,13 @@ void WorkspaceExecution::begin(bool automatic)
                 },
                 &workerCaches->results, options);
         }));
+}
+
+void WorkspaceExecution::connectJobCompletion(QFutureWatcher<Object>* watcher, quint64 token,
+                                              const std::shared_ptr<Caches>& workerCaches)
+{
+    QObject::connect(watcher, &QFutureWatcher<Object>::finished, watcher,
+                     [this, token, workerCaches] { finish(token, *workerCaches); });
 }
 
 void WorkspaceExecution::finish(quint64 token, Caches& completedCaches)
@@ -286,7 +297,7 @@ void WorkspaceExecution::finish(quint64 token, Caches& completedCaches)
     displayedReport = result;
     status = Status::Idle;
     const QPointer<QTimer> alive{&pendingTimer};
-    emit workspaceState.runStateChanged();
+    workspaceState.notifyRunState();
     if (!alive)
         return;
     const auto issues{result.value("diagnostics").toArray()};
@@ -324,7 +335,7 @@ void WorkspaceExecution::stopActiveRun()
     if (status == Status::Running)
     {
         status = Status::Cancelling;
-        emit workspaceState.runStateChanged();
+        workspaceState.notifyRunState();
     }
 }
 

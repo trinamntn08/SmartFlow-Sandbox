@@ -4,13 +4,13 @@
 
 - Baseline: `main` at `9d9abd9`, clean working tree.
 - Use brace initialization for variable and member declarations, including tests and the host example, where it preserves type deduction, conversions and overload selection.
-- Preserve graph and SDK contracts, object lifetimes, execution and UI behavior; retain other syntax when braces would change the meaning.
+- Preserve graph and SDK interfaces, object lifetimes, execution and UI behavior; retain other syntax when braces would change the meaning.
 
 ## Ownership and steps
 
 | Step | Owner | Paths | State |
 | --- | --- | --- | --- |
-| Update editor and desktop initializers | ui-builder | `src/workspace/`, `src/app/desktop/` | Complete |
+| Update workspace widget and desktop initializers | ui-builder | `src/workspace/`, `src/app/desktop/` | Complete |
 | Update Flow, demo, runner, public, test and host initializers | Primary | `src/flow/`, `src/app/`, `include/`, `tests/`, `examples/qt-host/` | Complete |
 | Verify build, tests and native desktop | Primary | Build and isolated profile | Complete |
 

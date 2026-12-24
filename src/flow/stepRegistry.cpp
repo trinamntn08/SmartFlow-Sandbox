@@ -17,12 +17,12 @@ Object ref(QString id, int version)
 
 void Registry::add(Step step)
 {
-    QString contractKey{referenceKey(step.descriptor)};
-    if (entries.contains(contractKey))
-        fail("Duplicate contract " + contractKey);
+    QString stepTypeKey{referenceKey(step.descriptor)};
+    if (entries.contains(stepTypeKey))
+        fail("Duplicate step type " + stepTypeKey);
     if (step.descriptor["id"] == "smartflow.component")
-        fail("The contract ID smartflow.component is reserved for component instances.");
-    entries.insert(contractKey, std::move(step));
+        fail("The step type ID smartflow.component is reserved for component instances.");
+    entries.insert(stepTypeKey, std::move(step));
 }
 
 const Step* Registry::step(Object reference) const
@@ -91,9 +91,9 @@ Object defaults(const Object& algorithm)
     return detail::algorithmDescriptor(algorithm).defaults();
 }
 
-Object outputsOf(const Object& contract)
+Object outputsOf(const Object& stepType)
 {
-    const detail::ContractPorts ports{detail::contractPorts(contract)};
+    const detail::StepTypePorts ports{detail::stepTypePorts(stepType)};
     Object outputs;
     for (auto output{ports.outputs.constBegin()}; output != ports.outputs.constEnd(); ++output)
         outputs.insert(output.key(), output.value());

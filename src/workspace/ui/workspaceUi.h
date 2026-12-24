@@ -4,130 +4,49 @@
 #include "inspection.h"
 #include "workspaceComponents.h"
 #include "workspaceDock.h"
-#include "workspaceLayout.h"
-#include "workspaceRunSettings.h"
+#include "workspaceGraphPanel.h"
+#include "workspaceToolbar.h"
 #include "workspaceUse.h"
-#include <QMap>
-#include <QPointer>
+#include "workspaceViewer.h"
 #include <QString>
 
 QT_BEGIN_NAMESPACE
-class QAction;
-class QActionGroup;
-class QComboBox;
-class QDialog;
-class QLabel;
-class QMenu;
-class QPushButton;
-class QScrollArea;
-class QTreeWidget;
 class QWidget;
 QT_END_NAMESPACE
 
 namespace smartflow
 {
-class CanvasWidget;
 class WorkflowWorkspaceWidget;
 struct WorkspaceState;
 
-/// @brief References the editor's Qt controls. What they display is tracked by the collaborator that
-/// fills them.
-struct WorkspaceWidgets
-{
-    QWidget* hostViewer{nullptr};
-    QWidget* hostResults{nullptr};
-
-    // Header and run settings
-    QLabel* banner{nullptr};
-    QLabel* status{nullptr};
-    QPushButton* runButton{nullptr};
-    QComboBox* modeSelector{nullptr};
-
-    // File, graph, workflow, and component menus
-    QPushButton* graphButton{nullptr};
-    QMenu* files{nullptr};
-    QMenu* flows{nullptr};
-    QMenu* graphs{nullptr};
-    QMenu* graphChoices{nullptr};
-    QMenu* componentMenu{nullptr};
-    QActionGroup* graphGroup{nullptr};
-    QAction* workflowSeparator{nullptr};
-    QList<QAction*> workflowActions;
-    QAction* newGraphAction{nullptr};
-    QAction* removeGraphAction{nullptr};
-    QMenu* insertMenu{nullptr};
-    QMenu* removeMenu{nullptr};
-    QMenu* exportMenu{nullptr};
-    QAction* expandAction{nullptr};
-    QAction* updateAction{nullptr};
-    QAction* copyAction{nullptr};
-    QPointer<QDialog> componentDialog;
-
-    // Canvas, dock, and output panels
-    CanvasWidget* canvas{nullptr};
-    QComboBox* choices{nullptr};
-    QLabel* zoomLabel{nullptr};
-    QPushButton* undoButton{nullptr};
-    QPushButton* redoButton{nullptr};
-    QWidget* graphPanel{nullptr};
-    QLabel* defaultViewer{nullptr};
-    QLabel* defaultResults{nullptr};
-
-    // Inspector and execution timeline
-    QScrollArea* inspector{nullptr};
-    QLabel* inspectReport{nullptr};
-    QWidget* ganttPanel{nullptr};
-    QTreeWidget* gantt{nullptr};
-    QLabel* ganttEmpty{nullptr};
-
-    // Use mode: one instance of the active graph as a tool. What the graph's view saves under "use"
-    // decides what is shown; the widgets follow it in refreshUse.
-    QComboBox* useTool{nullptr};
-    QComboBox* useOutput{nullptr};
-    QWidget* usePanel{nullptr};
-    QWidget* useBody{nullptr};
-    QWidget* useControls{nullptr};
-    QLabel* useEmpty{nullptr};
-    QLabel* useResult{nullptr};
-    QLabel* useProgress{nullptr};
-    QLabel* useIssue{nullptr};
-    QPushButton* useUndo{nullptr};
-    QPushButton* useRedo{nullptr};
-};
-
-/// @brief Builds the editor's widgets and keeps them in step with the workspace state.
+/// @brief Assembles the workspace controls and keeps them in step with workspace state.
 class WorkspaceUi final
 {
   public:
-    WorkspaceUi(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& editor, QString viewerTitle, QWidget* viewer,
-                QWidget* results);
+    WorkspaceUi(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget, QString viewerTitle);
 
-    void attachPanels();
+    void build(QWidget& workspaceWidget, QWidget* viewer);
     void refresh(WorkspaceChanges changes);
     void refreshRunState();
     void refreshProgress();
     void refreshMenus();
     void syncScheduling();
-    void showIssue(const QString& message);
-    void showRecoveryIssue(const QString& message);
     // Replacement documents can reuse step and tool IDs. Drop old drafts before rebuilding their controls.
     void discardDrafts();
     void detach();
 
-    WorkspaceState& workspaceState;
-    WorkflowWorkspaceWidget& editor; // parent and connection context for the controls
-    WorkspaceWidgets widgets;
-    WorkspaceLayout layout;
-    WorkspaceDock dock;
-    WorkspaceRunSettings runSettings;
-    WorkspaceComponents componentsMenu;
-    WorkspaceUse use;
-    WorkspaceInspection inspection;
-    WorkspaceGantt gantt;
-
   private:
-    void refreshBanner();
-    QString currentIssue;
-    QString recoveryIssue;
+    void connectHistoryShortcuts(QWidget& workspaceWidget);
+    void refreshViewer(const Object& snapshot);
+
+    WorkspaceState& workspaceState;
+    WorkspaceComponents componentsMenu;
+    WorkspaceToolbar toolbar;
+    WorkspaceGraphPanel pipelineGraphPanel;
+    WorkspaceInspection stepInspectorPanel;
+    WorkspaceUse usePanel;
+    WorkspaceGantt executionGanttPanel;
+    WorkspaceViewer viewerPanel;
+    WorkspaceDock dock;
 };
 } // namespace smartflow

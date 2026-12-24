@@ -9,16 +9,16 @@ def offset(inputs, params, context):
 
 
 def main():
-    # Register a host function under a versioned contract and algorithm.
+    # Register a host function under a versioned step type and algorithm.
     registry = Registry()
-    contract = {"id": "sample.offset", "version": 1, "title": "Offset",
-                "inputs": {"value": "number@1"}, "output": {"port": "value", "schema": "number@1"}}
+    step_type = {"id": "sample.offset", "version": 1, "title": "Offset",
+                 "inputs": {"value": "number@1"}, "output": {"port": "value", "schema": "number@1"}}
     algorithm = {"id": "add", "version": 1, "title": "Add offset",
                  "parameters": {"amount": {"default": 1, "label": "Amount"}}}
-    registry.register(contract, [(algorithm, offset)])
+    registry.register(step_type, [(algorithm, offset)])
     # Reuse the sample source and replace its scale node with the registered offset.
     graph = json.loads(Path(__file__).with_name("number.graph.json").read_text())
-    graph["nodes"][1] = {"id": "offset", "contract": {"id": "sample.offset", "version": 1},
+    graph["nodes"][1] = {"id": "offset", "stepType": {"id": "sample.offset", "version": 1},
                          "algorithm": {"id": "add", "version": 1}, "params": {"amount": 5}}
     graph["edges"][0]["to"] = {"node": "offset", "port": "value"}
     # The native runner returns a report containing each node's settled output.

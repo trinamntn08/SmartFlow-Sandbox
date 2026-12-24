@@ -19,15 +19,17 @@ class WorkspaceExecution;
 class WorkspaceRunSettings final
 {
   public:
-    WorkspaceRunSettings(WorkspaceExecution& execution, QWidget& editor);
+    WorkspaceRunSettings(WorkspaceExecution& execution, QWidget& workspaceWidget);
 
     void build(QHBoxLayout* header);
     void sync();
     void silence();
 
   private:
+    void connectControls();
+
     WorkspaceExecution& execution;
-    QWidget& editor;
+    QWidget& workspaceWidget;
     QPushButton* owner{nullptr};
     QWidget* popup{nullptr};
     QComboBox* modeBox{nullptr};

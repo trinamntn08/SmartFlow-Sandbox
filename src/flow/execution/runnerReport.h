@@ -3,11 +3,50 @@
 #include "../stepDescriptors.h"
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QHash>
+#include <QtCore/QMap>
 #include <QtCore/QStringList>
+#include <optional>
 
 namespace smartflow::detail
 {
 struct CompiledStep;
+
+/// @brief The state of a step or component instance in a run. The report holds it as text.
+enum class StepStatus
+{
+    Waiting,
+    Ready,
+    Running,
+    Reused,
+    Complete,
+    Failed,
+    Skipped,
+    Cancelled
+};
+
+QString statusText(StepStatus status);
+std::optional<StepStatus> statusFromText(const QString& text);
+
+/// @brief Combines the reports of a component's steps into one report for the instance.
+class InstanceSummary
+{
+  public:
+    void add(const QString& stepName, const Object& report);
+    bool settled() const;
+    StepStatus status() const;
+    Object report() const;
+
+  private:
+    int settledSteps() const;
+
+    QMap<StepStatus, int> counts;
+    int steps{0};
+    double fraction{0};
+    double readyMs{-1}; // A negative time is unknown.
+    double startedMs{-1};
+    double finishedMs{-1};
+    QStringList reasons;
+};
 
 struct ReportEntries
 {
@@ -22,7 +61,7 @@ class ComponentReports
     ComponentReports() = default;
     ComponentReports(const Object& graph, const Object& scopes);
     ReportEntries snapshot(const Object& reports, const Object& outputs, const Object& settledValues,
-                           const QHash<NodeId, ContractPorts>& declarations, bool includeUnsettled) const;
+                           const QHash<NodeId, StepTypePorts>& declarations, bool includeUnsettled) const;
 
   private:
     struct StepEntry
@@ -54,7 +93,7 @@ struct ReportPlan
     QStringList diagnostics;
     Object scopes;
     ComponentReports components;
-    QHash<NodeId, ContractPorts> componentProducerPorts;
+    QHash<NodeId, StepTypePorts> componentProducerPorts;
 };
 
 /// @brief Builds one run's observed and final snapshots on its coordinator.
@@ -81,7 +120,7 @@ class RunnerReport
     Object snapshot() const;
 
   private:
-    Object terminal(const QString& id, const QString& status, double at) const;
+    Object terminal(const QString& id, StepStatus status, double at) const;
     const ReportPlan& plan;
     const QElapsedTimer& clock;
     const Observer& updates;

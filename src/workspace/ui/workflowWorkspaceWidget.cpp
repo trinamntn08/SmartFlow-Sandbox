@@ -11,60 +11,70 @@ struct WorkflowWorkspaceWidget::Private
 
     ~Private()
     {
-        // Qt child widgets can still report focus changes when the editor closes.
+        // Qt child widgets can still report focus changes when the workspace widget closes.
         if (view)
             view->detach();
     }
+
+    void connectSignals(WorkflowWorkspaceWidget& workspaceWidget);
 
     // Keep the view alive until state has stopped its execution worker.
     std::unique_ptr<WorkspaceUi> view;
     WorkspaceState state;
 };
 
+void WorkflowWorkspaceWidget::Private::connectSignals(WorkflowWorkspaceWidget& workspaceWidget)
+{
+    QObject::connect(&state, &WorkspaceState::workspaceChanged, &workspaceWidget,
+                     &WorkflowWorkspaceWidget::workspaceChanged);
+    QObject::connect(&state, &WorkspaceState::projectChanged, &workspaceWidget,
+                     &WorkflowWorkspaceWidget::projectChanged);
+    QObject::connect(&state, &WorkspaceState::useModeChanged, &workspaceWidget,
+                     &WorkflowWorkspaceWidget::useModeChanged);
+    QObject::connect(&state, &WorkspaceState::selectionChanged, &workspaceWidget,
+                     &WorkflowWorkspaceWidget::selectionChanged);
+    QObject::connect(&state, &WorkspaceState::progress, &workspaceWidget, &WorkflowWorkspaceWidget::progress);
+    QObject::connect(&state, &WorkspaceState::finished, &workspaceWidget, &WorkflowWorkspaceWidget::finished);
+    QObject::connect(&state, &WorkspaceState::lastRunInvalidated, &workspaceWidget,
+                     &WorkflowWorkspaceWidget::lastRunInvalidated);
+    QObject::connect(&state, &WorkspaceState::diagnostic, &workspaceWidget, &WorkflowWorkspaceWidget::diagnostic);
+
+    WorkspaceUi* workspaceView{view.get()};
+    // Apply each UI update before state continues the edit or run notification.
+    QObject::connect(
+        &state, &WorkspaceState::workspaceUpdated, &workspaceWidget,
+        [workspaceView](WorkspaceChanges changes) { workspaceView->refresh(changes); }, Qt::DirectConnection);
+    QObject::connect(
+        &state, &WorkspaceState::workspaceAboutToBeReplaced, &workspaceWidget,
+        [workspaceView] { workspaceView->discardDrafts(); }, Qt::DirectConnection);
+    QObject::connect(
+        &state, &WorkspaceState::runStateChanged, &workspaceWidget,
+        [workspaceView] { workspaceView->refreshRunState(); }, Qt::DirectConnection);
+    QObject::connect(
+        &state, &WorkspaceState::runProgressChanged, &workspaceWidget,
+        [workspaceView] { workspaceView->refreshProgress(); }, Qt::DirectConnection);
+    QObject::connect(
+        &state, &WorkspaceState::schedulingChanged, &workspaceWidget,
+        [workspaceView] { workspaceView->syncScheduling(); }, Qt::DirectConnection);
+    QObject::connect(
+        &state, &WorkspaceState::workflowExported, &workspaceWidget, [workspaceView] { workspaceView->refreshMenus(); },
+        Qt::DirectConnection);
+}
+
 WorkflowWorkspaceWidget::WorkflowWorkspaceWidget(WorkflowWorkspaceWidgetOptions options, QWidget* parent)
     : QWidget(parent)
 {
-    // The widgets take the Viewer and Results panels; the state takes the rest of the options.
+    // The workspace adopts the supplied Viewer widget through Qt parenting.
     QString viewerTitle{std::move(options.viewerTitle)};
     QWidget* viewer{options.viewer};
-    QWidget* results{options.results};
     impl = std::make_unique<Private>(WorkspaceStartup{
         std::move(options.registry), std::move(options.presets), std::move(options.initialWorkflowData),
         std::move(options.context), std::move(options.autosaveFile), options.execution, options.liveUpdates});
-    WorkspaceState& state{impl->state};
-    connect(&state, &WorkspaceState::workspaceChanged, this, &WorkflowWorkspaceWidget::workspaceChanged);
-    connect(&state, &WorkspaceState::projectChanged, this, &WorkflowWorkspaceWidget::projectChanged);
-    connect(&state, &WorkspaceState::useModeChanged, this, &WorkflowWorkspaceWidget::useModeChanged);
-    connect(&state, &WorkspaceState::selectionChanged, this, &WorkflowWorkspaceWidget::selectionChanged);
-    connect(&state, &WorkspaceState::progress, this, &WorkflowWorkspaceWidget::progress);
-    connect(&state, &WorkspaceState::finished, this, &WorkflowWorkspaceWidget::finished);
-    connect(&state, &WorkspaceState::lastRunInvalidated, this, &WorkflowWorkspaceWidget::lastRunInvalidated);
-    connect(&state, &WorkspaceState::diagnostic, this, &WorkflowWorkspaceWidget::diagnostic);
-    impl->view = std::make_unique<WorkspaceUi>(state, *this, std::move(viewerTitle), viewer, results);
-    WorkspaceUi* view{impl->view.get()};
-    // Apply each UI update before state continues the edit or run notification.
-    connect(
-        &state, &WorkspaceState::workspaceUpdated, this, [view](WorkspaceChanges changes) { view->refresh(changes); },
-        Qt::DirectConnection);
-    connect(
-        &state, &WorkspaceState::workspaceAboutToBeReplaced, this, [view] { view->discardDrafts(); },
-        Qt::DirectConnection);
-    connect(
-        &state, &WorkspaceState::runStateChanged, this, [view] { view->refreshRunState(); }, Qt::DirectConnection);
-    connect(
-        &state, &WorkspaceState::runProgressChanged, this, [view] { view->refreshProgress(); }, Qt::DirectConnection);
-    connect(
-        &state, &WorkspaceState::schedulingChanged, this, [view] { view->syncScheduling(); }, Qt::DirectConnection);
-    connect(
-        &state, &WorkspaceState::workflowExported, this, [view] { view->refreshMenus(); }, Qt::DirectConnection);
-    connect(
-        &state, &WorkspaceState::issueChanged, this, [view](const QString& message) { view->showIssue(message); },
-        Qt::DirectConnection);
-    connect(
-        &state, &WorkspaceState::recoveryIssueChanged, this,
-        [view](const QString& message) { view->showRecoveryIssue(message); }, Qt::DirectConnection);
-    view->layout.build();
-    state.execution.startInitialLiveRun();
+    const WorkspaceState::RestoreIssues issues{impl->state.restore()};
+    impl->view = std::make_unique<WorkspaceUi>(impl->state, *this, std::move(viewerTitle));
+    impl->connectSignals(*this);
+    impl->view->build(*this, viewer);
+    impl->state.viewsReady(issues);
 }
 
 WorkflowWorkspaceWidget::~WorkflowWorkspaceWidget() = default;
@@ -74,9 +84,9 @@ Object WorkflowWorkspaceWidget::workspace() const
     return impl->state.projectState.workspace();
 }
 
-Object WorkflowWorkspaceWidget::graph() const
+Object WorkflowWorkspaceWidget::activeGraph() const
 {
-    return impl->state.graph();
+    return impl->state.activeGraph();
 }
 
 Object WorkflowWorkspaceWidget::project() const
@@ -147,7 +157,12 @@ bool WorkflowWorkspaceWidget::useMode() const
 void WorkflowWorkspaceWidget::setUseMode(bool on)
 {
     if (on != useMode())
-        impl->state.editing.setUse("mode", on ? "use" : "build");
+    {
+        if (on)
+            impl->state.editing.setUseMode();
+        else
+            impl->state.editing.setBuildMode();
+    }
 }
 
 void WorkflowWorkspaceWidget::setInputContext(Object ctx)
@@ -187,11 +202,11 @@ void WorkflowWorkspaceWidget::cancel()
 
 void WorkflowWorkspaceWidget::undo()
 {
-    impl->state.editing.travel(true);
+    impl->state.editing.travel(WorkspaceHistory::Direction::Undo);
 }
 
 void WorkflowWorkspaceWidget::redo()
 {
-    impl->state.editing.travel(false);
+    impl->state.editing.travel(WorkspaceHistory::Direction::Redo);
 }
 } // namespace smartflow

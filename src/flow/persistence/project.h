@@ -28,7 +28,7 @@ class Project
     Object projectData;
 };
 
-// A project has projectVersion 1, an id, graphs [version-1 graph], optional components [] and a
+// A project has projectVersion 1, an id, graphs [version-2 graph], optional components [] and a
 // workspace {active, graphs {graphId:{positions,selection,viewport,…}}, panels, column, row}.
 // Unknown keys are retained. The active graph is edited through its version-1 workspace view.
 QString projectIssue(const Object& project);

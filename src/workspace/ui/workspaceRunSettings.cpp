@@ -18,7 +18,7 @@
 namespace smartflow
 {
 // A form in a native popup keeps ordinary field editing and Tab navigation. Escape and a click
-// outside close it; its button tracks that state without capturing the editor's shorter-lived State.
+// outside close it; its button tracks that state without capturing the workspace widget's shorter-lived State.
 class RunSettingsPopup final : public QFrame
 {
     QPointer<QPushButton> owner;
@@ -65,8 +65,8 @@ class RunSettingsPopup final : public QFrame
     }
 };
 
-WorkspaceRunSettings::WorkspaceRunSettings(WorkspaceExecution& execution, QWidget& editor)
-    : execution(execution), editor(editor)
+WorkspaceRunSettings::WorkspaceRunSettings(WorkspaceExecution& execution, QWidget& workspaceWidget)
+    : execution(execution), workspaceWidget(workspaceWidget)
 {
 }
 
@@ -79,7 +79,7 @@ void WorkspaceRunSettings::build(QHBoxLayout* header)
     owner->setCheckable(true);
     owner->setMinimumHeight(32);
     header->addWidget(owner);
-    popup = new RunSettingsPopup(&editor, owner);
+    popup = new RunSettingsPopup(&workspaceWidget, owner);
     auto settings{new QFormLayout(popup)};
     settings->setContentsMargins(16, 16, 16, 16);
     settings->setHorizontalSpacing(12);
@@ -115,7 +115,13 @@ void WorkspaceRunSettings::build(QHBoxLayout* header)
     settings->addRow(liveBox);
     QWidget::setTabOrder(modeBox, threadBox);
     QWidget::setTabOrder(threadBox, liveBox);
-    QObject::connect(owner, &QPushButton::clicked, &editor,
+    connectControls();
+    sync();
+}
+
+void WorkspaceRunSettings::connectControls()
+{
+    QObject::connect(owner, &QPushButton::clicked, &workspaceWidget,
                      [this]
                      {
                          if (!owner->isChecked())
@@ -136,7 +142,7 @@ void WorkspaceRunSettings::build(QHBoxLayout* header)
                          if (focusedControl)
                              focusedControl->setFocus(Qt::PopupFocusReason);
                      });
-    QObject::connect(modeBox, &QComboBox::currentIndexChanged, &editor,
+    QObject::connect(modeBox, &QComboBox::currentIndexChanged, &workspaceWidget,
                      [this](int index)
                      {
                          ExecutionOptions next{execution.options()};
@@ -146,12 +152,11 @@ void WorkspaceRunSettings::build(QHBoxLayout* header)
                              next.maxThreads = qBound(1, QThread::idealThreadCount(), 64);
                          execution.setExecution(next);
                      });
-    QObject::connect(threadBox, &QSpinBox::valueChanged, &editor,
+    QObject::connect(threadBox, &QSpinBox::valueChanged, &workspaceWidget,
                      [this](int count) {
                          execution.setExecution({execution.options().mode, count});
                      });
-    QObject::connect(liveBox, &QCheckBox::toggled, &editor, [this](bool on) { execution.setLive(on); });
-    sync();
+    QObject::connect(liveBox, &QCheckBox::toggled, &workspaceWidget, [this](bool on) { execution.setLive(on); });
 }
 
 void WorkspaceRunSettings::sync()

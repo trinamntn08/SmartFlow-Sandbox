@@ -12,8 +12,8 @@ ExecutionPlan::Data::Data(const Object& source, const Registry& registrations)
     if (!reportPlan.diagnostics.isEmpty())
         return;
 
-    const auto flatScopes{validated.flat.value("scopes").toObject()};
-    const detail::GraphView flat{validated.flat.value("graph").toObject()};
+    const Object& flatScopes{validated.flat.scopes};
+    const detail::GraphView flat{validated.flat.graph};
     steps.reserve(flat.nodes().size());
     for (const detail::NodeView& node : flat.nodes())
     {

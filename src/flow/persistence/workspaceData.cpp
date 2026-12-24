@@ -89,18 +89,12 @@ Object readWorkspace(Object workspace, bool imported)
     normalized["viewport"] = view;
     auto panels{workspace["panels"].toArray()};
     QSet<QString> seen;
-    QStringList allowed{"graph", "viewer", "gantt", "inspector", "results"};
+    const QStringList allowed{"graph", "viewer", "gantt", "inspector"};
     for (auto panel : panels)
         if (allowed.contains(panel.toString()))
             seen.insert(panel.toString());
     if (!panels.isEmpty() && seen.size() == panels.size())
         normalized["panels"] = panels;
-    panels = normalized["panels"].toArray();
-    if (workspace["layout"] == "results" && !panels.contains("results"))
-    {
-        panels.append("results");
-        normalized["panels"] = panels;
-    }
     if (workspace["column"].isDouble())
         normalized["column"] = qBound(27., workspace["column"].toDouble(), 73.);
     if (workspace["row"].isDouble())

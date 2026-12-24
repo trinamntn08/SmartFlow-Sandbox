@@ -1,14 +1,23 @@
 #pragma once
+#include "canvasScene.h"
 #include <smartflow/stepRegistry.h>
 #include <QWidget>
 
+QT_BEGIN_NAMESPACE
+class QPainter;
+QT_END_NAMESPACE
+
 namespace smartflow
 {
+struct ViewerPort;
+
 class CanvasWidget final : public QWidget
 {
   public:
-    CanvasWidget(const Registry&, const Object& workspace, QWidget* parent = nullptr);
+    CanvasWidget(const Registry&, Object workspace, QWidget* parent = nullptr);
     std::function<void(QString)> select;
+    std::function<void(const ViewerPort&)> viewPort;
+    std::function<bool(const QString&, const ViewerPort&)> isViewingPort;
     std::function<void(QString)> remove;
     std::function<void(QString)> message;
     std::function<void(QString, QPointF)> moveNode;
@@ -19,7 +28,7 @@ class CanvasWidget final : public QWidget
     void zoom(double factor, QPointF center);
     void fit();
     void resetInteraction();
-    void refreshInteraction();
+    void setWorkspace(Object workspace, bool documentChanged);
     QWidget* viewTools{nullptr};
 
   protected:
@@ -35,7 +44,9 @@ class CanvasWidget final : public QWidget
 
   private:
     const Registry& registry;
-    const Object& workspace;
+    // Display snapshot supplied by WorkspaceGraphPanel after project edits.
+    Object workspace;
+    CanvasScene scene;
 
     enum class Phase
     {
@@ -62,16 +73,14 @@ class CanvasWidget final : public QWidget
 
     Object focusedPart;
     quint64 documentRevision{0};
-    QList<Object> keyboardParts() const;
+    qint64 wheelDistance{0};
+    void paintGrid(QPainter& painter, const QColor& color) const;
+    void paintWires(QPainter& painter, const QColor& accent, const QColor& text) const;
+    void paintCards(QPainter& painter, const QPalette& colors, const QColor& accent) const;
+    void paintFocus(QPainter& painter, const QColor& text) const;
     QPointF translation() const;
     double scale() const;
     QPointF world(QPointF p) const;
-    QPointF position(QString) const;
-    QStringList ports(Object node, bool output) const;
-    QSizeF extent(Object node) const;
-    QPointF anchor(Object, bool) const;
-    Object hitPort(QPointF, bool) const;
-    QString hitNode(QPointF) const;
     void commitView(QPointF, double);
     void selectNode(QString);
     void connectTo(Object target);

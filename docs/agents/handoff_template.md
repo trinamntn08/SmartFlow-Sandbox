@@ -5,7 +5,7 @@
 - Branch and starting commit:
 - User-visible result and entry point:
 - Acceptance criteria:
-- Public contracts and compatibility constraints:
+- Public interfaces and compatibility constraints:
 
 ## Ownership and steps
 

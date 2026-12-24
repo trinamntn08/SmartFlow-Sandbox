@@ -7,6 +7,101 @@
 
 namespace smartflow::detail
 {
+struct StatusName
+{
+    StepStatus status;
+    const char* text;
+};
+
+static constexpr StatusName statusNames[]{
+    {StepStatus::Waiting, "waiting"}, {StepStatus::Ready, "ready"},         {StepStatus::Running, "running"},
+    {StepStatus::Reused, "reused"},   {StepStatus::Complete, "complete"},   {StepStatus::Failed, "failed"},
+    {StepStatus::Skipped, "skipped"}, {StepStatus::Cancelled, "cancelled"},
+};
+
+QString statusText(StepStatus status)
+{
+    for (const StatusName& name : statusNames)
+        if (name.status == status)
+            return name.text;
+    return {};
+}
+
+std::optional<StepStatus> statusFromText(const QString& text)
+{
+    for (const StatusName& name : statusNames)
+        if (text == QLatin1String(name.text))
+            return name.status;
+    return {};
+}
+
+static double earliest(double known, const QJsonValue& time)
+{
+    if (!time.isDouble())
+        return known;
+    return known < 0 ? time.toDouble() : qMin(known, time.toDouble());
+}
+
+void InstanceSummary::add(const QString& stepName, const Object& report)
+{
+    ++steps;
+    const std::optional<StepStatus> status{statusFromText(report["status"].toString())};
+    if (status)
+        ++counts[*status];
+    if (status == StepStatus::Failed)
+        reasons << stepName + ": " + report["reason"].toString();
+    fraction += report["fraction"].toDouble();
+    readyMs = earliest(readyMs, report["readyMs"]);
+    startedMs = earliest(startedMs, report["startedMs"]);
+    finishedMs = qMax(finishedMs, report["finishedMs"].toDouble(-1));
+}
+
+int InstanceSummary::settledSteps() const
+{
+    return counts.value(StepStatus::Complete) + counts.value(StepStatus::Reused);
+}
+
+bool InstanceSummary::settled() const
+{
+    return settledSteps() == steps;
+}
+
+// The first rule that applies decides:
+// 1. A single step decides, in this order: failed, running, cancelled, skipped.
+// 2. All steps have settled: reused when every one was reused, otherwise complete.
+// 3. Some steps have settled and others still have to start: running.
+// 4. No step has started: ready when one of them could start, otherwise waiting.
+StepStatus InstanceSummary::status() const
+{
+    for (const StepStatus deciding :
+         {StepStatus::Failed, StepStatus::Running, StepStatus::Cancelled, StepStatus::Skipped})
+        if (counts.contains(deciding))
+            return deciding;
+    if (settled())
+        return counts.value(StepStatus::Reused) == steps ? StepStatus::Reused : StepStatus::Complete;
+    if (settledSteps() > 0)
+        return StepStatus::Running;
+    return counts.contains(StepStatus::Ready) ? StepStatus::Ready : StepStatus::Waiting;
+}
+
+Object InstanceSummary::report() const
+{
+    const StepStatus combined{status()};
+    Object summary{{"status", statusText(combined)}, {"fraction", fraction / steps}};
+    if (readyMs >= 0)
+        summary["readyMs"] = readyMs;
+    if (startedMs >= 0)
+        summary["startedMs"] = startedMs;
+    const bool open{counts.contains(StepStatus::Waiting) || counts.contains(StepStatus::Ready) ||
+                    counts.contains(StepStatus::Running)};
+    if (finishedMs >= 0 && !open)
+        summary["finishedMs"] = finishedMs;
+    if (combined == StepStatus::Failed)
+        summary["reason"] = reasons.join(" ");
+    else if (combined == StepStatus::Skipped)
+        summary["reason"] = "Upstream step failed.";
+    return summary;
+}
 
 ComponentReports::ComponentReports(const Object& graph, const Object& scopes)
 {
@@ -42,66 +137,15 @@ ComponentReports::ComponentReports(const Object& graph, const Object& scopes)
 
 // Project each instance's inner reports onto its exposed outputs and its aggregate status.
 ReportEntries ComponentReports::snapshot(const Object& reports, const Object& outputs, const Object& settledValues,
-                                         const QHash<NodeId, ContractPorts>& declarations, bool includeUnsettled) const
+                                         const QHash<NodeId, StepTypePorts>& declarations, bool includeUnsettled) const
 {
     ReportEntries entries{reports, outputs, settledValues};
     for (const auto& group : groups)
     {
-        int settled{0};
-        int reused{0};
-        int open{0};
-        bool failed{false};
-        bool running{false};
-        bool cancelled{false};
-        bool skipped{false};
-        bool ready{false};
-        double fraction{0};
-        double readyMs{-1};
-        double startedMs{-1};
-        double finishedMs{-1};
-        QStringList reasons;
+        InstanceSummary steps;
         for (const auto& step : group.steps)
-        {
-            const auto report{reports[step.id].toObject()};
-            auto status{report["status"].toString()};
-            failed |= status == "failed";
-            running |= status == "running";
-            cancelled |= status == "cancelled";
-            skipped |= status == "skipped";
-            ready |= status == "ready";
-            settled += status == "complete" || status == "reused";
-            reused += status == "reused";
-            open += status == "waiting" || status == "ready" || status == "running";
-            fraction += report["fraction"].toDouble();
-            if (status == "failed")
-                reasons << step.name + ": " + report["reason"].toString();
-            if (report["readyMs"].isDouble())
-                readyMs = readyMs < 0 ? report["readyMs"].toDouble() : qMin(readyMs, report["readyMs"].toDouble());
-            if (report["startedMs"].isDouble())
-                startedMs =
-                    startedMs < 0 ? report["startedMs"].toDouble() : qMin(startedMs, report["startedMs"].toDouble());
-            finishedMs = qMax(finishedMs, report["finishedMs"].toDouble(-1));
-        }
-        const bool all{settled == group.steps.size()};
-        Object summary{{"status", failed      ? "failed"
-                                  : running   ? "running"
-                                  : cancelled ? "cancelled"
-                                  : skipped   ? "skipped"
-                                  : all       ? (reused == settled ? "reused" : "complete")
-                                  : settled   ? "running"
-                                  : ready     ? "ready"
-                                              : "waiting"},
-                       {"fraction", fraction / group.steps.size()}};
-        if (readyMs >= 0)
-            summary["readyMs"] = readyMs;
-        if (startedMs >= 0)
-            summary["startedMs"] = startedMs;
-        if (finishedMs >= 0 && !open)
-            summary["finishedMs"] = finishedMs;
-        if (!reasons.isEmpty())
-            summary["reason"] = reasons.join(" ");
-        else if (skipped && !running && !cancelled)
-            summary["reason"] = "Upstream step failed.";
+            steps.add(step.name, reports[step.id].toObject());
+        Object summary{steps.report()};
         Object ports;
         Object previews;
         for (const auto& out : group.outputs)
@@ -130,9 +174,9 @@ ReportEntries ComponentReports::snapshot(const Object& reports, const Object& ou
             if (ports.contains(group.outputs.first().id))
                 entries.outputs[group.id] = ports[group.outputs.first().id];
         }
-        else if (all)
+        else if (steps.settled())
             entries.outputs[group.id] = QJsonValue();
-        if (all || !ports.isEmpty())
+        if (steps.settled() || !ports.isEmpty())
             entries.values[group.id] = ports;
         entries.nodes[group.id] = summary;
     }
@@ -184,13 +228,13 @@ bool RunnerReport::progress(const QString& id, double fraction)
 
 void RunnerReport::waiting(const QString& id)
 {
-    nodes[id] = Object{{"status", "waiting"}};
+    nodes[id] = Object{{"status", statusText(StepStatus::Waiting)}};
 }
 
 void RunnerReport::ready(const QString& id)
 {
     auto node{nodes.value(id).toObject()};
-    node["status"] = "ready";
+    node["status"] = statusText(StepStatus::Ready);
     node["readyMs"] = elapsedMs();
     nodes[id] = node;
 }
@@ -198,17 +242,17 @@ void RunnerReport::ready(const QString& id)
 void RunnerReport::running(const QString& id)
 {
     auto node{nodes.value(id).toObject()};
-    node["status"] = "running";
+    node["status"] = statusText(StepStatus::Running);
     node["startedMs"] = elapsedMs();
     node["fraction"] = 0;
     nodes[id] = node;
 }
 
-Object RunnerReport::terminal(const QString& id, const QString& status, double at) const
+Object RunnerReport::terminal(const QString& id, StepStatus status, double at) const
 {
     auto node{nodes.value(id).toObject()};
     node.remove("preview");
-    node["status"] = status;
+    node["status"] = statusText(status);
     if (at >= 0)
         node["finishedMs"] = at;
     return node;
@@ -217,7 +261,7 @@ Object RunnerReport::terminal(const QString& id, const QString& status, double a
 void RunnerReport::settle(const CompiledStep& step, const QJsonValue& value, const Object& ports, bool reused,
                           double at)
 {
-    Object node{terminal(step.id, reused ? "reused" : "complete", at)};
+    Object node{terminal(step.id, reused ? StepStatus::Reused : StepStatus::Complete, at)};
     node["fraction"] = 1;
     nodes[step.id] = node;
     values[step.id] = ports;
@@ -228,7 +272,7 @@ void RunnerReport::settle(const CompiledStep& step, const QJsonValue& value, con
 
 void RunnerReport::fail(const CompiledStep& step, const QString& reason, double at)
 {
-    Object node{terminal(step.id, "failed", at)};
+    Object node{terminal(step.id, StepStatus::Failed, at)};
     node["reason"] = reason;
     nodes[step.id] = node;
     issues << step.name + ": " + reason;
@@ -236,12 +280,12 @@ void RunnerReport::fail(const CompiledStep& step, const QString& reason, double 
 
 void RunnerReport::cancel(const QString& id, double at)
 {
-    nodes[id] = terminal(id, "cancelled", at);
+    nodes[id] = terminal(id, StepStatus::Cancelled, at);
 }
 
 void RunnerReport::skip(const QString& id)
 {
-    Object node{terminal(id, "skipped", -1)};
+    Object node{terminal(id, StepStatus::Skipped, -1)};
     node["reason"] = "Upstream step failed.";
     nodes[id] = node;
 }

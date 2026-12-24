@@ -3,7 +3,7 @@
 ## Baseline and acceptance
 
 - Baseline: `main` at `960e4a1`.
-- Put Flow and Qt editor implementation files in distinct, easy-to-navigate folders under `src/`, alongside the existing application modules.
+- Put Flow and Qt workspace widget implementation files in distinct, easy-to-navigate folders under `src/`, alongside the existing application modules.
 - Preserve existing target boundaries, public headers and API, graph formats, and application behavior.
 
 ## Ownership and steps

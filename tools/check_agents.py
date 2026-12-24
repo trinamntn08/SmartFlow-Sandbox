@@ -117,6 +117,8 @@ def check_links():
         documents.extend((ROOT / directory).rglob("*.md"))
     for document in documents:
         text = document.read_text(encoding="utf-8")
+        # C++ lambdas in fenced examples can resemble Markdown links.
+        text = re.sub(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$", "", text, flags=re.MULTILINE | re.DOTALL)
         for target in re.findall(r"\[[^\]]+\]\(([^)]+)\)", text):
             url = urlsplit(target)
             if url.scheme or url.netloc or not url.path:

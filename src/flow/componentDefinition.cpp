@@ -1,0 +1,103 @@
+#include "componentDefinition.h"
+#include "internal.h"
+#include <QSet>
+
+namespace smartflow::detail
+{
+static QString target(const Object& entryObject, const char* member)
+{
+    return entryObject["node"].toString() + "/" + entryObject[member].toString();
+}
+
+static QString target(const PortEndpoint& endpoint)
+{
+    return endpoint.node.value + "/" + endpoint.port;
+}
+
+static QString componentBodyIssue(const Object& definition, const GraphView& body)
+{
+    const QString issue{body.structureIssue()};
+    if (!issue.isEmpty())
+        return issue;
+    for (const NodeView& node : body.nodes())
+        if (node.stepType().id == componentStepTypeId)
+            return "A component cannot contain another component.";
+    QSet<QString> fed;
+    for (const GraphEdge& edge : body.edges())
+        fed.insert(target(edge.to));
+    for (QString section : {"inputs", "outputs", "controls"})
+    {
+        if ((definition.contains(section) && !definition[section].isArray()) ||
+            definition[section].toArray().size() > 256)
+            return "Invalid component interface.";
+        const char* member{section == "controls" ? "param" : "port"};
+        QSet<QString> ids;
+        QSet<QString> targets;
+        for (auto itemValue : definition[section].toArray())
+        {
+            auto entryObject{itemValue.toObject()};
+            QString id{entryObject["id"].toString()};
+            QString where{target(entryObject, member)};
+            bool named{section == "controls" ? !entryObject[member].toString().isEmpty()
+                                             : identifier(entryObject[member])};
+            if (!identifier(entryObject["id"]))
+                return QString("The %1 name \"%2\" is not valid. Use letters, digits, '.', '_' or '-', "
+                               "starting with a letter or digit, up to 80 characters.")
+                    .arg(section.chopped(1), id);
+            if (!body.findNode(NodeId::fromJson(entryObject["node"])) || !named)
+                return "Invalid component interface.";
+            if (ids.contains(id))
+                return QString("Duplicate component %1 %2.").arg(section.chopped(1), id);
+            if (section != "outputs" && targets.contains(where))
+                return "The component exposes " + where + " twice.";
+            if (section == "inputs" && fed.contains(where))
+                return "Component input " + id + " is already connected inside the component.";
+            ids.insert(id);
+            targets.insert(where);
+        }
+    }
+    return {};
+}
+
+std::optional<GraphView> checkedComponentBody(const Object& definition, QString& issue)
+{
+    const VersionedReference reference{VersionedReference::fromJson(definition)};
+    if (definition["componentVersion"] != 1 || !identifier(reference.id) || reference.version < 1 ||
+        definition["title"].toString().trimmed().isEmpty())
+    {
+        issue = "Expected a version-1 component with a valid ID, version and title.";
+        return {};
+    }
+    const auto body{definition["graph"].toObject()};
+    issue = GraphView::shapeIssue(body);
+    if (!issue.isEmpty())
+        return {};
+    GraphView view{body};
+    issue = componentBodyIssue(definition, view);
+    if (!issue.isEmpty())
+        return {};
+    return view;
+}
+
+Object componentInterfaceEntry(const QJsonValue& list, const QString& id)
+{
+    for (auto itemValue : list.toArray())
+        if (itemValue.toObject()["id"] == id)
+            return itemValue.toObject();
+    return {};
+}
+
+// Apply instance controls to the saved parameters of one component step.
+Object componentParameters(const Object& component, const Object& inner, const Object& values)
+{
+    auto params{inner["params"].toObject()};
+    for (auto itemValue : component["controls"].toArray())
+    {
+        auto entryObject{itemValue.toObject()};
+        if (entryObject["node"] == inner["id"] && values.contains(entryObject["id"].toString()))
+            params[entryObject["param"].toString()] = values[entryObject["id"].toString()];
+    }
+    return params;
+}
+
+} // namespace smartflow::detail

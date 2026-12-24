@@ -1,12 +1,12 @@
 {
   "workspaceVersion": 1,
   "graph": {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "id": "near-side-comparison",
     "nodes": [
       {
         "id": "recording",
-        "contract": {
+        "stepType": {
           "id": "recording.input",
           "version": 1
         },
@@ -18,7 +18,7 @@
       },
       {
         "id": "samples",
-        "contract": {
+        "stepType": {
           "id": "frames.plan",
           "version": 1
         },
@@ -32,7 +32,7 @@
       },
       {
         "id": "court",
-        "contract": {
+        "stepType": {
           "id": "court.fit",
           "version": 1
         },
@@ -44,7 +44,7 @@
       },
       {
         "id": "alignment",
-        "contract": {
+        "stepType": {
           "id": "frames.prepare",
           "version": 1
         },
@@ -58,7 +58,7 @@
       },
       {
         "id": "people",
-        "contract": {
+        "stepType": {
           "id": "player.detect",
           "version": 1
         },
@@ -73,7 +73,7 @@
       },
       {
         "id": "tracks",
-        "contract": {
+        "stepType": {
           "id": "player.track",
           "version": 1
         },
@@ -85,7 +85,7 @@
       },
       {
         "id": "replay",
-        "contract": {
+        "stepType": {
           "id": "replay.output",
           "version": 1
         },

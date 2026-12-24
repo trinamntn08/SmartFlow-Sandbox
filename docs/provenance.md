@@ -1,6 +1,6 @@
 # Source references
 
-The behavioral reference is SmartSmash commit `6e4c32fe8407d1876c65324486746b0e28c46ddc`. UI and persistence follow `src/rd-pipeline`, graph contracts follow `src/flow`. The two reference workspace fixtures and screenshots were generated through the reference UI. Its MIT notice is in `notices/smartsmash.txt`.
+The behavioral reference is SmartSmash commit `6e4c32fe8407d1876c65324486746b0e28c46ddc`. UI and persistence follow `src/rd-pipeline`, and the graph model started from `src/flow`. The screenshots come from the reference UI. The two workspace fixtures preserve the reference layout and wiring, with nodes updated to `stepType` and their graph schema set to version 2. Its MIT notice is in `notices/smartsmash.txt`.
 
 The native reference is SmartFlow commit `45dd6fdb523f199e0767ac7dbcdee88d2695b8a1`. Its QtNodes canvas depends on a separate retained project model and its scene/data extension SDK uses the copied tp_pipeline family. The reference reports an undecided project distribution license. The sandbox uses an independent implementation against Qt and the Python standard library. No native sources or vendored dependencies from that checkout are included.
 
@@ -12,13 +12,13 @@ The coding-agent setup is adapted from SmartSmash at the same `6e4c32fe8407d1876
 
 1. `437bb26` — Portable version-1 document reader, registry, typed validation, single-worker executor with timing, cache and transient preview events, and isolated Python operation bridge. Release build and core CTest passed on Windows with Qt 6.11.1.
 
-2. `5f0a87f` — Embeddable Qt editor, reference fixtures, sandbox and installed integration examples. Core and Qt CTest passed, the reference browser re-read the edited native export, and the installed desktop ran the mixed graph, restored its edited arrangement and ran again. The external Qt host returned its greeting and all three installed Python checks passed.
+2. `5f0a87f` — Embeddable Qt workspace widget, reference fixtures, sandbox and installed integration examples. Core and Qt CTest passed, the reference browser re-read the edited native export, and the installed desktop ran the mixed graph, restored its edited arrangement and ran again. The external Qt host returned its greeting and all three installed Python checks passed.
 
 3. Added downstream inspection previews, Python generator output, UTF-8 transport, build-tree runtime staging, file-menu and wire-rendering regression tests, public integration instructions and the comparison report. Built and verified the independent source copy and the installed SDK.
 
-4. Added the version-1 project file around the version-1 graphs: headless project functions, editor graph selector with per-graph undo, project recovery with migration of version-1 recovery files, and project input for `smartflow-run` and the Python registry. The format is this repository's own; no SmartFlow project code or files are included.
+4. Added the version-1 project file around the version-1 graphs: headless project functions, workspace widget graph selector with per-graph undo, project recovery with migration of version-1 recovery files, and project input for `smartflow-run` and the Python registry. The format is this repository's own; no SmartFlow project code or files are included.
 
-5. Added the execution engine: several outputs per step, Sequential and Parallel scheduling with a thread budget and per-algorithm policy, failure isolation, progress reporting from C++ and Python, and live updates in the editor. It is written against Qt and the standard library from the behavior described in the review; no SmartFlow scheduler code is included.
+5. Added the execution engine: several outputs per step, Sequential and Parallel scheduling with a thread budget and per-algorithm policy, failure isolation, progress reporting from C++ and Python, and live updates in the workspace widget. It is written against Qt and the standard library from the behavior described in the review; no SmartFlow scheduler code is included.
 
 6. Added components and Use mode: a component definition format of this repository's own, instances that embed their definition, creation from chosen steps, expansion, execution as the instance's steps with per-step caching and reports, a per-project library, graph add and remove, and a Use mode that presents one instance as a tool. Written from the behavior described in the review; no SmartFlow component code or file format is included, and the Sandbox does not read SmartFlow component files.
 

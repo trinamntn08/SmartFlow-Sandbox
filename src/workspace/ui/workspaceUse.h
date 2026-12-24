@@ -1,34 +1,54 @@
 #pragma once
-#include "inspection.h"
+#include "parameterForm.h"
 #include <smartflow/types.h>
-#include <QString>
+#include <QStringList>
 #include <memory>
 
 QT_BEGIN_NAMESPACE
+class QComboBox;
+class QFrame;
+class QLabel;
+class QPushButton;
+class QScrollArea;
+class QWidget;
 class QHBoxLayout;
 QT_END_NAMESPACE
 
 namespace smartflow
 {
 struct WorkspaceState;
-class WorkspaceUi;
+class WorkflowWorkspaceWidget;
 
 /// @brief Builds the Use panel and updates its controls and results.
 class WorkspaceUse
 {
   public:
-    WorkspaceUse(WorkspaceState& workspaceState, WorkspaceUi& workspaceUi);
+    WorkspaceUse(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget);
 
-    void buildUse(QHBoxLayout* middle);
-    void refreshUse(const QString& issue);
+    void build(QHBoxLayout* middle);
+    void refreshUse(const QStringList& issues);
+    void refreshProgress(const Object& snapshot);
+    void refreshHistory(bool canUndo, bool canRedo);
     void discardDrafts(); // the controls stop committing and the next refresh builds them again
     void silence();       // the controls stop committing
 
   private:
+    void connectSelectors();
+
     WorkspaceState& workspaceState;
-    WorkspaceUi& workspaceUi;
-    QList<WorkspaceInspection::Field> useFields;
-    Object useShown;               // the tool and controls already displayed
-    std::shared_ptr<bool> useLive; // invalidates callbacks from the old Use panel controls
+    WorkflowWorkspaceWidget& workspaceWidget;
+    QFrame* panel{nullptr};
+    QScrollArea* bodyScroll{nullptr};
+    QWidget* controls{nullptr};
+    QLabel* empty{nullptr};
+    QComboBox* toolSelector{nullptr};
+    QComboBox* outputSelector{nullptr};
+    QLabel* result{nullptr};
+    QLabel* progress{nullptr};
+    QLabel* issueLabel{nullptr};
+    QPushButton* undoButton{nullptr};
+    QPushButton* redoButton{nullptr};
+    std::unique_ptr<ParameterForm> parameterForm;
+    Object useShown; // the tool and controls already displayed
 };
 } // namespace smartflow

@@ -8,7 +8,7 @@ Project roles are standalone TOML files in [.codex/agents/](../.codex/agents/): 
 
 Shared skills live in [.agents/skills/](../.agents/skills/). Invoke `$smartflow-sandbox-deliver-feature` or `$smartflow-sandbox-review-change`, or select the workflow through the client's skill picker. Discovery depends on client support; see [Codex skills](https://learn.chatgpt.com/docs/build-skills).
 
-Example: "Use `$smartflow-sandbox-deliver-feature` to implement the agreed native editor change. Assign the interface work to `ui-builder` and verify the Qt journey."
+Example: "Use `$smartflow-sandbox-deliver-feature` to implement the agreed native workspace widget change. Assign the interface work to `ui-builder` and verify the Qt journey."
 
 ## Verify the setup
 

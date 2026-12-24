@@ -7,7 +7,7 @@ namespace smartflow
 {
 class WorkspaceEditing;
 
-/// @brief Restores and atomically saves the editor's recovery file.
+/// @brief Restores and atomically saves the workspace widget's recovery file.
 class WorkspaceRecovery
 {
   public:

@@ -24,7 +24,7 @@ using Operation = std::function<QJsonValue(const Invocation&)>;
 // Return an empty string to accept a settled value, or a diagnostic to reject it.
 using OutputValidator = std::function<QString(const QJsonValue&)>;
 
-// A contract has id/version/title, inputs {port:schema} and either output {port,schema} or
+// A step type has id/version/title, inputs {port:schema} and either output {port,schema} or
 // outputs {port:schema}. With output the operation returns the value; with outputs it returns an object
 // keyed by port.
 // An algorithm has id/version/title, parameters {name:{default,label,min,max}} and an optional
@@ -63,8 +63,8 @@ class Registry
     QMap<QString, OutputValidator> outputValidators;
 };
 
-// Build an ID/version reference for a contract or algorithm.
+// Build an ID/version reference for a step type or algorithm.
 Object ref(QString id, int version = 1);
 Object defaults(const Object& algorithm);
-Object outputsOf(const Object& contract); // {port:schema} for either declaration form
+Object outputsOf(const Object& stepType); // {port:schema} for either declaration form
 } // namespace smartflow

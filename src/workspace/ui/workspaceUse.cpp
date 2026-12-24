@@ -1,6 +1,7 @@
 #include "workspaceUse.h"
 #include "../workspaceState.h"
-#include "workspaceUi.h"
+#include "../workspaceView.h"
+#include "displayText.h"
 #include "widgetHelpers.h"
 #include <smartflow/workflowWorkspaceWidget.h>
 #include <smartflow/component.h>
@@ -12,6 +13,7 @@
 #include <QLabel>
 #include <QScrollArea>
 #include <QSignalBlocker>
+#include <QTextDocument>
 
 namespace smartflow
 {
@@ -19,21 +21,20 @@ using widget_helpers::button;
 using widget_helpers::column;
 using widget_helpers::emphasize;
 
-WorkspaceUse::WorkspaceUse(WorkspaceState& workspaceState, WorkspaceUi& workspaceUi)
-    : workspaceState(workspaceState), workspaceUi(workspaceUi)
+WorkspaceUse::WorkspaceUse(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget)
+    : workspaceState(workspaceState), workspaceWidget(workspaceWidget)
 {
 }
 
-void WorkspaceUse::buildUse(QHBoxLayout* middle)
+void WorkspaceUse::build(QHBoxLayout* middle)
 {
-    auto frame{new QFrame};
-    workspaceUi.widgets.usePanel = frame;
-    workspaceUi.widgets.usePanel->setObjectName("usePanel");
-    workspaceUi.widgets.usePanel->setAccessibleName("Use");
-    workspaceUi.widgets.usePanel->setMinimumWidth(300);
-    frame->setFrameShape(QFrame::StyledPanel);
-    workspaceUi.widgets.usePanel->hide();
-    QVBoxLayout* outer{column(workspaceUi.widgets.usePanel)};
+    panel = new QFrame;
+    panel->setObjectName("usePanel");
+    panel->setAccessibleName("Use");
+    panel->setMinimumWidth(300);
+    panel->setFrameShape(QFrame::StyledPanel);
+    panel->hide();
+    QVBoxLayout* outer{column(panel)};
     auto top{new QWidget};
     top->setObjectName("panelHeader");
     auto heading{new QHBoxLayout(top)};
@@ -42,101 +43,105 @@ void WorkspaceUse::buildUse(QHBoxLayout* middle)
     emphasize(*title);
     heading->addWidget(title, 1);
     outer->addWidget(top);
-    workspaceUi.widgets.useEmpty =
-        new QLabel("Use mode shows a component of this graph. Create or insert one in Build mode.");
-    workspaceUi.widgets.useEmpty->setObjectName("useEmpty");
-    workspaceUi.widgets.useEmpty->setWordWrap(true);
-    workspaceUi.widgets.useEmpty->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-    workspaceUi.widgets.useEmpty->setMargin(14);
-    outer->addWidget(workspaceUi.widgets.useEmpty, 1);
+    empty = new QLabel("Use mode shows a component of this graph. Create or insert one in Build mode.");
+    empty->setObjectName("useEmpty");
+    empty->setWordWrap(true);
+    empty->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    empty->setMargin(14);
+    outer->addWidget(empty, 1);
     // Everything of the tool is one page that scrolls when a component has many controls.
-    auto scroll{new QScrollArea};
-    scroll->setObjectName("useScroll");
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setWidgetResizable(true);
-    workspaceUi.widgets.useBody = scroll;
-    outer->addWidget(scroll, 1);
+    bodyScroll = new QScrollArea;
+    bodyScroll->setObjectName("useScroll");
+    bodyScroll->setFrameShape(QFrame::NoFrame);
+    bodyScroll->setWidgetResizable(true);
+    outer->addWidget(bodyScroll, 1);
     auto page{new QWidget};
     auto layout{new QVBoxLayout(page)};
     layout->setContentsMargins(14, 12, 14, 12);
     layout->setSpacing(6);
     layout->setAlignment(Qt::AlignTop);
     layout->addWidget(new QLabel("Tool"));
-    workspaceUi.widgets.useTool = new QComboBox;
-    workspaceUi.widgets.useTool->setObjectName("useTool");
-    workspaceUi.widgets.useTool->setAccessibleName("Tool");
-    workspaceUi.widgets.useTool->setToolTip("The component of this graph to use.");
-    layout->addWidget(workspaceUi.widgets.useTool);
-    workspaceUi.widgets.useControls = new QWidget;
-    workspaceUi.widgets.useControls->setObjectName("useControls");
-    column(workspaceUi.widgets.useControls);
-    layout->addWidget(workspaceUi.widgets.useControls);
+    toolSelector = new QComboBox;
+    toolSelector->setObjectName("useTool");
+    toolSelector->setAccessibleName("Tool");
+    toolSelector->setToolTip("The component of this graph to use.");
+    layout->addWidget(toolSelector);
+    controls = new QWidget;
+    controls->setObjectName("useControls");
+    column(controls);
+    layout->addWidget(controls);
     layout->addWidget(new QLabel("Output"));
-    workspaceUi.widgets.useOutput = new QComboBox;
-    workspaceUi.widgets.useOutput->setObjectName("useOutput");
-    workspaceUi.widgets.useOutput->setAccessibleName("Output");
-    workspaceUi.widgets.useOutput->setToolTip("The output of the component to show.");
-    layout->addWidget(workspaceUi.widgets.useOutput);
+    outputSelector = new QComboBox;
+    outputSelector->setObjectName("useOutput");
+    outputSelector->setAccessibleName("Output");
+    outputSelector->setToolTip("The output of the component to show.");
+    layout->addWidget(outputSelector);
     layout->addSpacing(8);
     layout->addWidget(new QLabel("Result"));
-    workspaceUi.widgets.useResult = new QLabel;
-    workspaceUi.widgets.useResult->setObjectName("useResult");
-    workspaceUi.widgets.useResult->setAccessibleName("Result");
-    workspaceUi.widgets.useResult->setTextFormat(Qt::PlainText);
-    workspaceUi.widgets.useResult->setWordWrap(true);
-    workspaceUi.widgets.useResult->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    workspaceUi.widgets.useResult->setContentsMargins(0, 6, 0, 6);
-    layout->addWidget(workspaceUi.widgets.useResult);
-    workspaceUi.widgets.useProgress = new QLabel;
-    workspaceUi.widgets.useProgress->setObjectName("useProgress");
-    workspaceUi.widgets.useProgress->setAccessibleName("Run progress");
-    workspaceUi.widgets.useProgress->setTextFormat(Qt::PlainText);
-    layout->addWidget(workspaceUi.widgets.useProgress);
-    workspaceUi.widgets.useIssue = new QLabel;
-    workspaceUi.widgets.useIssue->setObjectName("useIssue");
-    workspaceUi.widgets.useIssue->setTextFormat(Qt::PlainText);
-    workspaceUi.widgets.useIssue->setWordWrap(true);
-    emphasize(*workspaceUi.widgets.useIssue);
-    workspaceUi.widgets.useIssue->hide();
-    layout->addWidget(workspaceUi.widgets.useIssue);
+    result = new QLabel;
+    result->setObjectName("useResult");
+    result->setAccessibleName("Result");
+    result->setTextFormat(Qt::PlainText);
+    result->setWordWrap(true);
+    result->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    result->setContentsMargins(0, 6, 0, 6);
+    layout->addWidget(result);
+    progress = new QLabel;
+    progress->setObjectName("useProgress");
+    progress->setAccessibleName("Run progress");
+    progress->setTextFormat(Qt::PlainText);
+    layout->addWidget(progress);
+    issueLabel = new QLabel;
+    issueLabel->setObjectName("useIssue");
+    issueLabel->setTextFormat(Qt::PlainText);
+    issueLabel->setWordWrap(true);
+    emphasize(*issueLabel);
+    issueLabel->hide();
+    layout->addWidget(issueLabel);
     layout->addSpacing(8);
     auto history{new QHBoxLayout};
     history->setSpacing(6);
     layout->addLayout(history);
-    workspaceUi.widgets.useUndo = button(history, "Undo", [this] { workspaceUi.editor.undo(); });
-    workspaceUi.widgets.useUndo->setObjectName("useUndo");
-    workspaceUi.widgets.useRedo = button(history, "Redo", [this] { workspaceUi.editor.redo(); });
-    workspaceUi.widgets.useRedo->setObjectName("useRedo");
+    undoButton = button(history, "Undo", [this] { workspaceWidget.undo(); });
+    undoButton->setObjectName("useUndo");
+    redoButton = button(history, "Redo", [this] { workspaceWidget.redo(); });
+    redoButton->setObjectName("useRedo");
     history->addStretch();
-    scroll->setWidget(page);
-    middle->insertWidget(0, workspaceUi.widgets.usePanel, 1);
-    emphasize(*workspaceUi.widgets.useResult);
-    QObject::connect(workspaceUi.widgets.useTool, &QComboBox::currentIndexChanged, &workspaceUi.editor,
+    bodyScroll->setWidget(page);
+    middle->insertWidget(0, panel, 1);
+    emphasize(*result);
+    connectSelectors();
+}
+
+void WorkspaceUse::connectSelectors()
+{
+    QObject::connect(toolSelector, &QComboBox::currentIndexChanged, &workspaceWidget,
                      [this](int index)
                      {
                          if (index >= 0)
-                             workspaceState.editing.setUse("tool",
-                                                           workspaceUi.widgets.useTool->itemData(index).toString());
+                             workspaceState.editing.setUseTool(toolSelector->itemData(index).toString());
                      });
-    QObject::connect(workspaceUi.widgets.useOutput, &QComboBox::currentIndexChanged, &workspaceUi.editor,
+    QObject::connect(outputSelector, &QComboBox::currentIndexChanged, &workspaceWidget,
                      [this](int index)
                      {
                          if (index >= 0)
-                             workspaceState.editing.setUse("output",
-                                                           workspaceUi.widgets.useOutput->itemData(index).toString());
+                             workspaceState.editing.setUseOutput(outputSelector->itemData(index).toString());
                      });
 }
 
 void WorkspaceUse::discardDrafts()
 {
-    silence();
+    parameterForm.reset();
     useShown = {};
 }
 
 void WorkspaceUse::silence()
 {
-    if (useLive)
-        *useLive = false;
+    discardDrafts();
+    if (toolSelector)
+        toolSelector->blockSignals(true);
+    if (outputSelector)
+        outputSelector->blockSignals(true);
 }
 
 // Fills a combo with labelled IDs when they changed and selects the wanted one, or the first.
@@ -159,18 +164,14 @@ static void choose(QComboBox* box, const QStringList& labels, const QStringList&
     box->setCurrentIndex(ids.isEmpty() ? -1 : qMax(0, int(ids.indexOf(wanted))));
 }
 
-void WorkspaceUse::refreshUse(const QString& issue)
+void WorkspaceUse::refreshUse(const QStringList& issues)
 {
     const bool on{workspaceState.useMode()};
-    {
-        QSignalBlocker quiet{workspaceUi.widgets.modeSelector};
-        workspaceUi.widgets.modeSelector->setCurrentIndex(on ? 1 : 0);
-    }
-    workspaceUi.widgets.usePanel->setVisible(on);
+    panel->setVisible(on);
     if (!on)
         return;
-    const Object graph{workspaceState.graph()};
-    const Object saved{viewValue(workspaceState.projectState.project(), "use").toObject()};
+    const Object graph{workspaceState.activeGraph()};
+    const Object saved{workspace_view::useSettings(workspaceState.projectState.project())};
     QList<Object> tools;
     QStringList labels;
     QStringList ids;
@@ -179,17 +180,15 @@ void WorkspaceUse::refreshUse(const QString& issue)
         const auto node{value.toObject()};
         if (!isInstance(node))
             continue;
-        auto title{contractOf(workspaceState.registry, node).value("title").toString()};
-        if (title.isEmpty())
-            title = node["component"].toObject().value("title").toString("Component");
+        const QString title{stepTitle(stepTypeOf(workspaceState.registry, node), node)};
         tools << node;
         ids << node["id"].toString();
         labels << title + " (" + ids.last() + ")";
     }
-    choose(workspaceUi.widgets.useTool, labels, ids, saved.value("tool").toString());
-    workspaceUi.widgets.useEmpty->setVisible(tools.isEmpty());
-    workspaceUi.widgets.useBody->setVisible(!tools.isEmpty());
-    const Object node{tools.value(workspaceUi.widgets.useTool->currentIndex())};
+    choose(toolSelector, labels, ids, saved.value("tool").toString());
+    empty->setVisible(tools.isEmpty());
+    bodyScroll->setVisible(!tools.isEmpty());
+    const Object node{tools.value(toolSelector->currentIndex())};
     const QString tool{node["id"].toString()};
     const Object algorithm{algorithmOf(workspaceState.registry, node)};
     const Object params{node["params"].toObject()};
@@ -198,11 +197,8 @@ void WorkspaceUse::refreshUse(const QString& issue)
     {
         useShown = built;
         // The controls of another tool. What was typed into the old ones belonged to that tool.
-        if (useLive)
-            *useLive = false;
-        std::shared_ptr<bool> live{useLive = std::make_shared<bool>(true)};
-        useFields.clear();
-        QWidget* old{workspaceUi.widgets.useControls->findChild<QWidget*>("useFields", Qt::FindDirectChildrenOnly)};
+        parameterForm.reset();
+        QWidget* old{controls->findChild<QWidget*>("useFields", Qt::FindDirectChildrenOnly)};
         if (old)
         {
             old->setObjectName({});
@@ -214,42 +210,45 @@ void WorkspaceUse::refreshUse(const QString& issue)
         QVBoxLayout* fields{column(body)};
         fields->setSpacing(6);
         fields->setContentsMargins(0, 6, 0, 8);
-        workspaceUi.widgets.useControls->layout()->addWidget(body);
+        controls->layout()->addWidget(body);
+        QList<QWidget*> editors;
         if (!tool.isEmpty())
-            useFields =
-                workspaceUi.inspection.buildFields(fields, algorithm, params, "use-", live,
-                                                   [=](QString name, QJsonValue value, bool)
-                                                   {
-                                                       Object current{findNode(workspaceState.graph(), tool)};
-                                                       if (!isInstance(current))
-                                                           return;
-                                                       auto settings{current.value("params").toObject()};
-                                                       settings[name] = value;
-                                                       current["params"] = settings;
-                                                       workspaceState.editing.updateNode(current);
-                                                   });
-        if (!tool.isEmpty() && useFields.isEmpty())
-            fields->addWidget(new QLabel("This component has no controls."));
-        // Tab moves down the panel, although the controls were made after what follows them.
-        QWidget* before{workspaceUi.widgets.useTool};
-        for (const WorkspaceInspection::Field& field : useFields)
         {
-            QWidget::setTabOrder(before, field.editor);
-            before = field.editor;
+            parameterForm = std::make_unique<ParameterForm>(
+                *fields, algorithm, params, "use-", ParameterForm::Undo::FieldOnly,
+                [this, tool](QString name, QJsonValue value, bool)
+                {
+                    Object current{findNode(workspaceState.activeGraph(), tool)};
+                    if (!isInstance(current))
+                        return;
+                    auto settings{current.value("params").toObject()};
+                    settings[name] = value;
+                    current["params"] = settings;
+                    workspaceState.editing.updateNode(current);
+                },
+                &workspaceWidget);
+            editors = parameterForm->editors();
+            if (editors.isEmpty())
+                fields->addWidget(new QLabel("This component has no controls."));
         }
-        for (QWidget* after :
-             QList<QWidget*>{workspaceUi.widgets.useOutput, workspaceUi.widgets.useUndo, workspaceUi.widgets.useRedo})
+        // Tab moves down the panel, although the controls were made after what follows them.
+        QWidget* before{toolSelector};
+        for (QWidget* editor : editors)
+        {
+            QWidget::setTabOrder(before, editor);
+            before = editor;
+        }
+        for (QWidget* after : QList<QWidget*>{outputSelector, undoButton, redoButton})
         {
             QWidget::setTabOrder(before, after);
             before = after;
         }
     }
-    else
-        for (const WorkspaceInspection::Field& field : useFields)
-            field.show(params.value(field.name));
+    else if (parameterForm)
+        parameterForm->show(params);
     QStringList ports;
     QStringList portLabels;
-    const Object schemas{outputsOf(contractOf(workspaceState.registry, node))};
+    const Object schemas{outputsOf(stepTypeOf(workspaceState.registry, node))};
     for (const QJsonValue& value : node["component"].toObject().value("outputs").toArray())
     {
         auto id{value.toObject().value("id").toString()};
@@ -258,8 +257,62 @@ void WorkspaceUse::refreshUse(const QString& issue)
         ports << id;
         portLabels << (schemas[id].isString() ? id + " (" + schemas[id].toString() + ")" : id);
     }
-    choose(workspaceUi.widgets.useOutput, portLabels, ports, saved.value("output").toString());
-    workspaceUi.widgets.useIssue->setText(issue.isEmpty() ? QString() : "This graph cannot run yet.\n" + issue);
-    workspaceUi.widgets.useIssue->setVisible(!issue.isEmpty());
+    choose(outputSelector, portLabels, ports, saved.value("output").toString());
+    const QString full{issues.join('\n')};
+    issueLabel->setText(issues.isEmpty() ? QString{} : "This graph cannot run yet.\n" + issueSummary(issues));
+    issueLabel->setToolTip(full.isEmpty() ? QString{} : Qt::convertFromPlainText(full, Qt::WhiteSpaceNormal));
+    issueLabel->setAccessibleDescription(issues.isEmpty() ? QString{} : "This graph cannot run yet.\n" + full);
+    issueLabel->setVisible(!issues.isEmpty());
 }
+
+void WorkspaceUse::refreshHistory(bool canUndo, bool canRedo)
+{
+    undoButton->setEnabled(canUndo);
+    redoButton->setEnabled(canRedo);
+}
+
+// The chosen output of the chosen tool in the displayed run.
+void WorkspaceUse::refreshProgress(const Object& snapshot)
+{
+    const auto tool{toolSelector->currentData().toString()};
+    const auto output{outputSelector->currentData().toString()};
+    const auto report{snapshot.value("nodes").toObject().value(tool).toObject()};
+    const auto values{snapshot.value("values").toObject().value(tool).toObject()};
+    const auto phase{snapshot.value("phase").toString()};
+    QString text;
+    bool problem{false};
+    if (values.contains(output))
+        text = valueText(values.value(output));
+    else if (report.contains("reason"))
+    {
+        text = report.value("reason").toString();
+        problem = true;
+    }
+    else if (workspaceState.execution.isRunning())
+        // Instance previews use the exposed output IDs, just like their settled values.
+        text = report.value("preview").toObject().contains(output)
+                   ? "Preview " + valueText(report.value("preview").toObject().value(output))
+                   : QString("Running…");
+    else if (phase == "cancelled" || phase == "failed" || phase == "complete")
+    {
+        text = phase == "cancelled" ? "The run was cancelled before this output was ready."
+               : phase == "failed"  ? "The run failed before this output was ready."
+                                    : "The run produced no value for this output.";
+        problem = true;
+    }
+    else
+        text = "Run the pipeline to view its output";
+    if (result->property("problem").toBool() != problem)
+        result->setProperty("problem", problem);
+    result->setText(text);
+    const int total{snapshot.value("total").toInt()};
+    const int completed{snapshot.value("completed").toInt()};
+    const QString count{stepCount(completed, total)};
+    progress->setText(workspaceState.execution.isCancelling()
+                          ? (total > 0 ? count + " · cancelling" : QString("Cancelling…"))
+                      : workspaceState.execution.isRunning() ? (total > 0 ? count + " · running" : QString("Starting…"))
+                      : phase.isEmpty() ? QString("Not run yet")
+                                        : count + " · " + phase);
+}
+
 } // namespace smartflow

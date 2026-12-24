@@ -158,12 +158,12 @@ class PythonHostTests(unittest.TestCase):
                     self.assertEqual(self.run_worker(path, "step", {}), [{"value": 12}])
 
     def test_crashed_worker_and_fresh_invocations(self):
-        contract = {"id": "test.isolated", "version": 1}
+        step_type = {"id": "test.isolated", "version": 1}
         algorithm = {"id": "python", "version": 1}
-        descriptor = dict(contract, inputs={}, output={"port": "value", "schema": "test.flag@1"})
+        descriptor = dict(step_type, inputs={}, output={"port": "value", "schema": "test.flag@1"})
         self.registry.register(descriptor, [(dict(algorithm, execution={"reentrant": True}), isolated_step)])
-        node = {"id": "first", "contract": contract, "algorithm": algorithm, "params": {}}
-        graph = {"schemaVersion": 1, "id": "isolation", "nodes": [node], "edges": []}
+        node = {"id": "first", "stepType": step_type, "algorithm": algorithm, "params": {}}
+        graph = {"schemaVersion": 2, "id": "isolation", "nodes": [node], "edges": []}
         graph["nodes"].append(dict(node, id="second"))
         for parallel in (False, True):
             with self.subTest(parallel=parallel):
@@ -190,12 +190,12 @@ class PythonHostTests(unittest.TestCase):
                 self.assertEqual(result["outputs"], {"first": True, "second": True}, result)
 
     def test_trusted_registration_uses_requested_or_bundled_interpreter(self):
-        contract = {"id": "test.interpreter", "version": 1}
-        descriptor = dict(contract, inputs={}, output={"port": "path", "schema": "test.path@1"})
+        step_type = {"id": "test.interpreter", "version": 1}
+        descriptor = dict(step_type, inputs={}, output={"port": "path", "schema": "test.path@1"})
         algorithm = {"id": "python", "version": 1}
         self.registry.register(descriptor, [(algorithm, interpreter_path)])
-        graph = {"schemaVersion": 1, "id": "interpreter", "edges": [],
-                 "nodes": [{"id": "probe", "contract": contract, "algorithm": algorithm, "params": {}}]}
+        graph = {"schemaVersion": 2, "id": "interpreter", "edges": [],
+                 "nodes": [{"id": "probe", "stepType": step_type, "algorithm": algorithm, "params": {}}]}
 
         hosted = self.registry.run(graph)
         self.assertEqual(hosted["phase"], "complete", hosted)
@@ -216,7 +216,7 @@ class PythonHostTests(unittest.TestCase):
         algorithm = {"id": "python", "version": 1, "parameters": {"delta": {"default": 4}}}
         self.registry.register(descriptor, [(algorithm, plus)])
         node = self.graph["nodes"][1]
-        node.update(contract={"id": "test.add", "version": 1}, algorithm={"id": "python", "version": 1}, params={})
+        node.update(stepType={"id": "test.add", "version": 1}, algorithm={"id": "python", "version": 1}, params={})
         self.graph["edges"][0]["to"]["port"] = "x"
         report = self.registry.run(self.graph, context={"number": 20, "label": "Échelle 数値"})
         self.assertEqual(report["outputs"]["scale"], 24, report)
@@ -231,7 +231,7 @@ class PythonHostTests(unittest.TestCase):
         ]
         self.registry.register(descriptor, [(algorithm, optional_plus) for algorithm in algorithms])
         node = self.graph["nodes"][1]
-        node.update(contract={"id": "test.optional-add", "version": 1}, algorithm={"id": "python", "version": 1},
+        node.update(stepType={"id": "test.optional-add", "version": 1}, algorithm={"id": "python", "version": 1},
                     params={})
         self.graph["edges"][0]["to"]["port"] = "x"
         wired = self.registry.run(self.graph)
@@ -260,7 +260,7 @@ class PythonHostTests(unittest.TestCase):
         self.registry.register(descriptor, [(algorithm, invalid_number)])
         source, scale = self.graph["nodes"]
         self.graph["nodes"].append(dict(source, id="independent"))
-        source.update(contract={"id": "test.invalid-number", "version": 1}, algorithm=algorithm, params={})
+        source.update(stepType={"id": "test.invalid-number", "version": 1}, algorithm=algorithm, params={})
         scale["algorithm"]["id"] = "multiply-native"
 
         for parallel in (False, True):
@@ -280,7 +280,7 @@ class PythonHostTests(unittest.TestCase):
         algorithm = {"id": "python", "version": 1}
         self.registry.register(descriptor, [(algorithm, multi_output)])
         source, scale = self.graph["nodes"]
-        source.update(contract={"id": "test.multi-output", "version": 1}, algorithm=algorithm, params={})
+        source.update(stepType={"id": "test.multi-output", "version": 1}, algorithm=algorithm, params={})
         scale["algorithm"]["id"] = "multiply-native"
 
         image = grayscale_image(3, 2, lambda x, y: x + y)
@@ -328,7 +328,7 @@ class PythonHostTests(unittest.TestCase):
         result = direct({"graph": self.graph, "steps": [], "context": {"label": "Échelle 数値"}})
         self.assertEqual((result.returncode, result.stderr), (0, b""), result)
         self.assertEqual(json.loads(result.stdout)["outputs"]["scale"], 21)
-        self.graph["nodes"][0]["contract"]["id"] = "missing.contract"
+        self.graph["nodes"][0]["stepType"]["id"] = "missing.step-type"
         result = direct({"graph": self.graph})
         self.assertEqual((result.returncode, result.stderr), (0, b""), result)
         self.assertEqual(json.loads(result.stdout)["phase"], "failed")
@@ -430,13 +430,13 @@ class PythonHostTests(unittest.TestCase):
         self.assertEqual(run["nodes"]["source"]["status"], "failed")
         self.assertEqual(run["nodes"]["contours"]["status"], "skipped")
 
-    def test_existing_image_contract_registration(self):
+    def test_existing_image_step_type_registration(self):
         descriptor = {"id": "image.blur", "version": 1, "inputs": {"x": "number@1"},
                       "output": {"port": "sum", "schema": "number@1"}}
         algorithm = {"id": "custom", "version": 1, "parameters": {"delta": {"default": 4}}}
         self.registry.register(descriptor, [(algorithm, plus)])
         node = self.graph["nodes"][1]
-        node.update(contract={"id": "image.blur", "version": 1}, algorithm={"id": "custom", "version": 1}, params={})
+        node.update(stepType={"id": "image.blur", "version": 1}, algorithm={"id": "custom", "version": 1}, params={})
         self.graph["edges"][0]["to"]["port"] = "x"
         result = self.registry.run(self.graph, context={"label": "Échelle 数値"})
         self.assertEqual(result["outputs"], {"source": 7, "scale": 11}, result)
@@ -452,9 +452,9 @@ class PythonHostTests(unittest.TestCase):
             descriptor, [(implementation, paced) for implementation in (algorithm, exclusive, thread_limited)]
         )
         ref = {"id": "test.paced", "version": 1}
-        nodes = [{"id": name, "contract": ref, "algorithm": {"id": "python", "version": 1},
+        nodes = [{"id": name, "stepType": ref, "algorithm": {"id": "python", "version": 1},
                   "params": {"value": value}} for name, value in (("a", 3), ("b", 4))]
-        graph = {"schemaVersion": 1, "id": "pair", "nodes": nodes, "edges": []}
+        graph = {"schemaVersion": 2, "id": "pair", "nodes": nodes, "edges": []}
 
         def spans(run):
             self.assertEqual((run["phase"], run["outputs"]), ("complete", {"a": 3, "b": 4}), run)
@@ -481,8 +481,8 @@ class PythonHostTests(unittest.TestCase):
                 a, b = spans(self.registry.run(graph, parallel=True, threads=2))
                 self.assertTrue(a[1] <= b[0] or b[1] <= a[0], (a, b))
 
-    def test_unknown_contract_blocks_entire_graph(self):
-        self.graph["nodes"][1]["contract"]["version"] = 99
+    def test_unknown_step_type_blocks_entire_graph(self):
+        self.graph["nodes"][1]["stepType"]["version"] = 99
         run = self.registry.run(self.graph)
         self.assertEqual(run["outputs"], {})
         self.assertIn("number.scale@99", " ".join(run["diagnostics"]))

@@ -12,11 +12,11 @@ static Object number(QString label, double value)
 
 static Object descriptor(QString id, QString title, Object inputs)
 {
-    Object contract{ref(id)};
-    contract["title"] = title;
-    contract["inputs"] = inputs;
-    contract["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
-    return contract;
+    Object stepType{ref(id)};
+    stepType["title"] = title;
+    stepType["inputs"] = inputs;
+    stepType["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
+    return stepType;
 }
 
 static Object algorithm(QString id, QString title, Object fields)

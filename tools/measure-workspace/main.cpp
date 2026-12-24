@@ -11,7 +11,7 @@
 #include <utility>
 
 using namespace smartflow;
-using Editor = WorkflowWorkspaceWidget;
+using WorkspaceWidget = WorkflowWorkspaceWidget;
 
 static void check(bool passed, const char* message)
 {
@@ -21,7 +21,7 @@ static void check(bool passed, const char* message)
 
 static Registry numberRegistry(Operation burst = {})
 {
-    auto contract{[](QString id, QString title, Object inputs)
+    auto stepType{[](QString id, QString title, Object inputs)
                   {
                       return Object{{"id", id},
                                     {"version", 1},
@@ -38,12 +38,12 @@ static Registry numberRegistry(Operation burst = {})
                                      {"execution", Object{{"reentrant", true}}}};
                    }};
     Registry registry;
-    Step source{contract("number.source", "Number source", {}),
+    Step source{stepType("number.source", "Number source", {}),
                 {{algorithm("constant", "value", 7), [](const Invocation& c) { return c.params.value("value"); }}}};
     if (burst)
         source.algorithms.append({algorithm("burst", "value", 7), std::move(burst)});
     registry.add(std::move(source));
-    registry.add({contract("number.scale", "Scale number", {{"number", "number@1"}}),
+    registry.add({stepType("number.scale", "Scale number", {{"number", "number@1"}}),
                   {{algorithm("multiply-native", "factor", 3), [](const Invocation& c)
                     { return c.inputs.value("number").toDouble() * c.params.value("factor").toDouble(); }}}});
     return registry;
@@ -83,15 +83,15 @@ static Object projectFor(const Object& project, int count)
     return withWorkspace(project, workspace);
 }
 
-static QWidget* expose(Editor& editor)
+static QWidget* expose(WorkspaceWidget& workspaceWidget)
 {
-    editor.resize(1080, 720);
-    editor.show();
-    check(QTest::qWaitForWindowExposed(&editor), "editor not exposed");
+    workspaceWidget.resize(1080, 720);
+    workspaceWidget.show();
+    check(QTest::qWaitForWindowExposed(&workspaceWidget), "workspaceWidget not exposed");
     QApplication::processEvents();
-    QWidget* canvas{editor.findChild<QWidget*>("canvas")};
+    QWidget* canvas{workspaceWidget.findChild<QWidget*>("canvas")};
     check(canvas && canvas->isVisible() && canvas->accessibleName() == "Graph canvas", "canvas not visible");
-    QPushButton* run{editor.findChild<QPushButton*>("run")};
+    QPushButton* run{workspaceWidget.findChild<QPushButton*>("run")};
     check(run && run->isEnabled(), "missing or disabled run button");
     return canvas;
 }
@@ -128,13 +128,24 @@ struct Measurements
     }
 };
 
+static void connectEditMeasurement(WorkspaceWidget& workspaceWidget, QObject& receiver, const QElapsedTimer& timer, int& changes,
+                                   double& elapsed)
+{
+    QObject::connect(&workspaceWidget, &WorkspaceWidget::workspaceChanged, &receiver,
+                     [&timer, &changes, &elapsed]
+                     {
+                         elapsed = timer.nsecsElapsed() / 1e6;
+                         ++changes;
+                     });
+}
+
 template <typename Action>
-static void edit(Measurements& measurements, Editor& editor, const QString& file, const QString& name, int sample,
+static void edit(Measurements& measurements, WorkspaceWidget& workspaceWidget, const QString& file, const QString& name, int sample,
                  Action action)
 {
     QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     QApplication::processEvents();
-    const Object before{editor.project()};
+    const Object before{workspaceWidget.project()};
     QString revision;
     if (!file.isEmpty())
         revision = readFile(file)["autosaveRevision"].toString();
@@ -143,62 +154,57 @@ static void edit(Measurements& measurements, Editor& editor, const QString& file
     double elapsed{0};
     // The local receiver disconnects before the timer and counters go out of scope.
     QObject receiver;
-    QObject::connect(&editor, &Editor::workspaceChanged, &receiver,
-                     [&]
-                     {
-                         elapsed = timer.nsecsElapsed() / 1e6;
-                         ++changes;
-                     });
+    connectEditMeasurement(workspaceWidget, receiver, timer, changes, elapsed);
     timer.start();
     action();
     QApplication::processEvents();
-    check(changes == 1 && editor.project() != before, "expected exactly one accepted edit");
+    check(changes == 1 && workspaceWidget.project() != before, "expected exactly one accepted edit");
     if (!file.isEmpty())
     {
         Object saved{readFile(file)};
         QString current{saved.take("autosaveRevision").toString()};
-        check(!current.isEmpty() && revision != current && saved == editor.project(), "recovery mismatch");
+        check(!current.isEmpty() && revision != current && saved == workspaceWidget.project(), "recovery mismatch");
     }
     measurements.record(name, sample, elapsed);
 }
 
-static void pan(Measurements& measurements, Editor& editor, QWidget* canvas, const QString& file, const QString& name,
+static void pan(Measurements& measurements, WorkspaceWidget& workspaceWidget, QWidget* canvas, const QString& file, const QString& name,
                 int sample)
 {
     canvas->setFocus();
-    auto expected{editor.workspace()["viewport"].toObject()};
+    auto expected{workspaceWidget.workspace()["viewport"].toObject()};
     const bool left{sample % 2 == 0};
     expected["x"] = expected["x"].toDouble() + (left ? 45 : -45);
-    edit(measurements, editor, file, name, sample,
+    edit(measurements, workspaceWidget, file, name, sample,
          [&] { QTest::keyClick(canvas, left ? Qt::Key_Left : Qt::Key_Right); });
-    check(editor.workspace()["viewport"].toObject() == expected, "pan failed");
+    check(workspaceWidget.workspace()["viewport"].toObject() == expected, "pan failed");
 }
 
 static void smallEdits(Measurements& measurements, const WorkflowWorkspaceWidgetOptions& options)
 {
     const QString file{options.autosaveFile};
     writeFile(file, options.initialWorkflowData);
-    Editor editor{options};
-    QWidget* canvas{expose(editor)};
+    WorkspaceWidget workspaceWidget{options};
+    QWidget* canvas{expose(workspaceWidget)};
     QWidget* divider{nullptr};
-    for (QWidget* widget : editor.findChildren<QWidget*>())
+    for (QWidget* widget : workspaceWidget.findChildren<QWidget*>())
         if (widget->accessibleName() == "Resize columns")
             divider = widget;
     check(divider && divider->isVisible(), "missing divider");
     for (int i{-3}; i < 10; ++i)
     {
-        const bool source{editor.workspace()["selection"].toString() == "scale"};
-        edit(measurements, editor, file, "select", i,
+        const bool source{workspaceWidget.workspace()["selection"].toString() == "scale"};
+        edit(measurements, workspaceWidget, file, "select", i,
              [&] {
                  QTest::mouseClick(canvas, Qt::LeftButton, {}, {source ? 30 : 200, 35});
              });
-        check(editor.workspace()["selection"].toString() == (source ? "source" : "scale"), "selection failed");
+        check(workspaceWidget.workspace()["selection"].toString() == (source ? "source" : "scale"), "selection failed");
     }
-    edit(measurements, editor, file, "select", -1, [&] { QTest::mouseClick(canvas, Qt::LeftButton, {}, {200, 35}); });
-    check(editor.workspace()["selection"].toString() == "scale", "cannot select scale");
+    edit(measurements, workspaceWidget, file, "select", -1, [&] { QTest::mouseClick(canvas, Qt::LeftButton, {}, {200, 35}); });
+    check(workspaceWidget.workspace()["selection"].toString() == "scale", "cannot select scale");
     for (int i{-3}; i < 10; ++i)
     {
-        QScrollArea* inspector{editor.findChild<QScrollArea*>()};
+        QScrollArea* inspector{workspaceWidget.findChild<QScrollArea*>()};
         check(inspector && inspector->widget(), "missing inspector");
         QPointer<QLineEdit> field{inspector->widget()->findChild<QLineEdit*>("param-factor")};
         check(field && field->isVisible(), "missing factor field");
@@ -206,31 +212,31 @@ static void smallEdits(Measurements& measurements, const WorkflowWorkspaceWidget
         field->setFocus();
         field->selectAll();
         QTest::keyClicks(field.data(), QString::number(expected));
-        edit(measurements, editor, file, "factor_enter", i,
+        edit(measurements, workspaceWidget, file, "factor_enter", i,
              [&]
              {
                  check(!field.isNull(), "factor field disappeared before commit");
                  QTest::keyClick(field.data(), Qt::Key_Return);
              });
-        auto scale{editor.graph()["nodes"].toArray()[1].toObject()};
+        auto scale{workspaceWidget.activeGraph()["nodes"].toArray()[1].toObject()};
         check(scale["params"].toObject()["factor"].toInt() == expected, "factor failed");
     }
     for (int i{-3}; i < 10; ++i)
     {
-        pan(measurements, editor, canvas, file, "pan", i);
-        const double before{editor.workspace()["viewport"].toObject()["scale"].toDouble()};
-        const QPoint point{canvas->mapTo(&editor, QPoint{100, 135})};
-        edit(measurements, editor, file, "zoom", i,
+        pan(measurements, workspaceWidget, canvas, file, "pan", i);
+        const double before{workspaceWidget.workspace()["viewport"].toObject()["scale"].toDouble()};
+        const QPoint point{canvas->mapTo(&workspaceWidget, QPoint{100, 135})};
+        edit(measurements, workspaceWidget, file, "zoom", i,
              [&] {
-                 QTest::wheelEvent(editor.windowHandle(), point, QPoint{0, i % 2 ? 120 : -120});
+                 QTest::wheelEvent(workspaceWidget.windowHandle(), point, QPoint{0, i % 2 ? 120 : -120});
              });
         const double expected{before * (i % 2 ? 1.12 : 1 / 1.12)};
-        check(qFuzzyCompare(editor.workspace()["viewport"].toObject()["scale"].toDouble(), expected), "zoom failed");
+        check(qFuzzyCompare(workspaceWidget.workspace()["viewport"].toObject()["scale"].toDouble(), expected), "zoom failed");
         divider->setFocus();
-        const int column{editor.workspace()["column"].toInt()};
-        edit(measurements, editor, file, "divider", i,
+        const int column{workspaceWidget.workspace()["column"].toInt()};
+        edit(measurements, workspaceWidget, file, "divider", i,
              [&] { QTest::keyClick(divider, i % 2 ? Qt::Key_Right : Qt::Key_Left); });
-        check(editor.workspace()["column"].toInt() == column + (i % 2 ? 3 : -3), "divider failed");
+        check(workspaceWidget.workspace()["column"].toInt() == column + (i % 2 ? 3 : -3), "divider failed");
     }
 }
 
@@ -247,11 +253,12 @@ static void largeEdits(Measurements& measurements, WorkflowWorkspaceWidgetOption
         expected.remove("autosaveRevision");
         QElapsedTimer timer;
         timer.start();
-        Editor editor{options};
-        QWidget* canvas{expose(editor)};
+        WorkspaceWidget workspaceWidget{options};
+        QWidget* canvas{expose(workspaceWidget)};
         measurements.record("restore_64", i, timer.nsecsElapsed() / 1e6);
-        check(editor.project() == expected && editor.graph()["nodes"].toArray().size() == 64, "restore failed");
-        pan(measurements, editor, canvas, file, "pan_save_64", i);
+        check(workspaceWidget.project() == expected && workspaceWidget.activeGraph()["nodes"].toArray().size() == 64,
+              "restore failed");
+        pan(measurements, workspaceWidget, canvas, file, "pan_save_64", i);
         const Object saved{readFile(file)};
         measurements.largeBytes = QFileInfo(file).size();
         timer.restart();
@@ -261,7 +268,7 @@ static void largeEdits(Measurements& measurements, WorkflowWorkspaceWidgetOption
     }
     options.autosaveFile.clear();
     options.initialWorkflowData = large;
-    Editor memory{options};
+    WorkspaceWidget memory{options};
     QWidget* canvas{expose(memory)};
     for (int i{-1}; i < 5; ++i)
         pan(measurements, memory, canvas, {}, "pan_memory_64", i);
@@ -286,71 +293,83 @@ static Object burstProject(const Object& project, const Registry& registry)
     return withWorkspace(large, workspace);
 }
 
-static void measureRun(Measurements& measurements, Editor& editor, QTreeWidget& gantt, const QString& name, int sample)
+/// @brief Counts run updates and times Gantt refreshes for one sample.
+struct RunObservation
 {
     QElapsedTimer rebuild;
-    QElapsedTimer run;
     int progressCount{0};
     int rebuilt{0};
     QObject context;
-    QObject::connect(gantt.model(), &QAbstractItemModel::modelAboutToBeReset, &context, [&] { rebuild.start(); });
-    QObject::connect(&editor, &Editor::progress, &context,
-                     [&](const Object&)
-                     {
-                         ++progressCount;
-                         if (rebuild.isValid())
+
+    void connectSignals(WorkspaceWidget& workspaceWidget, QTreeWidget& gantt, Measurements& measurements, const QString& name, int sample)
+    {
+        QObject::connect(gantt.model(), &QAbstractItemModel::modelAboutToBeReset, &context, [this] { rebuild.start(); });
+        QObject::connect(&workspaceWidget, &WorkspaceWidget::progress, &context,
+                         [this, &measurements, &name, sample](const Object&)
                          {
-                             ++rebuilt;
-                             measurements.record(name + "_gantt_to_progress", sample, rebuild.nsecsElapsed() / 1e6);
-                             rebuild.invalidate();
-                         }
-                     });
-    QSignalSpy finished{&editor, &Editor::finished};
+                             ++progressCount;
+                             if (rebuild.isValid())
+                             {
+                                 ++rebuilt;
+                                 measurements.record(name + "_gantt_to_progress", sample, rebuild.nsecsElapsed() / 1e6);
+                                 rebuild.invalidate();
+                             }
+                         });
+    }
+};
+
+static void measureRun(Measurements& measurements, WorkspaceWidget& workspaceWidget, QTreeWidget& gantt, const QString& name, int sample)
+{
+    QElapsedTimer run;
+    RunObservation observation;
+    observation.connectSignals(workspaceWidget, gantt, measurements, name, sample);
+    QSignalSpy finished{&workspaceWidget, &WorkspaceWidget::finished};
     run.start();
-    editor.start();
+    workspaceWidget.start();
     check(finished.count() == 1 || finished.wait(20000), "burst did not finish");
     measurements.record(name + "_run", sample, run.nsecsElapsed() / 1e6);
-    check(finished.count() == 1 && progressCount > 0 && rebuilt > 0, "missing run delivery or Gantt refresh");
-    const Object report{editor.lastRun()};
+    check(finished.count() == 1 && observation.progressCount > 0 && observation.rebuilt > 0,
+          "missing run delivery or Gantt refresh");
+    const Object report{workspaceWidget.lastRun()};
     const auto values{report.value("values").toObject()};
     check(report.value("phase") == "complete" && values.value("group").toObject().value("number") == 7 &&
               gantt.topLevelItemCount() == 64,
           "burst changed the settled result or Gantt rows");
 }
 
-static void measureCancellation(Measurements& measurements, Editor& editor, QWidget& canvas, int sample)
+static void measureCancellation(Measurements& measurements, WorkspaceWidget& workspaceWidget, QWidget& canvas, int sample)
 {
-    auto run{editor.findChild<QPushButton*>("run")};
-    Object workspace{editor.workspace()};
+    auto run{workspaceWidget.findChild<QPushButton*>("run")};
+    Object workspace{workspaceWidget.workspace()};
     workspace["selection"] = QJsonValue::Null;
-    check(editor.loadDocument(workspace), "could not clear the selection for the held run");
-    QSignalSpy progress{&editor, &Editor::progress};
-    QSignalSpy finished{&editor, &Editor::finished};
-    editor.setInputContext({{"hold", true}});
+    check(workspaceWidget.loadDocument(workspace), "could not clear the selection for the held run");
+    QSignalSpy progress{&workspaceWidget, &WorkspaceWidget::progress};
+    QSignalSpy finished{&workspaceWidget, &WorkspaceWidget::finished};
+    workspaceWidget.setInputContext({{"hold", true}});
     QTest::mouseClick(run, Qt::LeftButton);
     QElapsedTimer deadline;
     deadline.start();
     const auto held = [&]
     {
-        const auto nodes{editor.lastRun().value("nodes").toObject()};
+        const auto nodes{workspaceWidget.lastRun().value("nodes").toObject()};
         return nodes.value("group.n00").toObject().value("fraction").toDouble() >= .25;
     };
     while (!held() && deadline.elapsed() < 5000)
         progress.wait(200);
     check(held() && run->text() == "Cancel pipeline", "producer did not reach the held step");
-    const auto before{editor.workspace().value("viewport").toObject()};
+    const auto before{workspaceWidget.workspace().value("viewport").toObject()};
     canvas.setFocus();
     QTest::keyClick(&canvas, Qt::Key_Tab);
     QTest::keyClick(&canvas, Qt::Key_Space);
-    check(editor.workspace().value("selection") == "group", "keyboard selection did not reach the held run's canvas");
+    check(workspaceWidget.workspace().value("selection") == "group", "keyboard selection did not reach the held run's canvas");
     QTest::keyClick(&canvas, Qt::Key_Left);
-    check(editor.workspace().value("viewport") != before, "keyboard pan did not reach the canvas during execution");
+    check(workspaceWidget.workspace().value("viewport") != before, "keyboard pan did not reach the canvas during execution");
     QElapsedTimer cancel;
     cancel.start();
     QTest::mouseClick(run, Qt::LeftButton);
     check(finished.count() == 1 || finished.wait(5000), "held run did not cancel");
     measurements.record("cancel_to_idle", sample, cancel.nsecsElapsed() / 1e6);
-    check(finished.count() == 1 && editor.lastRun().value("phase") == "cancelled" && run->text() == "Run pipeline",
+    check(finished.count() == 1 && workspaceWidget.lastRun().value("phase") == "cancelled" && run->text() == "Run pipeline",
           "cancellation did not settle once and restore the Run button");
 }
 
@@ -375,23 +394,23 @@ static void burstRuns(Measurements& measurements, WorkflowWorkspaceWidgetOptions
         });
     options.initialWorkflowData = burstProject(project, options.registry);
     options.autosaveFile.clear();
-    Editor editor{options};
-    QWidget* canvas{expose(editor)};
-    auto gantt{editor.findChild<QTreeWidget*>("ganttRows")};
+    WorkspaceWidget workspaceWidget{options};
+    QWidget* canvas{expose(workspaceWidget)};
+    auto gantt{workspaceWidget.findChild<QTreeWidget*>("ganttRows")};
     check(gantt, "missing Gantt widget");
     for (const ExecutionOptions::Mode mode : {ExecutionOptions::Sequential, ExecutionOptions::Parallel})
     {
-        editor.setExecutionOptions({mode, 4});
+        workspaceWidget.setExecutionOptions({mode, 4});
         const QString name{mode == ExecutionOptions::Parallel ? "parallel" : "sequential"};
         for (int sample{-1}; sample < 5; ++sample)
         {
-            editor.setInputContext({{"scenario", name}, {"sample", sample}});
-            measureRun(measurements, editor, *gantt, name + "_cold", sample);
-            measureRun(measurements, editor, *gantt, name + "_warm", sample);
+            workspaceWidget.setInputContext({{"scenario", name}, {"sample", sample}});
+            measureRun(measurements, workspaceWidget, *gantt, name + "_cold", sample);
+            measureRun(measurements, workspaceWidget, *gantt, name + "_warm", sample);
         }
     }
     for (int sample{-1}; sample < 5; ++sample)
-        measureCancellation(measurements, editor, *canvas, sample);
+        measureCancellation(measurements, workspaceWidget, *canvas, sample);
 }
 
 int main(int argc, char** argv)

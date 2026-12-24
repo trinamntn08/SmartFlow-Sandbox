@@ -1,6 +1,6 @@
 ---
 name: "smartflow-sandbox-review-change"
-description: "Review a SmartFlow Sandbox diff or branch read-only for native editor regressions, graph compatibility, SDK boundaries and verification gaps."
+description: "Review a SmartFlow Sandbox diff or branch read-only for native workspace widget regressions, graph compatibility, SDK boundaries and verification gaps."
 ---
 
 # Review a SmartFlow Sandbox change

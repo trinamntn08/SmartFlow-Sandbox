@@ -21,7 +21,7 @@ Downloaded source checksums (SHA-256):
 | Step | Owner/role | Exclusive paths | Dependencies | State |
 | --- | --- | --- | --- | --- |
 | Import, domain corrections, documentation, build and final verification | Primary | Domain, Python, build, examples and documentation | Downloaded patches | Verified |
-| Review and complete editor and Use mode | ui-builder | Editor, canvas, workspace, inspection, workspace.h, main and editor/desktop tests | Imported patches | Verified |
+| Review and complete workspace widget and Use mode | ui-builder | Workspace widget, canvas, workspace, inspection, workspace.h, main and workspace widget/desktop tests | Imported patches | Verified |
 | Independent domain and SDK review | change-reviewer | Read-only domain/build/SDK diff | Imported patches | Verified after corrections |
 
 ## Verification
@@ -44,12 +44,12 @@ Downloaded source checksums (SHA-256):
 ## Review corrections
 
 - Component summaries now map provisional values through their exposed output names, including non-primary inner ports. Use mode selects the requested provisional port separately from settled values.
-- Execution rejects unsupported component contract versions and an algorithm reference that differs from its embedded definition; opening and saving the document still preserves it.
+- Execution rejects unsupported component step type versions and an algorithm reference that differs from its embedded definition; opening and saving the document still preserves it.
 - Execution validates every exposed input, output and control against available registrations, even when an output has no external wire. Missing registrations continue to produce scoped diagnostics.
 - Inner parameter validation applies instance control overrides first. A valid override can replace an invalid saved default; its result matches expanding the instance. Controls offered for creation come from declared algorithm fields, while unknown saved parameters remain in the body.
 - Pending Use mode control edits are silenced and rebuilt on graph or document replacement, including replacements that reuse graph and tool IDs.
-- Added five Use mode editor journeys and domain regressions. Core invariant failures now identify their source line. Corrected a dangling JSON proxy and stale widget lookup in the new test code.
-- Independent domain review found no remaining actionable defects after corrections. The editor owner reviewed all imported UI changes.
+- Added five Use mode workspace widget journeys and domain regressions. Core invariant failures now identify their source line. Corrected a dangling JSON proxy and stale widget lookup in the new test code.
+- Independent domain review found no remaining actionable defects after corrections. The workspace widget owner reviewed all imported UI changes.
 
 ## Resume
 

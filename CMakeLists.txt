@@ -29,7 +29,9 @@ smartflow_public_header(src/flow/persistence/project.h)
 
 add_library(Flow STATIC
   src/flow/component.cpp
+  src/flow/componentDefinition.cpp
   src/flow/graphData.cpp
+  src/flow/graphFlattening.cpp
   src/flow/graphView.cpp
   src/flow/internal.cpp
   src/flow/stepDescriptors.cpp
@@ -66,6 +68,8 @@ if(BUILD_TESTING)
 endif()
 
 add_library(WorkspaceStateObjects OBJECT
+  src/workspace/cardGeometry.cpp
+  src/workspace/graphEdits.cpp
   src/workspace/workspaceState.h
   src/workspace/workspaceState.cpp
   src/workspace/workspaceEditing.cpp
@@ -82,14 +86,22 @@ target_link_libraries(WorkspaceStateObjects PRIVATE Flow Qt6::Core Qt6::Concurre
 smartflow_public_header(src/workspace/ui/workflowWorkspaceWidget.h)
 add_library(WorkflowWorkspaceWidget STATIC
   $<TARGET_OBJECTS:WorkspaceStateObjects>
+  src/workspace/ui/canvasScene.cpp
+  src/workspace/ui/componentDialog.cpp
+  src/workspace/ui/displayText.cpp
+  src/workspace/ui/parameterForm.cpp
   src/workspace/ui/workflowWorkspaceWidget.h
   src/workspace/ui/workflowWorkspaceWidget.cpp
+  src/workspace/ui/workspaceBannerWidget.cpp
+  src/workspace/ui/workspaceFileDialogs.cpp
   src/workspace/ui/workspaceDock.cpp
-  src/workspace/ui/workspaceLayout.cpp
+  src/workspace/ui/workspaceGraphPanel.cpp
+  src/workspace/ui/workspaceToolbar.cpp
   src/workspace/ui/workspaceRunSettings.cpp
   src/workspace/ui/workspaceUi.cpp
   src/workspace/ui/workspaceComponents.cpp
   src/workspace/ui/workspaceUse.cpp
+  src/workspace/ui/workspaceViewer.cpp
   src/workspace/ui/gantt.cpp
   src/workspace/ui/inspection.cpp
   src/workspace/ui/canvasWidget.cpp)
@@ -158,7 +170,22 @@ find_program(deployqt windeployqt HINTS "${qt_bin}" REQUIRED)
 install(CODE "execute_process(COMMAND \"${deployqt}\" --release --no-translations --no-opengl-sw --no-system-d3d-compiler \"\${CMAKE_INSTALL_PREFIX}/bin/smartflow-sandbox.exe\" COMMAND_ERROR_IS_FATAL ANY)")
 if(BUILD_TESTING)
   find_package(Qt6 REQUIRED COMPONENTS Test)
-  add_executable(workspace-test tests/workspace.cpp)
+  add_executable(workspace-state-test tests/workspaceState.cpp $<TARGET_OBJECTS:WorkspaceStateObjects>)
+  set_target_properties(workspace-state-test PROPERTIES AUTOMOC ON)
+  target_link_libraries(workspace-state-test PRIVATE Flow Qt6::Concurrent Qt6::Test)
+  add_test(NAME workspace-state COMMAND workspace-state-test -o -,txt)
+  add_executable(workspace-test
+    tests/workspace/main.cpp
+    tests/workspace/support.cpp
+    tests/workspace/canvas.cpp
+    tests/workspace/components.cpp
+    tests/workspace/desktopWidgets.cpp
+    tests/workspace/documents.cpp
+    tests/workspace/hostLifetime.cpp
+    tests/workspace/inspector.cpp
+    tests/workspace/recovery.cpp
+    tests/workspace/runs.cpp
+    tests/workspace/useMode.cpp)
   set_target_properties(workspace-test PROPERTIES AUTOMOC ON)
   target_link_libraries(workspace-test PRIVATE DesktopWidgets Qt6::Test)
   target_compile_definitions(workspace-test PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures" PYTHON="${Python3_EXECUTABLE}")
@@ -166,5 +193,5 @@ if(BUILD_TESTING)
   add_test(NAME python-host COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_python_host.py" "${CMAKE_CURRENT_BINARY_DIR}" --runner $<TARGET_FILE:smartflow-run>)
   add_test(NAME cpp-headers COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_cpp_headers.py")
   add_test(NAME boundaries COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_boundaries.py" --qmake "${qmake}")
-  set_tests_properties(core workspace python-host PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${qt_bin}" TIMEOUT 180)
+  set_tests_properties(core workspace-state workspace python-host PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${qt_bin}" TIMEOUT 180)
 endif()

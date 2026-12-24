@@ -12,10 +12,10 @@ namespace smartflow::desktop
 {
 struct DesktopOptions;
 
-/// @brief Owns the editor and an optional hook to attach a custom Viewer after startup options are applied.
+/// @brief Owns the workspace widget and an optional hook to attach a custom Viewer after startup options are applied.
 struct DesktopWorkspace
 {
-    std::unique_ptr<WorkflowWorkspaceWidget> editor;
+    std::unique_ptr<WorkflowWorkspaceWidget> workspaceWidget;
     std::function<void(WorkflowWorkspaceWidget&)> attachViewer;
 };
 

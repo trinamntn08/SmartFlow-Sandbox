@@ -27,8 +27,10 @@ Object parseJsonObject(const QByteArray& bytes)
 {
     QJsonParseError error;
     const QJsonDocument parsed{QJsonDocument::fromJson(bytes, &error)};
-    if (!parsed.isObject())
+    if (error.error != QJsonParseError::NoError)
         fail("Unreadable JSON file: " + error.errorString());
+    if (!parsed.isObject())
+        fail("Unreadable JSON file: expected an object ({...}) at the top level, not a list or a single value.");
     return parsed.object();
 }
 } // namespace smartflow::detail

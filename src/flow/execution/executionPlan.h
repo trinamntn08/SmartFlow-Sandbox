@@ -16,7 +16,7 @@ struct CompiledStep
     QString id;
     QString name;
     Object params;
-    ContractPorts ports;
+    StepTypePorts ports;
     ExecutionPolicy policy;
     StepRegistration registration;
     QMap<QString, PortEndpoint> sources;

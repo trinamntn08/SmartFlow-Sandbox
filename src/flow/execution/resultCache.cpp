@@ -18,18 +18,18 @@ static void trim(Cache& cache, qsizetype retain)
 static QByteArray cacheKey(const CompiledStep& step, const Object& inputs, const Object& context)
 {
     // Keep the registered JSON declarations in the cache identity.
-    const Object& contract{step.registration.step->descriptor};
+    const Object& stepType{step.registration.step->descriptor};
     const Object& algorithm{step.registration.implementation->descriptor};
     const Array identity{step.id,
-                         contract.value("id"),
-                         contract.value("version"),
+                         stepType.value("id"),
+                         stepType.value("version"),
                          algorithm.value("id"),
                          algorithm.value("version"),
                          step.params,
                          inputs,
                          context,
-                         contract.value("output"),
-                         contract.value("outputs")};
+                         stepType.value("output"),
+                         stepType.value("outputs")};
     return QCryptographicHash::hash(QJsonDocument(identity).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256);
 }
 

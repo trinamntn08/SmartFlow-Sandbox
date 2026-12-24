@@ -11,7 +11,7 @@
 | Step | Owner/role | Exclusive paths | Dependencies | State |
 | --- | --- | --- | --- | --- |
 | Integrate image preset and standalone Viewer | `ui-builder` | `src/app/desktop/main.cpp`, `src/app/desktop/imageViewerWidget.*`, `src/workspace/ui/inspection.cpp` | Image value and reader interfaces | Verified in installed app |
-| Register native operators and bundle example graph | Primary | `src/app/demo/imageDemo.*`, `src/app/demo/demo.h`, `src/app/runner/main.cpp`, `examples/image-contours.graph.json`, `CMakeLists.txt` | Baseline contracts | Verified in installed app and runner |
+| Register native operators and bundle example graph | Primary | `src/app/demo/imageDemo.*`, `src/app/demo/demo.h`, `src/app/runner/main.cpp`, `examples/image-contours.graph.json`, `CMakeLists.txt` | Existing interfaces | Verified in installed app and runner |
 | Exercise example and edge cases through CLI, then verify install and native journey | Primary | `tests/test_python_host.py`, README, architecture and this record | Implemented demo | Passed |
 
 ## Verification
@@ -28,6 +28,6 @@
 
 ## Resume
 
-- The image operations use Qt image data and the existing runner. The standalone Viewer uses application input context for local image files. File selection lasts for the editor session, and project files store the graph and its parameters.
+- The image operations use Qt image data and the existing runner. The standalone Viewer uses application input context for local image files. File selection lasts for the workspace widget session, and project files store the graph and its parameters.
 - The contour output outlines connected foreground regions from the threshold mask. `Minimum area` controls which regions are outlined and counted.
 - Verification covers the local Windows MSVC/Qt build and install.

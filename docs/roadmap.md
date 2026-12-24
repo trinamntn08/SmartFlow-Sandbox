@@ -4,7 +4,7 @@
 
 This roadmap records the December 13 milestones. The work started on `codex/refactorization` at `5f0755b` and used `b388e9d` as its verified application baseline. All 38 tasks across Phases 0–8 are complete. The December 16 follow-up has its own 26-card implementation and verification record. [Integrated checkpoints](#integrated-checkpoints) · [Workspace follow-up](agents/workspace-follow-up.md)
 
-The goal is a single workflow engine that the desktop editor, embedded Qt hosts and headless C++ and Python hosts can use independently. Keep each step releasable. See the [current architecture](architecture.md), [host contracts](integration.md) and [verification guide](verification.md).
+The goal is a single workflow engine that the desktop workspace widget, embedded Qt hosts and headless C++ and Python hosts can use independently. Keep each step releasable. See the [current architecture](architecture.md), [host integration](integration.md) and [verification guide](verification.md).
 
 | Milestone | Phases | Completion condition |
 | --- | --- | --- |
@@ -23,10 +23,10 @@ This diagram traces requests through the architecture at the December 13 closeou
 flowchart LR
     Desktop[Desktop app] --> Widget[Qt workspace]
     Host[C++ host] --> Widget
-    Widget --> Editor[Workspace controller]
-    Editor --> Document[Document and history]
+    Widget --> Workspace widget[Workspace controller]
+    Workspace widget --> Document[Document and history]
     Document --> Files[Project files and recovery]
-    Editor --> Runs[Execution controller]
+    Workspace widget --> Runs[Execution controller]
     Runs --> Flow
     Host --> Flow
     Python[Python SDK] --> CLI[smartflow-run]
@@ -45,9 +45,9 @@ flowchart LR
 
 ### Compatibility requirements
 
-- Preserve version-1 graphs, workspaces and projects. Round-trip the [reference fixtures](../tests/fixtures), unknown project keys and unavailable registrations. Report missing implementations before executing any node.
+- Preserve valid graphs, workspaces and projects. Round-trip the [reference fixtures](../tests/fixtures), unknown project keys and unavailable registrations. Report missing implementations before executing any node.
 - Preserve node IDs, wiring, positions, graph-specific undo and redo, and selection. Rejected edits leave the retained document and history intact. Keep embedded components self-contained, preserve scoped step IDs and reject nesting.
-- Keep recovery atomic, retain revision checks under the file lock and support legacy recovery files. Preserve memory-only embedded sessions.
+- Keep recovery atomic, retain revision checks under the file lock and support workspace or project recovery snapshots with the current graph version. Preserve memory-only embedded sessions.
 - Keep execution off the UI thread and Qt signals on it. Respect callback lifetimes, widget ownership, cooperative cancellation, scheduling limits and the distinction between previews and settled values.
 - Preserve public C++ headers, CMake targets, Python SDK calls, report fields and UTF-8 JSON transport. Only the trusted host registry supplies executable paths and named Python functions.
 
@@ -61,9 +61,9 @@ These are recommendations for individual sessions. Shared [project roles](codex-
 
 | Owner | Scope | Recommended model | Reasoning effort |
 | --- | --- | --- | --- |
-| Primary | Shared contracts, build files, documentation, integration and publication | `gpt-6.3-astra` | high |
+| Primary | Shared interfaces, build files, documentation, integration and publication | `gpt-6.3-astra` | high |
 | `domain-builder` | Flow, runner, Python, demo, headless persistence and their behavior tests | `gpt-6.2-sol` | medium |
-| `ui-builder` | Workspace, desktop, editor tests and user-facing changes | `gpt-6.2-sol` | medium |
+| `ui-builder` | Workspace, desktop, workspace widget tests and user-facing changes | `gpt-6.2-sol` | medium |
 | `ui-builder` | Native observation and measurement only | `gpt-6.1-terra` | low |
 | `change-reviewer` | Independent read-only review of the integrated diff and evidence | `gpt-6.3-astra` | high |
 | Existing task owner | Optional isolated documentation edits or straightforward test cases | `gpt-6-luna` | medium |
@@ -80,7 +80,7 @@ Use the settings below for the work in each row. The [role defaults](#model-and-
 | 0.3 | Measure validation, execution, caching and Python costs | `domain-builder` | `gpt-6.2-sol` | low |
 | 0.3 | Measure native editing, saving and recovery | `ui-builder` | `gpt-6.1-terra` | low |
 | 1.1 | Fix the save limit and verify atomic replacement | `domain-builder` | `gpt-6.2-sol` | low |
-| 1.1 | Correct editor recovery if the workspace check exposes a gap | `ui-builder` | `gpt-6.2-sol` | medium |
+| 1.1 | Correct workspace widget recovery if the workspace check exposes a gap | `ui-builder` | `gpt-6.2-sol` | medium |
 | 1.2a | Validate settled numeric outputs and exercise the Python host | `domain-builder` | `gpt-6.2-sol` | medium |
 | 1.2a | Test invalid cached values after 1.1 releases the core tests | `domain-builder` | `gpt-6.2-sol` | medium |
 | 1.2b | Extend validation to registered schemas and multiple ports | `domain-builder` | `gpt-6.2-sol` | medium |
@@ -94,11 +94,11 @@ Use the settings below for the work in each row. The [role defaults](#model-and-
 | 2.4 | Migrate graph consumers through adapters | `domain-builder` | `gpt-6.2-sol` | high |
 | 3.1 | Index the graph and check cycles | `domain-builder` | `gpt-6.2-sol` | high |
 | 3.2 | Separate checks and preserve scoped diagnostics | `domain-builder` | `gpt-6.2-sol` | high |
-| 3.3 | Reuse validation across editor refreshes | `ui-builder` | `gpt-6.2-sol` | high |
+| 3.3 | Reuse validation across workspace widget refreshes | `ui-builder` | `gpt-6.2-sol` | high |
 | 4.1 | Compile immutable execution plans | `domain-builder` | `gpt-6.3-astra` | high |
 | 4.2 | Define plan lifetime and callable ownership | `domain-builder` | `gpt-6.3-astra` | high |
 | 4.3 | Reuse plans in the engine | `domain-builder` | `gpt-6.3-astra` | high |
-| 4.3 | Invalidate editor plans and handle graph switches | `ui-builder` | `gpt-6.3-astra` | high |
+| 4.3 | Invalidate workspace widget plans and handle graph switches | `ui-builder` | `gpt-6.3-astra` | high |
 | 5.1 | Extract cache operations | `domain-builder` | `gpt-6.3-astra` | high |
 | 5.2 | Extract reporting and component projections | `domain-builder` | `gpt-6.3-astra` | high |
 | 5.3 | Isolate mutable state in each run session | `domain-builder` | `gpt-6.3-astra` | high |
@@ -133,8 +133,8 @@ Each row is a group of assignments. Start A and B together once the prerequisite
 | 1.1 and 1.2a | **1.2b → 1.3a → 1.3b** Serialize the registry, runner and core test edits. | A `ui-builder` can trace cache merging and cancellation for 1.3c read-only. | Agree on the cache policy and its callable interface before splitting 1.3c. |
 | 1.3b and agreed cache policy | **1.3c** Flow cache policy and `tests/core.cpp` | **1.3c** Workspace cache merge and `tests/workspace.cpp` | Integrate both halves together. Verify the bound and reuse after supersession, then complete **2.1**. |
 | 2.1 and agreed reference types | **2.2** Graph views in `graphData.*` and round trips in `tests/core.cpp` | **2.3** Descriptor resolution in `stepRegistry.*` and host cases in `tests/test_python_host.py` | Integrate the shared types. Complete **2.4 → 3.1 → 3.2 → 3.3** in order. |
-| 3.3 | **4.1 → 4.2** Flow compilation, plan lifetime and core tests | **6.1 → 6.2 → 6.3** Editor transactions, history, file handling and workspace tests | Agree on immutable plan ownership, invalidation and registry lifetime. Give the editor worker exclusive access to `workspaceExecution.cpp` for **4.3**. |
-| 4.2, 6.3 and agreed plan interface | **4.3** Engine reuse and core tests | **4.3** Editor reuse and workspace tests | Verify cancellation, graph switching and context changes together before starting 6.4. |
+| 3.3 | **4.1 → 4.2** Flow compilation, plan lifetime and core tests | **6.1 → 6.2 → 6.3** Workspace widget transactions, history, file handling and workspace tests | Agree on immutable plan ownership, invalidation and registry lifetime. Give the workspace widget worker exclusive access to `workspaceExecution.cpp` for **4.3**. |
+| 4.2, 6.3 and agreed plan interface | **4.3** Engine reuse and core tests | **4.3** Workspace widget reuse and workspace tests | Verify cancellation, graph switching and context changes together before starting 6.4. |
 | Integrated 4.3 | **5.1 → 5.2 → 5.3 → 5.4 → 5.5 → 5.6** One owner at a time for `runner.cpp` and core tests | **6.4 → 6.5 → 6.6** One owner at a time for workspace state, UI and workspace tests | Verify both tracks together through the public widget, including previews, cancellation and shutdown. |
 | Phases 5 and 6 | **7.1 → 7.2** Runtime and demo registration | Primary can inspect the installed target dependencies for 7.3 read-only. | Complete **7.3 → 7.4** after registration changes settle. Finish source moves before assigning work by path again. |
 | Phase 7 | **8.1** Measure worker startup and imports. | **8.1** Measure image transport and parallel workloads. | Prepare probes concurrently and time them separately on the same kit. Compare in **8.2**, then proceed to **8.3** only if justified. |
@@ -174,7 +174,7 @@ Assign Flow and file work to `domain-builder` and workspace changes to `ui-build
 1. Reproduce the failure with a valid compact project 128 bytes below 16 MiB. Pad an unknown metadata field in memory. In the original probe, saving the same project expanded 16,777,088 bytes to 16,778,534 bytes and reopening failed.
 2. Share one byte limit between reading and writing. Check the actual UTF-8 bytes that will be written. If indentation alone exceeds the limit, try compact JSON. If the compact form is too large, report the error before replacing the destination.
 3. Keep `QSaveFile` atomic replacement. Cover the exact limit, an oversized compact document, multibyte text and a pre-existing valid destination. Compare parsed content after reopening and the original bytes after a rejected write.
-4. Verify recovery through the `workspace` suite. A failed write must leave the last successful revision usable. Assign any editor-side correction separately to `ui-builder`.
+4. Verify recovery through the `workspace` suite. A failed write must leave the last successful revision usable. Assign any workspace-side correction separately to `ui-builder`.
 
 **Done when** every successful write in the boundary cases reopens with equivalent data and a failed save preserves the prior file.
 
@@ -186,14 +186,14 @@ Assign Flow and file work to `domain-builder` and workspace changes to `ui-build
 #### 1.3 — Make cache identity match the invocation
 
 - [x] **1.3a** In [runner.cpp](../src/flow/execution/runner.cpp), share one cache between two registries with the same IDs and versions, an omitted parameter and defaults of 7 then 9. The second run previously reused 7. Compute effective parameters before lookup. Test that the second result is 9 and an equivalent repeat reuses it.
-- [x] **1.3b** Define how a host identifies a changed implementation. Cover version changes, context changes, explicit overrides, per-step component reuse and outputs whose declarations change. Only settled successes enter the cache. Record the identity contract in [integration.md](integration.md).
+- [x] **1.3b** Define how a host identifies a changed implementation. Cover version changes, context changes, explicit overrides, per-step component reuse and outputs whose declarations change. Only settled successes enter the cache. Record the identity rules in [integration.md](integration.md).
 - [x] **1.3c** Centralize the 256-entry capacity and eviction policy used by Flow and [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). The primary coordinates the two owners. Verify reuse of completed steps after cancellation or supersession and the bound after merging caches.
 
 ### Phase 2 — Introduce typed domain models incrementally
 
 Assign this phase to `domain-builder`. Start in [graphData](../src/flow/graphData.h), [stepRegistry](../src/flow/stepRegistry.h) and [component](../src/flow/component.h). Run `core` and the installed host checks for any public surface changes.
 
-- [x] **2.1** Introduce private representations for node IDs, port endpoints, edges and versioned contract and algorithm references. Migrate one lookup or traversal and compare results with the existing helpers.
+- [x] **2.1** Introduce private representations for node IDs, port endpoints, edges and versioned step type and algorithm references. Migrate one lookup or traversal and compare results with the existing helpers.
 - [x] **2.2** Build typed node and graph views. Keep the original JSON available for lossless serialization. Round-trip both fixtures, unavailable steps, embedded definitions and unknown keys in a multi-graph project.
 - [x] **2.3** Resolve port declarations, parameter defaults and bounds, algorithm descriptors and execution policies centrally. Exercise single and multiple outputs and optional inputs.
 - [x] **2.4** Migrate remaining graph consumers one at a time through adapters. Retain the existing `Project`, `WorkspaceData` and `Component` entry points. Confirm rejected replacements preserve the previous model.
@@ -204,11 +204,11 @@ Assign 3.1–3.2 to `domain-builder` and 3.3 to `ui-builder`. Use `core` and `wo
 
 - [x] **3.1** Index nodes, incoming and outgoing edges, producers, consumers and connected ports once per graph. In [validation.cpp](../src/flow/validation.cpp), use a graph-wide cycle pass for full validation. Keep `wireIssue()` for proposed connections, including replacement wires.
 - [x] **3.2** Separate structural, registration, connection, parameter and component checks. Preserve diagnostic text and scopes at the public boundary. Cover duplicates, cycles through instances, missing ports, invalid controls and unavailable implementations.
-- [x] **3.3** Reuse validation by graph and registry revision in [workspaceLayout.cpp](../src/workspace/ui/workspaceLayout.cpp) and [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). Verify selection, zoom, pan and panel changes skip validation, and semantic edits invalidate it. Remeasure 0.3. The proposed goal is under 10 ms for the 64-node chain.
+- [x] **3.3** Reuse validation by graph and registry revision in [the workspace UI](../src/workspace/ui/workspaceUi.cpp) and [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). Verify selection, zoom, pan and panel changes skip validation, and semantic edits invalidate it. Remeasure 0.3. The proposed goal is under 10 ms for the 64-node chain.
 
 ### Phase 4 — Compile a reusable execution plan
 
-Assign the engine to `domain-builder` and editor reuse to `ui-builder`. Begin in [runner.cpp](../src/flow/execution/runner.cpp), [validation.cpp](../src/flow/validation.cpp) and [component.cpp](../src/flow/component.cpp).
+Assign the engine to `domain-builder` and workspace widget reuse to `ui-builder`. Begin in [runner.cpp](../src/flow/execution/runner.cpp), [validation.cpp](../src/flow/validation.cpp) and [component.cpp](../src/flow/component.cpp).
 
 - [x] **4.1** Compile a graph into immutable step descriptions. Validate, apply component controls, flatten once, resolve operations and defaults, then map dependencies, ports, resource policies and scopes. Invalid graphs return diagnostics before invoking any callback.
 - [x] **4.2** Separate plan lifetime from run state. Retain a valid registry snapshot or owned callables throughout execution. Keep the graph-based `execute()` entry point as an adapter. Compare results and diagnostics, excluding variable IDs and timings. Verify sequential order and the dependency constraints on parallel runs.
@@ -241,7 +241,7 @@ Assign this phase to `ui-builder`. Start from [WorkspaceState](../src/workspace/
 Assign runtime code to `domain-builder`. The primary owns [CMake](../CMakeLists.txt), packaging and integration. Run the full installed checks.
 
 - [x] **7.1** Extract trusted Python registration and runtime discovery from [demo.cpp](../src/app/demo/demo.cpp). Exercise [runner requests](../src/app/runner/runnerRequest.cpp) with bundled and external interpreters.
-- [x] **7.2** Choose built-in operations at application startup. Preserve the desktop examples, CLI defaults and host precedence for image contracts. Verify a headless C++ host can register its own operation with Flow alone.
+- [x] **7.2** Choose built-in operations at application startup. Preserve the desktop examples, CLI defaults and host precedence for image step types. Verify a headless C++ host can register its own operation with Flow alone.
 - [x] **7.3** Enforce dependency direction in build targets. Keep `SmartFlow::Flow` and `SmartFlow::WorkflowWorkspaceWidget` consumable from a fresh install. Check public headers, both host examples and the native app.
 - [x] **7.4** Move files only where the established boundaries justify it. The proposed source groups are domain, execution, runtime, persistence, workspace and application entry points. Update header mappings, ownership guidance and navigation links together.
 
@@ -255,7 +255,7 @@ Assign this phase to `domain-builder`. Start with [pythonOperation.cpp](../src/f
 
 ## Verification
 
-Use the [Release build commands](../README.md#build-and-launch-on-windows). Run the relevant focused suite during development and `ctest --test-dir build -C Release --output-on-failure` before completing each application change. For editor work, use an isolated `SMARTFLOW_TEST_DATA_DIR`. For public API, packaging or host changes, repeat the [installed checks](verification.md#reproduce-the-checks) and [external Qt host verification](integration.md#embed-the-editor-in-a-qt-application). Review staged and unstaged diffs and whitespace. Record any unavailable checks.
+Use the [Release build commands](../README.md#build-and-launch-on-windows). Run the relevant focused suite during development and `ctest --test-dir build -C Release --output-on-failure` before completing each application change. For workspace widget work, use an isolated `SMARTFLOW_TEST_DATA_DIR`. For public API, packaging or host changes, repeat the [installed checks](verification.md#reproduce-the-checks) and [external Qt host verification](integration.md#embed-the-workspace-widget-in-a-qt-application). Review staged and unstaged diffs and whitespace. Record any unavailable checks.
 
 ### Local measurements
 
@@ -269,7 +269,7 @@ All measurements use Windows x64 Release, MSVC 19.37 and Qt 6.11.1. The baseline
 
 The initial selection and factor probes checked saved values. The first pan and zoom probes timed message delivery but a rerun showed that delivery did not reliably change the viewport. Those samples have been withdrawn. The baseline refresh path calls `validate` once per accepted edit by inspection. These measurements do not isolate disk or paint time.
 
-The [native Qt host](../tools/measure-workspace/README.md) replaces the Windows input timings for comparisons. It checks the resulting field, signal count and recovery revision on every file-backed edit. The baseline used a visible 1080 × 720 editor and the number project with a native multiplier. Small edits used three warm-ups and ten samples. Large edits used 64 independent sources, a 36,432-byte file, one warm-up and five samples.
+The [native Qt host](../tools/measure-workspace/README.md) replaces the Windows input timings for comparisons. It checks the resulting field, signal count and recovery revision on every file-backed edit. The baseline used a visible 1080 × 720 workspace widget and the number project with a native multiplier. Small edits used three warm-ups and ten samples. Large edits used 64 independent sources, a 36,432-byte file, one warm-up and five samples.
 
 | Median ms | Initial probe | Committed probe on baseline | Phase 3 | Final |
 | --- | ---: | ---: | ---: | ---: |
@@ -282,9 +282,9 @@ The [headless probe](../tools/measure-flow/README.md) ran on a Ryzen 5 5500U. Ea
 
 Execution medians use five samples after one warm-up per variant. Planning includes the first observer snapshot. Dispatch measures the gap to the first callback. Parallel execution used four threads. Both component multipliers used native callbacks. Each empty run invoked all steps and each primed run reused all steps. The groups ran in order, so timing drift limits comparisons.
 
-After indexing and editor validation reuse, the 64-node chain met the 10 ms target. On the same kit, the three means were 0.099 / 0.093 / 0.067 ms for two nodes, 0.949 / 0.940 / 0.992 ms for 32, and 1.742 / 1.790 / 1.638 ms for 64.
+After indexing and workspace widget validation reuse, the 64-node chain met the 10 ms target. On the same kit, the three means were 0.099 / 0.093 / 0.067 ms for two nodes, 0.949 / 0.940 / 0.992 ms for 32, and 1.742 / 1.790 / 1.638 ms for 64.
 
-The Phase 3 editor probes showed a smaller benefit. The median large pan fell by about 1 ms with and without recovery. Small edits were flat or slower in this sample, particularly the factor edit. These paths include UI refreshes and persistence. The 64-node pan uses independent sources, while the validation probe uses a chain.
+The Phase 3 workspace widget probes showed a smaller benefit. The median large pan fell by about 1 ms with and without recovery. Small edits were flat or slower in this sample, particularly the factor edit. These paths include UI refreshes and persistence. The 64-node pan uses independent sources, while the validation probe uses a chain.
 
 The final native samples placed a file-backed 64-node pan at 8.20 ms against 10.01 ms on the committed baseline probe. Smaller edits varied between runs.
 
@@ -368,7 +368,7 @@ Each sample sent eight sequential 71-byte requests directly to the worker. We ch
 | Resident, source only | 345.11 | 23.18 | 323.41 | 1.95 | 19.82 |
 | Resident, precompiled | 99.30 | 80.56 | 76.63 | 1.90 | 13.39 |
 
-The resident prototype called `worker.main()` in a JSON-lines loop, restoring the module search path and removing the registered module between calls. It retained dependencies, environment changes and other interpreter state. It did not implement crash recovery, cancellation, pool management or Qt integration. Its higher throughput for tiny operations comes with a changed lifetime contract. Precompilation alone improved fresh-worker throughput by 4.16 times in this comparison. It preserves process isolation, lets cancellation terminate a single operation, and requires no new transport or long-lived service.
+The resident prototype called `worker.main()` in a JSON-lines loop, restoring the module search path and removing the registered module between calls. It retained dependencies, environment changes and other interpreter state. It did not implement crash recovery, cancellation, pool management or Qt integration. Its higher throughput for tiny operations comes with a changed lifetime model. Precompilation alone improved fresh-worker throughput by 4.16 times in this comparison. It preserves process isolation, lets cancellation terminate a single operation, and requires no new transport or long-lived service.
 
 **Installed result.** With precompilation and the reviewed source loader, the eight-step sequential workload took 840 ms versus 2,960 ms before packaging changes. At four threads it took 399 ms versus 1,231 ms. The native image path was roughly flat at 155 versus 152 ms. The final archive contained 644 original files and 625 bytecode entries and occupied 9,299,214 bytes. The SDK and user operations stay outside the archive. The packaged interpreter was 3.10.5. External host environments supply their own standard library.
 
@@ -398,7 +398,7 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 3.3 | `bdd82ba` | Fixed-registry validation reuse passed focused workspace and all four suites in 35.89 s. Review corrected the label-based test and JSON type comparisons. All 162 CLI reports matched. After another popup click timeout, the native test opened the list by mouse and selected by keyboard, verified focus and restored geometry twice. Measurements above. |
 | 4.1, 4.2 | `8bfdda6` | Compiled plans own the registry snapshot, validated declarations and flattened steps. Core passed after both changes, including replacing the last handle during observation. Joint verification with 6.1–6.3 passed all four suites in 34.99 s, 162 report comparisons, 12 tests on each Python, example 7/12, 11 standalone headers, plan snippet and Qt host. Paired timings above. |
 | 6.1, 6.2, 6.3 | `ed927c9` | Workspace passed after each extraction and both review fixes. Reproduced missing signals in nested Use mode, and silent overwrite of external versionless and unreadable files. Full checks shared with 4.1–4.2. Native edit, per-graph undo, explicit save/open, restart, stale warnings, oversized retry to 35 and named reload passed. The named menu needed a retry after an automation timeout. |
-| 4.3 | `583aa38` | One plan per editor worker handoff. Focused core and workspace passed, including concurrent runs. A temporary Release build logged seven preparations and four compilations (first run, parameter edit, two switches). Full CTest 4/4 in 35.77 s, 162 reports, installed Python 12/12 on both, examples, headers, CLI and Qt host passed. Native Cancel, live 9 to 27, graph switch and close in flight passed. Editor timers start after compilation. |
+| 4.3 | `583aa38` | One plan per workspace widget worker handoff. Focused core and workspace passed, including concurrent runs. A temporary Release build logged seven preparations and four compilations (first run, parameter edit, two switches). Full CTest 4/4 in 35.77 s, 162 reports, installed Python 12/12 on both, examples, headers, CLI and Qt host passed. Native Cancel, live 9 to 27, graph switch and close in flight passed. Workspace widget timers start after compilation. |
 | 5.1, 5.2, 5.3 | `1edd58d` | Core passed after each extraction in 2.31, 2.23 and 2.29 s. Joint CTest with 6.4 passed 4/4 in 35.38 s. All 162 CLI reports and 100 sequential observer and terminal snapshots matched baseline outside IDs and timings. Snapshot probe used progress, previews, cache hits, failures and cancellation in a component and two chains. |
 | 6.4 | `ec301c2` | Execution coordinator owns the active job, timer, pending requests and both caches. Release workspace passed in 22.09 s, including reentrant failure diagnostics, pending manual runs and destruction. Integrated checks above. Installed desktop passed layout and restart, cancellation, live rerun, graph switch and close in flight. |
 | 5.4, 5.5, 5.6 | `30a4ef5` | Core passed after each extraction and review fix. Reproduced stale derived previews under resource contention and swallowed sequential observer exceptions. Fixed both. Verified shutdown on a throwing observer with two active workers. Joint CTest 4/4 in 41.00 s, 100 snapshots and 162 CLI reports matched. Native cancellation, rerun, switch and close in flight passed. |
@@ -408,15 +408,15 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 6.1, 6.4, 6.5 review | `7c9391a` | Reproduced host destruction during a signal (heap corruption), queued manual runs crossing graph, project and same-ID preset loads, and stale warnings disappearing on rerun. Regression tests passed with CTest 4/4 in 46.80 s. Native live edit displayed 28 while preserving the newer file and warning. Reloaded named value 17 after editing to 19. |
 | 7.4 | `f64a229` | Grouped 23 files in execution and persistence. No code change beyond includes. Kept desktop, workspace and application paths in their existing groups. CTest 4/4 in 37.77 s, 162 reports, CLI options, installed Python 13/13 twice, example, native restart, both C++ hosts, package variants, 11 headers, snippet, agent and link checks passed. |
 | 8.1, 8.2 | `b25166b` | Compared the same nine-sample Python workloads with baseline. Independent review recalculated medians and checked archive contents. Prototype precompilation reduced the median eight-call batch from 2741 to 658 ms. Retain per-operation workers and JSON, precompile only packaged standard-library sources. |
-| 6.3, 6.5 final review | `60e04b9` | Reproduced missing restore warning on simultaneous library failure and after a context refresh. Workspace passed in 24.03 s and full CTest passed 4/4 in 38.43 s. Installed editor kept the warning through result 21. Next edit saved recovery, cleared the warning and retained the original unreadable bytes. |
+| 6.3, 6.5 final review | `60e04b9` | Reproduced missing restore warning on simultaneous library failure and after a context refresh. Workspace passed in 24.03 s and full CTest passed 4/4 in 38.43 s. Installed workspace widget kept the warning through result 21. Next edit saved recovery, cleared the warning and retained the original unreadable bytes. |
 | 8.3 | `badf4a7` | Precompiled the private standard library and retained source. Reproduced stale timestamp bytecode and preloaded path collisions. Verified UTF-8 event order, source updates, isolation, crashes, cancellation and shutdown. CTest 4/4 in 40.56 s, both installed suites 18/18, host example, external Qt host, 162 reports and 100 snapshots passed. Installed number, image and running-job journeys passed. Timings above. |
 
 ### Final architecture review
 
-Independent reviews covered the cumulative changes from `5f0755b`, the worker packaging and the final measurements. The reviews led to regression tests for direct callback destruction, queued runs crossing graph replacements, recovery warnings lost during a refresh, and Python module collisions. The fixes and their evidence are recorded above. The final review found no outstanding implementation defects. See the [architecture and code map](architecture.md), [host contracts](integration.md) and [verification report](verification.md).
+Independent reviews covered the cumulative changes from `5f0755b`, the worker packaging and the final measurements. The reviews led to regression tests for direct callback destruction, queued runs crossing graph replacements, recovery warnings lost during a refresh, and Python module collisions. The fixes and their evidence are recorded above. The final review found no outstanding implementation defects. See the [architecture and code map](architecture.md), [host integration](integration.md) and [verification report](verification.md).
 
 ## Resume
 
 M1 through M6 closed on 2026-12-13. `badf4a7` is the implementation checkpoint for those milestones and `31d7b0a` records their closeout. The December 16 implementation is at `5e67828`, with measurements and verification recorded at `8e54bf6`. [Current architecture](architecture.md) · [December 13 verification](verification.md#refactoring-verification-2026-12-13) · [December 16 follow-up](agents/workspace-follow-up.md)
 
-The December 13 Python run used `build/road/release8/install`. The Flow and native editor measurements for that review used `build/road/final/install` with byte-identical C++ binaries. These are local, ignored outputs. The measured choices retain synchronous recovery, fresh Python processes and JSON pipes.
+The December 13 Python run used `build/road/release8/install`. The Flow and native workspace widget measurements for that review used `build/road/final/install` with byte-identical C++ binaries. These are local, ignored outputs. The measured choices retain synchronous recovery, fresh Python processes and JSON pipes.

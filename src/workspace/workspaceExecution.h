@@ -19,7 +19,7 @@ class WorkspaceExecution
     WorkspaceExecution(WorkspaceState& workspaceState, Object context, ExecutionOptions options, bool liveUpdates);
     ~WorkspaceExecution();
 
-    QString validationMessage(const Object& graph);
+    QStringList validationIssues(const Object& graph);
     const Object& report() const;
     ExecutionOptions options() const;
     bool liveUpdates() const;
@@ -36,6 +36,12 @@ class WorkspaceExecution
     void cancelRun();
 
   private:
+    enum class RunMode
+    {
+        Manual,
+        Automatic
+    };
+
     enum class Status
     {
         Idle,
@@ -60,7 +66,7 @@ class WorkspaceExecution
         enum class Automatic
         {
             None,
-            Debouncing,
+            Delayed,
             Ready
         };
         Automatic automatic{Automatic::None};
@@ -68,11 +74,14 @@ class WorkspaceExecution
     };
 
     static ExecutionOptions boundedExecution(ExecutionOptions);
+    void connectPendingTimer();
+    void connectJobCompletion(QFutureWatcher<Object>* watcher, quint64 token,
+                              const std::shared_ptr<Caches>& workerCaches);
     bool runInvalidationInProgress() const;
     void deferLiveRun();
     void runPending();
     void resumePending();
-    void begin(bool automatic);
+    void begin(RunMode mode);
     void finish(quint64 token, Caches& completedCaches);
     void publishProgress(quint64 token, const Object& snapshot);
     void clearReport();
@@ -82,7 +91,7 @@ class WorkspaceExecution
     struct GraphValidation
     {
         Object graph;
-        QString message;
+        QStringList issues;
     };
 
     WorkspaceState& workspaceState;

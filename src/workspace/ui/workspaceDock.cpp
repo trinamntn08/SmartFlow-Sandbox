@@ -84,14 +84,14 @@ class WorkspaceDockArea final : public QWidget
     }
 };
 
-WorkspaceDock::WorkspaceDock(QWidget& editor, QString viewerTitle, WorkspaceSnapshot readWorkspace,
+WorkspaceDock::WorkspaceDock(QWidget& workspaceWidget, QString viewerTitle, WorkspaceSnapshot readWorkspace,
                              WorkspaceEdit applyWorkspace, std::function<void()> refreshTimeline)
-    : editor(editor), readWorkspace(std::move(readWorkspace)), applyWorkspace(std::move(applyWorkspace)),
-      refreshTimeline(std::move(refreshTimeline)), titles{{"graph", "Pipeline graph"},
-                                                          {"viewer", std::move(viewerTitle)},
-                                                          {"inspector", "Step inspector"},
-                                                          {"gantt", "Execution Gantt"},
-                                                          {"results", "Results"}}
+    : workspaceWidget(workspaceWidget), readWorkspace(std::move(readWorkspace)),
+      applyWorkspace(std::move(applyWorkspace)), refreshTimeline(std::move(refreshTimeline)),
+      titles{{"graph", "Pipeline graph"},
+             {"viewer", std::move(viewerTitle)},
+             {"inspector", "Step inspector"},
+             {"gantt", "Execution Gantt"}}
 {
 }
 
@@ -106,8 +106,7 @@ void WorkspaceDock::attachPanels(Panels panels)
     const QMap<QString, QWidget*> contents{{"graph", &panels.graph},
                                            {"inspector", &panels.inspector},
                                            {"viewer", &panels.viewer},
-                                           {"gantt", &panels.gantt},
-                                           {"results", &panels.results}};
+                                           {"gantt", &panels.gantt}};
     for (const QString& id : titles.keys())
     {
         auto frame{new QFrame(area)};
@@ -137,37 +136,7 @@ void WorkspaceDock::attachPanels(Panels panels)
         close->setToolTip(close->accessibleName());
         close->setObjectName("close");
         row->addWidget(close);
-        QObject::connect(close, &QToolButton::clicked, &editor,
-                         [=]
-                         {
-                             Object next{readWorkspace()};
-                             auto panels{next["panels"].toArray()};
-                             if (panels.size() > 1)
-                             {
-                                 panels.removeAt(panels.toVariantList().indexOf(id));
-                                 next["panels"] = panels;
-                                 commitWorkspace(std::move(next));
-                             }
-                         });
-        QObject::connect(select, &QComboBox::activated, &editor,
-                         [=](int index)
-                         {
-                             auto choice{select->itemData(index).toString()};
-                             Object next{readWorkspace()};
-                             auto panels{next["panels"].toArray()};
-                             int slot{static_cast<int>(panels.toVariantList().indexOf(id))};
-                             if (choice.startsWith("+"))
-                                 panels.append(choice.mid(1));
-                             else
-                             {
-                                 int other{static_cast<int>(panels.toVariantList().indexOf(choice))};
-                                 if (other >= 0)
-                                     panels[other] = id;
-                                 panels[slot] = choice;
-                             }
-                             next["panels"] = panels;
-                             commitWorkspace(std::move(next));
-                         });
+        connectPanelHeader(id, select, close);
         layout->addWidget(top);
         layout->addWidget(contents.value(id), 1);
         frames[id] = frame;
@@ -178,9 +147,7 @@ void WorkspaceDock::attachPanels(Panels panels)
         handles.append(divider);
         divider->change = [=](int pixel, int delta)
         {
-            int space{vertical ? area->width() : area->height()};
-            if (vertical && shown.size() == 5)
-                space -= qBound(180, int(space * .21), 368) + 7;
+            const int space{vertical ? area->width() : area->height()};
             QString key{vertical ? "column" : "row"};
             Object next{readWorkspace()};
             double value{delta ? next.value(key).toDouble() + delta : 100. * pixel / qMax(1, space)};
@@ -191,6 +158,41 @@ void WorkspaceDock::attachPanels(Panels panels)
     area->changed = [this] { layoutDock(); };
 }
 
+void WorkspaceDock::connectPanelHeader(const QString& id, QComboBox* selector, QToolButton* close)
+{
+    QObject::connect(close, &QToolButton::clicked, &workspaceWidget,
+                     [this, id]
+                     {
+                         Object next{readWorkspace()};
+                         auto panels{next["panels"].toArray()};
+                         if (panels.size() > 1)
+                         {
+                             panels.removeAt(panels.toVariantList().indexOf(id));
+                             next["panels"] = panels;
+                             commitWorkspace(std::move(next));
+                         }
+                     });
+    QObject::connect(selector, &QComboBox::activated, &workspaceWidget,
+                     [this, id, selector](int index)
+                     {
+                         auto choice{selector->itemData(index).toString()};
+                         Object next{readWorkspace()};
+                         auto panels{next["panels"].toArray()};
+                         int slot{static_cast<int>(panels.toVariantList().indexOf(id))};
+                         if (choice.startsWith("+"))
+                             panels.append(choice.mid(1));
+                         else
+                         {
+                             int other{static_cast<int>(panels.toVariantList().indexOf(choice))};
+                             if (other >= 0)
+                                 panels[other] = id;
+                             panels[slot] = choice;
+                         }
+                         next["panels"] = panels;
+                         commitWorkspace(std::move(next));
+                     });
+}
+
 void WorkspaceDock::layoutDock()
 {
     int count{static_cast<int>(shown.size())};
@@ -199,10 +201,8 @@ void WorkspaceDock::layoutDock()
     int w{area->width()};
     int h{area->height()};
     int gap{7};
-    int side{count == 5 ? qBound(180, int(w * .21), 368) : 0};
-    int main{w - (side ? side + gap : 0)};
     const Object workspace{readWorkspace()};
-    int left{qRound((main - gap) * workspace["column"].toDouble() / 100)};
+    int left{qRound((w - gap) * workspace["column"].toDouble() / 100)};
     int top{qRound((h - gap) * workspace["row"].toDouble() / 100)};
     auto put{[&](int i, int x, int y, int width, int height)
              {
@@ -210,19 +210,23 @@ void WorkspaceDock::layoutDock()
                      frames[shown[i].toString()]->setGeometry(x, y, qMax(1, width), qMax(1, height));
              }};
     put(0, 0, 0, count == 1 ? w : left, count <= 2 ? h : top);
-    put(1, left + gap, 0, main - left - gap, count <= 2 ? h : top);
-    put(2, 0, top + gap, count == 3 ? main : left, h - top - gap);
-    put(3, left + gap, top + gap, main - left - gap, h - top - gap);
-    put(4, main + gap, 0, side, h);
+    put(1, left + gap, 0, w - left - gap, count <= 2 ? h : top);
+    put(2, 0, top + gap, count == 3 ? w : left, h - top - gap);
+    put(3, left + gap, top + gap, w - left - gap, h - top - gap);
     handles[0]->setVisible(count >= 2);
     handles[0]->setGeometry(left, 0, gap, count == 3 ? top : h);
     handles[1]->setVisible(count >= 3);
-    handles[1]->setGeometry(0, top, main, gap);
+    handles[1]->setGeometry(0, top, w, gap);
     if (shown.contains("gantt"))
     {
         const std::function<void()> refresh{refreshTimeline};
         refresh();
     }
+}
+
+bool WorkspaceDock::showingUseMode() const
+{
+    return arrangedUse;
 }
 
 void WorkspaceDock::refresh(bool use)
@@ -232,10 +236,10 @@ void WorkspaceDock::refresh(bool use)
     {
         arranged = panels;
         arrangedUse = use;
-        // Use mode keeps the panels that show a result, without the controls that rearrange them.
+        // Use mode shows Viewer without the controls that rearrange the dock.
         shown = {};
         for (const QJsonValue& panel : panels)
-            if (!use || panel == "viewer" || panel == "results")
+            if (!use || panel == "viewer")
                 shown.append(panel);
         for (const QString& id : frames.keys())
         {
@@ -248,7 +252,7 @@ void WorkspaceDock::refresh(bool use)
             box->setVisible(!use);
             close->setVisible(!use);
             box->clear();
-            for (const QString& name : QStringList{"graph", "viewer", "gantt", "inspector", "results"})
+            for (const QString& name : QStringList{"graph", "viewer", "gantt", "inspector"})
                 box->addItem(titles[name], name);
             for (const QString& name : titles.keys())
                 if (!panels.contains(name))

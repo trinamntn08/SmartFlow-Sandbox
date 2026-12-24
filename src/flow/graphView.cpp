@@ -1,4 +1,5 @@
 #include "graphView.h"
+#include "graphData.h"
 #include "internal.h"
 #include <QtCore/QSet>
 
@@ -6,7 +7,7 @@ namespace smartflow::detail
 {
 NodeView::NodeView(const Object& node)
     : document{node}, nodeId{NodeId::fromJson(node["id"])},
-      contractRef{VersionedReference::fromJson(node["contract"].toObject())},
+      stepTypeRef{VersionedReference::fromJson(node["stepType"].toObject())},
       algorithmRef{VersionedReference::fromJson(node["algorithm"].toObject())}
 {
 }
@@ -79,8 +80,10 @@ static bool boundedJson(QJsonValue value, int depth = 0)
 
 QString GraphView::shapeIssue(const Object& graph)
 {
-    if (graph["schemaVersion"] != 1 || !identifier(graph["id"]))
-        return "Expected a version-1 graph with a valid ID.";
+    if (graph["schemaVersion"] != graphSchemaVersion)
+        return QString("Unsupported graph schema version. Expected version %1.").arg(graphSchemaVersion);
+    if (!identifier(graph["id"]))
+        return "Expected a graph with a valid ID.";
     auto nodes{graph["nodes"].toArray()};
     auto edges{graph["edges"].toArray()};
     if (nodes.isEmpty() || nodes.size() > 64 || !graph["edges"].isArray() || edges.size() > 256)
@@ -96,8 +99,9 @@ QString GraphView::structureIssue() const
     for (const NodeView& node : orderedNodes)
     {
         const QJsonValue params{node.json()["params"]};
-        if (!identifier(node.id().value) || !versioned(node.contract()) || !versioned(node.algorithm()) ||
-            !params.isObject() || !boundedJson(params))
+        if (!versioned(node.stepType()))
+            return "A node needs a valid step type ID and version.";
+        if (!identifier(node.id().value) || !versioned(node.algorithm()) || !params.isObject() || !boundedJson(params))
             return "Invalid node identity, version or parameters.";
     }
     for (const GraphEdge& edge : orderedEdges)

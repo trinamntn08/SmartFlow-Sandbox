@@ -3,21 +3,21 @@
 
 namespace smartflow::detail
 {
-ContractPorts contractPorts(const Object& contract)
+StepTypePorts stepTypePorts(const Object& stepType)
 {
-    ContractPorts ports;
-    const auto declaredInputs{contract["inputs"].toObject()};
-    const auto optionalInputs{contract["optional"].toArray()};
+    StepTypePorts ports;
+    const auto declaredInputs{stepType["inputs"].toObject()};
+    const auto optionalInputs{stepType["optional"].toArray()};
     for (auto input{declaredInputs.constBegin()}; input != declaredInputs.constEnd(); ++input)
         ports.inputs.insert(input.key(), {input.value(), optionalInputs.contains(input.key())});
 
-    const auto declaredOutputs{contract["outputs"].toObject()};
+    const auto declaredOutputs{stepType["outputs"].toObject()};
     for (auto output{declaredOutputs.constBegin()}; output != declaredOutputs.constEnd(); ++output)
         ports.outputs.insert(output.key(), output.value());
-    if (contract["outputs"].isObject())
+    if (stepType["outputs"].isObject())
         ports.outputForm = OutputForm::Keyed;
 
-    auto single{contract["output"].toObject()};
+    auto single{stepType["output"].toObject()};
     if (single["port"].isString())
     {
         ports.primaryOutput = single["port"].toString();
@@ -88,10 +88,10 @@ QStringList AlgorithmDescriptor::invalidParameters(const Object& saved) const
     return invalid;
 }
 
-StepRegistration resolveRegistration(const Registry& registry, const VersionedReference& contract,
+StepRegistration resolveRegistration(const Registry& registry, const VersionedReference& stepType,
                                      const VersionedReference& algorithm)
 {
-    const Step* step{registry.step({{"id", contract.id}, {"version", contract.version}})};
+    const Step* step{registry.step({{"id", stepType.id}, {"version", stepType.version}})};
     return {step, registry.algorithm(step, {{"id", algorithm.id}, {"version", algorithm.version}})};
 }
 } // namespace smartflow::detail

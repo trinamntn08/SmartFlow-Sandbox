@@ -21,16 +21,16 @@ int launchDesktop(const DesktopOptions& startup, DesktopWorkspace (*createWorksp
     try
     {
         DesktopWorkspace workspace{createWorkspace(startup.autosaveFile)};
-        WorkflowWorkspaceWidget& editor{*workspace.editor};
+        WorkflowWorkspaceWidget& workspaceWidget{*workspace.workspaceWidget};
         if (!startup.file.isEmpty())
-            editor.loadDocument(readFile(startup.file));
+            workspaceWidget.loadDocument(readFile(startup.file));
         if (startup.useMode)
-            editor.setUseMode(true);
+            workspaceWidget.setUseMode(true);
         if (workspace.attachViewer)
-            workspace.attachViewer(editor);
-        editor.setWindowTitle(QApplication::applicationName());
-        editor.resize(startup.windowSize);
-        editor.show();
+            workspace.attachViewer(workspaceWidget);
+        workspaceWidget.setWindowTitle(QApplication::applicationName());
+        workspaceWidget.resize(startup.windowSize);
+        workspaceWidget.show();
         return QApplication::exec();
     }
     catch (const std::exception& error)

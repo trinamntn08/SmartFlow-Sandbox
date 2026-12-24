@@ -15,6 +15,6 @@
 
 ## Verification
 
-- Release build and all four CTest suites passed. Editor tests cover zoom and fit, row selection, component rows, progress, failures and cancellation.
+- Release build and all four CTest suites passed. Workspace widget tests cover zoom and fit, row selection, component rows, progress, failures and cancellation.
 - Installed desktop automation passed the run, edit, close and reopen journey. In a separate isolated profile, the Gantt displayed source and scale rows and timing bars after producing 21; zoom, fit and source selection were exercised. A capture is at `build/gantt-module-desktop/gantt.png`.
 - Installation, nine installed Python host tests, external Qt host verification and both source checks passed.

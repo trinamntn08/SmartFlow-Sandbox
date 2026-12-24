@@ -1,0 +1,1074 @@
+#include "support.h"
+#include <smartflow/graphData.h>
+#include <smartflow/project.h>
+#include <smartflow/validation.h>
+#include <smartflow/workspaceData.h>
+#include <QLockFile>
+#include <QScopeGuard>
+#include <QTextDocument>
+#include <QtWidgets>
+
+using namespace smartflow;
+
+/// @brief Files, the graphs of a project, menus and undo.
+class DocumentTests final : public WorkspaceTest
+{
+    Q_OBJECT
+
+  private slots:
+
+    void fileAndWorkflowMenus()
+    {
+        WorkflowWorkspaceWidgetOptions o{opts(tmp.filePath("fresh/profile.json"))};
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        auto action{[&](QString label) -> QAction*
+                    {
+                        for (QMenu* m : e.findChildren<QMenu*>())
+                            for (QAction* a : m->actions())
+                                if (a->text() == label)
+                                    return a;
+                        return nullptr;
+                    }};
+        auto choose{[](const QString& path, const QString& suggested = {})
+                    {
+                        QTimer::singleShot(
+                            80,
+                            [path, suggested]
+                            {
+                                auto dialog{qobject_cast<QFileDialog*>(QApplication::activeModalWidget())};
+                                if (!dialog)
+                                {
+                                    QFAIL("Expected file chooser");
+                                    return;
+                                }
+                                QLineEdit* field{dialog->findChild<QLineEdit*>("fileNameEdit")};
+                                QVERIFY(field);
+                                if (!suggested.isEmpty())
+                                    QCOMPARE(field->text(), suggested);
+                                dialog->setDirectory(QFileInfo(path).absolutePath());
+                                field->setText(QFileInfo(path).fileName());
+                                QTimer::singleShot(0, dialog, [dialog] { static_cast<QDialog*>(dialog)->accept(); });
+                            });
+                    }};
+        Object original{e.activeGraph()};
+        Object imported{original};
+        auto nodes{imported["nodes"].toArray()};
+        auto source{nodes[0].toObject()};
+        source["params"] = Object{{"value", 11}};
+        nodes[0] = source;
+        imported["nodes"] = nodes;
+        QString input{tmp.filePath("Eleven.json")};
+        writeFile(input, imported);
+        choose(input);
+        QAction* import{action("Import graph JSON…")};
+        QVERIFY(import);
+        import->trigger();
+        QCOMPARE(e.activeGraph(), imported);
+        QVERIFY(action("Eleven"));
+        e.undo();
+        QCOMPARE(e.activeGraph(), original);
+        e.redo();
+        QCOMPARE(e.activeGraph(), imported);
+        QString graphPath{tmp.filePath("exported.json")};
+        choose(graphPath);
+        action("Export graph JSON…")->trigger();
+        QCOMPARE(readFile(graphPath), imported);
+        QString ws{tmp.filePath("saved.workspace.json")};
+        QVERIFY(!action("Save workspace…") && !action("Open workspace…"));
+        QAction* exportWorkspace{action("Export workspace JSON…")};
+        QAction* open{action("Open…")};
+        QAction* saveProject{action("Save project…")};
+        QVERIFY(exportWorkspace && open && saveProject && action("Export diagnostics…"));
+        choose(ws, "number-scale.workspace.json");
+        exportWorkspace->trigger();
+        QCOMPARE(readFile(ws), e.workspace());
+        e.undo();
+        choose(ws);
+        open->trigger();
+        QCOMPARE(e.activeGraph(), imported);
+        e.undo();
+        QCOMPARE(e.activeGraph(), original);
+        // A saved project reopens as it was and starts a new history.
+        QString projectPath{tmp.filePath("saved.project.json")};
+        choose(projectPath, "number-scale.project.json");
+        saveProject->trigger();
+        Object saved{e.project()};
+        QCOMPARE(readFile(projectPath), saved);
+        QCOMPARE(saved["projectVersion"].toInt(), 1);
+        e.redo();
+        QCOMPARE(e.activeGraph(), imported);
+        choose(projectPath);
+        open->trigger();
+        QCOMPARE(e.project(), saved);
+        QCOMPARE(e.activeGraph(), original);
+        QVERIFY(!button(e, "Undo")->isEnabled() && !button(e, "Redo")->isEnabled());
+        e.undo();
+        QCOMPARE(e.project(), saved);
+        // Open also accepts a bare graph, as one undoable edit of the active graph.
+        choose(graphPath);
+        open->trigger();
+        QCOMPARE(e.activeGraph(), imported);
+        e.undo();
+        QCOMPARE(e.activeGraph(), original);
+        // An unreadable choice leaves the project as it was.
+        QString broken{tmp.filePath("broken.json")};
+        writeFile(broken, Object{{"projectVersion", 1}, {"id", "broken"}, {"graphs", Array{}}});
+        choose(broken);
+        open->trigger();
+        QCOMPARE(e.project(), saved);
+        QVERIFY(banner(e).contains("1–64 graphs"));
+        // Importing a graph whose ID another graph of the project uses changes nothing, the library included.
+        QVERIFY(e.loadDocument(twoGraphs(original)));
+        Object pair{e.project()};
+        const QString libraryPath{o.autosaveFile + ".workflows.json"};
+        const Object savedLibrary{readFile(libraryPath)};
+        QString taken{tmp.filePath("Taken.json")};
+        writeFile(taken, sourceGraph("second", 9));
+        choose(taken);
+        action("Import graph JSON…")->trigger();
+        QCOMPARE(e.project(), pair);
+        QVERIFY(banner(e).contains("already has a graph"));
+        QVERIFY(!action("Taken"));
+        QCOMPARE(readFile(libraryPath), savedLibrary);
+
+        // A failed library write leaves the imported graph usable and reports the library problem.
+        const QString temporary{tmp.filePath("Unlisted import.json")};
+        const Object withoutSavedName{sourceGraph("number-scale", 17)};
+        writeFile(temporary, withoutSavedName);
+        {
+            QFile library{libraryPath};
+            QVERIFY(library.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QCOMPARE(library.write("broken"), qint64{6});
+        }
+        choose(temporary);
+        import->trigger();
+        QCOMPARE(e.activeGraph(), withoutSavedName);
+        QVERIFY(!action("Unlisted import"));
+        QVERIFY(banner(e).contains("Could not update its library entry"));
+        QCOMPARE(workspaceOf(readFile(o.autosaveFile))["graph"].toObject(), withoutSavedName);
+        {
+            QFile library{libraryPath};
+            QVERIFY(library.open(QIODevice::ReadOnly));
+            QCOMPARE(library.readAll(), QByteArray("broken"));
+        }
+        writeFile(libraryPath, savedLibrary);
+
+        const QString retryName{"Retryable export"};
+        const auto chooseExport{
+            [&](const QString& path)
+            {
+                QTimer::singleShot(80,
+                                   [&, path]
+                                   {
+                                       auto prompt{qobject_cast<QInputDialog*>(QApplication::activeModalWidget())};
+                                       QVERIFY(prompt);
+                                       prompt->setTextValue(retryName);
+                                       choose(path, retryName + ".json");
+                                       prompt->accept();
+                                   });
+            }};
+        const QString partialFile{tmp.filePath("partial-export.json")};
+        const QString retryFile{tmp.filePath("retried-export.json")};
+        QAction* exportGraph{action("Export graph JSON…")};
+        QVERIFY(exportGraph);
+        QSignalSpy beforeRetryDiagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
+        {
+            QLockFile lock{libraryPath + ".lock"};
+            QVERIFY(lock.tryLock(0));
+            chooseExport(partialFile);
+            exportGraph->trigger();
+            QCOMPARE(readFile(partialFile), withoutSavedName);
+            QCOMPARE(readFile(libraryPath), savedLibrary);
+            QVERIFY(!action(retryName));
+            QCOMPARE(beforeRetryDiagnostics.size(), 1);
+            QVERIFY(banner(e).contains("Graph exported. Could not update its workflow library entry"));
+            QVERIFY(banner(e).contains("busy"));
+        }
+        chooseExport(retryFile);
+        exportGraph->trigger();
+        QCOMPARE(readFile(retryFile), withoutSavedName);
+        QVERIFY(action(retryName));
+        Object expectedLibrary{savedLibrary};
+        expectedLibrary[retryName] = withoutSavedName;
+        QCOMPARE(readFile(libraryPath), expectedLibrary);
+        QCOMPARE(beforeRetryDiagnostics.size(), 1);
+
+        QVERIFY(e.loadDocument(saved));
+        WorkflowWorkspaceWidget reopened{o};
+        show(reopened);
+        bool named{false};
+        for (QMenu* m : reopened.findChildren<QMenu*>())
+            for (QAction* a : m->actions())
+                named |= a->text() == "Eleven";
+        QVERIFY(named);
+
+        QTest::keyClick(canvas(reopened), Qt::Key_Left);
+        const Object newerRecovery{readFile(o.autosaveFile)};
+        choose(input);
+        action("Import graph JSON…")->trigger();
+        QCOMPARE(e.activeGraph(), imported);
+        QVERIFY(banner(e).contains("Another window saved a newer project"));
+        QCOMPARE(readFile(o.autosaveFile), newerRecovery);
+    }
+
+    void memoryOnlyFiles()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString previous{QDir::currentPath()};
+        const auto restoreDirectory{qScopeGuard([&] { QDir::setCurrent(previous); })};
+        QVERIFY(QDir::setCurrent(directory.path()));
+
+        WorkflowWorkspaceWidget e{opts()};
+        show(e);
+        QMenu* workflows{e.findChild<QMenu*>("workflowMenu")};
+        QAction* import{entry(workflows, "Import graph JSON…")};
+        QPushButton* file{e.findChild<QPushButton*>("fileButton")};
+        QVERIFY(import && file);
+        QAction* save{entry(file->menu(), "Save project…")};
+        QVERIFY(save);
+
+        Object graph{sourceGraph("memory-demo", 17)};
+        graph["extension"] = Object{{"retained", true}};
+        const QString graphPath{directory.filePath("Transient workflow.json")};
+        writeFile(graphPath, graph);
+        chooseFile(graphPath);
+        import->trigger();
+        QCOMPARE(e.activeGraph(), graph);
+        QVERIFY(entry(workflows, "Transient workflow"));
+        QVERIFY(banner(e).isEmpty());
+        e.undo();
+        e.redo();
+        QCOMPARE(e.activeGraph(), graph);
+
+        const QString projectPath{directory.filePath("Explicit project.json")};
+        chooseFile(projectPath);
+        save->trigger();
+        QCOMPARE(readFile(projectPath), e.project());
+        QVERIFY(!readFile(projectPath).contains("autosaveRevision"));
+        const QStringList files{QDir(directory.path()).entryList(QDir::Files | QDir::Hidden)};
+        QCOMPARE(files.size(), 2);
+        QVERIFY(files.contains("Transient workflow.json") && files.contains("Explicit project.json"));
+
+        WorkflowWorkspaceWidget fresh{opts()};
+        QVERIFY(fresh.loadDocument(readFile(projectPath)));
+        QCOMPARE(fresh.activeGraph(), graph);
+        QVERIFY(!entry(fresh.findChild<QMenu*>("workflowMenu"), "Transient workflow"));
+    }
+
+    void manyIssuesLeaveRoomForTheCanvas()
+    {
+        const WorkflowWorkspaceWidgetOptions options{opts()};
+        Array steps;
+        for (int i{0}; i < 40; ++i)
+            steps.append(node(QString("step-%1").arg(i), "number.scale", "multiply-native", {{"factor", 2}}));
+        const Object unwired{graphOf("unwired", steps, {})};
+        const QStringList issues{validate(unwired, options.registry)};
+        QCOMPARE(issues.size(), 40);
+        const QString all{issues.join("\n")};
+        const QString summary{issues.mid(0, 3).join("\n") + "\n…and 37 more issues"};
+        const auto tooltipText{[](const QLabel& label)
+                               {
+                                   QTextDocument tooltip;
+                                   tooltip.setHtml(label.toolTip());
+                                   return tooltip.toPlainText();
+                               }};
+        WorkflowWorkspaceWidget e{options};
+        e.resize(1080, 720);
+        e.show();
+        QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
+        QVERIFY(e.loadDocument(unwired));
+        QCoreApplication::processEvents();
+        QCOMPARE(e.size(), QSize(1080, 720));
+        QVERIFY2(canvas(e)->height() >= 200, qPrintable(QString::number(canvas(e)->height())));
+        // The host hears about every issue. A person reads the rest in the tooltip, also with an assistive tool.
+        QCOMPARE(diagnostics.size(), 1);
+        QCOMPARE(diagnostics.last().first().toString(), all);
+        QLabel* shown{e.findChild<QLabel*>("banner")};
+        QVERIFY(shown);
+        QCOMPARE(shown->text(), summary);
+        QVERIFY(tooltipText(*shown).contains(issues.last()));
+        QCOMPARE(shown->accessibleDescription(), all);
+        // Use mode explains the same with the same words.
+        e.setUseMode(true);
+        QLabel* explained{e.findChild<QLabel*>("useIssue")};
+        QVERIFY(explained);
+        QCOMPARE(explained->text(), "This graph cannot run yet.\n" + summary);
+        QVERIFY(tooltipText(*explained).contains(issues.last()));
+        QCOMPARE(explained->accessibleDescription(), "This graph cannot run yet.\n" + all);
+        // A refusal replaces the list, and a graph that can run shows nothing.
+        QVERIFY(!e.addGraph({}));
+        QVERIFY(!shown->text().contains("step-0"));
+        QVERIFY(!shown->toolTip().contains("step-0"));
+        QVERIFY(!shown->accessibleDescription().contains("step-0"));
+        e.undo();
+        QVERIFY(shown->isHidden() && explained->isHidden());
+        QVERIFY(explained->toolTip().isEmpty());
+        QCOMPARE(explained->accessibleDescription(), QString());
+    }
+
+    void projectGraphsAndMenu()
+    {
+        WorkflowWorkspaceWidget e{opts()};
+        show(e);
+        QPushButton* graphMenu{e.findChild<QPushButton*>("graphButton")};
+        QVERIFY(graphMenu);
+        QCOMPARE(graphMenu->accessibleName(), "Graph");
+        QVERIFY(graphMenu->focusPolicy() & Qt::TabFocus);
+        QVERIFY(graphMenu->isVisible()); // also for one graph: another can be added next to it
+        QCOMPARE(listedGraphs(e).size(), 1);
+        QCOMPARE(graphIds(e.project()), QStringList{"number-scale"});
+        QCOMPARE(workspaceOf(e.project()), e.workspace());
+        QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
+        QSignalSpy workspaceChanges{&e, &WorkflowWorkspaceWidget::workspaceChanged};
+        QSignalSpy selections{&e, &WorkflowWorkspaceWidget::selectionChanged};
+        Object first{e.activeGraph()};
+        QVERIFY(e.loadDocument(twoGraphs(first)));
+        QCOMPARE(projects.size(), 1);
+        QCOMPARE(projects.last()[0].toJsonObject(), e.project());
+        QCOMPARE(e.project()["id"].toString(), "pair");
+        QCOMPARE(e.activeGraph(), first);
+        QCOMPARE(workspaceOf(e.project()), e.workspace());
+        QVERIFY(graphMenu->isVisible());
+        QCOMPARE(listedGraphs(e).size(), 2);
+        QCOMPARE(checkedGraph(e), "number-scale");
+        // Run the Python graph and leave it: its result must not arrive in the other graph.
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        e.setInputContext({{"delay", .3}});
+        e.start();
+        workspaceChanges.clear();
+        selections.clear();
+        chooseGraph(e, "second");
+        QCOMPARE(e.activeGraph(), sourceGraph("second", 5));
+        QCOMPARE(activeGraph(e.project()), "second");
+        QCOMPARE(workspaceOf(e.project()), e.workspace());
+        QCOMPARE(projects.size(), 2);
+        QCOMPARE(workspaceChanges.size(), 1);
+        QCOMPARE(workspaceChanges.last()[0].toJsonObject(), e.workspace());
+        QCOMPARE(selections.size(), 1);
+        QCOMPARE(selections.last()[0].toString(), "source");
+        QCOMPARE(e.findChild<QPushButton*>("run")->text(), "Run pipeline");
+        QTest::qWait(700);
+        QCOMPARE(done.size(), 0);
+        QVERIFY(e.lastRun().isEmpty());
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
+        QCOMPARE(e.lastRun()["outputs"].toObject()["source"].toInt(), 5);
+        QVERIFY(e.setActiveGraph("number-scale"));
+        QVERIFY(e.lastRun().isEmpty());
+        QCOMPARE(checkedGraph(e), "number-scale");
+        QCOMPARE(e.activeGraph(), first);
+        // The current graph and an unknown graph change nothing.
+        Object before{e.project()};
+        projects.clear();
+        workspaceChanges.clear();
+        QVERIFY(e.setActiveGraph("number-scale"));
+        QVERIFY(!e.setActiveGraph("missing"));
+        QVERIFY(banner(e).contains("no graph missing"));
+        Object twice{{"projectVersion", 1}, {"id", "twice"}, {"graphs", Array{first, first}}};
+        QVERIFY(!e.loadDocument(twice));
+        QVERIFY(banner(e).contains("Duplicate graph ID"));
+        QVERIFY(!e.loadDocument(Object{{"projectVersion", 2}, {"id", "later"}, {"graphs", Array{first}}}));
+        QCOMPARE(e.project(), before);
+        QCOMPARE(projects.size(), 0);
+        QCOMPARE(workspaceChanges.size(), 0);
+        QCOMPARE(checkedGraph(e), "number-scale");
+        QVERIFY(e.loadDocument(readFile(QString(FIXTURES) + "/../../examples/number.project.json")));
+        QVERIFY(graphMenu->isVisible());
+        QCOMPARE(listedGraphs(e).size(), 1);
+        QCOMPARE(graphIds(e.project()), QStringList{"number-scale"});
+    }
+
+    void undoStaysWithItsGraph()
+    {
+        WorkflowWorkspaceWidget e{opts()};
+        show(e);
+        Object first{e.activeGraph()};
+        QPushButton* undo{button(e, "Undo")};
+        QPushButton* redo{button(e, "Redo")};
+        QVERIFY(undo && redo);
+        QVERIFY(e.loadDocument(sourceGraph("number-scale", 1)));
+        QVERIFY(undo->isEnabled());
+        QVERIFY(e.loadDocument(twoGraphs(first)));
+        QVERIFY(!undo->isEnabled()); // A loaded project starts a new history.
+        QCOMPARE(e.workspace()["selection"].toString(), "scale");
+        Object before{e.workspace()};
+        QTest::keyClick(canvas(e), Qt::Key_Delete);
+        Object edited{e.activeGraph()};
+        QCOMPARE(edited["nodes"].toArray().size(), 1);
+        QVERIFY(undo->isEnabled());
+        QVERIFY(e.setActiveGraph("second"));
+        Object second{e.activeGraph()};
+        QVERIFY(!undo->isEnabled() && !redo->isEnabled());
+        e.undo();
+        QCOMPARE(e.activeGraph(), second);
+        QCOMPARE(workspaceOf(e.project(), "number-scale")["graph"].toObject(), edited);
+        Object changed{sourceGraph("second", 9)};
+        QVERIFY(e.loadDocument(changed));
+        QVERIFY(e.setActiveGraph("number-scale"));
+        QVERIFY(undo->isEnabled() && !redo->isEnabled());
+        e.undo();
+        QCOMPARE(e.activeGraph(), first);
+        QCOMPARE(e.workspace()["positions"], before["positions"]);
+        QCOMPARE(workspaceOf(e.project(), "second")["graph"].toObject(), changed);
+        QVERIFY(!undo->isEnabled() && redo->isEnabled());
+        e.redo();
+        QCOMPARE(e.activeGraph(), edited);
+        // A replacement with another ID keeps the slot, its place in the project and its history.
+        Object renamed{first};
+        renamed["id"] = "renamed";
+        QVERIFY(e.loadDocument(renamed));
+        QCOMPARE(graphIds(e.project()), QStringList({"renamed", "second"}));
+        QCOMPARE(activeGraph(e.project()), "renamed");
+        e.undo();
+        QCOMPARE(e.activeGraph(), edited);
+        QCOMPARE(graphIds(e.project()), QStringList({"number-scale", "second"}));
+        e.undo();
+        QCOMPARE(e.activeGraph(), first);
+        QVERIFY(e.setActiveGraph("second"));
+        QVERIFY(undo->isEnabled());
+        e.undo();
+        QCOMPARE(e.activeGraph(), second);
+        QCOMPARE(workspaceOf(e.project(), "number-scale")["graph"].toObject(), first);
+
+        // A new edit clears only the active graph's redo entries. A viewport change clears neither.
+        QVERIFY(redo->isEnabled());
+        QVERIFY(e.setActiveGraph("number-scale"));
+        QVERIFY(redo->isEnabled());
+        QTest::keyClick(canvas(e), Qt::Key_Left);
+        QVERIFY(redo->isEnabled());
+        QVERIFY(e.loadDocument(sourceGraph("number-scale", 11)));
+        QVERIFY(!redo->isEnabled());
+        QVERIFY(e.setActiveGraph("second"));
+        QVERIFY(redo->isEnabled());
+        e.redo();
+        QCOMPARE(e.activeGraph(), changed);
+    }
+
+    void presetActivationRecoversFromMalformedGraph()
+    {
+        const QString file{profile()};
+        WorkflowWorkspaceWidgetOptions options{opts(file)};
+        options.initialWorkflowData["row"] = 61;
+        options.initialWorkflowData["column"] = 59;
+        options.initialWorkflowData["panels"] = Array{"graph", "inspector", "gantt", "viewer"};
+        const Object available{sourceGraph("available", 9)};
+        Object unavailable{sourceGraph("unavailable", 5)};
+        auto missingNode{unavailable["nodes"].toArray().first().toObject()};
+        missingNode["stepType"] = ref("number.unavailable");
+        unavailable["nodes"] = Array{missingNode};
+        options.presets.insert("Malformed preset", {});
+        options.presets.insert("Available preset", available);
+        options.presets.insert("Unavailable preset", unavailable);
+        WorkflowWorkspaceWidget workspaceWidget{std::move(options)};
+        show(workspaceWidget);
+        QMenu* workflows{workspaceWidget.findChild<QMenu*>("workflowMenu")};
+        QVERIFY(workflows);
+        const auto action{[workflows](const QString& name) -> QAction*
+                          {
+                              for (QAction* entry : workflows->actions())
+                                  if (entry->data().toString() == name)
+                                      return entry;
+                              return nullptr;
+                          }};
+        QAction* malformed{action("Malformed preset")};
+        QAction* valid{action("Available preset")};
+        QAction* unregistered{action("Unavailable preset")};
+        QVERIFY(malformed && valid && unregistered);
+        QTest::keyClick(canvas(workspaceWidget), Qt::Key_Left);
+        const Object before{workspaceWidget.project()};
+        const Object saved{readFile(file)};
+        const Object view{workspaceWidget.workspace()};
+        QSignalSpy diagnostics{&workspaceWidget, &WorkflowWorkspaceWidget::diagnostic};
+        QSignalSpy changes{&workspaceWidget, &WorkflowWorkspaceWidget::workspaceChanged};
+        QSignalSpy finished{&workspaceWidget, &WorkflowWorkspaceWidget::finished};
+        workspaceWidget.start();
+        malformed->trigger();
+        QCOMPARE(diagnostics.size(), 1);
+        QVERIFY(!malformed->isChecked());
+        QCOMPARE(workspaceWidget.project(), before);
+        QCOMPARE(readFile(file), saved);
+        QCOMPARE(changes.size(), 0);
+        QVERIFY(!button(workspaceWidget, "Undo")->isEnabled());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
+        QCOMPARE(output(workspaceWidget, "scale").toInt(), 21);
+
+        valid->trigger();
+        QVERIFY(valid->isChecked());
+        QCOMPARE(workspaceWidget.activeGraph(), available);
+        for (const char* key : {"panels", "row", "column"})
+            QCOMPARE(workspaceWidget.workspace().value(key), view.value(key));
+        workspaceWidget.undo();
+        QCOMPARE(workspaceWidget.activeGraph(), view["graph"].toObject());
+        for (const char* key : {"panels", "row", "column"})
+            QCOMPARE(workspaceWidget.workspace().value(key), view.value(key));
+        unregistered->trigger();
+        QVERIFY(unregistered->isChecked());
+        QCOMPARE(workspaceWidget.activeGraph(), unavailable);
+        QVERIFY(banner(workspaceWidget).contains("missing step type"));
+        QVERIFY(!button(workspaceWidget, "Run pipeline")->isEnabled());
+    }
+
+    void newGraphWithoutRegisteredStepsIsRefused()
+    {
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        options.registry = {};
+        WorkflowWorkspaceWidget workspaceWidget{std::move(options)};
+        show(workspaceWidget);
+        QAction* newGraph{entry(workspaceWidget.findChild<QMenu*>("graphMenu"), "New graph…")};
+        QVERIFY(newGraph && newGraph->isEnabled());
+        const Object previous{workspaceWidget.project()};
+        QSignalSpy diagnostics{&workspaceWidget, &WorkflowWorkspaceWidget::diagnostic};
+        enterText("empty-graph");
+        newGraph->trigger();
+        QCOMPARE(diagnostics.size(), 1);
+        QVERIFY(banner(workspaceWidget).contains("Register a step with an algorithm"));
+        QCOMPARE(workspaceWidget.project(), previous);
+    }
+
+    void aWorkspaceLoadRestoresOnlyTheFieldsItChanged_data()
+    {
+        QTest::addColumn<QString>("changedField");
+        QTest::newRow("divider") << QString{"column"};
+        QTest::newRow("viewport") << QString{"viewport"};
+        QTest::newRow("selection") << QString{"selection"};
+        QTest::newRow("panels") << QString{"panels"};
+    }
+
+    void aWorkspaceLoadRestoresOnlyTheFieldsItChanged()
+    {
+        QFETCH(QString, changedField);
+        WorkflowWorkspaceWidget workspaceWidget{opts()};
+        show(workspaceWidget);
+        const Object before{workspaceWidget.workspace()};
+        Object loaded{before};
+        if (changedField == "column")
+            loaded[changedField] = 67;
+        else if (changedField == "viewport")
+            loaded[changedField] = Object{{"x", 23}, {"y", 9}, {"scale", 1}};
+        else if (changedField == "selection")
+            loaded[changedField] = QJsonValue::Null;
+        else
+            loaded[changedField] = Array{"graph", "inspector", "gantt", "viewer"};
+        QVERIFY(workspaceWidget.loadDocument(before));
+        QVERIFY(!button(workspaceWidget, "Undo")->isEnabled());
+        QVERIFY(workspaceWidget.loadDocument(loaded));
+        QCOMPARE(workspaceWidget.workspace(), loaded);
+        QVERIFY(button(workspaceWidget, "Undo")->isEnabled());
+        workspaceWidget.setUseMode(true);
+        workspaceWidget.undo();
+        QCOMPARE(workspaceWidget.workspace(), before);
+        QVERIFY(workspaceWidget.useMode());
+        QVERIFY(!button(workspaceWidget, "Undo")->isEnabled());
+        workspaceWidget.redo();
+        QCOMPARE(workspaceWidget.workspace(), loaded);
+        QVERIFY(workspaceWidget.useMode());
+    }
+
+    void loadHistoryKeepsNewerSharedLayoutChanges()
+    {
+        WorkflowWorkspaceWidget workspaceWidget{opts()};
+        show(workspaceWidget);
+        QVERIFY(workspaceWidget.loadDocument(twoGraphs(workspaceWidget.activeGraph())));
+        const QString first{activeGraph(workspaceWidget.project())};
+        const Object before{workspaceWidget.workspace()};
+        Object loaded{before};
+        loaded["row"] = 65;
+        loaded["column"] = 66;
+        loaded["viewport"] = Object{{"x", 21}, {"y", 17}, {"scale", .64}};
+        QVERIFY(workspaceWidget.loadDocument(loaded));
+        QVERIFY(workspaceWidget.setActiveGraph("second"));
+        QWidget* rowHandle{nullptr};
+        for (QWidget* child : workspaceWidget.findChildren<QWidget*>())
+            if (child->accessibleName() == "Resize rows")
+                rowHandle = child;
+        QVERIFY(rowHandle && rowHandle->isVisible());
+        QTest::keyClick(rowHandle, Qt::Key_Up);
+        const QJsonValue newerRow{workspaceWidget.workspace().value("row")};
+        QVERIFY(newerRow != loaded["row"]);
+        QVERIFY(workspaceWidget.setActiveGraph(first));
+        workspaceWidget.undo();
+        QCOMPARE(workspaceWidget.workspace().value("row"), newerRow);
+        QCOMPARE(workspaceWidget.workspace().value("column"), before["column"]);
+        QCOMPARE(workspaceWidget.workspace().value("viewport"), before["viewport"]);
+        workspaceWidget.redo();
+        QCOMPARE(workspaceWidget.workspace().value("row"), newerRow);
+        QCOMPARE(workspaceWidget.workspace().value("column"), loaded["column"]);
+        QCOMPARE(workspaceWidget.workspace().value("viewport"), loaded["viewport"]);
+
+        QVERIFY(workspaceWidget.setActiveGraph("second"));
+        QVERIFY(!button(workspaceWidget, "Undo")->isEnabled());
+        QVERIFY(workspaceWidget.setActiveGraph(first));
+        QVERIFY(button(workspaceWidget, "Undo")->isEnabled());
+        QVERIFY(workspaceWidget.loadDocument(workspaceWidget.project()));
+        QVERIFY(!button(workspaceWidget, "Undo")->isEnabled());
+    }
+
+    void graphIdCollisionIsRejected()
+    {
+        WorkflowWorkspaceWidgetOptions o{opts(profile())};
+        Object taken{sourceGraph("second", 9)};
+        o.presets.insert("Taken", taken);
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        Object first{e.activeGraph()};
+        QVERIFY(e.loadDocument(twoGraphs(first)));
+        auto preset{[&]() -> QAction*
+                    {
+                        for (QMenu* m : e.findChildren<QMenu*>())
+                            for (QAction* a : m->actions())
+                                if (a->text() == "Taken")
+                                    return a;
+                        return nullptr;
+                    }};
+        Object before{e.project()};
+        Object disk{readFile(o.autosaveFile)};
+        QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
+        QSignalSpy workspaceChanges{&e, &WorkflowWorkspaceWidget::workspaceChanged};
+        QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
+        QVERIFY(!e.loadDocument(taken));
+        QVERIFY(banner(e).contains("already has a graph with the ID second"));
+        QVERIFY(e.findChild<QLabel*>("banner")->isVisible());
+        QCOMPARE(diagnostics.size(), 1);
+        QVERIFY(preset());
+        QVERIFY(!preset()->isChecked());
+        preset()->trigger();
+        QVERIFY(!preset()->isChecked());
+        QCOMPARE(diagnostics.size(), 2);
+        QVERIFY(banner(e).contains("already has a graph with the ID second"));
+        QCOMPARE(e.project(), before);
+        QCOMPARE(e.activeGraph(), first);
+        QCOMPARE(projects.size(), 0);
+        QCOMPARE(workspaceChanges.size(), 0);
+        QCOMPARE(readFile(o.autosaveFile), disk);
+        QVERIFY(!button(e, "Undo")->isEnabled());
+        e.undo();
+        QCOMPARE(e.project(), before);
+
+        QStringList notifications;
+        const auto checkDocument{[&]
+                                 {
+                                     QCOMPARE(workspaceOf(e.project()), e.workspace());
+                                     QCOMPARE(e.workspace()["graph"].toObject(), e.activeGraph());
+                                     Object saved{readFile(o.autosaveFile)};
+                                     saved.remove("autosaveRevision");
+                                     QCOMPARE(saved, e.project());
+                                 }};
+        connect(&e, &WorkflowWorkspaceWidget::projectChanged, this,
+                [&](const Object& reported)
+                {
+                    notifications << "project";
+                    QCOMPARE(reported, e.project());
+                    checkDocument();
+                });
+        connect(&e, &WorkflowWorkspaceWidget::workspaceChanged, this,
+                [&](const Object& reported)
+                {
+                    notifications << "workspace";
+                    QCOMPARE(reported, e.workspace());
+                    checkDocument();
+                });
+        // In the graph that owns the ID the same choice is an ordinary edit.
+        QVERIFY(e.setActiveGraph("second"));
+        QCOMPARE(notifications, QStringList({"project", "workspace"}));
+        notifications.clear();
+        preset()->trigger();
+        QVERIFY(preset()->isChecked());
+        QCOMPARE(notifications, QStringList({"workspace", "project"}));
+        QCOMPARE(e.activeGraph(), taken);
+        QCOMPARE(graphIds(e.project()), QStringList({"number-scale", "second"}));
+        notifications.clear();
+        preset()->trigger();
+        QVERIFY(preset()->isChecked());
+        QVERIFY(notifications.isEmpty());
+        // Undo cannot bring back an ID that another graph took in the meantime.
+        Object renamed{taken};
+        renamed["id"] = "renamed";
+        QVERIFY(e.loadDocument(renamed));
+        QVERIFY(e.setActiveGraph("number-scale"));
+        QVERIFY(e.loadDocument(sourceGraph("second", 2)));
+        QVERIFY(e.setActiveGraph("renamed"));
+        before = e.project();
+        projects.clear();
+        workspaceChanges.clear();
+        e.undo();
+        QVERIFY(banner(e).contains("already has a graph with the ID second"));
+        QCOMPARE(e.project(), before);
+        QCOMPARE(projects.size(), 0);
+        QCOMPARE(workspaceChanges.size(), 0);
+        QVERIFY(button(e, "Undo")->isEnabled() && !button(e, "Redo")->isEnabled());
+        QVERIFY(e.removeGraph("second"));
+        e.undo();
+        QCOMPARE(e.activeGraph(), taken);
+        e.redo();
+        QCOMPARE(e.activeGraph(), renamed);
+    }
+
+    void referenceRoundTrip()
+    {
+        WorkflowWorkspaceWidget e{opts()};
+        show(e);
+        Object original{e.workspace()};
+        Object w{readFile(QString(FIXTURES) + "/reference-edited.json")};
+        QVERIFY(e.loadDocument(w));
+        QCOMPARE(e.workspace(), w);
+        QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
+        e.start();
+        QVERIFY(diagnostics.size() > 0);
+        QVERIFY(diagnostics.last()[0].toString().contains("missing step type"));
+        QTest::keyClick(canvas(e), Qt::Key_Left);
+        Object expected{w};
+        auto v{w["viewport"].toObject()};
+        v["x"] = v["x"].toDouble() + 45;
+        expected["viewport"] = v;
+        QCOMPARE(e.workspace(), expected);
+        QString output{qEnvironmentVariable("SMARTFLOW_ROUNDTRIP_FILE", tmp.filePath("roundtrip.json"))};
+        writeFile(output, e.workspace());
+        QCOMPARE(readWorkspace(readFile(output)), expected);
+        e.undo();
+        QCOMPARE(e.activeGraph(), original["graph"].toObject());
+        e.redo();
+        QCOMPARE(e.activeGraph(), w["graph"].toObject());
+    }
+
+    void compactHeaderMenusAndSettings()
+    {
+        WorkflowWorkspaceWidgetOptions o{lab()};
+        const QString longId{"graph-" + QString(74, 'x')};
+        o.initialWorkflowData = twoGraphs(sourceGraph(longId, 7));
+        o.presets.insert("Nine", sourceGraph("preset", 9));
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        QWidget* header{e.findChild<QWidget*>("workspaceWidgetHeader")};
+        QPushButton* graph{e.findChild<QPushButton*>("graphButton")};
+        QPushButton* settings{e.findChild<QPushButton*>("runSettingsButton")};
+        QWidget* popup{e.findChild<QWidget*>("runSettingsPanel")};
+        QPushButton* run{e.findChild<QPushButton*>("run")};
+        QComboBox* mode{e.findChild<QComboBox*>("executionMode")};
+        QSpinBox* threads{e.findChild<QSpinBox*>("threadCount")};
+        QCheckBox* live{e.findChild<QCheckBox*>("liveUpdates")};
+        QVERIFY(header && graph && settings && popup && run && mode && threads && live);
+        QVERIFY(!e.findChild<QComboBox*>("graphSelector"));
+        QVERIFY(!e.findChild<QPushButton*>("componentsButton"));
+        QCOMPARE(e.findChildren<QComboBox*>("executionMode").size(), 1);
+        QCOMPARE(e.findChildren<QSpinBox*>("threadCount").size(), 1);
+        QCOMPARE(e.findChildren<QCheckBox*>("liveUpdates").size(), 1);
+        QVERIFY(!popup->isVisible() && !mode->isVisible());
+        QCOMPARE(graph->accessibleName(), "Graph");
+        QVERIFY(graph->toolTip().contains(longId));
+        QCOMPARE(checkedGraph(e), longId);
+        auto fits{[&]
+                  {
+                      QCOMPARE(header->height(), 40);
+                      for (QWidget* control : header->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
+                      {
+                          if (!control->isVisible() || control->width() == 0)
+                              continue;
+                          QVERIFY(header->rect().contains(control->geometry()));
+                          if (qobject_cast<QPushButton*>(control) || qobject_cast<QComboBox*>(control))
+                              QCOMPARE(control->height(), 32);
+                      }
+                      QVERIFY(graph->width() <= 280);
+                      QVERIFY(graph->geometry().right() < run->geometry().left());
+                      QVERIFY(run->geometry().right() < settings->geometry().left());
+                  }};
+        for (int width : {1000, 1440})
+        {
+            e.resize(width, 940);
+            QCoreApplication::processEvents();
+            QCOMPARE(e.width(), width);
+            fits();
+        }
+        // Enter the visible Graph menu and its checked graph list entirely with the keyboard.
+        QTimer::singleShot(0, &e,
+                           [&]
+                           {
+                               QMenu* choices{e.findChild<QMenu*>("graphChoices")};
+                               QMenu* menu{graph->menu()};
+                               QVERIFY(menu->isVisible());
+                               menu->setActiveAction(choices->menuAction());
+                               QTest::keyClick(menu, Qt::Key_Right);
+                               QTRY_VERIFY(choices->isVisible());
+                               choices->setActiveAction(entry(choices, "second"));
+                               QTest::keyClick(choices, Qt::Key_Return);
+                           });
+        graph->setFocus();
+        QTest::keyClick(graph, Qt::Key_Space);
+        QTRY_COMPARE(activeGraph(e.project()), "second");
+        QTRY_VERIFY(!graph->menu()->isVisible());
+        QCOMPARE(checkedGraph(e), "second");
+        QVERIFY(entry(graph->menu(), "Workflows"));
+        QVERIFY(entry(graph->menu(), "Components"));
+        QTimer::singleShot(0, &e,
+                           [&]
+                           {
+                               QMenu* workflows{e.findChild<QMenu*>("workflowMenu")};
+                               QMenu* menu{graph->menu()};
+                               QVERIFY(menu->isVisible());
+                               menu->setActiveAction(workflows->menuAction());
+                               QTest::keyClick(menu, Qt::Key_Right);
+                               QTRY_VERIFY(workflows->isVisible());
+                               workflows->setActiveAction(entry(workflows, "Nine"));
+                               QTest::keyClick(workflows, Qt::Key_Return);
+                           });
+        graph->setFocus();
+        QTest::keyClick(graph, Qt::Key_Space);
+        QTRY_COMPARE(activeGraph(e.project()), "preset");
+        QTRY_VERIFY(!graph->menu()->isVisible());
+        QCOMPARE(findNode(e.activeGraph(), "source")["params"].toObject()["value"].toInt(), 9);
+        QVERIFY(entry(e.findChild<QMenu*>("workflowMenu"), "Nine")->isChecked());
+        e.setUseMode(true);
+        QVERIFY(graph->isVisible());
+        QVERIFY(!entry(graph->menu(), "New graph…")->isVisible());
+        QVERIFY(!entry(graph->menu(), "Remove graph")->isVisible());
+        QVERIFY(!entry(graph->menu(), "Workflows")->isVisible());
+        QVERIFY(!entry(graph->menu(), "Components")->isVisible());
+        chooseGraph(e, longId);
+        QCOMPARE(activeGraph(e.project()), longId);
+        e.setUseMode(false);
+        QVERIFY(entry(graph->menu(), "Workflows")->isVisible());
+        // The popup contains the real controls; Enter commits the budget, Escape returns focus.
+        settings->setFocus();
+        QTest::keyClick(settings, Qt::Key_Space);
+        QTRY_VERIFY(popup->isVisible());
+        QCOMPARE(QApplication::focusWidget(), mode);
+        QTest::keyClick(mode, Qt::Key_End);
+        QVERIFY(e.executionOptions().mode == ExecutionOptions::Parallel);
+        QTest::keyClick(mode, Qt::Key_Tab);
+        QCOMPARE(QApplication::focusWidget(), threads);
+        threads->selectAll();
+        QTest::keyClicks(threads, "4");
+        QTest::keyClick(threads, Qt::Key_Return);
+        QCOMPARE(e.executionOptions().maxThreads, 4);
+        QTest::keyClick(threads, Qt::Key_Escape);
+        QVERIFY(!popup->isVisible() && !settings->isChecked());
+        QTRY_COMPARE(e.focusWidget(), settings);
+        // The offscreen plugin leaves the hidden popup active. Simulate the native window activation
+        // separately; returning focus must not activate another window in application code.
+        QApplication::setActiveWindow(&e);
+        QCOMPARE(QApplication::focusWidget(), settings);
+        openSettings(e);
+        threads->setFocus();
+        threads->selectAll();
+        QTest::keyClicks(threads, "5");
+        // A popup dismissal commits an unfinished spinbox edit exactly once.
+        popup->hide();
+        QTRY_COMPARE(e.executionOptions().maxThreads, 5);
+        QTRY_COMPARE(e.focusWidget(), settings);
+        QApplication::setActiveWindow(&e);
+        QCOMPARE(QApplication::focusWidget(), settings);
+        // The narrow header also retains the action and accessible name through cancellation.
+        const Object slow{graphOf(longId,
+                                  {node("source", "number.source", "constant", {{"value", 7}}),
+                                   node("slow", "lab.slow", "only", {{"factor", 3}})},
+                                  {wire("source", "number", "slow")})};
+        QVERIFY(e.loadDocument(slow));
+        e.resize(1000, 940);
+        held = true;
+        e.start();
+        QVERIFY(reaches(e, "slow", "running"));
+        fits();
+        QCOMPARE(run->accessibleName(), "Cancel pipeline");
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        QTest::mouseClick(run, Qt::LeftButton);
+        QCOMPARE(run->accessibleName(), "Cancelling…");
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
+        held = false;
+        QCOMPARE(run->accessibleName(), "Run pipeline");
+        fits();
+    }
+
+    void graphsAddedAndRemoved()
+    {
+        QString file{profile()};
+        WorkflowWorkspaceWidget e{opts(file)};
+        show(e);
+        QPushButton* graphMenu{e.findChild<QPushButton*>("graphButton")};
+        QPushButton* menu{e.findChild<QPushButton*>("graphButton")};
+        QVERIFY(graphMenu && graphMenu->isVisible());
+        QVERIFY(menu && menu->isVisible() && menu->menu());
+        QVERIFY(!menu->accessibleName().isEmpty() && (menu->focusPolicy() & Qt::TabFocus));
+        QAction* fresh{entry(menu->menu(), "New graph…")};
+        QAction* drop{entry(menu->menu(), "Remove graph")};
+        QVERIFY(fresh && drop);
+        QVERIFY(!drop->isEnabled()); // a project keeps at least one graph
+        QPushButton* undo{button(e, "Undo")};
+        const Object first{e.activeGraph()};
+        QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
+        QSignalSpy workspaceChanges{&e, &WorkflowWorkspaceWidget::workspaceChanged};
+        QSignalSpy selections{&e, &WorkflowWorkspaceWidget::selectionChanged};
+        QSignalSpy diagnostics{&e, &WorkflowWorkspaceWidget::diagnostic};
+        // A prompt that is cancelled adds nothing.
+        enterText("second", false);
+        fresh->trigger();
+        QCOMPARE(graphIds(e.project()), QStringList{"number-scale"});
+        QCOMPARE(projects.size(), 0);
+        // The new graph has one step that runs as it is, becomes the active graph and is saved.
+        enterText("second");
+        fresh->trigger();
+        QCOMPARE(graphIds(e.project()), QStringList({"number-scale", "second"}));
+        QCOMPARE(activeGraph(e.project()), "second");
+        QCOMPARE(listedGraphs(e), QStringList({"number-scale", "second"}));
+        QCOMPARE(checkedGraph(e), "second");
+        QCOMPARE(nodeIds(e.activeGraph()), QStringList{"number-source"});
+        QCOMPARE(e.workspace()["selection"].toString(), "number-source");
+        QCOMPARE(workspaceOf(e.project()), e.workspace());
+        QVERIFY(banner(e).isEmpty());
+        QVERIFY(e.findChild<QPushButton*>("run")->isEnabled());
+        QCOMPARE(projects.size(), 1);
+        QCOMPARE(workspaceChanges.size(), 1);
+        QCOMPARE(selections.size(), 1);
+        QCOMPARE(graphIds(readProject(readFile(file), false)), QStringList({"number-scale", "second"}));
+        QCOMPARE(activeGraph(readProject(readFile(file), false)), "second");
+        QVERIFY(drop->isEnabled());
+        // Each graph has its own history.
+        QVERIFY(!undo->isEnabled());
+        setParam(e, "value", "9");
+        QVERIFY(undo->isEnabled());
+        chooseGraph(e, "number-scale");
+        QCOMPARE(e.activeGraph(), first);
+        QVERIFY(!undo->isEnabled());
+        QTest::keyClick(canvas(e), Qt::Key_Delete);
+        Object edited{e.activeGraph()};
+        QCOMPARE(edited["nodes"].toArray().size(), 1);
+        QVERIFY(e.setActiveGraph("second"));
+        e.undo();
+        QCOMPARE(findNode(e.activeGraph(), "number-source")["params"].toObject()["value"].toInt(), 7);
+        QVERIFY(!undo->isEnabled());
+        // The API adds a graph the same way and refuses a used ID or a broken graph.
+        QVERIFY(e.addGraph(sourceGraph("third", 3)));
+        QCOMPARE(activeGraph(e.project()), "third");
+        QCOMPARE(e.activeGraph(), sourceGraph("third", 3));
+        QVERIFY(!undo->isEnabled());
+        Object before{e.project()};
+        int messages{static_cast<int>(diagnostics.size())};
+        int changes{static_cast<int>(projects.size())};
+        QVERIFY(!e.addGraph(sourceGraph("second", 1)));
+        QVERIFY(banner(e).contains("already has a graph with the ID second"));
+        QVERIFY(!e.addGraph(Object{{"schemaVersion", 2}, {"id", "empty"}}));
+        enterText("not an id");
+        fresh->trigger();
+        QVERIFY(banner(e).contains("valid ID"));
+        QCOMPARE(diagnostics.size(), messages + 3);
+        QCOMPARE(e.project(), before);
+        QCOMPARE(projects.size(), changes);
+        // Adding a graph leaves the run of the graph that was shown.
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
+        QCOMPARE(output(e, "source").toInt(), 3);
+        QVERIFY(e.addGraph(sourceGraph("fourth", 4)));
+        QVERIFY(e.lastRun().isEmpty());
+        QCOMPARE(graphIds(e.project()), QStringList({"number-scale", "second", "third", "fourth"}));
+        // Remove graph asks first. It removes the active graph and shows the first one, with the
+        // history that graph had.
+        before = e.project();
+        answer(QMessageBox::Cancel);
+        drop->trigger();
+        QCOMPARE(e.project(), before);
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 5000);
+        answer(QMessageBox::Yes);
+        drop->trigger();
+        QCOMPARE(graphIds(e.project()), QStringList({"number-scale", "second", "third"}));
+        QCOMPARE(activeGraph(e.project()), "number-scale");
+        QCOMPARE(checkedGraph(e), "number-scale");
+        QCOMPARE(e.activeGraph(), edited);
+        QVERIFY(e.lastRun().isEmpty());
+        QVERIFY(undo->isEnabled());
+        QVERIFY(!e.project()["workspace"].toObject()["graphs"].toObject().contains("fourth"));
+        QCOMPARE(graphIds(readProject(readFile(file), false)), QStringList({"number-scale", "second", "third"}));
+        // Another graph is removed without leaving the active one. Its history goes with it.
+        QVERIFY(e.setActiveGraph("second"));
+        setParam(e, "value", "9");
+        QVERIFY(e.setActiveGraph("number-scale"));
+        workspaceChanges.clear();
+        changes = projects.size();
+        QVERIFY(e.removeGraph("second"));
+        QCOMPARE(graphIds(e.project()), QStringList({"number-scale", "third"}));
+        QCOMPARE(e.activeGraph(), edited);
+        QCOMPARE(projects.size(), changes + 1);
+        QCOMPARE(workspaceChanges.size(), 0);
+        QVERIFY(e.addGraph(sourceGraph("second", 2)));
+        QVERIFY(!undo->isEnabled());
+        QVERIFY(e.setActiveGraph("number-scale"));
+        e.undo();
+        QCOMPARE(e.activeGraph(), first);
+        // An unknown graph and the last graph stay.
+        QVERIFY(!e.removeGraph("missing"));
+        QVERIFY(banner(e).contains("no graph missing"));
+        QVERIFY(e.removeGraph("second"));
+        QVERIFY(e.removeGraph("third"));
+        before = e.project();
+        QVERIFY(!e.removeGraph("number-scale"));
+        QVERIFY(banner(e).contains("at least one graph"));
+        QCOMPARE(e.project(), before);
+        QVERIFY(!drop->isEnabled());
+        QCOMPARE(listedGraphs(e), QStringList{"number-scale"});
+        WorkflowWorkspaceWidget reopened{opts(file)};
+        show(reopened);
+        QCOMPARE(reopened.project(), before);
+    }
+
+    void graphAndWorkspaceSnapshotsFollowTheProject()
+    {
+        WorkflowWorkspaceWidget e{opts()};
+        show(e);
+        const Object first{e.activeGraph()};
+        QVERIFY(e.loadDocument(twoGraphs(first)));
+        const Object originalProject{e.project()};
+        const Object originalWorkspace{e.workspace()};
+        const auto originalPanels{originalWorkspace.value("panels").toArray()};
+
+        int workspaceChanges{0};
+        connect(&e, &WorkflowWorkspaceWidget::workspaceChanged, this,
+                [&](const Object& snapshot)
+                {
+                    ++workspaceChanges;
+                    QCOMPARE(snapshot, e.workspace());
+                    QCOMPARE(snapshot, workspaceOf(e.project()));
+                    QCOMPARE(snapshot.value("graph").toObject(), e.activeGraph());
+                });
+        int projectChanges{0};
+        connect(&e, &WorkflowWorkspaceWidget::projectChanged, this,
+                [&](const Object& snapshot)
+                {
+                    ++projectChanges;
+                    QCOMPARE(snapshot, e.project());
+                    QCOMPARE(workspaceOf(snapshot), e.workspace());
+                });
+
+        QComboBox* panel{combo(e, "Viewer display")};
+        QVERIFY(panel);
+        const int inspector{panel->findData("inspector")};
+        QVERIFY(inspector >= 0);
+        emit panel->activated(inspector);
+        const Array reordered{"graph", "inspector", "gantt", "viewer"};
+        QCOMPARE(e.project().value("workspace").toObject().value("panels").toArray(), reordered);
+        QCOMPARE(e.activeGraph(), first);
+        QVERIFY(originalPanels != reordered);
+
+        QVERIFY(e.setActiveGraph("second"));
+        const Object second{sourceGraph("second", 5)};
+        QCOMPARE(e.activeGraph(), second);
+        QCOMPARE(e.workspace().value("panels").toArray(), reordered);
+        QCOMPARE(e.workspace().value("selection").toString(), "source");
+        setParam(e, "value", "6");
+        QCOMPARE(e.activeGraph(), sourceGraph("second", 6));
+        QCOMPARE(e.workspace().value("panels").toArray(), reordered);
+        e.undo();
+        QCOMPARE(e.activeGraph(), second);
+        QVERIFY(e.setActiveGraph("number-scale"));
+        QCOMPARE(e.activeGraph(), first);
+        QCOMPARE(e.workspace().value("selection").toString(), "scale");
+        QCOMPARE(e.workspace().value("panels").toArray(), reordered);
+        QCOMPARE(workspaceChanges, 5);
+        QCOMPARE(projectChanges, 5);
+        QCOMPARE(originalProject.value("workspace").toObject().value("panels").toArray(), originalPanels);
+        QCOMPARE(originalWorkspace.value("graph").toObject(), first);
+    }
+};
+
+static const TestArea<DocumentTests> area{"documents"};
+#include "documents.moc"
