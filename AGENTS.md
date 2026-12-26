@@ -5,7 +5,7 @@ Codex/GPT, Gemini and Claude Code share these rules. Setup: [Codex](docs/codex-s
 ## Start here
 
 - Check `git status --short --branch` and the intended baseline. Preserve existing edits. Read [README.md](README.md), [host integration](docs/integration.md), and the [verification report](docs/verification.md) for the area being changed.
-- Work in this checkout. Here, "launch SmartFlow" means the native `smartflow-sandbox.exe`, using `SMARTFLOW_TEST_DATA_DIR` for isolated experiments. SmartSmash's browser launcher and npm commands do not apply.
+- Work in this checkout. Launch the native `smartflow-sandbox` executable (`smartflow-sandbox.exe` on Windows) with `SMARTFLOW_TEST_DATA_DIR` for isolated experiments.
 - Use the [shared workflow](docs/agents/workflow.md) for implementation and review. For work spanning dependent steps or a session handoff, keep one task record using the [handoff template](docs/agents/handoff_template.md).
 - Keep the [system architecture PDF](docs/SmartFlow-Sandbox-System-Architecture.pdf) in sync with the [architecture guide](docs/architecture.md). Refresh the PDF in the same change when component responsibilities, data flows, storage, host interfaces, or its example workflow change. Record the branch and commit examined, update the affected diagrams and source links, and render every page to check readability before committing.
 
@@ -39,7 +39,7 @@ Read and follow [the C++ coding style guide](docs/coding-style.md) before editin
 
 For a bug fix, first add or extend a test that reproduces the failure. Run it before the fix to confirm it fails for the expected reason.
 
-Use the Windows x64 MSVC/Qt kit and configure/build/install commands in [README.md](README.md#build-and-launch-on-windows). The application supports CPython 3.9+; the agent setup checker alone needs Python 3.11+.
+Use the native configure, build, and install steps in the README for [Windows](README.md#build-and-launch-on-windows) or [Linux](README.md#build-and-launch-on-linux). The application supports CPython 3.9+. The agent setup checker needs Python 3.11+.
 
 | Change | Minimum meaningful verification |
 | --- | --- |
@@ -50,7 +50,7 @@ Use the Windows x64 MSVC/Qt kit and configure/build/install commands in [README.
 | Agent instructions, roles or skills | `python tools/check_agents.py`; `git diff --check` |
 | Other documentation | Check referenced paths, examples and commands; `git diff --check` |
 
-Run the full `ctest --test-dir build -C Release --output-on-failure` before completing an app change. Offscreen tests and browser screenshots do not prove native desktop usability. Follow [verification.md](docs/verification.md#reproduce-the-checks) for installed desktop checks when relevant; record unavailable checks instead of claiming they passed. Documentation-only agent setup changes do not require rebuilding the application.
+Run the full CTest suite before completing an app change. Use `ctest --test-dir build -C Release --output-on-failure` on Windows or `ctest --preset linux-release` on Linux. For desktop changes, also verify the affected journey in a graphical session. Follow [verification.md](docs/verification.md#reproduce-the-checks) for installed checks and record any checks you could not run. Documentation-only agent setup changes can use the source checks.
 
 ## Project roles and skills
 

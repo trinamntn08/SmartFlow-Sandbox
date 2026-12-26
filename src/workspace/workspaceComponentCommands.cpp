@@ -280,7 +280,7 @@ bool WorkspaceComponentCommands::updateInstance(QString nodeId)
                         .arg(latest["version"].toInteger())
                         .arg(QString(output ? "output" : "input"), port));
         }
-    auto nodes{graph["nodes"].toArray()};
+    auto nodes = graph["nodes"].toArray();
     for (int i{0}; i < nodes.size(); ++i)
         if (nodes[i].toObject()["id"] == nodeId)
             nodes[i] = next;

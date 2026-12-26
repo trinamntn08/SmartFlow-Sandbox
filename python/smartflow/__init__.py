@@ -22,7 +22,8 @@ def instance(component, node_id, params=None):
 class Registry:
     def __init__(self, executable=None):
         prefix = Path(__file__).resolve().parents[2]
-        self.executable = Path(executable) if executable else prefix / "bin" / "smartflow-run.exe"
+        runner_name = "smartflow-run.exe" if os.name == "nt" else "smartflow-run"
+        self.executable = Path(executable) if executable else prefix / "bin" / runner_name
         self.steps = []
 
     def register(self, step, methods):

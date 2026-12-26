@@ -8,7 +8,7 @@ namespace smartflow::graph_edits
 {
 Object appendNode(Object graph, const Object& node)
 {
-    auto nodes{graph.value("nodes").toArray()};
+    auto nodes = graph.value("nodes").toArray();
     nodes.append(node);
     graph["nodes"] = nodes;
     return graph;
@@ -16,7 +16,7 @@ Object appendNode(Object graph, const Object& node)
 
 Object replaceNode(Object graph, const Object& node)
 {
-    auto nodes{graph.value("nodes").toArray()};
+    auto nodes = graph.value("nodes").toArray();
     for (qsizetype index{0}; index < nodes.size(); ++index)
         if (nodes.at(index).toObject().value("id") == node.value("id"))
             nodes[index] = node;

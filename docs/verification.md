@@ -124,9 +124,25 @@ The integration started from `main` at `74f0322`. The third attachment includes 
 | Incremental Python staging | After the fix at `cf632ff`, repeated builds kept the runtime stamp. Switching from Python 3.10.5 to 3.13.14 replaced the runtime with the new interpreter and one matching standard library archive. |
 | Architecture PDF | All 35 pages were rendered and reviewed. The 16 source destinations resolve against the verified code. |
 
+## Linux support verification
+
+The Linux port was tested on Debian 13 x86-64 with GCC 14.2, Qt 6.8.2, CMake 3.31.6, and Ninja 1.12.1. All six CTest suites passed. The Python host suite also passed from an install prefix containing spaces, with 21 tests passing and the Windows private-runtime test skipped. The installed runner reported a missing interpreter when `PATH` lacked `python3`. The installed Python example returned `{"offset": 12, "source": 7}`.
+
+The installed Qt host passed `--verify` under Xvfb, and the headless Flow consumer built and ran with Qt Core alone. All 162 stable runner reports matched between the Linux build tree and install. The installed Qt desktop produced 21 with the Python method, then 28 after changing the factor to 4. Switching to C++ and reopening the app preserved the factor and produced 28 again.
+
+The native CI workflow runs Debian and Windows builds, CTest, and installed SDK checks. It also launches the installed Windows desktop, verifies Number scale returns 21, and checks that the window closes cleanly.
+
 ## Reproduce the checks
 
-To compare two installations that support graph schema version 2, run `python tools/compare_reports.py <baseline-install> <candidate-install>` from the checkout. The [comparison tool](../tools/compare_reports.py) sends the same 81 graphs to both installed runners in sequential and parallel modes. It checks all report fields except the generated run ID and elapsed, ready, start and finish times. Cases include a component with a Python step, independent branches, invalid registrations, duplicate nodes and wires, bad interfaces and 60 seeded cyclic graphs.
+On Linux, follow the [Linux build and install instructions](../README.md#build-and-launch-on-linux), then run the installed Python suite and the [external Qt host](integration.md#embed-the-workspace-widget-in-a-qt-application):
+
+```bash
+ctest --preset linux-release
+python3 out/tests/test_python_host.py out -v
+PYTHONPATH="$PWD/out/python" python3 out/examples/python_host.py
+```
+
+To compare two builds or installations on the same platform that support graph schema version 2, run `python tools/compare_reports.py <baseline-prefix> <candidate-prefix>` from the checkout. The [comparison tool](../tools/compare_reports.py) sends the same 81 graphs to both runners in sequential and parallel modes. It checks all report fields except the generated run ID and elapsed, ready, start and finish times. Cases include a component with a Python step, independent branches, invalid registrations, duplicate nodes and wires, bad interfaces and 60 seeded cyclic graphs.
 
 Run the Release configure, build, CTest and install commands in the [README](../README.md). CTest runs `core`, `workspace-state`, `workspace`, `python-host`, `cpp-headers` and `boundaries`. The Qt suite uses the offscreen platform so it can also run unattended. The following commands exercise the installed package:
 

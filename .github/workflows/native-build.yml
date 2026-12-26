@@ -1,0 +1,81 @@
+name: Native build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: debian:13
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git g++ cmake ninja-build python3 qt6-base-dev qt6-qpa-plugins xauth xvfb
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cmake --preset linux-release
+      - run: cmake --build --preset linux-release --parallel 2
+      - run: ctest --preset linux-release
+      - name: Verify the installed SDK
+        run: |
+          cmake --install build-linux --prefix "$PWD/out"
+          python3 out/tests/test_python_host.py out -v
+          cmake -S out/examples/qt-host -B build-host -G Ninja -DCMAKE_PREFIX_PATH="$PWD/out"
+          cmake --build build-host
+          xvfb-run -a ./build-host/embedded-flow --verify
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          arch: win64_msvc2022_64
+      - name: Configure
+        run: |
+          $env:QTDIR = $env:QT_ROOT_DIR
+          cmake --preset windows-msvc
+      - name: Build Release
+        run: cmake --build --preset release --parallel 4
+      - name: Run CTest
+        run: |
+          $env:QTDIR = $env:QT_ROOT_DIR
+          ctest --preset release
+      - name: Install
+        timeout-minutes: 4
+        run: cmake --install build --config Release --prefix "$PWD/out"
+      - name: Verify the installed Python SDK
+        timeout-minutes: 4
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python out/tests/test_python_host.py out -v
+          & ./out/libexec/python/python.exe out/tests/test_python_host.py out -v
+      - name: Verify the installed Qt SDK
+        timeout-minutes: 5
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cmake -S out/examples/qt-host -B build-host -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$PWD/out;$env:QT_ROOT_DIR"
+          cmake --build build-host --config Release
+          $env:PATH = "$PWD/out/bin;$env:PATH"
+          $env:QT_PLUGIN_PATH = "$PWD/out/bin"
+          $env:QT_QPA_PLATFORM = "windows"
+          & ./build-host/Release/embedded-flow.exe --verify
+      - name: Smoke-test the installed desktop
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install pywinauto "pillow>=12.1"
+          python tests/desktop.py out/bin/smartflow-sandbox.exe build/desktop-smoke --smoke

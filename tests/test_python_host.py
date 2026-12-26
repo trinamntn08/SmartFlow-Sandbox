@@ -4,9 +4,11 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 import zlib
@@ -89,10 +91,11 @@ class PythonHostTests(unittest.TestCase):
         self.graph = json.loads((prefix / "examples/number.graph.json").read_text())
         self.registry = Registry(executable)
 
-    def test_bundled_interpreter(self):
+    def test_demo_interpreter(self):
         result = self.registry.run(self.graph)
         self.assertEqual(result["outputs"], {"source": 7, "scale": 21}, result)
 
+    @unittest.skipUnless(os.name == "nt", "Windows ships a private Python standard library")
     def test_bundled_bytecode_keeps_source(self):
         python = prefix / "libexec/python/python.exe"
         probe = ("import inspect, json, sys; "
@@ -190,7 +193,7 @@ class PythonHostTests(unittest.TestCase):
                 result = self.registry.run(graph, parallel=parallel)
                 self.assertEqual(result["outputs"], {"first": True, "second": True}, result)
 
-    def test_trusted_registration_uses_requested_or_bundled_interpreter(self):
+    def test_trusted_registration_uses_requested_or_default_interpreter(self):
         step_type = {"id": "test.interpreter", "version": 1}
         step = dict(step_type, outputs=[{"name": "path", "type": "test.path@1"}])
         method = {"id": "python", "version": 1}
@@ -206,10 +209,27 @@ class PythonHostTests(unittest.TestCase):
         request = {"graph": graph, "steps": self.registry.steps}
         process = subprocess.run([self.registry.executable], input=json.dumps(request).encode(), capture_output=True)
         self.assertEqual(process.returncode, 0, process.stderr.decode(errors="replace"))
-        bundled = json.loads(process.stdout)
-        self.assertEqual(bundled["phase"], "complete", bundled)
-        expected = prefix / "libexec/python/python.exe"
-        self.assertEqual(Path(bundled["outputs"]["probe"]).resolve(), expected.resolve(), bundled)
+        default = json.loads(process.stdout)
+        self.assertEqual(default["phase"], "complete", default)
+        if os.name == "nt":
+            expected = prefix / "libexec/python/python.exe"
+        elif executable is not None:
+            expected = Path(sys.executable)
+        else:
+            system_python = shutil.which("python3")
+            self.assertIsNotNone(system_python, "Linux installations need python3 on PATH.")
+            expected = Path(system_python)
+        self.assertEqual(Path(default["outputs"]["probe"]).resolve(), expected.resolve(), default)
+
+        if sys.platform == "linux" and executable is None:
+            with tempfile.TemporaryDirectory() as empty_path:
+                process = subprocess.run(
+                    [self.registry.executable], input=json.dumps(request).encode(), capture_output=True,
+                    env=dict(os.environ, PATH=empty_path), check=True, timeout=20,
+                )
+            unavailable = json.loads(process.stdout)
+            self.assertEqual(unavailable["phase"], "failed", unavailable)
+            self.assertIn("Could not start Python interpreter 'python3'", unavailable["nodes"]["probe"]["reason"])
 
     def test_host_callable(self):
         step = {"id": "test.add", "version": 1, "title": "Add delta",

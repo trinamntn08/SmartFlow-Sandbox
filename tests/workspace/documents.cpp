@@ -53,7 +53,7 @@ class DocumentTests final : public WorkspaceTest
                     }};
         Object original{e.activeGraph()};
         Object imported{original};
-        auto nodes{imported["nodes"].toArray()};
+        auto nodes = imported["nodes"].toArray();
         auto source{nodes[0].toObject()};
         source["params"] = Object{{"value", 11}};
         nodes[0] = source;
@@ -1021,7 +1021,7 @@ class DocumentTests final : public WorkspaceTest
         QVERIFY(e.loadDocument(twoGraphs(first)));
         const Object originalProject{e.project()};
         const Object originalWorkspace{e.workspace()};
-        const auto originalPanels{originalWorkspace.value("panels").toArray()};
+        const auto originalPanels = originalWorkspace.value("panels").toArray();
 
         int workspaceChanges{0};
         connect(&e, &WorkflowWorkspaceWidget::workspaceChanged, this,

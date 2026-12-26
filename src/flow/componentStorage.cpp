@@ -137,7 +137,7 @@ class ComponentLibrary
         if (!graph.value("nodes").isArray())
             return graph;
 
-        Array nodes{graph["nodes"].toArray()};
+        Array nodes = graph["nodes"].toArray();
         for (qsizetype index{0}; index < nodes.size(); ++index)
         {
             auto node{nodes.at(index).toObject()};
@@ -216,8 +216,8 @@ Object ComponentLibrary::separateConflictingFamilies(Object graph, QStringList* 
     if (usable.isEmpty())
         return graph;
 
-    auto components{graph.value("components").toArray()};
-    auto nodes{graph.value("nodes").toArray()};
+    auto components = graph.value("components").toArray();
+    auto nodes = graph.value("nodes").toArray();
     QList<Object> incoming;
     QSet<QString> conflictingIds;
     const auto candidate = [&](Object definition)
@@ -327,7 +327,7 @@ static Object withReferencesResolved(Object graph, const Definitions& definition
 {
     if (definitions.isEmpty() || !graph.value("nodes").isArray())
         return graph;
-    Array nodes{graph["nodes"].toArray()};
+    Array nodes = graph["nodes"].toArray();
     bool changed{false};
     for (qsizetype index{0}; index < nodes.size(); ++index)
     {
@@ -350,7 +350,7 @@ static Object withOpaqueDefinitions(Object graph, const QHash<QString, QList<QJs
 {
     if (opaque.isEmpty() || (graph.contains("components") && !graph.value("components").isArray()))
         return graph;
-    auto portable{graph.value("components").toArray()};
+    auto portable = graph.value("components").toArray();
     QSet<QString> included;
     for (const QJsonValue value : graph.value("nodes").toArray())
     {
@@ -427,7 +427,7 @@ Object graphWithComponentReferences(Object graph)
         graph.remove("components");
     if (!graph.value("nodes").isArray())
         return graph;
-    Array nodes{graph["nodes"].toArray()};
+    Array nodes = graph["nodes"].toArray();
     for (qsizetype index{0}; index < nodes.size(); ++index)
     {
         auto node{nodes.at(index).toObject()};
@@ -460,7 +460,7 @@ Object graphForFile(Object graph)
 
 Object graphFromFile(Object graph)
 {
-    const auto components{graph.value("components").toArray()};
+    const auto components = graph.value("components").toArray();
     if (components.isEmpty() || !graph.value("nodes").isArray())
         return graph;
     Object hydrated{detail::embedProjectComponents(graph, components)};

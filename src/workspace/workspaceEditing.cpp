@@ -418,7 +418,7 @@ void WorkspaceEditing::erase(QString id)
         return;
     }
     graph = graph_edits::removeNode(std::move(graph), id);
-    const Array nodes{graph.value("nodes").toArray()};
+    const Array nodes = graph.value("nodes").toArray();
     auto positions{workspaceState.projectState.workspace()[view_keys::positionsKey].toObject()};
     positions.remove(id);
     auto selected{workspaceState.projectState.workspace()[view_keys::selectionKey].toString()};

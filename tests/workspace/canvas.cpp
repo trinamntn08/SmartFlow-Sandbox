@@ -49,7 +49,7 @@ class CanvasTests final : public WorkspaceTest
         auto point{[&](double x, double y)
                    { return QPoint(qRound(x * z + view["x"].toDouble()), qRound(y * z + view["y"].toDouble())); }};
         // Drag the original connected source and check both its stable edge and position.
-        auto edges{e.activeGraph()["edges"].toArray()};
+        auto edges = e.activeGraph()["edges"].toArray();
         drag(c, point(45, 34), point(105, 74));
         Object before{e.workspace()};
         QCOMPARE(before["selection"].toString(), "source");
@@ -182,7 +182,7 @@ class CanvasTests final : public WorkspaceTest
         else if (phase == "switch")
         {
             Object project{twoGraphs(workspaceWidget.activeGraph())};
-            auto graphs{project["graphs"].toArray()};
+            auto graphs = project["graphs"].toArray();
             Object second{workspaceWidget.activeGraph()};
             second["id"] = "second";
             graphs[1] = second;
@@ -528,7 +528,7 @@ class CanvasTests final : public WorkspaceTest
         const QString file{profile()};
         WorkflowWorkspaceWidgetOptions options{opts(file)};
         Object graph{options.initialWorkflowData["graph"].toObject()};
-        auto nodes{graph["nodes"].toArray()};
+        auto nodes = graph["nodes"].toArray();
         Object duplicate{nodes.last().toObject()};
         duplicate["params"] = Object{{"factor", 8}};
         nodes.append(duplicate);

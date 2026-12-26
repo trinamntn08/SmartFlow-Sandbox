@@ -91,7 +91,7 @@ Object readWorkspace(Object workspace, bool imported)
             view[key] = defaults.value(key);
     }
     normalized[view_keys::viewportKey] = view;
-    auto panels{workspace[view_keys::panelsKey].toArray()};
+    auto panels = workspace[view_keys::panelsKey].toArray();
     QSet<QString> seen;
     const QStringList allowed{view_keys::graphPanel, view_keys::viewerPanel, view_keys::ganttPanel,
                               view_keys::inspectorPanel};

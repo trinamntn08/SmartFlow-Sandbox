@@ -2,6 +2,7 @@
 #include <smartflow/pythonOperation.h>
 #include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <stdexcept>
 #include <utility>
 
@@ -16,7 +17,14 @@ QString prefix()
 
 QString python()
 {
+#ifdef Q_OS_WIN
     return prefix() + "/libexec/python/python.exe";
+#else
+    const QString buildInterpreter{prefix() + "/libexec/python/python3"};
+    if (QFileInfo(buildInterpreter).isExecutable())
+        return buildInterpreter;
+    return "python3";
+#endif
 }
 
 QString worker()

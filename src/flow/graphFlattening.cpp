@@ -84,7 +84,7 @@ FlattenedGraph flattenGraph(const GraphView& view)
                               endpointObject["node"] = scoped[id].value(local.value, id + "." + local.value);
                               return endpointObject;
                           }};
-        const auto bodyEdges{body->json()["edges"].toArray()};
+        const auto bodyEdges = body->json()["edges"].toArray();
         for (qsizetype i{0}; i < bodyEdges.size(); ++i)
         {
             auto entryObject{bodyEdges.at(i).toObject()};
@@ -110,7 +110,7 @@ FlattenedGraph flattenGraph(const GraphView& view)
                      const PortEndpoint inner{PortEndpoint::fromJson(entryObject)};
                      return endpoint(scoped[id].value(inner.node.value), inner.port);
                  }};
-    const auto savedEdges{graph["edges"].toArray()};
+    const auto savedEdges = graph["edges"].toArray();
     for (qsizetype i{0}; i < savedEdges.size(); ++i)
     {
         auto entryObject{savedEdges.at(i).toObject()};

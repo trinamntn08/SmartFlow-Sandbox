@@ -35,7 +35,7 @@ bool usesImageSource(const QJsonValue& nodeValue)
     if (isSource(nodeValue))
         return true;
     const auto node{nodeValue.toObject()};
-    const Array body{componentSteps(node)};
+    const Array body = componentSteps(node);
     return std::any_of(body.begin(), body.end(), isSource);
 }
 
@@ -152,7 +152,7 @@ void ImageViewerWidget::refreshGraph()
         return;
 
     graph = next;
-    const auto nodes{graph.value("nodes").toArray()};
+    const auto nodes = graph.value("nodes").toArray();
     usesDemoInput = std::any_of(nodes.cbegin(), nodes.cend(), usesImageSource);
     inputBar->setVisible(usesDemoInput);
     applyInput();

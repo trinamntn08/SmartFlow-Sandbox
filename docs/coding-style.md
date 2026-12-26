@@ -12,6 +12,7 @@ This file is the source of truth for SmartFlow Sandbox C++ style. Add or refine 
 
 - Use descriptive identifiers. Use `auto` only when the initializer states the type, such as `toObject()`, `toArray()`, `toString()`, a cast, `std::make_unique`, `new`, a constructor call or an iterator, and for named lambdas. Write the type explicitly otherwise, for example for results of project functions, numeric values and references to shared state.
 - Declare one variable per statement. Use brace initialization when it preserves the intended type, overload and conversion. Keep loop-local scope and function parameter defaults intact.
+- Copy or move a `QJsonArray` with `=` initialization. Brace initialization can select the initializer-list constructor and create an array containing the original array.
 - Use lower camel case for production C++ filenames and the `Widget` suffix for dedicated widget modules and their main classes. Use short, descriptive names for shared helpers, such as [widgetHelpers.h](../src/workspace/ui/widgetHelpers.h) and its `widget_helpers` namespace.
 
 ## Control flow and comments
