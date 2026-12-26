@@ -1,7 +1,7 @@
 #pragma once
 #include "runner.h"
 #include "runnerReport.h"
-#include "../stepDescriptors.h"
+#include "../stepRegistration.h"
 #include "../stepRegistry.h"
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QHash>
@@ -16,9 +16,7 @@ struct CompiledStep
     QString id;
     QString name;
     Object params;
-    StepTypePorts ports;
-    ExecutionPolicy policy;
-    StepRegistration registration;
+    StepRegistration registration; // both parts are present in a compiled plan
     QMap<QString, PortEndpoint> sources;
     QStringList producers;
     std::vector<int> consumers;

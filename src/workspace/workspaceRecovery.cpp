@@ -49,7 +49,7 @@ WorkspaceRecovery::ReadResult WorkspaceRecovery::readDisk(bool keepOriginal) con
     {
         result.issue = QString::fromUtf8(e.what());
     }
-    // Older and malformed files have no revision. Track the bytes we actually read at startup.
+    // Malformed files and files saved elsewhere have no revision. Track the bytes we actually read at startup.
     if (result.identity.revision.isEmpty())
         result.identity.fingerprint = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
     if (keepOriginal)

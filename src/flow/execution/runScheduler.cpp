@@ -10,7 +10,8 @@ RunScheduler::RunScheduler(const std::vector<CompiledStep>& steps, RunnerReport&
     for (int index{0}; index < int(steps.size()); ++index)
     {
         const CompiledStep& step{steps[index]};
-        states.push_back({static_cast<int>(step.producers.size()), step.policy.threads(budget)});
+        states.push_back({static_cast<int>(step.producers.size()),
+                          qBound(1, step.registration.method->execution.threadLimit, budget)});
         if (states.back().pending)
             report.waiting(step.id);
         else
@@ -41,7 +42,7 @@ void RunScheduler::makeReady(int index)
 
 bool RunScheduler::allowed(int index) const
 {
-    const ExecutionPolicy& policy{steps[index].policy};
+    const Execution& policy{steps[index].registration.method->execution};
     if (!policy.reentrant && guarded)
         return false;
     for (const QString& name : policy.exclusive)
@@ -84,8 +85,9 @@ int RunScheduler::start(int index)
     slot.state = Running;
     ++active;
     reserved += slot.demand;
-    guarded += !step.policy.reentrant;
-    for (const QString& name : step.policy.exclusive)
+    const Execution& policy{step.registration.method->execution};
+    guarded += !policy.reentrant;
+    for (const QString& name : policy.exclusive)
         held.insert(name);
     report.running(step.id);
     return slot.demand;
@@ -98,7 +100,7 @@ void RunScheduler::release(int index)
     Slot& slot{states[index]};
     if (slot.state == Running)
     {
-        const ExecutionPolicy& policy{steps[index].policy};
+        const Execution& policy{steps[index].registration.method->execution};
         --active;
         reserved -= slot.demand;
         guarded -= !policy.reentrant;

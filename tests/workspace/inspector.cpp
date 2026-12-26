@@ -10,7 +10,7 @@
 
 using namespace smartflow;
 
-/// @brief The selected step's algorithm, parameters and inputs.
+/// @brief The selected step's method, parameters and inputs.
 class InspectorTests final : public WorkspaceTest
 {
     Q_OBJECT
@@ -36,10 +36,10 @@ class InspectorTests final : public WorkspaceTest
                                return box;
                        return static_cast<QComboBox*>(nullptr);
                    }};
-        QComboBox* algorithm{combo("Algorithm")};
-        QVERIFY(algorithm);
-        algorithm->setCurrentIndex(1);
-        emit algorithm->activated(1);
+        QComboBox* method{combo("Method")};
+        QVERIFY(method);
+        method->setCurrentIndex(1);
+        emit method->activated(1);
         QCOMPARE(findNode(e.activeGraph(), "scale")["algorithm"].toObject()["id"].toString(), "multiply-native");
         QCOMPARE(e.activeGraph()["edges"], wires);
         QLineEdit* field{e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-factor")};
@@ -67,7 +67,7 @@ class InspectorTests final : public WorkspaceTest
         QTest::addColumn<int>("extensions");
         QTest::newRow("source-only") << 1;
         QTest::newRow("destination-only") << 2;
-        QTest::newRow("algorithm-only") << 4;
+        QTest::newRow("method-only") << 4;
         QTest::newRow("combined") << 7;
     }
 
@@ -85,10 +85,10 @@ class InspectorTests final : public WorkspaceTest
         edge["to"] = target;
         edge["edge-extension"] = "connection note";
         Object scale{node("scale", "number.scale", "multiply-python")};
-        auto algorithm{scale["algorithm"].toObject()};
+        auto method{scale["algorithm"].toObject()};
         if (extensions & 4)
-            algorithm["definition-extension"] = "algorithm note";
-        scale["algorithm"] = algorithm;
+            method["definition-extension"] = "method note";
+        scale["algorithm"] = method;
         const Object graph{
             graphOf("annotations",
                     {node("source", "number.source", "constant"), node("alternate", "number.source", "constant"), scale,
@@ -110,13 +110,13 @@ class InspectorTests final : public WorkspaceTest
                                      return choice;
                              return nullptr;
                          }};
-        QComboBox* algorithmBox{combo("Algorithm")};
+        QComboBox* methodBox{combo("Method")};
         QComboBox* input{combo("number input")};
-        QVERIFY(algorithmBox && input);
-        QCOMPARE(algorithmBox->currentData().toJsonObject(), ref("multiply-python"));
+        QVERIFY(methodBox && input);
+        QCOMPARE(methodBox->currentData().toJsonObject(), ref("multiply-python"));
         QCOMPARE(input->currentData().toJsonObject(), endpoint("source", "number"));
         QSignalSpy changes{&workspaceWidget, &WorkflowWorkspaceWidget::workspaceChanged};
-        emit algorithmBox->activated(algorithmBox->currentIndex());
+        emit methodBox->activated(methodBox->currentIndex());
         emit input->activated(input->currentIndex());
         QCOMPARE(workspaceWidget.activeGraph(), graph);
         QCOMPARE(changes.size(), 0);
@@ -147,18 +147,16 @@ class InspectorTests final : public WorkspaceTest
         const Object stepTypeReference{{"id", "wide.source"}, {"version", qint64{2147483648}}};
         const Object firstReference{{"id", "wide"}, {"version", qint64{2147483649}}};
         const Object secondReference{{"id", "wide"}, {"version", qint64{2147483650}}};
-        Object stepType{stepTypeReference};
-        stepType["title"] = "Wide source";
-        stepType["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
-        Object first{firstReference};
-        first["title"] = "Wide first";
-        Object second{secondReference};
-        second["title"] = "Wide second";
+        Method first{"wide", "Wide first", {}, [](const Invocation&) { return 7; }};
+        first.version = 2147483649;
+        Method second{"wide", "Wide second", {}, [](const Invocation&) { return 13; }};
+        second.version = 2147483650;
+        Step step{numberStep("wide.source", "Wide source", {}, {first, second})};
+        step.version = 2147483648;
 
         WorkflowWorkspaceWidgetOptions o{opts()};
         o.initialWorkflowData = graphOf("numbers", {node("source", "number.source", "constant")}, {});
-        o.registry.add(
-            {stepType, {{first, [](const Invocation&) { return 7; }}, {second, [](const Invocation&) { return 13; }}}});
+        o.registry.add(step);
         WorkflowWorkspaceWidget e{o};
         show(e);
 
@@ -175,11 +173,11 @@ class InspectorTests final : public WorkspaceTest
         Object wide{findNode(e.activeGraph(), "wide-source")};
         QCOMPARE(wide["stepType"].toObject(), stepTypeReference);
         QCOMPARE(wide["algorithm"].toObject(), firstReference);
-        QComboBox* algorithm{combo(e, "Algorithm")};
-        QVERIFY(algorithm);
-        QCOMPARE(algorithm->currentText(), "Wide first");
-        algorithm->setFocus();
-        QTest::keyClick(algorithm, Qt::Key_Down);
+        QComboBox* method{combo(e, "Method")};
+        QVERIFY(method);
+        QCOMPARE(method->currentText(), "Wide first");
+        method->setFocus();
+        QTest::keyClick(method, Qt::Key_Down);
         QCOMPARE(findNode(e.activeGraph(), "wide-source")["algorithm"].toObject(), secondReference);
         e.undo();
         QCOMPARE(findNode(e.activeGraph(), "wide-source"), wide);
@@ -252,7 +250,7 @@ class InspectorTests final : public WorkspaceTest
 
     void parameterTextIsParsed()
     {
-        const Object number{{"default", 3}, {"min", 1}, {"max", 10}};
+        const Parameter number{"count", {}, Number{3, 1, 10}};
         QCOMPARE(parseParameter(number, "2.5").value, QJsonValue(2.5));
         QCOMPARE(parseParameter(number, "2.5").issue, QString());
         for (const QString& text : {"", "three", "1,5", "nan", "inf"})
@@ -260,12 +258,12 @@ class InspectorTests final : public WorkspaceTest
         for (const QString& text : {"0", "10.01"})
             QCOMPARE(parseParameter(number, text).issue, QString("Value is outside the allowed range."));
 
-        const Object text{{"default", "name"}};
+        const Parameter text{"title", {}, Text{"name"}};
         QCOMPARE(parseParameter(text, "42").value, QJsonValue("42"));
         QCOMPARE(parseParameter(text, "").value, QJsonValue(""));
         QCOMPARE(parseParameter(text, "").issue, QString());
 
-        const Object list{{"default", Array{1, 2}}};
+        const Parameter list{"list", {}, Json{Array{1, 2}}};
         QCOMPARE(parseParameter(list, "[3, 4]").value, QJsonValue(Array{3, 4}));
         QCOMPARE(parseParameter(list, "{\"a\": null}").value, QJsonValue(Object{{"a", QJsonValue()}}));
         for (const QString& input : {"", "[3", "1, 2", "word"})
@@ -276,44 +274,37 @@ class InspectorTests final : public WorkspaceTest
     {
         // The form and validate() each apply the declared range. A number one of them accepts and the other
         // refuses would be saved and then stop the graph, or be impossible to enter.
-        const QList<Object> declarations{
-            {{"default", 3}},
-            {{"default", 3}, {"min", 1}},
-            {{"default", 3}, {"max", 10}},
-            {{"default", 3}, {"min", 1}, {"max", 10}},
-            {{"default", 0.5}, {"min", -0.25}, {"max", 0.75}},
-        };
+        const QList<Number> ranges{{3}, {3, 1}, {3, {}, 10}, {3, 1, 10}, {0.5, -0.25, 0.75}};
         const QStringList numbers{"-1e300", "-1",   "-0.2500001", "-0.25", "0",         "0.75",
                                   "0.7501", "0.99", "1",          "10",    "10.000001", "1e300"};
-        for (const Object& declaration : declarations)
+        for (const Number& range : ranges)
         {
             Registry registry;
-            Object step{ref("test.range")};
-            step["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
-            Object algorithm{ref("only")};
-            algorithm["parameters"] = Object{{"amount", declaration}};
-            registry.add({step, {{algorithm, [](const Invocation&) { return QJsonValue(0); }}}});
+            const Parameter amount{"amount", {}, range};
+            registry.add(
+                numberStep("test.range", {}, {}, {{"only", {}, {amount}, [](const Invocation&) { return 0; }}}));
             for (const QString& number : numbers)
             {
                 const Object graph{
                     graphOf("range", {node("step", "test.range", "only", {{"amount", number.toDouble()}})}, {})};
-                QVERIFY2(parseParameter(declaration, number).issue.isEmpty() == validate(graph, registry).isEmpty(),
-                         qPrintable(number + " with " + jsonText(declaration)));
+                QVERIFY2(parseParameter(amount, number).issue.isEmpty() == validate(graph, registry).isEmpty(),
+                         qPrintable(QString("%1 between %2 and %3")
+                                        .arg(number)
+                                        .arg(range.min.value_or(-qInf()))
+                                        .arg(range.max.value_or(qInf()))));
             }
         }
     }
 
     void parameterFormReportsAcceptedValues()
     {
-        const Object algorithm{
-            {"parameters", Object{{"count", Object{{"default", 3}, {"max", 10}, {"label", "Amount"}}},
-                                  {"on", Object{{"default", false}}},
-                                  {"size", Object{{"default", 1}, {"label", "Amount"}}}}}};
+        const QList<Parameter> parameters{
+            {"on", {}, Toggle{}}, {"size", "Amount", Number{1}}, {"count", "Amount", Number{3, {}, 10}}};
         QWidget panel;
         QVBoxLayout layout{&panel};
         QList<Object> commits;
         auto form{std::make_unique<ParameterForm>(
-            layout, algorithm, Object{{"count", 4}}, "test-", ParameterForm::Undo::FieldOnly,
+            layout, parameters, Object{{"count", 4}}, "test-", ParameterForm::Undo::FieldOnly,
             [&](QString name, QJsonValue value, bool keepFocus) {
                 commits << Object{{"name", name}, {"value", value}, {"keepFocus", keepFocus}};
             })};
@@ -321,9 +312,10 @@ class InspectorTests final : public WorkspaceTest
         QVERIFY(QTest::qWaitForWindowActive(&panel));
         const QList<QWidget*> editors{form->editors()};
         QCOMPARE(editors.size(), 3);
-        auto count{qobject_cast<QLineEdit*>(editors[0])};
-        auto on{qobject_cast<QCheckBox*>(editors[1])};
-        auto size{qobject_cast<QLineEdit*>(editors[2])};
+        // The fields follow the declared order.
+        auto on{qobject_cast<QCheckBox*>(editors[0])};
+        auto size{qobject_cast<QLineEdit*>(editors[1])};
+        auto count{qobject_cast<QLineEdit*>(editors[2])};
         QVERIFY(count && on && size);
         QCOMPARE(count->objectName(), "test-count");
         QCOMPARE(count->accessibleName(), "Amount (count)");
@@ -444,13 +436,9 @@ class InspectorTests final : public WorkspaceTest
         const QString label{"<b>Factor</b>"};
         const QString issue{"Unexpected <b>input</b>."};
         WorkflowWorkspaceWidgetOptions options;
-        Object step{ref("test.plain-text")};
-        step["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
-        Object implementation{ref("only")};
-        implementation["parameters"] = Object{{"factor", Object{{"default", 3}, {"label", label}}}};
-        options.registry.add({step, {{implementation, [issue](const Invocation&) -> QJsonValue {
-                                          throw std::runtime_error(issue.toStdString());
-                                      }}}});
+        const auto refuse{[issue](const Invocation&) -> QJsonValue { throw std::runtime_error(issue.toStdString()); }};
+        options.registry.add(
+            numberStep("test.plain-text", {}, {}, {{"only", {}, {{"factor", label, Number{3}}}, refuse}}));
         options.initialWorkflowData = graphOf("plain-text", {node("step", "test.plain-text", "only")}, {});
         WorkflowWorkspaceWidget workspaceWidget{options};
         show(workspaceWidget);
@@ -474,7 +462,7 @@ class InspectorTests final : public WorkspaceTest
     void sharedDisplayText()
     {
         const Object step{node("scale", "number.scale", "multiply-native")};
-        QCOMPARE(stepTitle({{"title", "Scale number"}}, step), QString("Scale number"));
+        QCOMPARE(stepTitle(numberStep("number.scale", "Scale number", {}, {}), step), QString("Scale number"));
         // An unavailable step type uses its saved ID.
         QCOMPARE(stepTitle({}, step), QString("number.scale"));
         Object instance{node("tool", "smartflow.component", "twice")};

@@ -64,7 +64,7 @@ class WorkspaceDivider final : public QWidget
         const bool focused{hasFocus()};
         QColor grip{palette().color(focused ? QPalette::Highlight : QPalette::WindowText)};
         if (!focused)
-            grip.setAlphaF(.65);
+            grip.setAlphaF(.65f);
         painter.setPen(QPen(grip, focused ? 2 : 1));
         QPoint center{rect().center()};
         QPoint offset{vertical ? QPoint(0, 8) : QPoint(8, 0)};

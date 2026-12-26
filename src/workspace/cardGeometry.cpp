@@ -1,14 +1,15 @@
 #include "cardGeometry.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
+#include <smartflow/stepRegistry.h>
 
 namespace smartflow
 {
 QStringList card::ports(const Registry& registry, const Object& graph, const Object& node, bool output)
 {
-    const Object stepType{stepTypeOf(registry, node)};
-    if (!stepType.isEmpty())
-        return (output ? outputsOf(stepType) : stepType["inputs"].toObject()).keys();
+    const std::optional<Step> step{stepOf(registry, node)};
+    if (step)
+        return portNames(output ? step->outputs : step->inputs);
     QStringList names;
     for (const QJsonValue& edgeValue : graph["edges"].toArray())
     {

@@ -3,6 +3,7 @@
 #include "displayText.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
+#include <smartflow/stepRegistry.h>
 
 namespace smartflow
 {
@@ -39,10 +40,10 @@ void CanvasScene::readCards()
         const auto node{value.toObject()};
         Card card;
         card.id = node["id"].toString();
-        // The card names the step and its algorithm, or the component and that it is one. A step this
+        // The card names the step and its method, or the component and that it is one. A step this
         // registry does not know keeps the IDs it was saved with.
-        card.title = stepTitle(stepTypeOf(registry, node), node);
-        card.subtitle = algorithmOf(registry, node)["title"].toString();
+        card.title = stepTitle(stepOf(registry, node), node);
+        card.subtitle = methodOf(registry, node).value_or(Method{}).title;
         if (card.subtitle.isEmpty())
         {
             if (isInstance(node))

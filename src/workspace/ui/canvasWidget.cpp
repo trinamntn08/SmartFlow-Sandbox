@@ -5,6 +5,7 @@
 #include "workspaceViewer.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
+#include <smartflow/stepRegistry.h>
 #include <smartflow/validation.h>
 #include <QFontMetrics>
 #include <QHash>
@@ -196,7 +197,7 @@ void CanvasWidget::paintGrid(QPainter& painter, const QColor& text) const
 {
     double spacing{20 * scale()};
     QColor grid{text};
-    grid.setAlphaF(.35);
+    grid.setAlphaF(.35f);
     painter.setPen(grid);
     for (double x{std::fmod(translation().x(), spacing)}; x < width(); x += spacing)
         for (double y{std::fmod(translation().y(), spacing)}; y < height(); y += spacing)
@@ -206,8 +207,9 @@ void CanvasWidget::paintGrid(QPainter& painter, const QColor& text) const
 void CanvasWidget::paintWires(QPainter& painter, const QColor& accent, const QColor& text) const
 {
     const QString selected{workspace.value(view_keys::selectionKey).toString()};
-    for (const CanvasScene::Wire& wire : scene.wires())
-        curve(painter, wire.from, wire.to, wire.source == selected || wire.target == selected ? accent : text);
+    for (const CanvasScene::Wire& sceneWire : scene.wires())
+        curve(painter, sceneWire.from, sceneWire.to,
+              sceneWire.source == selected || sceneWire.target == selected ? accent : text);
     if (gesture.phase == Phase::Wire)
         curve(painter, scene.anchor(gesture.source, true), world(gesture.last), accent);
 }
@@ -224,7 +226,7 @@ void CanvasWidget::paintCards(QPainter& painter, const QPalette& colors, const Q
     const QColor cardText{colors.color(QPalette::Text)};
     const bool lightCard{qGray(colors.color(QPalette::Base).rgb()) >= 128};
     QColor outline{cardText};
-    outline.setAlphaF(.55);
+    outline.setAlphaF(.55f);
     for (const CanvasScene::Card& sceneCard : scene.cards())
     {
         const QString& id{sceneCard.id};
@@ -540,9 +542,9 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* event)
     QHash<QAction*, ViewerPort> portActions;
     if (viewPort && !target.isEmpty())
     {
-        const Object stepType{stepTypeOf(registry, findNode(graph, target))};
-        const QStringList outputs{outputsOf(stepType).keys()};
-        const QStringList inputs{stepType.value("inputs").toObject().keys()};
+        const Step step{stepOf(registry, findNode(graph, target)).value_or(Step{})};
+        const QStringList outputs{portNames(step.outputs)};
+        const QStringList inputs{portNames(step.inputs)};
         if (!outputs.isEmpty() || !inputs.isEmpty())
         {
             QMenu* portMenu{menu->addMenu("View port")};
@@ -575,10 +577,7 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* event)
     if (target.isEmpty())
     {
         for (const Step& step : registry.steps())
-        {
-            const Object& descriptor{step.descriptor};
-            menu->addAction(descriptor["title"].toString())->setData(descriptor);
-        }
+            menu->addAction(step.title)->setData(ref(step.id, step.version));
     }
     else
     {

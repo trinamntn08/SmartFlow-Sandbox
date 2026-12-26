@@ -44,22 +44,6 @@ static double milliseconds(Clock::duration duration)
     return std::chrono::duration<double, std::milli>(duration).count();
 }
 
-static Object stepType(const QString& id, const Object& inputs)
-{
-    Object descriptor{ref(id)};
-    descriptor["inputs"] = inputs;
-    descriptor["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
-    return descriptor;
-}
-
-static Object algorithm(const QString& id, const QString& parameter, int value)
-{
-    Object descriptor{ref(id)};
-    descriptor["parameters"] = Object{{parameter, Object{{"default", value}}}};
-    descriptor["execution"] = Object{{"reentrant", true}};
-    return descriptor;
-}
-
 static Registry makeRegistry(Calls& calls)
 {
     const auto source{[&](const Invocation& invocation)
@@ -74,10 +58,17 @@ static Registry makeRegistry(Calls& calls)
                                 invocation.params.value("factor").toDouble();
                      }};
     Registry registry;
-    registry.add({stepType("number.source", {}), {{algorithm("constant", "value", 7), source}}});
-    registry.add(
-        {stepType("number.scale", {{"number", "number@1"}}),
-         {{algorithm("multiply-native", "factor", 3), scale}, {algorithm("multiply-python", "factor", 3), scale}}});
+    const Execution reentrant{true};
+    const QList<Port> number{{"number", "number@1"}};
+    const QList<Parameter> value{{"value", "Value", Number{7}}};
+    const QList<Parameter> factor{{"factor", "Factor", Number{3}}};
+    registry.add({"number.source", "Source", {}, number, {{"constant", "Constant", value, source, {}, reentrant}}});
+    registry.add({"number.scale",
+                  "Scale",
+                  number,
+                  number,
+                  {{"multiply-native", "C++", factor, scale, {}, reentrant},
+                   {"multiply-python", "Python", factor, scale, {}, reentrant}}});
     return registry;
 }
 

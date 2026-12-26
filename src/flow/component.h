@@ -1,12 +1,12 @@
 #pragma once
+#include <smartflow/stepRegistry.h>
 #include <smartflow/types.h>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
+#include <optional>
 
 namespace smartflow
 {
-class Registry;
-
 // Holds a component definition, including unavailable or unrecognized data. Construction and replace
 // retain the input; issue() reports structural problems without discarding it. Accessors return copies.
 class Component
@@ -26,16 +26,16 @@ class Component
     Object definitionData;
 };
 
-// Descriptors of any node: the registry's for a step, the exposed interface for an instance. Empty when
-// the registration is unavailable or the component is invalid.
-Object stepTypeOf(const Registry&, const Object& node);
-Object algorithmOf(const Registry&, const Object& node);
+// Declarations of any node: the registered ones for a step, the exposed interface for an instance. Empty
+// when the registration is unavailable or the component is invalid. An instance's step has no methods.
+std::optional<Step> stepOf(const Registry& registry, const Object& node);
+std::optional<Method> methodOf(const Registry& registry, const Object& node);
 
 // A component packages a small graph behind chosen ports and parameters:
-// {componentVersion:1, id, version, title, graph:<version-2 graph without instances>,
+// {componentVersion:1, id, version, title, graph:<schema 2 graph without instances>,
 //  inputs:[{id,node,port}], outputs:[{id,node,port}], controls:[{id,node,param}]}.
 // An instance is a graph node with the step type smartflow.component@1, the component's id and version
-// as its algorithm and params {controlId:value}. It embeds its definition under "component" in memory.
+// as its "algorithm" reference and params {controlId:value}. It embeds its definition under "component" in memory.
 // Its ports are the exposed input and output IDs.
 QString componentIssue(const Object& component);
 bool isInstance(const Object& node);

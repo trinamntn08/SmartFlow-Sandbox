@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmartFlow Sandbox: interactive guide</title>
+<meta name="description" content="Click any button, menu or panel of SmartFlow Sandbox to see what it does.">
+<link rel="icon" href="images/smartflow.svg">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#build"><img src="images/smartflow.svg" alt="" width="32" height="32"> SmartFlow Sandbox guide</a>
+  <a class="source" href="https://github.com/trinamntn08/SmartFlow-Sandbox">View on GitHub</a>
+</header>
+
+<main>
+  <div class="lead">
+    <h1>Click anything to see what it does</h1>
+    <p>These are pictures of the real app. Point at a button, menu or panel and click it to read its explanation.</p>
+  </div>
+
+  <div class="bar">
+    <nav id="screens" aria-label="App screens"></nav>
+    <label class="reveal"><input type="checkbox" id="reveal"> Outline everything I can click</label>
+    <a class="tour-start" href="#tour/1">Take the tour</a>
+  </div>
+
+  <div class="work">
+    <div class="stage" id="stage"><div class="window" id="window"></div></div>
+    <section class="panel" id="panel" aria-live="polite" aria-label="Explanation"></section>
+  </div>
+
+  <section class="index" aria-labelledby="index-title">
+    <div class="index-head">
+      <h2 id="index-title">Find a control by name</h2>
+      <input type="search" id="filter" placeholder="Try “undo” or “thread”" aria-label="Find a control">
+    </div>
+    <p id="no-match" hidden>Nothing matches. Try another word.</p>
+    <div id="groups"></div>
+  </section>
+  <noscript><p>This guide needs JavaScript. The <a href="https://github.com/trinamntn08/SmartFlow-Sandbox#readme">README</a> explains the main parts of the app without it.</p></noscript>
+</main>
+
+<script src="layout.js"></script>
+<script src="content.js"></script>
+<script src="guide.js"></script>
+</body>
+</html>

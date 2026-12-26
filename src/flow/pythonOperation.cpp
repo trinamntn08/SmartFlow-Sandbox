@@ -20,10 +20,10 @@ Operation pythonOperation(QString interpreter, QString worker, QString moduleFil
                         .toJson(QJsonDocument::Compact));
         child.closeWriteChannel();
         QJsonValue terminal{QJsonValue::Undefined};
-        constexpr qsizetype stderrLimit{4096};
         QByteArray stderrTail;
         const auto drainStderr{[&]
                                {
+                                   constexpr qsizetype stderrLimit{4096};
                                    const QByteArray bytes{child.readAllStandardError()};
                                    if (bytes.size() >= stderrLimit)
                                        stderrTail = bytes.last(stderrLimit);

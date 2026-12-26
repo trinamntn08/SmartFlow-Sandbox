@@ -5,7 +5,7 @@
 
 namespace smartflow::detail
 {
-/// @brief Typed fields of a node with its original version-2 JSON.
+/// @brief Typed fields of a node with its original JSON.
 class NodeView
 {
   public:
@@ -26,9 +26,9 @@ class NodeView
         return stepTypeRef;
     }
 
-    const VersionedReference& algorithm() const
+    const VersionedReference& method() const
     {
-        return algorithmRef;
+        return methodRef;
     }
 
     Object params() const
@@ -40,7 +40,7 @@ class NodeView
     Object document;
     NodeId nodeId;
     VersionedReference stepTypeRef;
-    VersionedReference algorithmRef;
+    VersionedReference methodRef;
 };
 
 /// @brief A graph snapshot with ordered typed nodes and edges.

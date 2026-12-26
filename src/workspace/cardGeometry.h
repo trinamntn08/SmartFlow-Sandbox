@@ -8,7 +8,7 @@
 namespace smartflow::card
 {
 inline constexpr double width{188};
-inline constexpr double headerHeight{48}; // the title and the algorithm, above the ports
+inline constexpr double headerHeight{48}; // the title and the method, above the ports
 inline constexpr double portRowHeight{21};
 inline constexpr double footerHeight{10}; // below the last port
 

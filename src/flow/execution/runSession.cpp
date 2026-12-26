@@ -30,7 +30,7 @@ void RunSession::finish(int index, bool ok, QJsonValue value, QString reason, do
     if (ok && !reused && !stop)
         try
         {
-            ports = settledOutputPorts(registry, step.ports, value);
+            ports = settledOutputPorts(registry, step.registration.step->outputs, value);
         }
         catch (const std::exception& error)
         {

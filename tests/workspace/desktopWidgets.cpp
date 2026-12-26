@@ -20,13 +20,6 @@ class DesktopWidgetTests final : public WorkspaceTest
     void imageViewerShowsRunImage()
     {
         WorkflowWorkspaceWidgetOptions o{opts()};
-        Object stepType{ref("test.image")};
-        stepType["title"] = "Test image";
-        stepType["inputs"] = Object{};
-        stepType["outputs"] = Object{{"alternate", "image@1"}, {"image", "image@1"}};
-        Object algorithm{ref("fill")};
-        algorithm["title"] = "Fill";
-        algorithm["parameters"] = Object{{"broken", Object{{"default", false}}}};
         QImage pixels{6, 4, QImage::Format_RGB32};
         pixels.fill(QColor(255, 128, 0));
         const Object png{demo::imageValue(pixels)};
@@ -36,9 +29,14 @@ class DesktopWidgetTests final : public WorkspaceTest
         Object broken{png};
         broken["data"] = "AAAA";
         auto fill{[png, alternate, broken](const Invocation& call) -> QJsonValue {
-            return Object{{"alternate", alternate}, {"image", call.params.value("broken").toBool() ? broken : png}};
+            return Object{{"reference", alternate}, {"image", call.params.value("broken").toBool() ? broken : png}};
         }};
-        o.registry.add({stepType, {{algorithm, fill}}});
+        Step step;
+        step.id = "test.image";
+        step.title = "Test image";
+        step.outputs = {{"reference", "image@1"}, {"image", "image@1"}};
+        step.methods = {{"fill", "Fill", {{"broken", {}, Toggle{}}}, fill}};
+        o.registry.add(step);
         Object workspace{o.initialWorkflowData};
         workspace["graph"] = graphOf("picture", {node("picture", "test.image", "fill")}, {});
         workspace["positions"] = Object{{"picture", Object{{"x", 16}, {"y", 20}}}};
@@ -60,7 +58,7 @@ class DesktopWidgetTests final : public WorkspaceTest
         QSignalSpy finished{&e, &WorkflowWorkspaceWidget::finished};
         e.start();
         QTRY_COMPARE(finished.size(), 1);
-        QTRY_COMPARE(preview->imageSize(), QSize(3, 2)); // The first declared output is alternate.
+        QTRY_COMPARE(preview->imageSize(), QSize(3, 2)); // Declaration order puts reference before image.
         chooseViewerPort(e, {45, 35}, "Outputs", "image");
         QTRY_COMPARE(preview->imageSize(), QSize(6, 4));
         QVERIFY(preview->text().isEmpty());
@@ -70,7 +68,7 @@ class DesktopWidgetTests final : public WorkspaceTest
         QVERIFY(painted(preview, preview->rect().center(),
                         [](QColor color) { return color.red() > 240 && qAbs(color.green() - 128) < 8; }));
 
-        chooseViewerPort(e, {45, 35}, "Outputs", "alternate");
+        chooseViewerPort(e, {45, 35}, "Outputs", "reference");
         // The watcher delivers its result once the event loop runs. Until then the prior image must be hidden.
         QCOMPARE(preview->text(), "Decoding image…");
         QCOMPARE(preview->accessibleDescription(), preview->text());
@@ -83,7 +81,7 @@ class DesktopWidgetTests final : public WorkspaceTest
         // A new run retains the chosen port and clears the previous run's value.
         e.start();
         QTRY_COMPARE(finished.size(), 2);
-        QCOMPARE(preview->imageSize(), QSize(6, 4));
+        QTRY_COMPARE(preview->imageSize(), QSize(6, 4));
 
         Object failing{findNode(e.activeGraph(), "picture")};
         failing["params"] = Object{{"broken", true}};
@@ -99,7 +97,7 @@ class DesktopWidgetTests final : public WorkspaceTest
         QVERIFY(!details->isVisible());
 
         // Equal replacement also cancels a decode that has not yet been delivered.
-        chooseViewerPort(e, {45, 35}, "Outputs", "alternate");
+        chooseViewerPort(e, {45, 35}, "Outputs", "reference");
         QCOMPARE(preview->text(), "Decoding image…");
         QVERIFY(e.loadDocument(e.project()));
         QVERIFY(e.lastRun().isEmpty());

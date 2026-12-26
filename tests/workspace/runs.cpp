@@ -151,20 +151,16 @@ class RunTests final : public WorkspaceTest
         QFETCH(QString, action);
         // More rows than the timeline can show, and a last step that keeps reporting progress.
         WorkflowWorkspaceWidgetOptions o{opts()};
-        Object busy{ref("test.busy")};
-        busy["title"] = "Busy step";
-        busy["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
-        o.registry.add({busy,
-                        {{ref("only"),
-                          [this](const Invocation& c) -> QJsonValue
-                          {
-                              for (int step{0}; held && !c.cancelled(); ++step)
-                              {
-                                  c.progress(step % 100 / 100.);
-                                  QThread::msleep(20);
-                              }
-                              return 1;
-                          }}}});
+        const auto busy{[this](const Invocation& c) -> QJsonValue
+                        {
+                            for (int step{0}; held && !c.cancelled(); ++step)
+                            {
+                                c.progress(step % 100 / 100.);
+                                QThread::msleep(20);
+                            }
+                            return 1;
+                        }};
+        o.registry.add(numberStep("test.busy", "Busy step", {}, {{"only", {}, {}, busy}}));
         Array nodes;
         for (int i{1}; i <= 40; ++i)
             nodes.append(node(QString("step-%1").arg(i), "number.source", "constant", {{"value", i}}));
@@ -1087,13 +1083,6 @@ class RunTests final : public WorkspaceTest
     void workspaceWidgetPlanUsesCurrentRunSettingsAndGraph()
     {
         WorkflowWorkspaceWidgetOptions o{opts()};
-        Object source{ref("context.source")};
-        source["title"] = "Context source";
-        source["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
-        Object algorithm{ref("offset")};
-        algorithm["title"] = "Add offset";
-        algorithm["parameters"] = Object{{"value", Object{{"default", 7}}}};
-        algorithm["execution"] = Object{{"reentrant", true}, {"threadLimit", 4}};
         std::atomic_int budget{0};
         std::atomic_int starts{0};
         const auto offset{[&](const Invocation& c)
@@ -1109,7 +1098,9 @@ class RunTests final : public WorkspaceTest
                               }
                               return c.params.value("value").toInt() + c.context.value("offset").toInt();
                           }};
-        o.registry.add({source, {{algorithm, offset}}});
+        Method method{reentrant("offset", "Add offset", {{"value", {}, Number{7}}}, offset)};
+        method.execution.threadLimit = 4;
+        o.registry.add(numberStep("context.source", "Context source", {}, {method}));
         o.initialWorkflowData = twoGraphs(graphOf("first", {node("source", "context.source", "offset")}, {}));
         WorkflowWorkspaceWidget e{o};
         show(e);
@@ -1312,13 +1303,13 @@ class RunTests final : public WorkspaceTest
         WorkflowWorkspaceWidgetOptions o{lab()};
         Object positions{{"source", Object{{"x", 20}, {"y", 20}}},
                          {"split", Object{{"x", 240}, {"y", 20}}},
-                         {"lo", Object{{"x", 480}, {"y", 20}}},
-                         {"hi", Object{{"x", 480}, {"y", 160}}}};
+                         {"hi", Object{{"x", 480}, {"y", 20}}},
+                         {"lo", Object{{"x", 480}, {"y", 160}}}};
         Object graph{
             graphOf("fan",
                     {node("source", "number.source", "constant", {{"value", 7}}), node("split", "lab.split", "only"),
-                     node("lo", "number.scale", "multiply-native", {{"factor", 3}}),
-                     node("hi", "number.scale", "multiply-native", {{"factor", 3}})},
+                     node("hi", "number.scale", "multiply-native", {{"factor", 3}}),
+                     node("lo", "number.scale", "multiply-native", {{"factor", 3}})},
                     {wire("source", "number", "split")})};
         o.initialWorkflowData = Object{{"workspaceVersion", 1},
                                        {"graph", graph},
@@ -1333,20 +1324,20 @@ class RunTests final : public WorkspaceTest
         QPushButton* run{e.findChild<QPushButton*>("run")};
         QVERIFY(!run->isEnabled()); // two inputs are still open
         // At 100% zoom a card is 188 wide. Its first port row is 58.5 below its top, the next 21 lower.
-        // The split card lists its outputs by name: high, then low.
-        const QPoint high{425, 78};
-        const QPoint low{425, 99};
-        const QPoint loInput{483, 78};
-        const QPoint hiInput{483, 218};
-        const QPoint lowWire{441, 99};
+        // The split card lists its outputs as declared: low, then high.
+        const QPoint low{425, 78};
+        const QPoint high{425, 99};
+        const QPoint hiInput{483, 78};
+        const QPoint loInput{483, 218};
+        const QPoint highWire{441, 99};
         auto wired{[&](QString port, QString to)
                    { return e.activeGraph()["edges"].toArray().contains(wire("split", port, to)); }};
-        QVERIFY(!wirePainted(c, lowWire));
+        QVERIFY(!wirePainted(c, highWire));
         // The pointer drags the upper port to one consumer.
-        drag(c, high, hiInput);
-        QVERIFY(wired("high", "hi"));
+        drag(c, low, loInput);
+        QVERIFY(wired("low", "lo"));
         QCOMPARE(e.activeGraph()["edges"].toArray().size(), 2);
-        // The keyboard takes the lower port to the other: six parts in is split.low, two more is lo.number.
+        // The keyboard takes the lower port to the other: six parts in is split.high, two more is hi.number.
         for (int i{0}; i < 6; ++i)
             QTest::keyClick(c, Qt::Key_Tab);
         QTest::keyClick(c, Qt::Key_Space);
@@ -1354,18 +1345,18 @@ class RunTests final : public WorkspaceTest
         QTest::keyClick(c, Qt::Key_Tab);
         QTest::keyClick(c, Qt::Key_Tab);
         QTest::keyClick(c, Qt::Key_Return);
-        QVERIFY(wired("low", "lo"));
+        QVERIFY(wired("high", "hi"));
         QCOMPARE(e.activeGraph()["edges"].toArray().size(), 3);
-        QCOMPARE(e.workspace()["selection"].toString(), "lo");
-        QVERIFY(wirePainted(c, lowWire)); // the wire leaves the lower port
+        QCOMPARE(e.workspace()["selection"].toString(), "hi");
+        QVERIFY(wirePainted(c, highWire)); // the wire leaves the lower port
         QVERIFY(run->isEnabled());
         // Each wire is one undoable edit. Clicking the lower port and then the input connects them again.
         Object complete{e.activeGraph()};
         e.undo();
-        QVERIFY(!wired("low", "lo") && wired("high", "hi"));
-        QVERIFY(!wirePainted(c, lowWire));
-        QTest::mouseClick(c, Qt::LeftButton, {}, low);
-        QTest::mouseClick(c, Qt::LeftButton, {}, loInput);
+        QVERIFY(!wired("high", "hi") && wired("low", "lo"));
+        QVERIFY(!wirePainted(c, highWire));
+        QTest::mouseClick(c, Qt::LeftButton, {}, high);
+        QTest::mouseClick(c, Qt::LeftButton, {}, hiInput);
         QCOMPARE(e.activeGraph(), complete);
         // The whole card selects its step, the second port row included.
         QTest::mouseClick(c, Qt::LeftButton, {}, QPoint(300, 112));
@@ -1374,31 +1365,31 @@ class RunTests final : public WorkspaceTest
         e.start();
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
         QCOMPARE(e.lastRun()["phase"].toString(), "complete");
-        QCOMPARE(e.lastRun()["values"].toObject()["split"].toObject(), Object({{"high", 8}, {"low", 6}}));
-        QCOMPARE(output(e, "split").toInt(), 8);
-        QCOMPARE(output(e, "hi").toInt(), 24);
+        QCOMPARE(e.lastRun()["values"].toObject()["split"].toObject(), Object({{"low", 6}, {"high", 8}}));
+        QCOMPARE(output(e, "split").toInt(), 6);
         QCOMPARE(output(e, "lo").toInt(), 18);
+        QCOMPARE(output(e, "hi").toInt(), 24);
         // The inspector lists each port of the selected step, and one value for a single output.
-        QVERIFY(shows(e, "complete\nhigh · 8\nlow · 6"));
+        QVERIFY(shows(e, "complete\nlow · 6\nhigh · 8"));
         QTest::mouseClick(c, Qt::LeftButton, {}, QPoint(500, 30));
-        QCOMPARE(e.workspace()["selection"].toString(), "lo");
-        QVERIFY(shows(e, "complete · 18"));
+        QCOMPARE(e.workspace()["selection"].toString(), "hi");
+        QVERIFY(shows(e, "complete · 24"));
         // Its source chooser offers both ports of the split step by name.
         QComboBox* input{combo(e, "number input")};
         QVERIFY(input);
         QCOMPARE(items(input),
-                 QStringList({"Disconnected", "source.number", "split · high", "split · low", "hi.number"}));
-        QCOMPARE(input->currentText(), "split · low");
-        int other{input->findText("split · high")};
+                 QStringList({"Disconnected", "source.number", "split · low", "split · high", "lo.number"}));
+        QCOMPARE(input->currentText(), "split · high");
+        int other{input->findText("split · low")};
         input->setCurrentIndex(other);
         emit input->activated(other);
-        QVERIFY(wired("high", "lo") && wired("high", "hi") && !wired("low", "lo"));
+        QVERIFY(wired("low", "hi") && wired("low", "lo") && !wired("high", "hi"));
         QVERIFY(e.lastRun().isEmpty());
         e.undo();
         QCOMPARE(e.activeGraph(), complete);
         input = combo(e, "number input");
         QVERIFY(input);
-        QCOMPARE(input->currentText(), "split · low");
+        QCOMPARE(input->currentText(), "split · high");
     }
 
     void viewerFollowsSelectionAndDisplaysConnectedInputs()

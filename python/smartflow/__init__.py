@@ -1,4 +1,4 @@
-"""Register trusted Python steps and execute version-2 graphs with the native engine."""
+"""Register trusted Python steps and execute graphs with the native engine."""
 from copy import deepcopy
 import json
 import os
@@ -25,26 +25,33 @@ class Registry:
         self.executable = Path(executable) if executable else prefix / "bin" / "smartflow-run.exe"
         self.steps = []
 
-    def register(self, step_type, algorithms):
-        """algorithms contains pairs of (algorithm descriptor, top-level Python function)."""
+    def register(self, step, methods):
+        """Declare a step and the methods that can run it.
+
+        step is {"id", "version", "title", "inputs", "outputs"}; a port is {"name", "type", "optional"}.
+        methods contains pairs of (method, top-level Python function), where a method is
+        {"id", "version", "title", "parameters", "execution"} and a parameter is
+        {"name", "label", "default", "min", "max"}. With one output the function returns its value, with
+        several a dictionary keyed by port name.
+        """
         entries = []
         # Record importable module paths; graph data never chooses the executable code.
-        for descriptor, function in algorithms:
+        for method, function in methods:
             module = sys.modules[function.__module__]
             if getattr(module, function.__name__, None) is not function:
                 raise ValueError("The operation must be a named module-level function.")
-            entries.append({"descriptor": descriptor, "module": str(Path(module.__file__).resolve()),
+            entries.append({"method": method, "module": str(Path(module.__file__).resolve()),
                             "function": function.__name__})
-        self.steps.append({"stepType": step_type, "algorithms": entries})
+        self.steps.append({"step": step, "methods": entries})
 
     def run(self, graph, context=None, graph_id=None, parallel=False, threads=None):
-        """graph is a version-2 graph, or a project whose active graph or graph_id is run.
+        """graph is a graph object, or a project whose active graph or graph_id is run.
 
         A component instance runs as its steps: the report lists each under "instance.step" and sums them
         up under the instance's own ID.
 
         parallel runs independent steps at once within a budget of 1 to 64 threads: by default one per
-        processor when parallel, otherwise 1. Steps overlap when their algorithm descriptor declares
+        processor when parallel, otherwise 1. Steps overlap when their method declares
         "execution": {"reentrant": True}.
         """
         workflow_data = graph

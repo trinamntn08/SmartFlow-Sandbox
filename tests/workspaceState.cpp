@@ -20,39 +20,36 @@ class WorkspaceStateTests : public QObject
     Q_OBJECT
     QTemporaryDir tmp;
 
-    static Object step(QString id, QString title, Object inputs)
+    static Step numberStep(QString id, QString title, QList<Port> inputs, Method method)
     {
-        Object stepType{ref(id)};
-        stepType["title"] = title;
-        stepType["inputs"] = inputs;
-        stepType["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
-        return stepType;
+        Step step;
+        step.id = id;
+        step.title = title;
+        step.inputs = inputs;
+        step.outputs = {{"number", "number@1"}};
+        step.methods = {method};
+        return step;
     }
 
     static WorkspaceStartup startup(QString recoveryFile = {})
     {
         WorkspaceStartup options;
-        Object constant{ref("constant")};
-        constant["title"] = "Constant";
-        constant["parameters"] = Object{{"value", Object{{"default", 7}}}};
-        options.registry.add({step("number.source", "Number source", {}),
-                              {{constant, [](const Invocation& call) { return call.params.value("value"); }}}});
-        Object multiply{ref("multiply")};
-        multiply["title"] = "Multiply";
-        multiply["parameters"] = Object{{"factor", Object{{"default", 3}}}};
-        options.registry.add({step("number.scale", "Scale number", {{"number", "number@1"}}),
-                              {{multiply, [](const Invocation& call) {
-                                    return call.inputs.value("number").toDouble() *
-                                           call.params.value("factor").toDouble();
-                                }}}});
+        const auto constant{[](const Invocation& call) { return call.params.value("value"); }};
+        const auto multiply{[](const Invocation& call) {
+            return call.inputs.value("number").toDouble() * call.params.value("factor").toDouble();
+        }};
+        options.registry.add(numberStep("number.source", "Number source", {},
+                                        {"constant", "Constant", {{"value", {}, Number{7}}}, constant}));
+        options.registry.add(numberStep("number.scale", "Scale number", {{"number", "number@1"}},
+                                        {"multiply", "Multiply", {{"factor", {}, Number{3}}}, multiply}));
         options.workflowData = numbers("start");
         options.autosaveFile = recoveryFile;
         return options;
     }
 
-    static Object node(QString id, QString stepType, QString algorithm, Object params = {})
+    static Object node(QString id, QString stepType, QString method, Object params = {})
     {
-        return {{"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref(algorithm)}, {"params", params}};
+        return {{"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref(method)}, {"params", params}};
     }
 
     static Object numbers(QString id)
@@ -399,7 +396,7 @@ class WorkspaceStateTests : public QObject
     {
         WorkspaceStartup options{startup()};
         const QString stepType(80, 'x');
-        options.registry.add({step(stepType, "Long", {}), {{ref("only"), [](const Invocation&) { return 1; }}}});
+        options.registry.add(numberStep(stepType, "Long", {}, {"only", {}, {}, [](const Invocation&) { return 1; }}));
         WorkspaceState state{std::move(options)};
         QSignalSpy diagnostics{&state, &WorkspaceState::diagnostic};
         state.viewsReady(state.restore());
@@ -419,12 +416,11 @@ class WorkspaceStateTests : public QObject
     void newCardsClearTallCards()
     {
         WorkspaceStartup options{startup()};
-        Object inputs;
+        QList<Port> inputs;
         for (int i{0}; i < 8; ++i)
-            inputs[QString("in%1").arg(i)] = "number@1";
-        Object merge{step("number.merge", "Merge", inputs)};
-        merge["optional"] = Array::fromStringList(inputs.keys());
-        options.registry.add({merge, {{ref("sum"), [](const Invocation&) { return 1; }}}});
+            inputs.append({QString("in%1").arg(i), "number@1", true});
+        options.registry.add(
+            numberStep("number.merge", "Merge", inputs, {"sum", {}, {}, [](const Invocation&) { return 1; }}));
         WorkspaceState state{std::move(options)};
         state.viewsReady(state.restore());
         auto place{[&](const QString& id)

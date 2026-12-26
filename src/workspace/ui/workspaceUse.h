@@ -1,8 +1,10 @@
 #pragma once
 #include "parameterForm.h"
+#include <smartflow/stepRegistry.h>
 #include <smartflow/types.h>
 #include <QStringList>
 #include <memory>
+#include <optional>
 
 QT_BEGIN_NAMESPACE
 class QComboBox;
@@ -33,7 +35,14 @@ class WorkspaceUse
     void silence();       // the controls stop committing
 
   private:
+    struct ToolControls
+    {
+        QString tool;
+        QList<Parameter> parameters;
+    };
+
     void connectSelectors();
+    bool isShown(const ToolControls& wanted) const;
 
     WorkspaceState& workspaceState;
     WorkflowWorkspaceWidget& workspaceWidget;
@@ -49,6 +58,6 @@ class WorkspaceUse
     QPushButton* undoButton{nullptr};
     QPushButton* redoButton{nullptr};
     std::unique_ptr<ParameterForm> parameterForm;
-    Object useShown; // the tool and controls already displayed
+    std::optional<ToolControls> shown; // the tool and controls already displayed
 };
 } // namespace smartflow

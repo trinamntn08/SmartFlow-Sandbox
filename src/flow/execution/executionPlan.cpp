@@ -22,22 +22,19 @@ ExecutionPlan::Data::Data(const Object& source, const Registry& registrations)
         const auto scope{flatScopes.value(step.id).toObject()};
         const detail::NodeId instance{detail::NodeId::fromJson(scope["instance"])};
         const detail::NodeId local{scope.isEmpty() ? node.id() : detail::NodeId::fromJson(scope["node"])};
-        const detail::ResolvedStep declared{validated.declarations.take({instance, local})};
-        if (!declared.registration.step || !declared.registration.implementation)
+        step.registration = validated.registrations.take({instance, local});
+        if (!step.registration.step || !step.registration.method)
         {
             reportPlan.diagnostics << "Missing declaration for step " + step.id + ".";
             return;
         }
-        step.registration = declared.registration;
-        step.ports = declared.ports;
-        step.params = declared.algorithm.effectiveParameters(node.params());
-        step.policy = declared.algorithm.execution;
+        step.params = detail::effectiveParameters(*step.registration.method, node.params());
         if (scope.isEmpty())
             step.name = step.id;
         else
         {
             step.name = instance.value + " / " + local.value;
-            reportPlan.componentProducerPorts.insert(node.id(), step.ports);
+            reportPlan.componentStepOutputs.insert(node.id(), step.registration.step->outputs);
         }
         steps.push_back(std::move(step));
     }
@@ -71,7 +68,7 @@ ExecutionPlan::ExecutionPlan(const Object& graph, const Registry& registry)
 
 bool ExecutionPlan::matches(const Object& graph, const Registry& registry) const
 {
-    // Both maps detach on registration. Equal descriptors alone cannot identify host callables.
+    // Both maps detach on registration. Equal declarations alone cannot identify host callables.
     return data && data->registry.entries.isSharedWith(registry.entries) &&
            data->registry.outputValidators.isSharedWith(registry.outputValidators) && data->reportPlan.graph == graph;
 }

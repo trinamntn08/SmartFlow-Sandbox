@@ -305,9 +305,15 @@ class ComponentTests final : public WorkspaceTest
         QCOMPARE(g["edges"].toArray(),
                  Array({Object{{"from", endpoint("source", "number")}, {"to", endpoint("scale-twice", "number")}},
                         Object{{"from", endpoint("scale-twice", "result")}, {"to", endpoint("sink", "number")}}}));
-        QCOMPARE(stepTypeOf(o.registry, instance)["inputs"].toObject(), Object({{"number", "number@1"}}));
-        QCOMPARE(outputsOf(stepTypeOf(o.registry, instance)), Object({{"result", "number@1"}}));
-        QCOMPARE(algorithmOf(o.registry, instance)["parameters"].toObject().keys(), QStringList{"first-factor"});
+        const std::optional<Step> packedStep{stepOf(o.registry, instance)};
+        QVERIFY(packedStep);
+        QCOMPARE(portNames(packedStep->inputs), QStringList{"number"});
+        QCOMPARE(packedStep->inputs.first().type, "number@1");
+        QCOMPARE(portNames(packedStep->outputs), QStringList{"result"});
+        QCOMPARE(packedStep->outputs.first().type, "number@1");
+        const std::optional<Method> exposed{methodOf(o.registry, instance)};
+        QVERIFY(exposed);
+        QCOMPARE(defaults(*exposed).keys(), QStringList{"first-factor"});
         QVERIFY(banner(e).isEmpty());
         // The library holds the component, and both reach the signals and the recovery file.
         QCOMPARE(e.project()["components"].toArray(), Array{component});
@@ -409,12 +415,12 @@ class ComponentTests final : public WorkspaceTest
         QVERIFY(isInstance(findNode(graph, "tool")));
         QCOMPARE(initial["selection"].toString(), "tool");
         QVERIFY(banner(e).isEmpty());
-        // The inspector names the component, has no algorithm to choose, and lists the exposed
+        // The inspector names the component, has no method to choose, and lists the exposed
         // controls with the values the instance uses.
         QLabel* heading{e.findChild<QLabel*>("inspectorTitle")};
         QVERIFY(heading && heading->isVisible());
         QCOMPARE(heading->text(), QString::fromUtf8("Scale twice – Component"));
-        QVERIFY(!combo(e, "Algorithm"));
+        QVERIFY(!combo(e, "Method"));
         QWidget* body{e.findChild<QScrollArea*>()->widget()};
         QLineEdit* first{body->findChild<QLineEdit*>("param-first-factor")};
         QLineEdit* second{body->findChild<QLineEdit*>("param-second-factor")};
@@ -759,10 +765,10 @@ class ComponentTests final : public WorkspaceTest
         auto graph{graphs.first().toObject()};
         auto nodes{graph["nodes"].toArray()};
         const auto tool{nodes[1].toObject()};
-        auto held{tool["component"].toObject()};
+        auto definition{tool["component"].toObject()};
         const qint64 version{9'007'199'254'740'992};
-        held["version"] = version;
-        nodes[1] = instanceNode(held, "tool", tool["params"].toObject());
+        definition["version"] = version;
+        nodes[1] = instanceNode(definition, "tool", tool["params"].toObject());
         graph["nodes"] = nodes;
         graphs[0] = graph;
         project["graphs"] = graphs;
@@ -773,13 +779,13 @@ class ComponentTests final : public WorkspaceTest
         QVERIFY(update && !update->isEnabled()); // The library has only v1.
         QCOMPARE(workspaceWidget.workspace()["selection"].toString(), "tool");
 
-        Object alternate{held};
+        Object alternate{definition};
         alternate["title"] = "Different definition at the same version";
         QVERIFY(!workspaceWidget.addComponent(alternate));
         QVERIFY(!update->isEnabled());
         QCOMPARE(workspaceWidget.activeGraph(), graph);
 
-        Object incompatible{held};
+        Object incompatible{definition};
         incompatible["version"] = version + 1;
         auto inputs{incompatible["inputs"].toArray()};
         auto input{inputs.first().toObject()};
@@ -933,11 +939,11 @@ class ComponentTests final : public WorkspaceTest
         QCOMPARE(e.insertComponent(extended), QStringList{"kept"});
         QCOMPARE(library(e), QStringList({"scale-twice@1", "kept@1"}));
         QVERIFY(!e.removeComponent("kept", 1));
-        QAction* held{libraryAction(e, "componentExport", "Selected instance")};
-        QVERIFY(held && held->isEnabled());
+        QAction* selectedInstance{libraryAction(e, "componentExport", "Selected instance")};
+        QVERIFY(selectedInstance && selectedInstance->isEnabled());
         QString embedded{tmp.filePath("embedded.component.json")};
         chooseFile(embedded);
-        held->trigger();
+        selectedInstance->trigger();
         QCOMPARE(readFile(embedded), extended);
         // What was exported comes back through Import, and the project keeps it over save and reopen.
         chooseFile(embedded);

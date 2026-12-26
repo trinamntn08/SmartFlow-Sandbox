@@ -7,7 +7,7 @@ namespace smartflow
 {
 class Registry;
 
-// Owns a normalized version-1 workspace. Input may be a graph or workspace; rejected replacements
+// Owns a normalized workspace. Input may be a graph or workspace; rejected replacements
 // leave the current value intact. Accessors return copies.
 class WorkspaceData
 {

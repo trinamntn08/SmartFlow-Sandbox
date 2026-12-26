@@ -9,6 +9,25 @@
 
 using namespace smartflow;
 
+Step WorkspaceTest::numberStep(QString id, QString title, QStringList inputs, QList<Method> methods)
+{
+    Step step;
+    step.id = id;
+    step.title = title;
+    for (const QString& input : inputs)
+        step.inputs.append({input, "number@1"});
+    step.outputs = {{"number", "number@1"}};
+    step.methods = methods;
+    return step;
+}
+
+Method WorkspaceTest::reentrant(QString id, QString title, QList<Parameter> parameters, Operation run)
+{
+    Method method{id, title, parameters, run};
+    method.execution.reentrant = true;
+    return method;
+}
+
 QString WorkspaceTest::profile() const
 {
     return tmp.filePath(QUuid::createUuid().toString() + ".json");
@@ -19,32 +38,18 @@ WorkflowWorkspaceWidgetOptions WorkspaceTest::opts(QString path)
     WorkflowWorkspaceWidgetOptions o;
     o.autosaveFile = path;
     o.initialWorkflowData = readFile(QString(FIXTURES) + "/../../examples/number.workspace.json");
-    auto def{[](QString id, QString title, Object inputs)
-             {
-                 Object s{ref(id)};
-                 s["title"] = title;
-                 s["inputs"] = inputs;
-                 s["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
-                 return s;
-             }};
-    Object src{ref("constant")};
-    src["title"] = "Constant value";
-    src["parameters"] = Object{{"value", Object{{"default", 7}}}};
-    o.registry.add({def("number.source", "Number source", {}),
-                    {{src, [](const Invocation& c) { return c.params.value("value"); }}}});
-    Object py{ref("multiply-python")};
-    py["title"] = "Python";
-    py["parameters"] = Object{{"factor", Object{{"default", 3}, {"label", "Factor"}}}};
-    py["execution"] = Object{{"reentrant", true}};
-    Object cpp{py};
-    cpp["id"] = "multiply-native";
-    cpp["title"] = "Native";
-    QString root{QString(FIXTURES) + "/../.."};
-    o.registry.add(
-        {def("number.scale", "Scale number", {{"number", "number@1"}}),
-         {{py, pythonOperation(PYTHON, root + "/python/smartflow/worker.py", root + "/tests/slow_step.py", "scale")},
-          {cpp, [](const Invocation& c)
-           { return c.inputs.value("number").toDouble() * c.params.value("factor").toDouble(); }}}});
+    const auto constant{[](const Invocation& c) { return c.params.value("value"); }};
+    o.registry.add(numberStep("number.source", "Number source", {},
+                              {{"constant", "Constant value", {{"value", {}, Number{7}}}, constant}}));
+    const QString root{QString(FIXTURES) + "/../.."};
+    const Operation python{
+        pythonOperation(PYTHON, root + "/python/smartflow/worker.py", root + "/tests/slow_step.py", "scale")};
+    const auto native{[](const Invocation& c)
+                      { return c.inputs.value("number").toDouble() * c.params.value("factor").toDouble(); }};
+    const QList<Parameter> factor{{"factor", "Factor", Number{3}}};
+    o.registry.add(numberStep("number.scale", "Scale number", {"number"},
+                              {reentrant("multiply-python", "Python", factor, python),
+                               reentrant("multiply-native", "Native", factor, native)}));
     return o;
 }
 
@@ -79,7 +84,7 @@ Object WorkspaceTest::sourceGraph(QString id, int value)
                 {"stepType", ref("number.source")},
                 {"algorithm", ref("constant")},
                 {"params", Object{{"value", value}}}};
-    return {{"schemaVersion", 2}, {"id", id}, {"nodes", Array{node}}, {"edges", Array{}}};
+    return {{"schemaVersion", graphSchemaVersion}, {"id", id}, {"nodes", Array{node}}, {"edges", Array{}}};
 }
 
 // The given graph, then a native one-node graph with the ID "second". Each has its last node selected.
@@ -109,76 +114,58 @@ void WorkspaceTest::drag(QWidget* c, QPoint a, QPoint b, bool cancel)
 WorkflowWorkspaceWidgetOptions WorkspaceTest::lab()
 {
     WorkflowWorkspaceWidgetOptions o{opts()};
-    auto step{[](QString id, QString title, Object inputs)
-              {
-                  Object s{ref(id)};
-                  s["title"] = title;
-                  s["inputs"] = inputs;
-                  s["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
-                  return s;
-              }};
-    auto only{[](QString title, Object fields = {})
-              {
-                  Object a{ref("only")};
-                  a["title"] = title;
-                  a["parameters"] = fields;
-                  a["execution"] = Object{{"reentrant", true}};
-                  return a;
-              }};
-    o.registry.add({step("lab.flaky", "Failing number", {}), {{only("Throw"), [](const Invocation&) -> QJsonValue {
-                                                                   throw std::runtime_error(
-                                                                       "deliberate native failure");
-                                                               }}}});
-    Object split{step("lab.split", "Split number", {{"number", "number@1"}})};
-    split.remove("output");
-    split["outputs"] = Object{{"low", "number@1"}, {"high", "number@1"}};
-    o.registry.add({split,
-                    {{only("Around"),
-                      [](const Invocation& c) -> QJsonValue
-                      {
-                          double x{c.inputs.value("number").toDouble()};
-                          return Object{{"low", x - 1}, {"high", x + 1}};
-                      }}}});
-    o.registry.add({step("lab.hold", "Held number", {}),
-                    {{only("Hold", {{"value", Object{{"default", 1}}}}),
-                      [this](const Invocation& c) -> QJsonValue
-                      {
-                          int now{++active};
-                          int seen{peak.load()};
-                          while (now > seen && !peak.compare_exchange_weak(seen, now))
-                          {
-                          }
-                          ++calls;
-                          QElapsedTimer waited;
-                          waited.start();
-                          while (held && waited.elapsed() < 10000)
-                              QThread::msleep(2);
-                          --active;
-                          return c.params.value("value");
-                      }}}});
-    o.registry.add({step("lab.tally", "Counted number", {}),
-                    {{only("Count", {{"value", Object{{"default", 1}}}}),
-                      [this](const Invocation& c) -> QJsonValue
-                      {
-                          ++tallies;
-                          return c.params.value("value");
-                      }}}});
-    o.registry.add({step("lab.slow", "Slow scale", {{"number", "number@1"}}),
-                    {{only("Wait", {{"factor", Object{{"default", 3}}}}),
-                      [this](const Invocation& c) -> QJsonValue
-                      {
-                          QElapsedTimer waited;
-                          waited.start();
-                          while (held && !c.cancelled() && waited.elapsed() < 10000)
-                              QThread::msleep(2);
-                          return c.inputs.value("number").toDouble() * c.params.value("factor").toDouble();
-                      }}}});
+    o.registry.add(numberStep(
+        "lab.flaky", "Failing number", {},
+        {reentrant("only", "Throw", {},
+                   [](const Invocation&) -> QJsonValue { throw std::runtime_error("deliberate native failure"); })}));
+    Step split{numberStep("lab.split", "Split number", {"number"},
+                          {reentrant("only", "Around", {},
+                                     [](const Invocation& c) -> QJsonValue
+                                     {
+                                         const double x{c.inputs.value("number").toDouble()};
+                                         return Object{{"low", x - 1}, {"high", x + 1}};
+                                     })})};
+    split.outputs = {{"low", "number@1"}, {"high", "number@1"}};
+    o.registry.add(split);
+    const auto hold{[this](const Invocation& c) -> QJsonValue
+                    {
+                        int now{++active};
+                        int seen{peak.load()};
+                        while (now > seen && !peak.compare_exchange_weak(seen, now))
+                        {
+                        }
+                        ++calls;
+                        QElapsedTimer waited;
+                        waited.start();
+                        while (held && waited.elapsed() < 10000)
+                            QThread::msleep(2);
+                        --active;
+                        return c.params.value("value");
+                    }};
+    const auto tally{[this](const Invocation& c) -> QJsonValue
+                     {
+                         ++tallies;
+                         return c.params.value("value");
+                     }};
+    const auto slow{[this](const Invocation& c) -> QJsonValue
+                    {
+                        QElapsedTimer waited;
+                        waited.start();
+                        while (held && !c.cancelled() && waited.elapsed() < 10000)
+                            QThread::msleep(2);
+                        return c.inputs.value("number").toDouble() * c.params.value("factor").toDouble();
+                    }};
+    const QList<Parameter> value{{"value", {}, Number{1}}};
+    const QList<Parameter> factor{{"factor", {}, Number{3}}};
+    o.registry.add(numberStep("lab.hold", "Held number", {}, {reentrant("only", "Hold", value, hold)}));
+    o.registry.add(numberStep("lab.tally", "Counted number", {}, {reentrant("only", "Count", value, tally)}));
+    o.registry.add(numberStep("lab.slow", "Slow scale", {"number"}, {reentrant("only", "Wait", factor, slow)}));
     return o;
 }
 
-Object WorkspaceTest::node(QString id, QString stepType, QString algorithm, Object params)
+Object WorkspaceTest::node(QString id, QString stepType, QString method, Object params)
 {
-    return {{"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref(algorithm)}, {"params", params}};
+    return {{"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref(method)}, {"params", params}};
 }
 
 Object WorkspaceTest::wire(QString from, QString output, QString to)
@@ -188,7 +175,7 @@ Object WorkspaceTest::wire(QString from, QString output, QString to)
 
 Object WorkspaceTest::graphOf(QString id, Array nodes, Array edges)
 {
-    return {{"schemaVersion", 2}, {"id", id}, {"nodes", nodes}, {"edges", edges}};
+    return {{"schemaVersion", graphSchemaVersion}, {"id", id}, {"nodes", nodes}, {"edges", edges}};
 }
 
 Object WorkspaceTest::placed(Array nodes, Array edges, QMap<QString, QPointF> cards)

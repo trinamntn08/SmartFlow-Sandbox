@@ -139,7 +139,7 @@ ComponentReports::ComponentReports(const Object& graph, const Object& scopes)
 
 // Project each instance's inner reports onto its exposed outputs and its aggregate status.
 ReportEntries ComponentReports::snapshot(const Object& reports, const Object& outputs, const Object& settledValues,
-                                         const QHash<NodeId, StepTypePorts>& declarations, bool includeUnsettled) const
+                                         const QHash<NodeId, QList<Port>>& stepOutputs, bool includeUnsettled) const
 {
     ReportEntries entries{reports, outputs, settledValues};
     for (const auto& group : groups)
@@ -161,10 +161,10 @@ ReportEntries ComponentReports::snapshot(const Object& reports, const Object& ou
             if (produced.contains(port))
                 ports[out.id] = produced[port];
             const auto inner{reports[step].toObject()};
-            const auto descriptor{declarations.constFind(out.source.node)};
-            if (inner.contains("preview") && descriptor != declarations.constEnd())
+            const auto declared{stepOutputs.constFind(out.source.node)};
+            if (inner.contains("preview") && declared != stepOutputs.constEnd())
             {
-                const Object partial{outputPorts(descriptor.value(), inner["preview"])};
+                const Object partial{outputPorts(declared.value(), inner["preview"])};
                 if (partial.contains(port))
                     previews[out.id] = partial[port];
             }
@@ -267,8 +267,9 @@ void RunnerReport::settle(const CompiledStep& step, const QJsonValue& value, con
     node["fraction"] = 1;
     nodes[step.id] = node;
     values[step.id] = ports;
-    const QString& primary{step.ports.primaryOutput};
-    outputs[step.id] = primary.isEmpty() ? value : ports.value(primary);
+    // The first declared output stands for the step.
+    const QList<Port>& declared{step.registration.step->outputs};
+    outputs[step.id] = declared.isEmpty() ? value : ports.value(declared.first().name);
     ++completed;
 }
 
@@ -312,8 +313,7 @@ Object RunnerReport::finish(bool stalled, bool stopped)
 Object RunnerReport::snapshot() const
 {
     // Only observed runs include null entries for unsettled producers after the first snapshot.
-    const ReportEntries entries{
-        plan.components.snapshot(nodes, outputs, values, plan.componentProducerPorts, observed)};
+    const ReportEntries entries{plan.components.snapshot(nodes, outputs, values, plan.componentStepOutputs, observed)};
     return {{"id", runId},
             {"graph", plan.graph},
             {"phase", phase},

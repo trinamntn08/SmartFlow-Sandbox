@@ -7,9 +7,11 @@
 #include "workspaceView.h"
 #include <smartflow/workspaceData.h>
 #include <smartflow/graphData.h>
+#include <smartflow/stepRegistry.h>
 #include <smartflow/validation.h>
 #include <smartflow/project.h>
 #include <QPointer>
+#include <algorithm>
 #include <utility>
 
 namespace smartflow
@@ -362,21 +364,19 @@ void WorkspaceEditing::updateNode(Object node)
     editGraph(graph, workspaceState.projectState.workspace()[view_keys::positionsKey].toObject(), id);
 }
 
-// A new node of a registered step with its first algorithm and an ID the graph does not use yet.
-Object WorkspaceEditing::stepNode(const Object& stepType, const Object& graph) const
+// A new node of a registered step with its first method and an ID the graph does not use yet.
+Object WorkspaceEditing::stepNode(const Step& step, const Object& graph) const
 {
-    const Step* step{workspaceState.registry.step(stepType)};
-    if (!step || step->algorithms.isEmpty())
+    if (step.methods.isEmpty())
         return {};
-    const Object algorithm{step->algorithms.first().descriptor};
-    QString base{stepType.value("id").toString().replace('.', '-')};
+    const Method& method{step.methods.first()};
+    QString base{step.id};
+    base.replace('.', '-');
     const QString id{unusedId(base, [&](const QString& candidate) { return !findNode(graph, candidate).isEmpty(); })};
-    const Object stepTypeReference{{"id", stepType["id"].toString()}, {"version", stepType["version"].toInteger()}};
-    const Object algorithmReference{{"id", algorithm["id"].toString()}, {"version", algorithm["version"].toInteger()}};
     return {{"id", id},
-            {"stepType", stepTypeReference},
-            {"algorithm", algorithmReference},
-            {"params", defaults(algorithm)}};
+            {"stepType", ref(step.id, step.version)},
+            {"algorithm", ref(method.id, method.version)},
+            {"params", defaults(method)}};
 }
 
 void WorkspaceEditing::add(Object stepType, std::optional<QPointF> position)
@@ -387,7 +387,8 @@ void WorkspaceEditing::add(Object stepType, std::optional<QPointF> position)
         workspaceState.showIssue(QString("The graph already has %1 steps.").arg(graphNodeLimit));
         return;
     }
-    const Object node{stepNode(stepType, graph)};
+    const Step* step{workspaceState.registry.step(stepType)};
+    const Object node{step ? stepNode(*step, graph) : Object{}};
     if (node.isEmpty())
         return;
     const QString id{node.value("id").toString()};
@@ -525,13 +526,11 @@ Object WorkspaceEditing::makeStarterGraph(QString id) const
     Object starter;
     for (const Step& step : workspaceState.registry.steps())
     {
-        const Object node{stepNode(step.descriptor, graph)};
+        const Object node{stepNode(step, graph)};
         if (node.isEmpty())
             continue;
-        const auto optional{step.descriptor["optional"].toArray()};
-        bool hasRequiredInputs{false};
-        for (const QString& input : step.descriptor["inputs"].toObject().keys())
-            hasRequiredInputs |= !optional.contains(input);
+        const bool hasRequiredInputs{
+            std::any_of(step.inputs.begin(), step.inputs.end(), [](const Port& input) { return !input.optional; })};
         if (starter.isEmpty() || !hasRequiredInputs)
             starter = node;
         if (!hasRequiredInputs)
@@ -547,7 +546,7 @@ bool WorkspaceEditing::addStarterGraph(QString id)
 {
     Object graph{makeStarterGraph(std::move(id))};
     if (graph.isEmpty())
-        return workspaceState.refuse("Register a step with an algorithm before adding a graph.");
+        return workspaceState.refuse("Register a step with a method before adding a graph.");
     return addGraph(std::move(graph));
 }
 

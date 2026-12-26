@@ -59,27 +59,26 @@ probe = workdir / "probe.py"
 reference = {"id": "benchmark.python", "version": 1}
 
 
-def benchmark_graph(count=1, algorithm="short", image=False):
+def benchmark_graph(count=1, method="short", image=False):
     return {
         "schemaVersion": 2, "id": "benchmark", "edges": [],
         "nodes": [
-            {"id": f"step-{index}", "stepType": reference, "algorithm": {"id": algorithm, "version": 1},
+            {"id": f"step-{index}", "stepType": reference, "algorithm": {"id": method, "version": 1},
              "params": {} if image else {"value": index}}
             for index in range(count)
         ],
     }
 
 
-def request(interpreter, graph, threads=1, algorithm=None, image=None):
+def request(interpreter, graph, threads=1, method=None, image=None):
     steps = []
-    if algorithm:
+    if method:
         steps.append({
-            "stepType": {**reference, "inputs": {},
-                         "output": {"port": "value", "schema": "image@1" if image else "number@1"}},
-            "algorithms": [{
-                "descriptor": {"id": algorithm, "version": 1, "execution": {"reentrant": True},
-                               "parameters": {} if image else {"value": {"default": 0}}},
-                "module": str(operation), "function": algorithm,
+            "step": {**reference, "outputs": [{"name": "value", "type": "image@1" if image else "number@1"}]},
+            "methods": [{
+                "method": {"id": method, "version": 1, "execution": {"reentrant": True},
+                           "parameters": [] if image else [{"name": "value", "default": 0}]},
+                "module": str(operation), "function": method,
             }],
         })
     return {
@@ -112,8 +111,8 @@ def run_graph(runner, payload, expected_outputs=None):
     return report, result
 
 
-def direct_worker(python, worker, algorithm, payload, expected):
-    response, result = run([*python, worker, operation, algorithm], payload)
+def direct_worker(python, worker, method, payload, expected):
+    response, result = run([*python, worker, operation, method], payload)
     assert json.loads(response) == {"value": expected}
     result.update(request_bytes=len(payload), response_bytes=len(response))
     return result
@@ -198,8 +197,8 @@ def main():
     image_value = {"inputs": {}, "params": {}, "context": {"image": image}}
     small_payload, image_payload = map(encode, (small_value, image_value))
     image_result = {"step-0": image}
-    image_copy_payload = encode(request(interpreter, benchmark_graph(algorithm="echo_image", image=True),
-                                        algorithm="echo_image", image=image))
+    image_copy_payload = encode(request(interpreter, benchmark_graph(method="echo_image", image=True),
+                                        method="echo_image", image=image))
     cases = {
         "interpreter_startup": lambda: startup(python),
         "import_stages": lambda: import_stages(python, worker),
@@ -212,11 +211,11 @@ def main():
         "native_image_demo": lambda: run_graph(runner, native_image_payload)[1],
         "python_image_echo": lambda: run_graph(runner, image_copy_payload, image_result)[1],
     }
-    for count, algorithm in ((1, "short"), (8, "short"), (4, "paced")):
+    for count, method in ((1, "short"), (8, "short"), (4, "paced")):
         for threads in ((1,) if count == 1 else (1, 2, 4)):
             expected = {f"step-{index}": index + 1 for index in range(count)}
-            payload = encode(request(interpreter, benchmark_graph(count, algorithm), threads, algorithm))
-            cases[f"python_{algorithm}_{count}_threads_{threads}"] = (
+            payload = encode(request(interpreter, benchmark_graph(count, method), threads, method))
+            cases[f"python_{method}_{count}_threads_{threads}"] = (
                 lambda payload=payload, expected=expected: run_graph(runner, payload, expected)[1]
             )
     samples = defaultdict(list)

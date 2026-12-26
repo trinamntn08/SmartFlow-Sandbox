@@ -9,13 +9,14 @@ def offset(inputs, params, context):
 
 
 def main():
-    # Register a host function under a versioned step type and algorithm.
+    # Register a host function under a versioned step type and method.
     registry = Registry()
-    step_type = {"id": "sample.offset", "version": 1, "title": "Offset",
-                 "inputs": {"value": "number@1"}, "output": {"port": "value", "schema": "number@1"}}
-    algorithm = {"id": "add", "version": 1, "title": "Add offset",
-                 "parameters": {"amount": {"default": 1, "label": "Amount"}}}
-    registry.register(step_type, [(algorithm, offset)])
+    step = {"id": "sample.offset", "title": "Offset",
+            "inputs": [{"name": "value", "type": "number@1"}],
+            "outputs": [{"name": "value", "type": "number@1"}]}
+    method = {"id": "add", "title": "Add offset",
+              "parameters": [{"name": "amount", "label": "Amount", "default": 1}]}
+    registry.register(step, [(method, offset)])
     # Reuse the sample source and replace its scale node with the registered offset.
     graph = json.loads(Path(__file__).with_name("number.graph.json").read_text())
     graph["nodes"][1] = {"id": "offset", "stepType": {"id": "sample.offset", "version": 1},

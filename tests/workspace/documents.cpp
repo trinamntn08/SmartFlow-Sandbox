@@ -523,7 +523,7 @@ class DocumentTests final : public WorkspaceTest
         enterText("empty-graph");
         newGraph->trigger();
         QCOMPARE(diagnostics.size(), 1);
-        QVERIFY(banner(workspaceWidget).contains("Register a step with an algorithm"));
+        QVERIFY(banner(workspaceWidget).contains("Register a step with a method"));
         QCOMPARE(workspaceWidget.project(), previous);
     }
 
@@ -846,7 +846,8 @@ class DocumentTests final : public WorkspaceTest
         QTRY_COMPARE(e.focusWidget(), settings);
         // The offscreen plugin leaves the hidden popup active. Simulate the native window activation
         // separately; returning focus must not activate another window in application code.
-        QApplication::setActiveWindow(&e);
+        e.activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), &e);
         QCOMPARE(QApplication::focusWidget(), settings);
         openSettings(e);
         threads->setFocus();
@@ -856,7 +857,8 @@ class DocumentTests final : public WorkspaceTest
         popup->hide();
         QTRY_COMPARE(e.executionOptions().maxThreads, 5);
         QTRY_COMPARE(e.focusWidget(), settings);
-        QApplication::setActiveWindow(&e);
+        e.activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), &e);
         QCOMPARE(QApplication::focusWidget(), settings);
         // The narrow header also retains the action and accessible name through cancellation.
         const Object slow{graphOf(longId,
@@ -946,7 +948,7 @@ class DocumentTests final : public WorkspaceTest
         int changes{static_cast<int>(projects.size())};
         QVERIFY(!e.addGraph(sourceGraph("second", 1)));
         QVERIFY(banner(e).contains("already has a graph with the ID second"));
-        QVERIFY(!e.addGraph(Object{{"schemaVersion", 2}, {"id", "empty"}}));
+        QVERIFY(!e.addGraph(Object{{"schemaVersion", graphSchemaVersion}, {"id", "empty"}}));
         enterText("not an id");
         fresh->trigger();
         QVERIFY(banner(e).contains("valid ID"));

@@ -36,10 +36,10 @@ Registry registryFor(const Object& request)
     demo::addNumberSteps(registry);
     for (const QJsonValue& stepValue : request["steps"].toArray())
     {
-        const auto step{stepValue.toObject()};
-        if (!step["stepType"].isObject())
-            throw std::runtime_error("Each step registration needs a stepType object.");
-        runtime::addPython(registry, step["stepType"].toObject(), step["algorithms"].toArray(),
+        const auto entry{stepValue.toObject()};
+        if (!entry["step"].isObject())
+            throw std::runtime_error("Each registration needs a step object.");
+        runtime::addPython(registry, entry["step"].toObject(), entry["methods"].toArray(),
                            request["interpreter"].toString(runtime::python()));
     }
     // Image defaults fill in step types the host has not registered.

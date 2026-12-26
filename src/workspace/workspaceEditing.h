@@ -7,6 +7,7 @@
 
 namespace smartflow
 {
+struct Step;
 struct WorkspaceState;
 
 /// @brief Applies graph and project edits and manages graph history.
@@ -52,7 +53,7 @@ class WorkspaceEditing
 
     Object prepareWorkspace(const Object& workspace, const Object& base, QStringList* notices) const;
     Object prepareWorkflow(Object graph, QStringList* notices) const;
-    Object stepNode(const Object& stepType, const Object& graph) const;
+    Object stepNode(const Step& step, const Object& graph) const;
     Object makeStarterGraph(QString id) const;
     bool apply(Object next, bool history, Object base = {}, QString* refusal = nullptr);
     void acceptWorkspace(Object nextProject, bool history, bool loading = false, QStringList notices = {});

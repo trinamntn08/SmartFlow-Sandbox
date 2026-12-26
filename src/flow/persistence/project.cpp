@@ -113,7 +113,6 @@ static Object storedView(const Object& project, QString graphId)
             return detail::storedWorkspace(project, hydrated);
         }
     fail("The project has no graph " + graphId + ".");
-    return {};
 }
 
 Object workspaceOf(const Object& project, QString graphId)

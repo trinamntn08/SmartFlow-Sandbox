@@ -82,11 +82,11 @@ void RunWorkers::start(int index, const CompiledStep& step, const Object& inputs
                     },
                     demand};
     auto work{
-        [this, index, call, invoke = step.registration.implementation->invoke]
+        [this, index, call, run = step.registration.method->run]
         {
             try
             {
-                QJsonValue value{invoke(call)};
+                QJsonValue value{run(call)};
                 post({index, RunEvent::Done, value, {}, report.elapsedMs()});
             }
             catch (const std::exception& error)

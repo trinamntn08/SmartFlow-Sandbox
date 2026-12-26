@@ -93,83 +93,92 @@ Object instanceNode(const Object& component, QString nodeId, Object params)
             {"component", component}};
 }
 
-Object stepTypeOf(const Registry& registry, const Object& node)
+// The port of a component step that an interface entry exposes, under the entry's own ID. A port of an
+// unavailable step keeps its place without a type, which matches nothing.
+static Port exposedPort(const Registry& registry, const GraphView& body, const Object& entry, QList<Port> Step::*side)
+{
+    const PortEndpoint target{PortEndpoint::fromJson(entry)};
+    const std::optional<Step> inner{stepOf(registry, body.findNode(target.node)->json())};
+    const Port* declared{inner ? findPort((*inner).*side, target.port) : nullptr};
+    return {text(entry["id"]), declared ? declared->type : QString{}, declared && declared->optional};
+}
+
+std::optional<Step> stepOf(const Registry& registry, const Object& node)
 {
     if (!isInstance(node))
     {
         const Step* step{registry.step(node["stepType"].toObject())};
-        return step ? step->descriptor : Object{};
+        return step ? std::optional<Step>{*step} : std::nullopt;
     }
     const Object definition{componentOf(node)};
     QString issue;
     const std::optional<GraphView> body{checkedComponentBody(definition, issue)};
     if (!body)
         return {};
-    Object inputs;
-    Object outputs;
-    Array optional;
-    // A port of an unavailable step keeps its place with a null schema, which matches nothing.
-    for (auto itemValue : definition["inputs"].toArray())
-    {
-        const auto entryObject{itemValue.toObject()};
-        const PortEndpoint exposed{PortEndpoint::fromJson(entryObject)};
-        const NodeView* targetNode{body->findNode(exposed.node)};
-        const Object inner{stepTypeOf(registry, targetNode->json())};
-        const QJsonValue schema{inner["inputs"].toObject().value(exposed.port)};
-        inputs[text(entryObject["id"])] = schema.isString() ? schema : QJsonValue();
-        if (inner["optional"].toArray().contains(entryObject["port"]))
-            optional.append(entryObject["id"]);
-    }
-    for (auto itemValue : definition["outputs"].toArray())
-    {
-        const auto entryObject{itemValue.toObject()};
-        const PortEndpoint exposed{PortEndpoint::fromJson(entryObject)};
-        const NodeView* targetNode{body->findNode(exposed.node)};
-        const QJsonValue schema{outputsOf(stepTypeOf(registry, targetNode->json())).value(exposed.port)};
-        outputs[text(entryObject["id"])] = schema.isString() ? schema : QJsonValue();
-    }
-    Object descriptor{ref(componentStepTypeId)};
-    descriptor["title"] = definition["title"];
-    descriptor["inputs"] = inputs;
-    descriptor["outputs"] = outputs;
-    descriptor["optional"] = optional;
-    return descriptor;
+    Step step;
+    step.id = componentStepTypeId;
+    step.title = definition["title"].toString();
+    for (auto entry : definition["inputs"].toArray())
+        step.inputs.append(exposedPort(registry, *body, entry.toObject(), &Step::inputs));
+    for (auto entry : definition["outputs"].toArray())
+        step.outputs.append(exposedPort(registry, *body, entry.toObject(), &Step::outputs));
+    return step;
 }
 
-Object algorithmOf(const Registry& registry, const Object& node)
+static void setDefault(ParameterKind& kind, const QJsonValue& value)
+{
+    if (auto* number = std::get_if<Number>(&kind))
+        number->defaultValue = value.toDouble();
+    else if (auto* toggle = std::get_if<Toggle>(&kind))
+        toggle->defaultValue = value.toBool();
+    else if (auto* line = std::get_if<Text>(&kind))
+        line->defaultValue = value.toString();
+    else if (auto* json = std::get_if<Json>(&kind))
+        json->defaultValue = value;
+}
+
+static const Parameter* findParameter(const Method& method, const QString& name)
+{
+    for (const Parameter& parameter : method.parameters)
+        if (parameter.name == name)
+            return &parameter;
+    return nullptr;
+}
+
+std::optional<Method> methodOf(const Registry& registry, const Object& node)
 {
     if (!isInstance(node))
     {
-        const Implementation* implementation{
-            registry.algorithm(registry.step(node["stepType"].toObject()), node["algorithm"].toObject())};
-        return implementation ? implementation->descriptor : Object{};
+        const Method* method{registry.method(registry.step(node["stepType"].toObject()), node["algorithm"].toObject())};
+        return method ? std::optional<Method>{*method} : std::nullopt;
     }
     const Object definition{componentOf(node)};
     QString issue;
     const std::optional<GraphView> body{checkedComponentBody(definition, issue)};
     if (!body)
         return {};
-    Object fields;
+    Method controls;
+    controls.id = definition["id"].toString();
+    controls.version = definition["version"].toInteger();
+    controls.title = "Component";
     for (auto itemValue : definition["controls"].toArray())
     {
-        auto entryObject{itemValue.toObject()};
-        const NodeView* inner{body->findNode(NodeId::fromJson(entryObject["node"]))};
-        auto all{algorithmOf(registry, inner->json())["parameters"].toObject()};
-        if (!all.contains(text(entryObject["param"])))
+        const auto entry{itemValue.toObject()};
+        const NodeView* inner{body->findNode(NodeId::fromJson(entry["node"]))};
+        const std::optional<Method> method{methodOf(registry, inner->json())};
+        const Parameter* declared{method ? findParameter(*method, text(entry["param"])) : nullptr};
+        if (!declared)
             continue; // the step or its parameter is unavailable here
-        auto field{all[text(entryObject["param"])].toObject()};
-        const Object saved{inner->params()};
-        if (saved.contains(text(entryObject["param"])) &&
-            saved[text(entryObject["param"])].type() == field["default"].type())
-            field["default"] = saved[text(entryObject["param"])];
-        if (!field.contains("label"))
-            field["label"] = entryObject["id"];
-        fields[text(entryObject["id"])] = field;
+        Parameter control{*declared};
+        control.name = text(entry["id"]);
+        if (control.label.isEmpty())
+            control.label = control.name;
+        const QJsonValue saved{inner->params().value(declared->name)};
+        if (saved.type() == defaultValue(*declared).type())
+            setDefault(control.kind, saved);
+        controls.parameters.append(control);
     }
-    Object descriptor{componentReference(definition)};
-    descriptor["title"] = "Component";
-    descriptor["parameters"] = fields;
-    return descriptor;
+    return controls;
 }
 
 Object flattened(const Object& graph)
@@ -205,29 +214,26 @@ Object componentCandidates(const Object& graph, const Registry& registry, QStrin
         const QString& id{node.id().value};
         if (!inside.contains(id) || node.stepType().id == componentStepTypeId)
             continue;
-        Object descriptor{stepTypeOf(registry, node.json())};
-        auto inputs{descriptor["inputs"].toObject()};
-        Object outputs{outputsOf(descriptor)};
-        for (auto port : inputs.keys())
-            if (!fedInside.contains(id + "/" + port))
+        const Step step{stepOf(registry, node.json()).value_or(Step{})};
+        for (const Port& port : step.inputs)
+            if (!fedInside.contains(id + "/" + port.name))
                 rows[0].append(Object{{"node", id},
-                                      {"port", port},
-                                      {"schema", inputs[port]},
-                                      {"required", fedOutside.contains(id + "/" + port)},
+                                      {"port", port.name},
+                                      {"schema", port.type},
+                                      {"required", fedOutside.contains(id + "/" + port.name)},
                                       {"exposed", true}});
-        for (auto port : outputs.keys())
+        for (const Port& port : step.outputs)
         {
-            bool required{usedOutside.contains(id + "/" + port)};
+            bool required{usedOutside.contains(id + "/" + port.name)};
             rows[1].append(Object{{"node", id},
-                                  {"port", port},
-                                  {"schema", outputs[port]},
+                                  {"port", port.name},
+                                  {"schema", port.type},
                                   {"required", required},
-                                  {"exposed", required || !used.contains(id + "/" + port)}});
+                                  {"exposed", required || !used.contains(id + "/" + port.name)}});
         }
-        QStringList names{algorithmOf(registry, node.json())["parameters"].toObject().keys()};
-        names.sort();
-        for (auto name : names)
-            rows[2].append(Object{{"node", id}, {"param", name}, {"exposed", false}});
+        const Method method{methodOf(registry, node.json()).value_or(Method{})};
+        for (const Parameter& parameter : method.parameters)
+            rows[2].append(Object{{"node", id}, {"param", parameter.name}, {"exposed", false}});
     }
     // A row is named after its port or parameter, with the node in front when that is not unique.
     for (int section{0}; section < 3; ++section)
@@ -295,10 +301,10 @@ Object makeComponent(const Object& graph, const Registry& registry, QStringList 
     {
         const auto node{itemValue.toObject()};
         const NodeId nodeId{NodeId::fromJson(node["id"])};
-        const Object descriptor{stepTypeOf(registry, node)};
-        for (auto port : descriptor["inputs"].toObject().keys())
-            if (!open.contains(nodeId.value + "/" + port) && !descriptor["optional"].toArray().contains(port))
-                fail(QString("Expose input %1.%2 or connect it inside the component.").arg(nodeId.value, port));
+        const Step step{stepOf(registry, node).value_or(Step{})};
+        for (const Port& port : step.inputs)
+            if (!port.optional && !open.contains(nodeId.value + "/" + port.name))
+                fail(QString("Expose input %1.%2 or connect it inside the component.").arg(nodeId.value, port.name));
     }
     return definition;
 }

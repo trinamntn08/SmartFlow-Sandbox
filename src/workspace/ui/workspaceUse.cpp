@@ -14,6 +14,7 @@
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QTextDocument>
+#include <algorithm>
 
 namespace smartflow
 {
@@ -132,7 +133,7 @@ void WorkspaceUse::connectSelectors()
 void WorkspaceUse::discardDrafts()
 {
     parameterForm.reset();
-    useShown = {};
+    shown.reset();
 }
 
 void WorkspaceUse::silence()
@@ -164,6 +165,23 @@ static void choose(QComboBox* box, const QStringList& labels, const QStringList&
     box->setCurrentIndex(ids.isEmpty() ? -1 : qMax(0, int(ids.indexOf(wanted))));
 }
 
+static bool sameControl(const Parameter& first, const Parameter& second)
+{
+    if (first.name != second.name || first.label != second.label || first.kind.index() != second.kind.index() ||
+        defaultValue(first) != defaultValue(second))
+        return false;
+    const auto* range{std::get_if<Number>(&first.kind)};
+    const auto* other{std::get_if<Number>(&second.kind)};
+    return !range || !other || (range->min == other->min && range->max == other->max);
+}
+
+bool WorkspaceUse::isShown(const ToolControls& wanted) const
+{
+    return shown && shown->tool == wanted.tool &&
+           std::equal(shown->parameters.begin(), shown->parameters.end(), wanted.parameters.begin(),
+                      wanted.parameters.end(), sameControl);
+}
+
 void WorkspaceUse::refreshUse(const QStringList& issues)
 {
     const bool on{workspaceState.useMode()};
@@ -180,7 +198,7 @@ void WorkspaceUse::refreshUse(const QStringList& issues)
         const auto node{value.toObject()};
         if (!isInstance(node))
             continue;
-        const QString title{stepTitle(stepTypeOf(workspaceState.registry, node), node)};
+        const QString title{stepTitle(stepOf(workspaceState.registry, node), node)};
         tools << node;
         ids << node["id"].toString();
         labels << title + " (" + ids.last() + ")";
@@ -190,12 +208,11 @@ void WorkspaceUse::refreshUse(const QStringList& issues)
     bodyScroll->setVisible(!tools.isEmpty());
     const Object node{tools.value(toolSelector->currentIndex())};
     const QString tool{node["id"].toString()};
-    const Object algorithm{algorithmOf(workspaceState.registry, node)};
     const Object params{node["params"].toObject()};
-    const Object built{{"tool", tool}, {"parameters", algorithm["parameters"]}};
-    if (built != useShown)
+    const ToolControls wanted{tool, methodOf(workspaceState.registry, node).value_or(Method{}).parameters};
+    if (!isShown(wanted))
     {
-        useShown = built;
+        shown = wanted;
         // The controls of another tool. What was typed into the old ones belonged to that tool.
         parameterForm.reset();
         QWidget* old{controls->findChild<QWidget*>("useFields", Qt::FindDirectChildrenOnly)};
@@ -215,7 +232,7 @@ void WorkspaceUse::refreshUse(const QStringList& issues)
         if (!tool.isEmpty())
         {
             parameterForm = std::make_unique<ParameterForm>(
-                *fields, algorithm, params, "use-", ParameterForm::Undo::FieldOnly,
+                *fields, wanted.parameters, params, "use-", ParameterForm::Undo::FieldOnly,
                 [this, tool](QString name, QJsonValue value, bool)
                 {
                     Object current{findNode(workspaceState.activeGraph(), tool)};
@@ -248,14 +265,11 @@ void WorkspaceUse::refreshUse(const QStringList& issues)
         parameterForm->show(params);
     QStringList ports;
     QStringList portLabels;
-    const Object schemas{outputsOf(stepTypeOf(workspaceState.registry, node))};
-    for (const QJsonValue& value : componentOutputs(node))
+    const Step step{stepOf(workspaceState.registry, node).value_or(Step{})};
+    for (const Port& port : step.outputs)
     {
-        auto id{value.toObject().value("id").toString()};
-        if (!schemas.contains(id))
-            continue;
-        ports << id;
-        portLabels << (schemas[id].isString() ? id + " (" + schemas[id].toString() + ")" : id);
+        ports << port.name;
+        portLabels << (port.type.isEmpty() ? port.name : port.name + " (" + port.type + ")");
     }
     choose(outputSelector, portLabels, ports, saved.value("output").toString());
     const QString full{issues.join('\n')};

@@ -1,4 +1,5 @@
 #pragma once
+#include <smartflow/stepRegistry.h>
 #include <smartflow/workflowWorkspaceWidget.h>
 #include <QMap>
 #include <QMessageBox>
@@ -30,6 +31,10 @@ class WorkspaceTest : public QObject
     using WorkflowWorkspaceWidgetOptions = smartflow::WorkflowWorkspaceWidgetOptions;
 
     QTemporaryDir tmp;
+    // A step with one number output.
+    static smartflow::Step numberStep(QString id, QString title, QStringList inputs, QList<smartflow::Method> methods);
+    static smartflow::Method reentrant(QString id, QString title, QList<smartflow::Parameter> parameters,
+                                       smartflow::Operation run);
     QString profile() const;
     WorkflowWorkspaceWidgetOptions opts(QString path = {});
     void show(WorkflowWorkspaceWidget& e);
@@ -49,7 +54,7 @@ class WorkspaceTest : public QObject
     // that waits while `held` is set, and a step that keeps its thread while `held` is set without
     // checking for cancellation, counting its calls and how many of them overlap.
     WorkflowWorkspaceWidgetOptions lab();
-    static Object node(QString id, QString stepType, QString algorithm, Object params = {});
+    static Object node(QString id, QString stepType, QString method, Object params = {});
     static Object wire(QString from, QString output, QString to);
     static Object graphOf(QString id, Array nodes, Array edges);
     // A workspace that shows these steps at 100%.

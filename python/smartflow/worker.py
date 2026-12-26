@@ -1,4 +1,4 @@
-"""Run one trusted host-registered algorithm in an isolated child process."""
+"""Run one trusted host-registered method in an isolated child process."""
 import contextlib
 import importlib.machinery
 import importlib.util

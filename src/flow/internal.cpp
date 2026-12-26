@@ -1,6 +1,5 @@
 #include "internal.h"
 #include "graphTypes.h"
-#include "stepDescriptors.h"
 #include "stepRegistry.h"
 #include <QRegularExpression>
 #include <stdexcept>
@@ -25,41 +24,39 @@ QString detail::referenceKey(const Object& reference)
     return typed.id + "@" + QString::number(typed.version);
 }
 
-// A single output uses the whole value. An outputs declaration uses the value keyed by port.
-static Object collectOutputPorts(const detail::StepTypePorts& stepType, const QJsonValue& value,
-                                 const Registry* registry)
+// One output is the whole value. Several are read from an object keyed by port name.
+static Object collectOutputPorts(const QList<Port>& declared, const QJsonValue& value, const Registry* registry)
 {
-    const bool keyed{stepType.outputForm == detail::OutputForm::Keyed};
+    const bool keyed{declared.size() > 1};
     const Object values{keyed ? value.toObject() : Object{}};
     Object ports;
-    for (auto declaration{stepType.outputs.constBegin()}; declaration != stepType.outputs.constEnd(); ++declaration)
+    for (const Port& port : declared)
     {
-        const QString name{declaration.key()};
-        const QJsonValue portValue{keyed ? values.value(name) : value};
+        const QJsonValue portValue{keyed ? values.value(port.name) : value};
         if (keyed && portValue.isUndefined())
         {
             if (registry)
-                detail::fail("Missing output " + name + ".");
+                detail::fail("Missing output " + port.name + ".");
             continue;
         }
         if (registry)
         {
-            const QString issue{registry->outputIssue(declaration.value().toString(), portValue)};
+            const QString issue{registry->outputIssue(port.type, portValue)};
             if (!issue.isEmpty())
-                detail::fail("Output " + name + ": " + issue);
+                detail::fail("Output " + port.name + ": " + issue);
         }
-        ports[name] = portValue;
+        ports[port.name] = portValue;
     }
     return ports;
 }
 
-Object detail::outputPorts(const StepTypePorts& stepType, const QJsonValue& value)
+Object detail::outputPorts(const QList<Port>& declared, const QJsonValue& value)
 {
-    return collectOutputPorts(stepType, value, nullptr);
+    return collectOutputPorts(declared, value, nullptr);
 }
 
-Object detail::settledOutputPorts(const Registry& registry, const StepTypePorts& stepType, const QJsonValue& value)
+Object detail::settledOutputPorts(const Registry& registry, const QList<Port>& declared, const QJsonValue& value)
 {
-    return collectOutputPorts(stepType, value, &registry);
+    return collectOutputPorts(declared, value, &registry);
 }
 } // namespace smartflow

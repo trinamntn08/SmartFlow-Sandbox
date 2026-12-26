@@ -1,51 +1,46 @@
 #include "demo.h"
 #include "runtime.h"
 #include <smartflow/pythonOperation.h>
+#include <utility>
 using namespace smartflow;
 
 namespace demo
 {
-static Object number(QString label, double value)
+Method reentrantMethod(QString id, QString title, QList<Parameter> parameters, Operation run)
 {
-    return {{"label", label}, {"default", value}};
-}
-
-static Object descriptor(QString id, QString title, Object inputs)
-{
-    Object stepType{ref(id)};
-    stepType["title"] = title;
-    stepType["inputs"] = inputs;
-    stepType["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
-    return stepType;
-}
-
-static Object algorithm(QString id, QString title, Object fields)
-{
-    Object implementation{ref(id)};
-    implementation["title"] = title;
-    implementation["parameters"] = fields;
-    // The demo steps keep no shared state, so several may run at once.
-    implementation["execution"] = Object{{"reentrant", true}};
-    return implementation;
+    Method method{std::move(id), std::move(title), std::move(parameters), std::move(run)};
+    method.execution.reentrant = true;
+    return method;
 }
 
 void addNumberSteps(Registry& registry)
 {
-    registry.add(
-        {descriptor("number.source", "Number source", {}),
-         {{algorithm("constant", "Constant value", {{"value", number("Value", 7)}}), [](const Invocation& invocation)
-           {
-               return invocation.context.value("number").isDouble() ? invocation.context.value("number")
-                                                                    : invocation.params.value("value");
-           }}}});
-    const Object fields{{"factor", number("Factor", 3)}};
+    Step source;
+    source.id = "number.source";
+    source.title = "Number source";
+    source.outputs = {{"number", "number@1"}};
+    source.methods = {reentrantMethod("constant", "Constant value", {{"value", "Value", Number{7}}},
+                                      [](const Invocation& invocation)
+                                      {
+                                          const QJsonValue supplied{invocation.context.value("number")};
+                                          return supplied.isDouble() ? supplied : invocation.params.value("value");
+                                      })};
+    registry.add(source);
+
+    const QList<Parameter> factor{{"factor", "Factor", Number{3}}};
     const QString scaleModule{runtime::prefix() + "/examples/scale.py"};
-    registry.add({descriptor("number.scale", "Scale number", {{"number", "number@1"}}),
-                  {{algorithm("multiply-python", "Multiply · Python", fields),
-                    pythonOperation(runtime::python(), runtime::worker(), scaleModule, "scale")},
-                   {algorithm("multiply-native", "Multiply · C++", fields), [](const Invocation& invocation) {
-                        return invocation.inputs.value("number").toDouble() *
-                               invocation.params.value("factor").toDouble();
-                    }}}});
+    Step scale;
+    scale.id = "number.scale";
+    scale.title = "Scale number";
+    scale.inputs = {{"number", "number@1"}};
+    scale.outputs = {{"number", "number@1"}};
+    scale.methods = {reentrantMethod("multiply-python", "Multiply · Python", factor,
+                                     pythonOperation(runtime::python(), runtime::worker(), scaleModule, "scale")),
+                     reentrantMethod("multiply-native", "Multiply · C++", factor,
+                                     [](const Invocation& invocation) {
+                                         return invocation.inputs.value("number").toDouble() *
+                                                invocation.params.value("factor").toDouble();
+                                     })};
+    registry.add(scale);
 }
 } // namespace demo

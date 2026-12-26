@@ -3,6 +3,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -62,7 +63,7 @@ def stream_labels(inputs, params, context):
 
 
 def optional_plus(inputs, params, context):
-    return {"sum": inputs.get("x", 0) + params["delta"]}
+    return inputs.get("x", 0) + params["delta"]
 
 
 def invalid_number(inputs, params, context):
@@ -159,10 +160,10 @@ class PythonHostTests(unittest.TestCase):
 
     def test_crashed_worker_and_fresh_invocations(self):
         step_type = {"id": "test.isolated", "version": 1}
-        algorithm = {"id": "python", "version": 1}
-        descriptor = dict(step_type, inputs={}, output={"port": "value", "schema": "test.flag@1"})
-        self.registry.register(descriptor, [(dict(algorithm, execution={"reentrant": True}), isolated_step)])
-        node = {"id": "first", "stepType": step_type, "algorithm": algorithm, "params": {}}
+        method = {"id": "python", "version": 1}
+        step = dict(step_type, outputs=[{"name": "value", "type": "test.flag@1"}])
+        self.registry.register(step, [(dict(method, execution={"reentrant": True}), isolated_step)])
+        node = {"id": "first", "stepType": step_type, "algorithm": method, "params": {}}
         graph = {"schemaVersion": 2, "id": "isolation", "nodes": [node], "edges": []}
         graph["nodes"].append(dict(node, id="second"))
         for parallel in (False, True):
@@ -191,11 +192,11 @@ class PythonHostTests(unittest.TestCase):
 
     def test_trusted_registration_uses_requested_or_bundled_interpreter(self):
         step_type = {"id": "test.interpreter", "version": 1}
-        descriptor = dict(step_type, inputs={}, output={"port": "path", "schema": "test.path@1"})
-        algorithm = {"id": "python", "version": 1}
-        self.registry.register(descriptor, [(algorithm, interpreter_path)])
+        step = dict(step_type, outputs=[{"name": "path", "type": "test.path@1"}])
+        method = {"id": "python", "version": 1}
+        self.registry.register(step, [(method, interpreter_path)])
         graph = {"schemaVersion": 2, "id": "interpreter", "edges": [],
-                 "nodes": [{"id": "probe", "stepType": step_type, "algorithm": algorithm, "params": {}}]}
+                 "nodes": [{"id": "probe", "stepType": step_type, "algorithm": method, "params": {}}]}
 
         hosted = self.registry.run(graph)
         self.assertEqual(hosted["phase"], "complete", hosted)
@@ -211,25 +212,43 @@ class PythonHostTests(unittest.TestCase):
         self.assertEqual(Path(bundled["outputs"]["probe"]).resolve(), expected.resolve(), bundled)
 
     def test_host_callable(self):
-        descriptor = {"id": "test.add", "version": 1, "title": "Add delta",
-                      "inputs": {"x": "number@1"}, "output": {"port": "sum", "schema": "number@1"}}
-        algorithm = {"id": "python", "version": 1, "parameters": {"delta": {"default": 4}}}
-        self.registry.register(descriptor, [(algorithm, plus)])
+        step = {"id": "test.add", "version": 1, "title": "Add delta",
+                "inputs": [{"name": "x", "type": "number@1"}], "outputs": [{"name": "sum", "type": "number@1"}]}
+        method = {"id": "python", "version": 1, "parameters": [{"name": "delta", "default": 4}]}
+        self.registry.register(step, [(method, plus)])
         node = self.graph["nodes"][1]
         node.update(stepType={"id": "test.add", "version": 1}, algorithm={"id": "python", "version": 1}, params={})
         self.graph["edges"][0]["to"]["port"] = "x"
         report = self.registry.run(self.graph, context={"number": 20, "label": "Échelle 数値"})
         self.assertEqual(report["outputs"]["scale"], 24, report)
 
+    def test_malformed_registrations_are_refused(self):
+        port = {"name": "x", "type": "number@1"}
+        method = {"id": "python"}
+        cases = (
+            ({"id": "test.bad", "input": [port]}, method, "Step test.bad has an unknown key input."),
+            ({"id": "test.bad", "inputs": {"x": "number@1"}}, method, "Step test.bad needs a list of inputs."),
+            ({"id": "test.bad", "inputs": [{"name": "x"}]}, method, "A port of Step test.bad needs type."),
+            ({"id": "test.bad", "inputs": [port, port]}, method, "test.bad@1 input x is declared twice."),
+            ({"id": "test.bad"}, {"id": "python", "parameters": [{"name": "delta"}]},
+             "A parameter of Step test.bad method python needs default."),
+        )
+        for step, declared, message in cases:
+            with self.subTest(message=message):
+                registry = Registry(executable)
+                registry.register(step, [(declared, plus)])
+                with self.assertRaisesRegex(RuntimeError, re.escape(message)):
+                    registry.run(self.graph)
+
     def test_optional_input_and_versioned_parameter_bounds(self):
-        descriptor = {"id": "test.optional-add", "version": 1, "inputs": {"x": "number@1"},
-                      "optional": ["x"], "outputs": {"sum": "number@1"}}
-        algorithms = [
+        step = {"id": "test.optional-add", "inputs": [{"name": "x", "type": "number@1", "optional": True}],
+                "outputs": [{"name": "sum", "type": "number@1"}]}
+        methods = [
             {"id": "python", "version": version,
-             "parameters": {"delta": {"default": default, "min": -1, "max": 4}}}
+             "parameters": [{"name": "delta", "default": default, "min": -1, "max": 4}]}
             for version, default in ((1, 2), (2, 4))
         ]
-        self.registry.register(descriptor, [(algorithm, optional_plus) for algorithm in algorithms])
+        self.registry.register(step, [(method, optional_plus) for method in methods])
         node = self.graph["nodes"][1]
         node.update(stepType={"id": "test.optional-add", "version": 1}, algorithm={"id": "python", "version": 1},
                     params={})
@@ -254,13 +273,12 @@ class PythonHostTests(unittest.TestCase):
                 self.assertIn("scale: invalid delta.", invalid["diagnostics"])
 
     def test_invalid_numeric_output(self):
-        descriptor = {"id": "test.invalid-number", "version": 1, "inputs": {},
-                      "output": {"port": "number", "schema": "number@1"}}
-        algorithm = {"id": "python", "version": 1}
-        self.registry.register(descriptor, [(algorithm, invalid_number)])
+        step = {"id": "test.invalid-number", "outputs": [{"name": "number", "type": "number@1"}]}
+        method = {"id": "python", "version": 1}
+        self.registry.register(step, [(method, invalid_number)])
         source, scale = self.graph["nodes"]
         self.graph["nodes"].append(dict(source, id="independent"))
-        source.update(stepType={"id": "test.invalid-number", "version": 1}, algorithm=algorithm, params={})
+        source.update(stepType={"id": "test.invalid-number", "version": 1}, algorithm=method, params={})
         scale["algorithm"]["id"] = "multiply-native"
 
         for parallel in (False, True):
@@ -275,12 +293,12 @@ class PythonHostTests(unittest.TestCase):
                 self.assertIn("source: Output number: Expected a finite number.", run["diagnostics"])
 
     def test_numeric_and_image_output_validation(self):
-        descriptor = {"id": "test.multi-output", "version": 1, "inputs": {},
-                      "outputs": {"image": "image@1", "number": "number@1", "opaque": "host.opaque@2"}}
-        algorithm = {"id": "python", "version": 1}
-        self.registry.register(descriptor, [(algorithm, multi_output)])
+        outputs = (("image", "image@1"), ("number", "number@1"), ("opaque", "host.opaque@2"))
+        step = {"id": "test.multi-output", "outputs": [{"name": name, "type": kind} for name, kind in outputs]}
+        method = {"id": "python", "version": 1}
+        self.registry.register(step, [(method, multi_output)])
         source, scale = self.graph["nodes"]
-        source.update(stepType={"id": "test.multi-output", "version": 1}, algorithm=algorithm, params={})
+        source.update(stepType={"id": "test.multi-output", "version": 1}, algorithm=method, params={})
         scale["algorithm"]["id"] = "multiply-native"
 
         image = grayscale_image(3, 2, lambda x, y: x + y)
@@ -445,10 +463,10 @@ class PythonHostTests(unittest.TestCase):
         self.assertEqual(run["nodes"]["contours"]["status"], "skipped")
 
     def test_existing_image_step_type_registration(self):
-        descriptor = {"id": "image.blur", "version": 1, "inputs": {"x": "number@1"},
-                      "output": {"port": "sum", "schema": "number@1"}}
-        algorithm = {"id": "custom", "version": 1, "parameters": {"delta": {"default": 4}}}
-        self.registry.register(descriptor, [(algorithm, plus)])
+        step = {"id": "image.blur", "inputs": [{"name": "x", "type": "number@1"}],
+                "outputs": [{"name": "sum", "type": "number@1"}]}
+        method = {"id": "custom", "version": 1, "parameters": [{"name": "delta", "default": 4}]}
+        self.registry.register(step, [(method, plus)])
         node = self.graph["nodes"][1]
         node.update(stepType={"id": "image.blur", "version": 1}, algorithm={"id": "custom", "version": 1}, params={})
         self.graph["edges"][0]["to"]["port"] = "x"
@@ -456,15 +474,12 @@ class PythonHostTests(unittest.TestCase):
         self.assertEqual(result["outputs"], {"source": 7, "scale": 11}, result)
 
     def test_parallel_steps_overlap(self):
-        descriptor = {"id": "test.paced", "version": 1, "inputs": {},
-                      "output": {"port": "value", "schema": "number@1"}}
-        algorithm = {"id": "python", "version": 1, "parameters": {"value": {"default": 1}},
-                     "execution": {"reentrant": True}}
-        exclusive = dict(algorithm, version=2, execution={"reentrant": True, "exclusive": ["shared"]})
-        thread_limited = dict(algorithm, version=3, execution={"reentrant": True, "threadLimit": 2})
-        self.registry.register(
-            descriptor, [(implementation, paced) for implementation in (algorithm, exclusive, thread_limited)]
-        )
+        step = {"id": "test.paced", "outputs": [{"name": "value", "type": "number@1"}]}
+        method = {"id": "python", "version": 1, "parameters": [{"name": "value", "default": 1}],
+                  "execution": {"reentrant": True}}
+        exclusive = dict(method, version=2, execution={"reentrant": True, "exclusive": ["shared"]})
+        thread_limited = dict(method, version=3, execution={"reentrant": True, "threadLimit": 2})
+        self.registry.register(step, [(entry, paced) for entry in (method, exclusive, thread_limited)])
         ref = {"id": "test.paced", "version": 1}
         nodes = [{"id": name, "stepType": ref, "algorithm": {"id": "python", "version": 1},
                   "params": {"value": value}} for name, value in (("a", 3), ("b", 4))]

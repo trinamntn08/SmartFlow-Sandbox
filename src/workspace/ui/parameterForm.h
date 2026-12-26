@@ -13,6 +13,8 @@ QT_END_NAMESPACE
 
 namespace smartflow
 {
+struct Parameter;
+
 struct ParsedParameter
 {
     QJsonValue value;
@@ -20,10 +22,10 @@ struct ParsedParameter
 };
 
 // Reads the text of a field as its declaration asks: a number within its range, a text or any other JSON value.
-ParsedParameter parseParameter(const Object& declaration, const QString& text);
+ParsedParameter parseParameter(const Parameter& parameter, const QString& text);
 
 /// @brief Edits the parameters of one step or component and reports accepted values: a checkbox for a
-/// boolean, and a line for anything else.
+/// toggle, and a line for anything else.
 class ParameterForm final
 {
   public:
@@ -36,8 +38,8 @@ class ParameterForm final
     // keepFocus: the value was entered with the keyboard still in its field.
     using Commit = std::function<void(QString name, QJsonValue value, bool keepFocus)>;
 
-    ParameterForm(QVBoxLayout& layout, const Object& algorithm, const Object& params, const QString& objectPrefix,
-                  Undo undo, Commit commit, const QWidget* owner = nullptr);
+    ParameterForm(QVBoxLayout& layout, const QList<Parameter>& parameters, const Object& params,
+                  const QString& objectPrefix, Undo undo, Commit commit, const QWidget* owner = nullptr);
     ~ParameterForm(); // silences the fields, which can outlive the form
     Q_DISABLE_COPY_MOVE(ParameterForm)
 
@@ -54,9 +56,8 @@ class ParameterForm final
         std::function<void(const QJsonValue&)> show;
     };
 
-    Field checkField(QVBoxLayout& layout, const QString& name, const Object& declaration, const QJsonValue& value);
-    Field textField(QVBoxLayout& layout, const QString& name, const Object& declaration, const QJsonValue& value,
-                    Undo undo);
+    Field checkField(QVBoxLayout& layout, const Parameter& parameter, const QJsonValue& value);
+    Field textField(QVBoxLayout& layout, const Parameter& parameter, const QJsonValue& value, Undo undo);
 
     Commit commit;
     const QWidget* owner;

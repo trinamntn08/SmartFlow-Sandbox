@@ -42,7 +42,7 @@ five samples. Each series starts with a separate empty result cache.
 - Execution uses four independent eight-step chains of constant and scale steps
   (32 operations) with one thread in sequential mode and four in parallel mode.
   The sequential component workload reads the installed example and executes its
-  three flattened steps. Both scale algorithm IDs use the same native callback,
+  three flattened steps. Both scale method IDs use the same native callback,
   so the component measurement has no Python startup or transfer.
 - Each execution variant has one warm-up and five timed samples. Empty-cache
   runs clear their cache before each invocation. Repeated runs reuse the same

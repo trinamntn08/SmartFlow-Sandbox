@@ -6,6 +6,7 @@
 #include <smartflow/workflowWorkspaceWidget.h>
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
+#include <smartflow/stepRegistry.h>
 #include <smartflow/validation.h>
 #include <QApplication>
 #include <QComboBox>
@@ -108,13 +109,18 @@ void WorkspaceInspection::refreshInspector()
         inspector->setWidget(body);
         return;
     }
-    const Object stepType{stepTypeOf(workspaceState.registry, node)};
-    const Object algorithm{algorithmOf(workspaceState.registry, node)};
-    addHeading(*layout, node, stepType, algorithm);
-    addAlgorithmChoice(*layout, node, live);
-    if (!algorithm.isEmpty())
-        addParameters(*layout, node, algorithm);
-    addInputs(*layout, graph, id, stepType.value("inputs").toObject(), live);
+    const std::optional<Step> step{stepOf(workspaceState.registry, node)};
+    const std::optional<Method> method{methodOf(workspaceState.registry, node)};
+    addHeading(*layout, node, step, method);
+    addMethodChoice(*layout, node, live);
+    if (method)
+        addParameters(*layout, node, *method);
+    outputNames.clear();
+    if (step)
+    {
+        outputNames = portNames(step->outputs);
+        addInputs(*layout, graph, id, step->inputs, live);
+    }
     addReportAndRemoval(*layout, graph, id, live);
     inspector->setWidget(body);
     if (!requestedFocus.isEmpty())
@@ -125,51 +131,47 @@ void WorkspaceInspection::refreshInspector()
     }
 }
 
-void WorkspaceInspection::addHeading(QVBoxLayout& layout, const Object& node, const Object& stepType,
-                                     const Object& algorithm)
+void WorkspaceInspection::addHeading(QVBoxLayout& layout, const Object& node, const std::optional<Step>& step,
+                                     const std::optional<Method>& method)
 {
     auto heading{new QLabel};
     heading->setTextFormat(Qt::PlainText);
     heading->setObjectName("inspectorTitle");
-    QString title{stepTitle(stepType, node)};
-    if (!algorithm.isEmpty())
-        title += " – " + algorithm["title"].toString();
+    QString title{stepTitle(step, node)};
+    if (method)
+        title += " – " + method->title;
     heading->setText(title);
     widget_helpers::emphasize(*heading);
     layout.addWidget(heading);
     layout.addWidget(widget_helpers::plainLabel(node["id"].toString()));
 }
 
-void WorkspaceInspection::addAlgorithmChoice(QVBoxLayout& layout, const Object& node, const std::shared_ptr<bool>& live)
+void WorkspaceInspection::addMethodChoice(QVBoxLayout& layout, const Object& node, const std::shared_ptr<bool>& live)
 {
     const Step* step{workspaceState.registry.step(node["stepType"].toObject())};
     if (!step)
         return;
-    layout.addWidget(new QLabel("Algorithm"));
+    layout.addWidget(new QLabel("Method"));
     auto box{new QComboBox};
-    box->setAccessibleName("Algorithm");
+    box->setAccessibleName("Method");
     layout.addWidget(box);
-    const detail::VersionedReference currentAlgorithm{
-        detail::VersionedReference::fromJson(node["algorithm"].toObject())};
+    const Method* current{workspaceState.registry.method(step, node["algorithm"].toObject())};
     int selectedIndex{-1};
-    for (const Implementation& implementation : step->algorithms)
+    for (const Method& method : step->methods)
     {
-        const Object& descriptor{implementation.descriptor};
-        const detail::VersionedReference identity{detail::VersionedReference::fromJson(descriptor)};
-        const Object reference{{"id", identity.id}, {"version", identity.version}};
-        if (identity == currentAlgorithm)
+        if (&method == current)
             selectedIndex = box->count();
-        box->addItem(descriptor["title"].toString(), reference);
+        box->addItem(method.title, ref(method.id, method.version));
     }
     box->setCurrentIndex(selectedIndex);
-    connectAlgorithmChoice(box, step, selectedIndex, node, live);
+    connectMethodChoice(box, step, selectedIndex, node, live);
 }
 
-void WorkspaceInspection::addParameters(QVBoxLayout& layout, const Object& node, const Object& algorithm)
+void WorkspaceInspection::addParameters(QVBoxLayout& layout, const Object& node, const Method& method)
 {
     const QString id{node["id"].toString()};
     parameterForm = std::make_unique<ParameterForm>(
-        layout, algorithm, node["params"].toObject(), "param-", ParameterForm::Undo::ThenWorkspace,
+        layout, method.parameters, node["params"].toObject(), "param-", ParameterForm::Undo::ThenWorkspace,
         [this, node, id](QString name, QJsonValue value, bool keepFocus)
         {
             Object current{findNode(workspaceState.activeGraph(), id)};
@@ -188,15 +190,15 @@ void WorkspaceInspection::addParameters(QVBoxLayout& layout, const Object& node,
         &workspaceWidget);
 }
 
-void WorkspaceInspection::addInputs(QVBoxLayout& layout, const Object& graph, const QString& id, const Object& inputs,
-                                    const std::shared_ptr<bool>& live)
+void WorkspaceInspection::addInputs(QVBoxLayout& layout, const Object& graph, const QString& id,
+                                    const QList<Port>& inputs, const std::shared_ptr<bool>& live)
 {
-    for (const QString& port : inputs.keys())
+    for (const Port& port : inputs)
     {
-        layout.addWidget(widget_helpers::plainLabel("Input · " + port + "  (" + inputs[port].toString() + ")"));
+        layout.addWidget(widget_helpers::plainLabel("Input · " + port.name + "  (" + port.type + ")"));
         auto choice{new QComboBox};
-        choice->setAccessibleName(port + " input");
-        const Object to{endpoint(id, port)};
+        choice->setAccessibleName(port.name + " input");
+        const Object to{endpoint(id, port.name)};
         choice->addItem("Disconnected", Object{});
         Object current;
         for (const QJsonValue& edgeValue : graph["edges"].toArray())
@@ -209,7 +211,8 @@ void WorkspaceInspection::addInputs(QVBoxLayout& layout, const Object& graph, co
         for (const QJsonValue& nodeValue : graph["nodes"].toArray())
         {
             const auto candidate{nodeValue.toObject()};
-            const QStringList names{outputsOf(stepTypeOf(workspaceState.registry, candidate)).keys()};
+            const Step source{stepOf(workspaceState.registry, candidate).value_or(Step{})};
+            const QStringList names{portNames(source.outputs)};
             for (const QString& name : names)
             {
                 const Object from{endpoint(candidate["id"].toString(), name)};
@@ -246,18 +249,17 @@ void WorkspaceInspection::addReportAndRemoval(QVBoxLayout& layout, const Object&
     connectNodeRemoval(remove, id, live);
 }
 
-void WorkspaceInspection::connectAlgorithmChoice(QComboBox* box, const Step* step, int selectedIndex,
-                                                 const Object& node, const std::shared_ptr<bool>& live)
+void WorkspaceInspection::connectMethodChoice(QComboBox* box, const Step* step, int selectedIndex, const Object& node,
+                                              const std::shared_ptr<bool>& live)
 {
     QObject::connect(box, &QComboBox::activated, &workspaceWidget,
                      [this, box, step, selectedIndex, node, live](int index)
                      {
-                         if (!*live || index < 0 || index >= step->algorithms.size() || index == selectedIndex)
+                         if (!*live || index < 0 || index >= step->methods.size() || index == selectedIndex)
                              return;
                          Object updatedNode{node};
-                         Object selectedAlgorithm{step->algorithms[index].descriptor};
                          updatedNode["algorithm"] = box->itemData(index).toJsonObject();
-                         Object next{defaults(selectedAlgorithm)};
+                         Object next{defaults(step->methods[index])};
                          auto prev{updatedNode["params"].toObject()};
                          for (const QString& name : next.keys())
                              if (prev.value(name).type() == next.value(name).type())
@@ -298,7 +300,7 @@ void WorkspaceInspection::refreshSelectedRun()
     const auto outputs{snapshot.value("outputs").toObject()};
     QString text{report.value("status").toString("Run to inspect this step.")};
     if (ports.size() > 1)
-        for (const QString& port : ports.keys())
+        for (const QString& port : std::as_const(outputNames))
             text += "\n" + port + " · " + valueText(ports.value(port));
     else if (outputs.contains(id))
         text += " · " + valueText(outputs.value(id));

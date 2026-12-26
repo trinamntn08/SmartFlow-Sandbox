@@ -3,23 +3,11 @@
 #include "widgetHelpers.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
-#include <smartflow/stepRegistry.h>
 
 namespace smartflow
 {
 namespace
 {
-QString primaryOutput(const Object& node, const Object& stepType, const Object& outputs)
-{
-    const auto single{stepType.value("output").toObject().value("port").toString()};
-    if (!single.isEmpty())
-        return single;
-    const Array exposed{componentOutputs(node)};
-    if (!exposed.isEmpty())
-        return exposed.first().toObject().value("id").toString();
-    return outputs.keys().value(0);
-}
-
 Object inputSource(const Object& graph, const QString& nodeId, const QString& port)
 {
     for (const QJsonValue& value : graph.value("edges").toArray())
@@ -32,12 +20,12 @@ Object inputSource(const Object& graph, const QString& nodeId, const QString& po
     return {};
 }
 
-ViewerDisplay portDisplay(const Object& graph, const QString& nodeId, const ViewerPort& port, const Object& ports,
+ViewerDisplay portDisplay(const Object& graph, const QString& nodeId, const ViewerPort& port, const QString& type,
                           const Object& report)
 {
     ViewerDisplay view;
     view.label = QString("%1 · %2: %3").arg(nodeId, port.output ? "Output" : "Input", port.name);
-    view.image = ports.value(port.name) == "image@1";
+    view.image = type == "image@1";
     const Object source{port.output ? endpoint(nodeId, port.name) : inputSource(graph, nodeId, port.name)};
     if (source.isEmpty())
     {
@@ -111,7 +99,7 @@ void WorkspaceViewer::refresh(const Object& graph, const QString& nodeId, const 
         selectedNode = nodeId;
         displayGraph = graph;
         displayNode = findNode(graph, nodeId);
-        stepType = displayNode.isEmpty() ? Object{} : stepTypeOf(registry, displayNode);
+        step = stepOf(registry, displayNode);
     }
     if (displayNode.isEmpty())
     {
@@ -120,22 +108,25 @@ void WorkspaceViewer::refresh(const Object& graph, const QString& nodeId, const 
         return;
     }
 
-    if (stepType.isEmpty())
+    if (!step)
     {
         selectedPort = {};
         display({nodeId, "Step type unavailable."});
         return;
     }
-    const auto inputs{stepType.value("inputs").toObject()};
-    const Object outputs{outputsOf(stepType)};
-    if (nodeChanged || !(selectedPort.output ? outputs : inputs).contains(selectedPort.name))
-        selectedPort = {primaryOutput(displayNode, stepType, outputs), true};
-    if (selectedPort.name.isEmpty())
+    const Port* port{findPort(selectedPort.output ? step->outputs : step->inputs, selectedPort.name)};
+    if (nodeChanged || !port)
+    {
+        // The first declared output is the primary one.
+        port = step->outputs.isEmpty() ? nullptr : &step->outputs.first();
+        selectedPort = {port ? port->name : QString{}, true};
+    }
+    if (!port)
     {
         display({nodeId, "This node has no output ports."});
         return;
     }
-    display(portDisplay(graph, nodeId, selectedPort, selectedPort.output ? outputs : inputs, report));
+    display(portDisplay(graph, nodeId, selectedPort, port->type, report));
 }
 
 void WorkspaceViewer::choosePort(const ViewerPort& port)
@@ -147,7 +138,7 @@ void WorkspaceViewer::resetSelection()
 {
     displayGraph = {};
     displayNode = {};
-    stepType = {};
+    step.reset();
     selectedNode.clear();
     selectedPort = {};
 }

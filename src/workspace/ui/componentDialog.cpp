@@ -2,6 +2,7 @@
 #include "../workspaceState.h"
 #include "widgetHelpers.h"
 #include <smartflow/component.h>
+#include <smartflow/stepRegistry.h>
 #include <QDialogButtonBox>
 #include <QHeaderView>
 #include <QLabel>
@@ -89,7 +90,7 @@ void ComponentDialog::addSteps(QVBoxLayout& layout)
     {
         const auto node{value.toObject()};
         const auto id{node["id"].toString()};
-        const auto name{stepTypeOf(workspaceState.registry, node)["title"].toString()};
+        const QString name{stepOf(workspaceState.registry, node).value_or(Step{}).title};
         auto item{new QListWidgetItem(name.isEmpty() ? id : id + " · " + name, steps)};
         item->setData(Qt::UserRole, id);
         if (isInstance(node))

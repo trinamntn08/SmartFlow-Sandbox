@@ -1,10 +1,22 @@
 """Stage the selected Windows CPython interpreter without its site packages."""
+import importlib.util
+import marshal
 from pathlib import Path
-import py_compile
 import shutil
 import sys
 import tempfile
 import zipfile
+
+
+def bytecode(source, name):
+    """Return the .pyc content for a module. Python loads it without comparing it with the source again.
+
+    Compile in memory: replacing one temporary file for every module fails on Windows while another program,
+    such as a virus scanner, still has that file open.
+    """
+    unchecked_hash = 1
+    header = importlib.util.MAGIC_NUMBER + unchecked_hash.to_bytes(4, "little") + importlib.util.source_hash(source)
+    return header + marshal.dumps(compile(source, name, "exec", dont_inherit=True, optimize=0))
 
 
 def write_runtime(destination):
@@ -18,10 +30,7 @@ def write_runtime(destination):
     shutil.copytree(root / "DLLs", destination / "DLLs")
     lib = root / "Lib"
     archive_path = destination / (tag + ".zip")
-    with tempfile.TemporaryDirectory() as scratch, zipfile.ZipFile(
-        archive_path, "w", zipfile.ZIP_DEFLATED
-    ) as archive:
-        bytecode = Path(scratch) / "module.pyc"
+    with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in lib.rglob("*"):
             rel = path.relative_to(lib)
             if set(rel.parts).intersection({"site-packages", "__pycache__", "test", "tests", "idlelib", "tkinter", "turtledemo"}):
@@ -30,11 +39,7 @@ def write_runtime(destination):
                 archive.write(path, rel)
                 if path.suffix == ".py":
                     # zipimport looks beside the source. Both files ship in one immutable archive.
-                    py_compile.compile(
-                        str(path), cfile=str(bytecode), dfile=rel.as_posix(), doraise=True, optimize=0,
-                        invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH,
-                    )
-                    archive.write(bytecode, rel.with_suffix(".pyc"))
+                    archive.writestr(rel.with_suffix(".pyc").as_posix(), bytecode(path.read_bytes(), rel.as_posix()))
     (destination / (tag + "._pth")).write_text(f"{tag}.zip\nDLLs\n.\n", encoding="ascii")
     with zipfile.ZipFile(archive_path) as archive:
         for name in ("encodings/__init__.py", "encodings/__init__.pyc"):

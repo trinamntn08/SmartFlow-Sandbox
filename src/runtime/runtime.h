@@ -6,6 +6,9 @@ namespace runtime
 QString prefix();
 QString python();
 QString worker();
-void addPython(smartflow::Registry& registry, const smartflow::Object& descriptor, const smartflow::Array& algorithms,
+// Registers a Python step. step is {id, version, title, inputs, outputs} with ports as {name, type, optional}.
+// methods is [{method: {id, version, title, parameters, execution}, module, function}] with parameters as
+// {name, label, default, min, max}. Throws for a missing or unknown key.
+void addPython(smartflow::Registry& registry, const smartflow::Object& step, const smartflow::Array& methods,
                QString interpreter);
 } // namespace runtime

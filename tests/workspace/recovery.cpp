@@ -91,8 +91,8 @@ class RecoveryTests final : public WorkspaceTest
     {
         QTest::addColumn<QByteArray>("before");
         QTest::addColumn<QByteArray>("after");
-        const QJsonDocument legacy{sourceGraph("legacy", 7)};
-        const QByteArray versionless{legacy.toJson(QJsonDocument::Compact)};
+        const QJsonDocument other{sourceGraph("other", 7)};
+        const QByteArray versionless{other.toJson(QJsonDocument::Compact)};
         QTest::newRow("versionless-appeared") << QByteArray{} << versionless;
         QTest::newRow("malformed-appeared") << QByteArray{} << QByteArray("{");
         QTest::newRow("versionless-changed") << versionless << QByteArray(versionless + " ");
@@ -181,19 +181,19 @@ class RecoveryTests final : public WorkspaceTest
         QVERIFY(banner(e).isEmpty());
     }
 
-    void unchangedVersionlessRecoveryMigrates()
+    void unchangedVersionlessRecoveryGainsARevision()
     {
         const QString path{profile()};
-        const Object legacy{readFile(QString(FIXTURES) + "/reference-edited.json")};
-        QVERIFY(!legacy.contains("autosaveRevision"));
-        writeFile(path, legacy);
+        const Object saved{readFile(QString(FIXTURES) + "/reference-edited.json")};
+        QVERIFY(!saved.contains("autosaveRevision"));
+        writeFile(path, saved);
         WorkflowWorkspaceWidget e{opts(path)};
         show(e);
-        QCOMPARE(e.workspace(), readWorkspace(legacy, false));
+        QCOMPARE(e.workspace(), readWorkspace(saved, false));
         QTest::keyClick(canvas(e), Qt::Key_Left);
-        const Object migrated{readFile(path)};
-        QVERIFY(!migrated.value("autosaveRevision").toString().isEmpty());
-        QCOMPARE(workspaceOf(migrated), e.workspace());
+        const Object stored{readFile(path)};
+        QVERIFY(!stored.value("autosaveRevision").toString().isEmpty());
+        QCOMPARE(workspaceOf(stored), e.workspace());
     }
 
     void startupRecoveryWarningSurvivesLiveUpdates()
@@ -352,13 +352,13 @@ class RecoveryTests final : public WorkspaceTest
         QCOMPARE(reopened.activeGraph(), nextGraph);
     }
 
-    void legacyAutosaveMigrates()
+    void recoveryOfAWorkspaceIsSavedAsAProject()
     {
         QString file{profile()};
-        Object legacy{readFile(QString(FIXTURES) + "/reference-edited.json")};
-        Object expected{readWorkspace(legacy, false)};
-        legacy["autosaveRevision"] = "legacy";
-        writeFile(file, legacy);
+        Object saved{readFile(QString(FIXTURES) + "/reference-edited.json")};
+        Object expected{readWorkspace(saved, false)};
+        saved["autosaveRevision"] = "earlier";
+        writeFile(file, saved);
         WorkflowWorkspaceWidget e{opts(file)};
         show(e);
         QVERIFY(!banner(e).contains("restore"));
@@ -370,7 +370,7 @@ class RecoveryTests final : public WorkspaceTest
         Object disk{readFile(file)};
         QCOMPARE(disk["projectVersion"].toInt(), 2);
         QVERIFY(!disk.contains("workspaceVersion"));
-        QVERIFY(disk["autosaveRevision"].toString() != "legacy");
+        QVERIFY(disk["autosaveRevision"].toString() != "earlier");
         QCOMPARE(workspaceOf(readProject(disk, false)), e.workspace());
         Object moved{expected};
         auto view{moved["viewport"].toObject()};

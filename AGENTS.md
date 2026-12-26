@@ -17,7 +17,7 @@ Codex/GPT, Gemini and Claude Code share these rules. Setup: [Codex](docs/codex-s
 | `src/flow/`, `include/smartflow/` (except `include/smartflow/workflowWorkspaceWidget.h`) | Graph types, components, validation, `src/flow/execution/`, `src/flow/persistence/` and Python process bridge | `domain-builder` |
 | `python/smartflow/`, `src/runtime/`, `src/app/runner/`, `src/app/demo/` (except `src/app/demo/desktopDemo.*`), `examples/` | Python SDK, runner, registry and host examples | `domain-builder` |
 | `tests/core.cpp`, `tests/workspace/`, `tests/workspaceState.cpp`, `tests/test_python_host.py`, `tests/desktop.py` | Core, offscreen Qt, Python boundary, installed desktop checks | Owner of changed behavior |
-| `CMakeLists.txt`, `cmake/`, `docs/`, agent configuration | Build, packaging, public documentation and shared setup | Primary agent |
+| `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `tests/CMakeLists.txt`, `docs/`, agent configuration | Build, packaging, public documentation and shared setup | Primary agent |
 
 The primary agent coordinates public headers, graph schemas, shared workspace widget state and build changes before splitting work. `src/workspace/ui/workspaceUi.cpp` assembles the UI and calls workspace recovery during startup. Assign ownership explicitly when UI and persistence work overlap.
 
@@ -28,6 +28,7 @@ Read and follow [the C++ coding style guide](docs/coding-style.md) before editin
 ## Compatibility and behavior
 
 - Use graph schema version 2 and the `stepType` field. Reject older graph versions, including when nested in a project, workspace or component. Keep the current fixtures and unknown keys round-trippable. Retain unknown step types and algorithms when loading and saving; execution must report unavailable registrations.
+- Declare registered steps with typed `Step`, `Port`, `Method` and `Parameter` values. Schema 2 stores the method reference in the `algorithm` field.
 - Save projects and recovery with `projectVersion` 2 and one definition per component ID and version. Continue to read version 1 projects containing schema 2 graphs. Keep standalone graphs portable by saving their definitions at graph level and resolving them into nodes in memory. Keep instance step IDs such as `instance.node` stable. Components are one level deep. See the [architecture guide](docs/architecture.md#a5-documents-and-where-they-live).
 - Preserve node IDs, wiring, positions and undo/redo behavior. Rejected edits must leave the retained document intact. Preserve atomic recovery writes and stale-writer protection.
 - Keep execution work off the UI thread, signal delivery on the UI thread, cancellation cooperative for native operations, and preview values distinct from settled outputs. Context affecting results belongs in cache identity.

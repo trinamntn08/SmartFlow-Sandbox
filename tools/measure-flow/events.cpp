@@ -80,20 +80,7 @@ static size_t workingSetKiB()
     return GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters)) ? counters.WorkingSetSize / 1024 : 0;
 }
 
-static Object descriptor(const QString& id, const Object& inputs)
-{
-    Object stepType{ref(id)};
-    stepType["inputs"] = inputs;
-    stepType["output"] = Object{{"port", "value"}, {"schema", "probe@1"}};
-    return stepType;
-}
-
-static Object algorithm(const QString& id)
-{
-    Object implementation{ref(id)};
-    implementation["execution"] = Object{{"reentrant", true}};
-    return implementation;
-}
+static const QList<Port> probeOutput{{"value", "probe@1"}};
 
 static Registry makeRegistry(const Workload& workload, Counters*& counters)
 {
@@ -129,16 +116,17 @@ static Registry makeRegistry(const Workload& workload, Counters*& counters)
                            counters->observe(partial);
                            return partial;
                        }};
-    Object producerAlgorithm{algorithm("burst")};
-    producerAlgorithm["parameters"] = Object{{"branch", Object{{"default", 0}}}};
-    Object observeAlgorithm{algorithm("observe")};
-    observeAlgorithm["parameters"] = Object{{"position", Object{{"default", 0}}}};
-    Object settleAlgorithm{observeAlgorithm};
-    settleAlgorithm["id"] = "settle";
+    const Execution reentrant{true};
+    const QList<Parameter> branch{{"branch", "Branch", Number{0}}};
+    const QList<Parameter> position{{"position", "Position", Number{0}}};
     Registry registry;
-    registry.add({descriptor("producer", {}), {{producerAlgorithm, source}}});
-    registry.add(
-        {descriptor("relay", {{"source", "probe@1"}}), {{observeAlgorithm, relay, preview}, {settleAlgorithm, relay}}});
+    registry.add({"producer", "Producer", {}, probeOutput, {{"burst", "Burst", branch, source, {}, reentrant}}});
+    registry.add({"relay",
+                  "Relay",
+                  {{"source", "probe@1"}},
+                  probeOutput,
+                  {{"observe", "Observe", position, relay, preview, reentrant},
+                   {"settle", "Settle", position, relay, {}, reentrant}}});
     return registry;
 }
 
@@ -156,10 +144,9 @@ static Object makeGraph(const Workload& workload, const Registry& registry)
             const QString id{QString("b%1n%2").arg(branch).arg(position)};
             selected << id;
             const QString stepType{position ? "relay" : "producer"};
-            const QString implementation{position > 1 ? "settle" : position ? "observe" : "burst"};
+            const QString method{position > 1 ? "settle" : position ? "observe" : "burst"};
             const Object params{position ? Object{{"position", position}} : Object{{"branch", branch}}};
-            nodes.append(Object{
-                {"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref(implementation)}, {"params", params}});
+            nodes.append(Object{{"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref(method)}, {"params", params}});
             if (position)
                 edges.append(Object{{"from", endpoint(previous, "value")}, {"to", endpoint(id, "source")}});
             previous = id;
@@ -203,7 +190,7 @@ static void checkBoundaries(ExecutionOptions options)
                                  return 7;
                              }};
         Registry registry;
-        registry.add({descriptor("step", {}), {{algorithm("publish"), operation}}});
+        registry.add({"step", "Step", {}, probeOutput, {{"publish", "Publish", {}, operation, {}, {true}}}});
         std::atomic_bool stop{false};
         Clock::time_point stopped;
         int state{0};

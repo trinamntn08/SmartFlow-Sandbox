@@ -1,6 +1,7 @@
 #pragma once
 #include "runner.h"
-#include "../stepDescriptors.h"
+#include "../graphTypes.h"
+#include "../stepRegistry.h"
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QHash>
 #include <QtCore/QMap>
@@ -61,7 +62,7 @@ class ComponentReports
     ComponentReports() = default;
     ComponentReports(const Object& graph, const Object& scopes);
     ReportEntries snapshot(const Object& reports, const Object& outputs, const Object& settledValues,
-                           const QHash<NodeId, StepTypePorts>& declarations, bool includeUnsettled) const;
+                           const QHash<NodeId, QList<Port>>& stepOutputs, bool includeUnsettled) const;
 
   private:
     struct StepEntry
@@ -93,7 +94,7 @@ struct ReportPlan
     QStringList diagnostics;
     Object scopes;
     ComponentReports components;
-    QHash<NodeId, StepTypePorts> componentProducerPorts;
+    QHash<NodeId, QList<Port>> componentStepOutputs;
 };
 
 /// @brief Builds one run's observed and final snapshots on its coordinator.

@@ -14,49 +14,37 @@
     {
       "name": "local-release",
       "displayName": "Release (local Qt)",
-      "configurePreset": "local-windows-msvc",
-      "configuration": "Release",
-      "jobs": 8
+      "inherits": "release",
+      "configurePreset": "local-windows-msvc"
     },
     {
       "name": "local-rel-with-deb-info",
       "displayName": "RelWithDebInfo (local Qt)",
-      "configurePreset": "local-windows-msvc",
-      "configuration": "RelWithDebInfo",
-      "jobs": 8
+      "inherits": "rel-with-deb-info",
+      "configurePreset": "local-windows-msvc"
     },
     {
       "name": "local-debug",
       "displayName": "Debug (local Qt)",
-      "configurePreset": "local-windows-msvc",
-      "configuration": "Debug",
-      "jobs": 8
+      "inherits": "debug",
+      "configurePreset": "local-windows-msvc"
     }
   ],
   "testPresets": [
     {
       "name": "local-release",
-      "configurePreset": "local-windows-msvc",
-      "configuration": "Release",
-      "output": {
-        "outputOnFailure": true
-      }
+      "inherits": "release",
+      "configurePreset": "local-windows-msvc"
     },
     {
       "name": "local-rel-with-deb-info",
-      "configurePreset": "local-windows-msvc",
-      "configuration": "RelWithDebInfo",
-      "output": {
-        "outputOnFailure": true
-      }
+      "inherits": "rel-with-deb-info",
+      "configurePreset": "local-windows-msvc"
     },
     {
       "name": "local-debug",
-      "configurePreset": "local-windows-msvc",
-      "configuration": "Debug",
-      "output": {
-        "outputOnFailure": true
-      }
+      "inherits": "debug",
+      "configurePreset": "local-windows-msvc"
     }
   ]
 }

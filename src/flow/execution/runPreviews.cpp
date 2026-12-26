@@ -28,12 +28,12 @@ QJsonValue RunPreviews::evaluate(const CompiledStep& step) const
         if (ports.contains(endpoint.port))
             inputs[source.key()] = ports.value(endpoint.port);
     }
-    for (auto input{step.ports.inputs.constBegin()}; input != step.ports.inputs.constEnd(); ++input)
-        if (!input.value().optional && !inputs.contains(input.key()))
+    for (const Port& input : step.registration.step->inputs)
+        if (!input.optional && !inputs.contains(input.name))
             return QJsonValue::Undefined;
     try
     {
-        return step.registration.implementation->preview(
+        return step.registration.method->preview(
             {inputs, step.params, context, [this] { return stop.load(); }, [](QJsonValue) {}});
     }
     catch (...)
@@ -59,7 +59,7 @@ bool RunPreviews::refresh(int index)
     {
         if (previous == view && derived.contains(step.id))
             return false;
-        derived[step.id] = outputPorts(step.ports, view);
+        derived[step.id] = outputPorts(step.registration.step->outputs, view);
     }
     report.setPreview(step.id, view);
     return true;
@@ -68,7 +68,7 @@ bool RunPreviews::refresh(int index)
 void RunPreviews::publish(const CompiledStep& producer, const QJsonValue& value)
 {
     report.setPreview(producer.id, value);
-    provisional[producer.id] = outputPorts(producer.ports, value);
+    provisional[producer.id] = outputPorts(producer.registration.step->outputs, value);
     QStringList pending{producer.id};
     while (!pending.isEmpty() && !stop)
     {
@@ -77,8 +77,7 @@ void RunPreviews::publish(const CompiledStep& producer, const QJsonValue& value)
         for (int index{0}; index < int(steps.size()); ++index)
         {
             const CompiledStep& step{steps[index]};
-            if (!step.producers.contains(changed) || !step.registration.implementation->preview ||
-                !scheduler.awaiting(index))
+            if (!step.producers.contains(changed) || !step.registration.method->preview || !scheduler.awaiting(index))
                 continue;
             if (refresh(index) && !pending.contains(step.id))
                 pending.append(step.id);

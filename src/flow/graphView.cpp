@@ -9,7 +9,7 @@ namespace smartflow::detail
 NodeView::NodeView(const Object& node)
     : document{node}, nodeId{NodeId::fromJson(node["id"])},
       stepTypeRef{VersionedReference::fromJson(node["stepType"].toObject())},
-      algorithmRef{VersionedReference::fromJson(node["algorithm"].toObject())}
+      methodRef{VersionedReference::fromJson(node["algorithm"].toObject())}
 {
 }
 
@@ -102,7 +102,7 @@ QString GraphView::structureIssue() const
         const QJsonValue params{node.json()["params"]};
         if (!versioned(node.stepType()))
             return "A node needs a valid step type ID and version.";
-        if (!identifier(node.id().value) || !versioned(node.algorithm()) || !params.isObject() || !boundedJson(params))
+        if (!identifier(node.id().value) || !versioned(node.method()) || !params.isObject() || !boundedJson(params))
             return "Invalid node identity, version or parameters.";
         if (node.stepType().id == componentStepTypeId)
         {

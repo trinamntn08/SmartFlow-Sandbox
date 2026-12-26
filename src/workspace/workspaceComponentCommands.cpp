@@ -6,6 +6,7 @@
 #include "workspaceView.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
+#include <smartflow/stepRegistry.h>
 #include <smartflow/validation.h>
 #include <smartflow/project.h>
 #include <QSet>
@@ -48,9 +49,9 @@ Object WorkspaceComponentCommands::libraryUpdate(const Object& node) const
     if (!isInstance(node))
         return {};
     const Object held{componentOf(node)};
-    const auto algorithm{node["algorithm"].toObject()};
-    const QJsonValue id{held.contains("id") ? held.value("id") : algorithm.value("id")};
-    qint64 newestVersion{held.value("version").toInteger(algorithm.value("version").toInteger())};
+    const auto method{node["algorithm"].toObject()};
+    const QJsonValue id{held.contains("id") ? held.value("id") : method.value("id")};
+    qint64 newestVersion{held.value("version").toInteger(method.value("version").toInteger())};
     Object latest;
     for (const Object& component : components())
     {
@@ -228,6 +229,12 @@ bool WorkspaceComponentCommands::expandInstance(QString nodeId)
     }
 }
 
+// The port of an input or output, null when the step or the port is unavailable.
+static const Port* portOf(const std::optional<Step>& step, bool output, const QString& name)
+{
+    return step ? findPort(output ? step->outputs : step->inputs, name) : nullptr;
+}
+
 // Replaces the definition an instance holds by the library's. What is wired to the instance has to fit
 // the new definition as it fitted the old one.
 bool WorkspaceComponentCommands::updateInstance(QString nodeId)
@@ -241,9 +248,9 @@ bool WorkspaceComponentCommands::updateInstance(QString nodeId)
     if (latest.isEmpty())
         return workspaceState.refuse("The library has no newer version of this component.");
     Object next{node};
-    auto algorithm{node["algorithm"].toObject()};
-    algorithm["version"] = latest["version"];
-    next["algorithm"] = algorithm;
+    auto method{node["algorithm"].toObject()};
+    method["version"] = latest["version"];
+    next["algorithm"] = method;
     next["component"] = latest;
     Object values;
     const auto saved{node["params"].toObject()};
@@ -254,8 +261,8 @@ bool WorkspaceComponentCommands::updateInstance(QString nodeId)
             values[control] = saved[control];
     }
     next["params"] = values;
-    const Object before{stepTypeOf(workspaceState.registry, node)};
-    const Object after{stepTypeOf(workspaceState.registry, next)};
+    const std::optional<Step> before{stepOf(workspaceState.registry, node)};
+    const std::optional<Step> after{stepOf(workspaceState.registry, next)};
     for (const QJsonValue& value : graph["edges"].toArray())
         for (bool output : {true, false})
         {
@@ -263,9 +270,9 @@ bool WorkspaceComponentCommands::updateInstance(QString nodeId)
             if (end["node"] != nodeId)
                 continue;
             auto port{end["port"].toString()};
-            const Object was{output ? outputsOf(before) : before["inputs"].toObject()};
-            const Object now{output ? outputsOf(after) : after["inputs"].toObject()};
-            if (!now.contains(port) || (was.contains(port) && was[port] != now[port]))
+            const Port* was{portOf(before, output, port)};
+            const Port* now{portOf(after, output, port)};
+            if (!now || (was && was->type != now->type))
                 return workspaceState.refuse(
                     QString("The library's %1 version %2 has no matching %3 %4, which is connected "
                             "here. Disconnect it first.")

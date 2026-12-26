@@ -5,14 +5,14 @@
 #include "graphData.h"
 #include "graphValidation.h"
 #include "internal.h"
-#include "stepDescriptors.h"
+#include "stepRegistration.h"
 #include "stepRegistry.h"
 #include <QSet>
+#include <optional>
 #include <utility>
 
 namespace smartflow
 {
-using detail::algorithmDescriptor;
 using detail::GraphConnections;
 using detail::GraphEdge;
 using detail::GraphView;
@@ -21,14 +21,13 @@ using detail::NodeView;
 using detail::PortEndpoint;
 using detail::referenceKey;
 using detail::StepRegistration;
-using detail::stepTypePorts;
-using detail::StepTypePorts;
 
-static QString wireTypeIssue(const GraphEdge& edge, const StepTypePorts& source, const StepTypePorts& destination)
+// A missing step has no ports.
+static QString wireTypeIssue(const GraphEdge& edge, const Step* source, const Step* destination)
 {
-    const QJsonValue output{source.outputs.value(edge.from.port)};
-    const QJsonValue input{destination.inputs.value(edge.to.port).schema};
-    if (!input.isString() || output != input)
+    const Port* output{source ? findPort(source->outputs, edge.from.port) : nullptr};
+    const Port* input{destination ? findPort(destination->inputs, edge.to.port) : nullptr};
+    if (!output || !input || input->type.isEmpty() || output->type != input->type)
         return QString("%1.%2 is incompatible with %3.%4. Choose matching port types.")
             .arg(edge.from.node.value, edge.from.port, edge.to.node.value, edge.to.port);
     return {};
@@ -45,10 +44,10 @@ QString wireIssue(const Object& graph, const Registry& registry, Object from, Ob
     const GraphEdge proposed{PortEndpoint::fromJson(from), PortEndpoint::fromJson(to)};
     const NodeView* source{view.findNode(proposed.from.node)};
     const NodeView* destination{view.findNode(proposed.to.node)};
-    const StepTypePorts sourcePorts{source ? stepTypePorts(stepTypeOf(registry, source->json())) : StepTypePorts{}};
-    const StepTypePorts destinationPorts{destination ? stepTypePorts(stepTypeOf(registry, destination->json()))
-                                                     : StepTypePorts{}};
-    const QString typeIssue{wireTypeIssue(proposed, sourcePorts, destinationPorts)};
+    const std::optional<Step> sourceStep{source ? stepOf(registry, source->json()) : std::nullopt};
+    const std::optional<Step> destinationStep{destination ? stepOf(registry, destination->json()) : std::nullopt};
+    const QString typeIssue{
+        wireTypeIssue(proposed, sourceStep ? &*sourceStep : nullptr, destinationStep ? &*destinationStep : nullptr)};
     if (!typeIssue.isEmpty())
         return typeIssue;
     if (GraphConnections{view}.reaches(proposed.to.node, proposed.from.node))
@@ -56,41 +55,35 @@ QString wireIssue(const Object& graph, const Registry& registry, Object from, Ob
     return {};
 }
 
-struct NodeDeclarations
+/// @brief What one node declares: the registered step, or the exposed interface of a component instance.
+struct NodeDeclaration
 {
-    StepTypePorts ports;
-    StepRegistration registration;
+    std::optional<Step> step;
+    StepRegistration registration; // empty for an instance
 };
 
-static QList<NodeDeclarations> resolveDeclarations(const GraphView& graph, const Registry& registry)
+static QList<NodeDeclaration> resolveDeclarations(const GraphView& graph, const Registry& registry)
 {
-    QList<NodeDeclarations> declarations;
+    QList<NodeDeclaration> declarations;
     declarations.reserve(graph.nodes().size());
     for (const NodeView& node : graph.nodes())
     {
-        NodeDeclarations declared;
-        if (isInstance(node.json()))
-            declared.ports = stepTypePorts(stepTypeOf(registry, node.json()));
-        else
-        {
-            declared.registration = detail::resolveRegistration(registry, node.stepType(), node.algorithm());
-            if (declared.registration.step)
-                declared.ports = stepTypePorts(declared.registration.step->descriptor);
-        }
+        NodeDeclaration declared{stepOf(registry, node.json()), {}};
+        if (!isInstance(node.json()))
+            declared.registration = detail::resolveRegistration(registry, node.stepType(), node.method());
         declarations.append(std::move(declared));
     }
     return declarations;
 }
 
 static QStringList connectionIssues(const GraphView& graph, const GraphConnections& connections,
-                                    const QList<NodeDeclarations>& declarations, const QString& scope)
+                                    const QList<NodeDeclaration>& declarations, const QString& scope)
 {
-    const StepTypePorts missingNodePorts{};
     const QHash<NodeId, qsizetype> components{connections.stronglyConnectedComponents()};
-    const auto portsOf = [&](const NodeId& id) -> const StepTypePorts&
+    const auto stepAt = [&](const NodeId& id) -> const Step*
     {
         const qsizetype index{graph.nodeIndex(id)};
-        return index < 0 ? missingNodePorts : declarations.at(index).ports;
+        return index >= 0 && declarations.at(index).step ? &*declarations.at(index).step : nullptr;
     };
 
     QStringList errors;
@@ -99,7 +92,7 @@ static QStringList connectionIssues(const GraphView& graph, const GraphConnectio
         const GraphEdge& edge{graph.edges().at(index)};
         if (connections.firstIncomingEdge(edge.to) != index)
             errors << "Multiple connections into " + scope + edge.to.node.value + "/" + edge.to.port;
-        const QString error{wireTypeIssue(edge, portsOf(edge.from.node), portsOf(edge.to.node))};
+        const QString error{wireTypeIssue(edge, stepAt(edge.from.node), stepAt(edge.to.node))};
         if (!error.isEmpty())
             errors << scope + error;
         else if (components.value(edge.from.node) == components.value(edge.to.node))
@@ -112,7 +105,7 @@ static QString registrationIssue(const NodeView& node, const StepRegistration& r
 {
     if (!registration.step)
         return "missing step type " + referenceKey(node.json()["stepType"].toObject());
-    if (!registration.implementation || !registration.implementation->invoke)
+    if (!registration.method || !registration.method->run)
         return "missing algorithm " + referenceKey(node.json()["algorithm"].toObject());
     return {};
 }
@@ -126,8 +119,8 @@ static QString instanceIssue(const NodeView& node, const Object& component)
         return issue;
     if (node.stepType().version != 1)
         return "missing step type " + referenceKey(node.json()["stepType"].toObject());
-    const auto algorithm{node.json()["algorithm"].toObject()};
-    if (algorithm["id"] != component["id"] || algorithm["version"] != component["version"])
+    const auto method{node.json()["algorithm"].toObject()};
+    if (method["id"] != component["id"] || method["version"] != component["version"])
         return "component algorithm does not match its embedded definition.";
     return {};
 }
@@ -144,18 +137,22 @@ static QStringList interfaceIssues(const Object& component, const Registry& regi
             if (!inner)
                 continue;
             const bool control{section == "controls"};
-            const Object descriptor{control ? algorithmOf(registry, inner->json())
-                                            : stepTypeOf(registry, inner->json())};
-            if (descriptor.isEmpty())
-                continue; // the body check reports the missing registration
             const auto member{entry[control ? "param" : "port"].toString()};
-            bool declared;
+            bool declared{false};
             if (control)
-                declared = algorithmDescriptor(descriptor).parameters.contains(member);
-            else if (section == "inputs")
-                declared = stepTypePorts(descriptor).inputs.contains(member);
+            {
+                const std::optional<Method> method{methodOf(registry, inner->json())};
+                if (!method)
+                    continue; // the body check reports the missing registration
+                declared = defaults(*method).contains(member);
+            }
             else
-                declared = stepTypePorts(descriptor).outputs.contains(member);
+            {
+                const std::optional<Step> step{stepOf(registry, inner->json())};
+                if (!step)
+                    continue;
+                declared = findPort(section == "inputs" ? step->inputs : step->outputs, member);
+            }
             if (!declared)
                 errors << prefix + "component " + section + " " + entry["id"].toString() + " refers to missing " +
                               inner->id().value + "." + member + ".";
@@ -163,25 +160,23 @@ static QStringList interfaceIssues(const Object& component, const Registry& regi
     return errors;
 }
 
-static QStringList requiredInputIssues(const NodeId& id, const StepTypePorts& ports,
-                                       const GraphConnections& connections, const QSet<PortEndpoint>& open,
-                                       const QString& prefix)
+static QStringList requiredInputIssues(const NodeId& id, const QList<Port>& inputs, const GraphConnections& connections,
+                                       const QSet<PortEndpoint>& open, const QString& prefix)
 {
     QStringList errors;
-    for (auto input{ports.inputs.constBegin()}; input != ports.inputs.constEnd(); ++input)
+    for (const Port& input : inputs)
     {
-        const PortEndpoint target{id, input.key()};
-        if (!input.value().optional && connections.firstIncomingEdge(target) < 0 && !open.contains(target))
-            errors << prefix + "connect input " + input.key() + ".";
+        const PortEndpoint target{id, input.name};
+        if (!input.optional && connections.firstIncomingEdge(target) < 0 && !open.contains(target))
+            errors << prefix + "connect input " + input.name + ".";
     }
     return errors;
 }
 
-static QStringList parameterIssues(const detail::AlgorithmDescriptor& algorithm, const Object& params,
-                                   const QString& prefix)
+static QStringList parameterIssues(const Method& method, const Object& params, const QString& prefix)
 {
     QStringList errors;
-    for (const QString& name : algorithm.invalidParameters(params))
+    for (const QString& name : detail::invalidParameters(method, params))
         errors << prefix + "invalid " + name + ".";
     return errors;
 }
@@ -192,16 +187,16 @@ static QStringList levelIssues(const GraphView& graph, const Registry& registry,
 {
     const QString scope{instance.value.isEmpty() ? QString{} : instance.value + " / "};
     const GraphConnections connections{graph};
-    const QList<NodeDeclarations> declarations{resolveDeclarations(graph, registry)};
+    const QList<NodeDeclaration> declarations{resolveDeclarations(graph, registry)};
     QStringList errors{connectionIssues(graph, connections, declarations, scope)};
     for (qsizetype index{0}; index < graph.nodes().size(); ++index)
     {
         const NodeView& node{graph.nodes().at(index)};
-        const NodeDeclarations& declared{declarations.at(index)};
+        const NodeDeclaration& declared{declarations.at(index)};
         const QString prefix{scope + node.id().value + ": "};
         if (graph.nodeIndex(node.id()) != index)
             errors << "Duplicate node ID " + scope + node.id().value;
-        detail::AlgorithmDescriptor algorithm;
+        std::optional<Method> method;
         if (isInstance(node.json()))
         {
             const Object component{componentOf(node.json())};
@@ -212,7 +207,7 @@ static QStringList levelIssues(const GraphView& graph, const Registry& registry,
                 continue;
             }
             errors += interfaceIssues(component, registry, prefix);
-            algorithm = algorithmDescriptor(algorithmOf(registry, node.json()));
+            method = methodOf(registry, node.json());
         }
         else
         {
@@ -222,12 +217,14 @@ static QStringList levelIssues(const GraphView& graph, const Registry& registry,
                 errors.prepend(prefix + issue);
                 continue;
             }
-            algorithm = algorithmDescriptor(declared.registration.implementation->descriptor);
+            method = *declared.registration.method;
             if (result)
-                result->declarations.insert({instance, node.id()}, {declared.registration, declared.ports, algorithm});
+                result->registrations.insert({instance, node.id()}, declared.registration);
         }
-        errors += requiredInputIssues(node.id(), declared.ports, connections, open, prefix);
-        errors += parameterIssues(algorithm, node.params(), prefix);
+        if (declared.step)
+            errors += requiredInputIssues(node.id(), declared.step->inputs, connections, open, prefix);
+        if (method)
+            errors += parameterIssues(*method, node.params(), prefix);
     }
     return errors;
 }

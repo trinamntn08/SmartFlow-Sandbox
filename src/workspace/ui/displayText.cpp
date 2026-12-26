@@ -1,14 +1,14 @@
 #include "displayText.h"
 #include <smartflow/component.h>
+#include <smartflow/stepRegistry.h>
 #include <QJsonDocument>
 
 namespace smartflow
 {
-QString stepTitle(const Object& stepType, const Object& node)
+QString stepTitle(const std::optional<Step>& step, const Object& node)
 {
-    const auto title{stepType["title"].toString()};
-    if (!title.isEmpty())
-        return title;
+    if (step && !step->title.isEmpty())
+        return step->title;
     if (isInstance(node))
         return componentOf(node).value("title").toString("Component");
     return node["stepType"].toObject().value("id").toString();

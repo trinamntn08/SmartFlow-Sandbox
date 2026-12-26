@@ -14,11 +14,11 @@ Changing the factor changes the graph. Moving a box changes its saved position. 
 
 ## Where recovery fits
 
-The desktop app normally keeps `workspace.json` in its local app-data directory. Despite the filename, current recovery uses the project shape and adds an `autosaveRevision` so an older window can detect a newer save. The workspace widget saves after accepted changes and reads the file at startup. The write replaces the previous file only after the new data is ready. Single-workspace recovery files can also be opened if their graph uses schema version 2. [Desktop options](../../app/desktop/desktopOptions.cpp) · [Recovery](../../workspace/workspaceRecovery.cpp)
+The desktop app normally keeps `workspace.json` in its local app-data directory. Despite the filename, current recovery uses the project shape and adds an `autosaveRevision` so an older window can detect a newer save. The workspace widget saves after accepted changes and reads the file at startup. The write replaces the previous file only after the new data is ready. Single-workspace recovery files can also be opened if their graph uses schema 2. [Desktop options](../../app/desktop/desktopOptions.cpp) · [Recovery](../../workspace/workspaceRecovery.cpp)
 
 Named workflows use a separate `workspace.json.workflows.json` file. An imported graph can open and an export can succeed before writing its name to the library. If that optional write fails, the workspace widget reports the library problem. [File commands](../../workspace/workspaceFiles.cpp) · [Workflow library](../../workspace/workspaceWorkflowLibrary.cpp)
 
-Project and recovery writes use `projectForFile()` to collect definitions in the version 2 project library. Version 1 projects with schema 2 graphs can still be read. Standalone exports put definitions in the graph's own list.
+Project and recovery writes use `projectForFile()` to collect definitions in the version 2 project library. Version 1 projects with schema 2 graphs still open. Standalone exports put definitions in the graph's own list.
 
 ## Start reading here
 

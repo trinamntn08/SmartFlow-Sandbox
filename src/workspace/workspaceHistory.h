@@ -38,6 +38,7 @@ class WorkspaceHistory
 
         bool applies(const Object& workspace, const QString& key) const;
     };
+
     struct Entries
     {
         QList<Entry> undo;

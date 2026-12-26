@@ -1,6 +1,8 @@
 #pragma once
+#include <smartflow/stepRegistry.h>
 #include <smartflow/types.h>
 #include <QPointer>
+#include <optional>
 
 QT_BEGIN_NAMESPACE
 class QLabel;
@@ -9,8 +11,6 @@ QT_END_NAMESPACE
 
 namespace smartflow
 {
-class Registry;
-
 struct ViewerPort
 {
     QString name;
@@ -55,7 +55,7 @@ class WorkspaceViewer final
     QLabel* defaultViewer{nullptr};
     Object displayGraph;
     Object displayNode;
-    Object stepType;
+    std::optional<Step> step;
     QString selectedNode;
     ViewerPort selectedPort;
 };

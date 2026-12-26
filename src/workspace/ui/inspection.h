@@ -2,7 +2,9 @@
 #include "parameterForm.h"
 #include <smartflow/types.h>
 #include <QString>
+#include <QStringList>
 #include <memory>
+#include <optional>
 
 QT_BEGIN_NAMESPACE
 class QLabel;
@@ -15,6 +17,8 @@ QT_END_NAMESPACE
 
 namespace smartflow
 {
+struct Method;
+struct Port;
 struct Step;
 struct WorkspaceState;
 class WorkflowWorkspaceWidget;
@@ -34,15 +38,16 @@ class WorkspaceInspection
     void silence();       // the inspector's controls stop committing
 
   private:
-    void addHeading(QVBoxLayout& layout, const Object& node, const Object& stepType, const Object& algorithm);
-    void addAlgorithmChoice(QVBoxLayout& layout, const Object& node, const std::shared_ptr<bool>& live);
-    void addParameters(QVBoxLayout& layout, const Object& node, const Object& algorithm);
-    void addInputs(QVBoxLayout& layout, const Object& graph, const QString& id, const Object& inputs,
+    void addHeading(QVBoxLayout& layout, const Object& node, const std::optional<Step>& step,
+                    const std::optional<Method>& method);
+    void addMethodChoice(QVBoxLayout& layout, const Object& node, const std::shared_ptr<bool>& live);
+    void addParameters(QVBoxLayout& layout, const Object& node, const Method& method);
+    void addInputs(QVBoxLayout& layout, const Object& graph, const QString& id, const QList<Port>& inputs,
                    const std::shared_ptr<bool>& live);
     void addReportAndRemoval(QVBoxLayout& layout, const Object& graph, const QString& id,
                              const std::shared_ptr<bool>& live);
-    void connectAlgorithmChoice(QComboBox* box, const Step* step, int selectedIndex, const Object& node,
-                                const std::shared_ptr<bool>& live);
+    void connectMethodChoice(QComboBox* box, const Step* step, int selectedIndex, const Object& node,
+                             const std::shared_ptr<bool>& live);
     void connectInputChoice(QComboBox* choice, const Object& to, const std::shared_ptr<bool>& live);
     void connectNodeRemoval(QPushButton* remove, const QString& id, const std::shared_ptr<bool>& live);
 
@@ -53,6 +58,7 @@ class WorkspaceInspection
     // What the inspector shows. Its callbacks are turned off when its body or the workspace state goes away.
     Object inspectorGraph;
     QString inspectorId;
+    QStringList outputNames; // of the inspected step, as declared
     QString focusAfterCommit;
     std::shared_ptr<bool> inspectorLive;
     std::unique_ptr<ParameterForm> parameterForm;

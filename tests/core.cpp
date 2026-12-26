@@ -50,12 +50,25 @@ template <typename F> static bool throws(F action)
     return false;
 }
 
+// A method without a title or parameters.
+static Method plainMethod(QString id, Operation run, Operation preview = {})
+{
+    return {id, {}, {}, run, preview};
+}
+
+static Method reentrantMethod(QString id, Operation run, Operation preview = {})
+{
+    Method method{plainMethod(id, run, preview)};
+    method.execution.reentrant = true;
+    return method;
+}
+
 static void graphTypes()
 {
     constexpr qint64 version{9'007'199'254'740'993};
     const Object stepType{{"id", "unknown-step-type"}, {"version", version}, {"extra", "retained"}};
-    const Object algorithm{{"id", "unknown-algorithm"}, {"version", version + 1}};
-    const Object first{{"id", "first"}, {"stepType", stepType}, {"algorithm", algorithm}, {"params", Object{}}};
+    const Object method{{"id", "unknown-method"}, {"version", version + 1}};
+    const Object first{{"id", "first"}, {"stepType", stepType}, {"algorithm", method}, {"params", Object{}}};
     Object duplicate{first};
     duplicate["extra"] = true;
     const Object from{endpoint("first", "out")};
@@ -73,9 +86,9 @@ static void graphTypes()
     check(endpoint(edge.from.node.value, edge.from.port) == from);
     check(endpoint(edge.to.node.value, edge.to.port) == to);
     const detail::VersionedReference typedStepType{detail::VersionedReference::fromJson(stepType)};
-    const detail::VersionedReference typedAlgorithm{detail::VersionedReference::fromJson(algorithm)};
+    const detail::VersionedReference typedMethod{detail::VersionedReference::fromJson(method)};
     check(typedStepType.id == stepType["id"] && typedStepType.version == version);
-    check(typedAlgorithm.id == algorithm["id"] && typedAlgorithm.version == version + 1);
+    check(typedMethod.id == method["id"] && typedMethod.version == version + 1);
     check(readProject(graph)["graphs"].toArray().first() == graph);
 
     Object malformed{graph};
@@ -91,7 +104,7 @@ static void graphTypes()
     malformed["edges"] = Array{Object{{"from", from}, {"to", Object{{"node", "other"}, {"port", 1}}}}};
     check(structureIssue(malformed) == "Invalid connection endpoint.");
     Object badVersion{first};
-    badVersion["algorithm"] = Object{{"id", "unknown-algorithm"}, {"version", 1.5}};
+    badVersion["algorithm"] = Object{{"id", "unknown-method"}, {"version", 1.5}};
     malformed["nodes"] = Array{badVersion};
     check(structureIssue(malformed) == "Invalid node identity, version or parameters.");
 
@@ -128,7 +141,7 @@ static void graphViewRoundTrip()
     graph["nodes"] = Array{};
     const detail::NodeView* tool{snapshot.findNode({"tool"})};
     check(tool && tool->json() == node && tool->params() == node["params"].toObject());
-    check(tool->stepType().id == "smartflow.component" && tool->algorithm().id == "scale-twice");
+    check(tool->stepType().id == "smartflow.component" && tool->method().id == "scale-twice");
     const detail::GraphView body{tool->json()["component"].toObject()["graph"].toObject()};
     check(body.structureIssue().isEmpty() && body.findNode({"first"}));
 
@@ -191,11 +204,11 @@ static void projectViewCoordinateExtensions()
 static void indexedValidation()
 {
     Registry registry;
-    Object descriptor{ref("ports")};
-    descriptor["inputs"] = Object{{"x", "number"}, {"y", "number"}};
-    descriptor["optional"] = Array{"x", "y"};
-    descriptor["outputs"] = Object{{"n", "number"}, {"label", "text"}};
-    registry.add({descriptor, {{ref("native"), [](const Invocation&) { return QJsonValue{}; }}}});
+    registry.add({"ports",
+                  "Ports",
+                  {{"x", "number", true}, {"y", "number", true}},
+                  {{"n", "number"}, {"label", "text"}},
+                  {plainMethod("native", [](const Invocation&) { return QJsonValue{}; })}});
 
     const auto node = [](const QString& id) {
         return Object{{"id", id}, {"stepType", ref("ports")}, {"algorithm", ref("native")}, {"params", Object{}}};
@@ -254,32 +267,28 @@ static void indexedValidation()
 static void validationDiagnosticOrder()
 {
     Registry registry;
-    Object pipe{ref("pipe")};
-    pipe["inputs"] = Object{{"a", "number"}, {"z", "number"}};
-    pipe["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    Object native{ref("native")};
-    native["parameters"] =
-        Object{{"gain", Object{{"default", 1}, {"min", 0}, {"max", 2}}}, {"label", Object{{"default", ""}}}};
-    const auto invoke = [](const Invocation&) { return QJsonValue{}; };
-    registry.add({pipe, {{native, invoke}, {ref("disabled"), {}}}});
-    registry.add({ref("variant"), {{ref("native"), invoke}}});
+    const auto run = [](const Invocation&) { return QJsonValue{}; };
+    const Method native{"native", "Native", {{"gain", "Gain", Number{1, 0, 2}}, {"label", "Label", Text{}}}, run};
+    registry.add(
+        {"pipe", "Pipe", {{"a", "number"}, {"z", "number"}}, {{"n", "number"}}, {native, plainMethod("disabled", {})}});
+    registry.add({"variant", "Variant", {}, {}, {plainMethod("native", run)}});
 
-    const auto node = [](const QString& id, const QString& stepType, const QString& algorithm = "native",
+    const auto node = [](const QString& id, const QString& stepType, const QString& method = "native",
                          const Object& params = {}) {
-        return Object{{"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref(algorithm)}, {"params", params}};
+        return Object{{"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref(method)}, {"params", params}};
     };
     const auto wire = [](const QString& from, const QString& output, const QString& to, const QString& input) {
         return Object{{"from", endpoint(from, output)}, {"to", endpoint(to, input)}};
     };
-    Object graph{{"schemaVersion", 2},
-                 {"id", "diagnostics"},
-                 {"nodes", Array{node("bad", "retired"), node("twice", "pipe", "native", {{"gain", -1}, {"label", 7}}),
-                                 node("twice", "variant"), node("off", "pipe", "disabled"),
-                                 node("algorithm", "pipe", "absent")}},
-                 {"edges", Array{wire("twice", "n", "off", "a"), wire("off", "invalid", "twice", "a"),
-                                 wire("bad", "n", "twice", "a")}}};
+    Object graph{
+        {"schemaVersion", 2},
+        {"id", "diagnostics"},
+        {"nodes", Array{node("bad", "retired"), node("twice", "pipe", "native", {{"gain", -1}, {"label", 7}}),
+                        node("twice", "variant"), node("off", "pipe", "disabled"), node("method", "pipe", "absent")}},
+        {"edges",
+         Array{wire("twice", "n", "off", "a"), wire("off", "invalid", "twice", "a"), wire("bad", "n", "twice", "a")}}};
     check(validate(graph, registry) ==
-          QStringList{"algorithm: missing algorithm absent@1", "off: missing algorithm disabled@1",
+          QStringList{"method: missing algorithm absent@1", "off: missing algorithm disabled@1",
                       "bad: missing step type retired@1", "This connection would form a cycle through twice.",
                       "off.invalid is incompatible with twice.a. Choose matching port types.",
                       "Multiple connections into twice/a",
@@ -315,7 +324,7 @@ static void validationDiagnosticOrder()
     check(validate(graph, registry) == instanceIssues + bodyIssues);
 
     instance["stepType"] = ref("smartflow.component", 2);
-    instance["algorithm"] = ref("old-module");
+    instance["algorithm"] = ref("other-module");
     graph["nodes"] = Array{instance};
     check(validate(graph, registry) == QStringList{"tool: missing step type smartflow.component@2"} + bodyIssues);
 }
@@ -328,13 +337,13 @@ static void statefulModels()
     check(savedWorkspace.graph() == graph && savedWorkspace.workspace() == readWorkspace(graph));
     check(!savedWorkspace.issues(Registry{}).isEmpty()); // unavailable registrations remain loadable
     Object beforeWorkspace{savedWorkspace.workspace()};
-    Object oldGraph{graph};
-    oldGraph["schemaVersion"] = 1;
-    check(structureIssue(oldGraph) == "Unsupported graph schema version. Expected version 2.");
-    check(throws([&] { savedWorkspace.replace(oldGraph); }));
+    Object unsupportedGraph{graph};
+    unsupportedGraph["schemaVersion"] = 1;
+    check(structureIssue(unsupportedGraph) == "Unsupported graph schema version. Expected version 2.");
+    check(throws([&] { savedWorkspace.replace(unsupportedGraph); }));
     check(throws(
         [&] {
-            readProject(Object{{"id", "old-project"}, {"projectVersion", 1}, {"graphs", Array{oldGraph}}});
+            readProject(Object{{"id", "unsupported"}, {"projectVersion", 1}, {"graphs", Array{unsupportedGraph}}});
         }));
     Object brokenGraph{graph};
     brokenGraph["edges"] = Array{Object{{"from", endpoint("source", "number")}, {"to", 1}}};
@@ -425,11 +434,11 @@ static void projectRemovesExactComponentVersion()
 
 static void projectComponentStorage()
 {
-    const Object legacy{readFile(QString(FIXTURES) + "/component-embedded.project.json")};
+    const Object embedded{readFile(QString(FIXTURES) + "/component-embedded.project.json")};
     const Object sample{readFile(QString(FIXTURES) + "/../../examples/component.project.json")};
     const Object project{readProject(sample)};
-    check(legacy["projectVersion"] == 1 && sample["projectVersion"] == projectFileVersion);
-    check(readProject(legacy) == project && readProject(projectForFile(project)) == project);
+    check(embedded["projectVersion"] == 1 && sample["projectVersion"] == projectFileVersion);
+    check(readProject(embedded) == project && readProject(projectForFile(project)) == project);
 
     const Object graph{workspaceOf(project)["graph"].toObject()};
     const Object tool{findNode(graph, "tool")};
@@ -499,6 +508,79 @@ static void projectComponentStorage()
     Object oldGraph{portable};
     oldGraph["components"] = Array{old};
     check(throws([&] { readWorkspace(oldGraph); }));
+
+    // The project retains opaque definitions from newer versions.
+    Object unsupported{definition};
+    auto unsupportedBody{unsupported["graph"].toObject()};
+    unsupportedBody["schemaVersion"] = 3;
+    unsupported["graph"] = unsupportedBody;
+    Object unsupportedProject{sample};
+    unsupportedProject["components"] = Array{unsupported};
+    const Object opened{readProject(unsupportedProject)};
+    check(opened["components"] == Array{unsupported});
+    check(validate(workspaceOf(opened)["graph"].toObject(), Registry{})
+              .contains("tool: missing component scale-twice@1"));
+}
+
+static void stepDeclarations()
+{
+    const Method method{"run",
+                        "Run",
+                        {{"count", "Count", Number{2, 0, 5}},
+                         {"on", "On", Toggle{true}},
+                         {"name", "Name", Text{"a"}},
+                         {"list", "List", Json{Array{1, 2}}}},
+                        [](const Invocation& call) { return call.params; }};
+    const Step step{"declared", "Declared", {{"z", "number"}, {"a", "number", true}}, {{"n", "number"}}, {method}};
+    Registry registry;
+    registry.add(step);
+    const Step* found{registry.step(ref("declared"))};
+    check(found && !registry.step(ref("declared", 2)) && !registry.step(ref("other")));
+    check(registry.method(found, ref("run")) && !registry.method(found, ref("run", 2)) &&
+          !registry.method(nullptr, ref("run")));
+    // Ports keep their declared order.
+    check(portNames(found->inputs) == QStringList({"z", "a"}) && findPort(found->inputs, "a")->optional &&
+          !findPort(found->inputs, "z")->optional && !findPort(found->inputs, "n"));
+    check(defaults(method) == Object{{"count", 2}, {"on", true}, {"name", "a"}, {"list", Array{1, 2}}});
+
+    const auto refused = [](Step changed)
+    {
+        return throws(
+            [&]
+            {
+                Registry target;
+                target.add(changed);
+            });
+    };
+    check(!refused(step) && throws([&] { registry.add(step); }));
+    Step changed{step};
+    changed.inputs.append(Port{"z", "text"});
+    check(refused(changed));
+    changed = step;
+    changed.outputs.append(Port{"", "text"});
+    check(refused(changed));
+    changed = step;
+    changed.methods.first().parameters.append({"on", "Again", Text{}});
+    check(refused(changed));
+
+    changed = step;
+    changed.methods.append(method);
+    check(refused(changed));
+    changed.methods.last().version = 2;
+    check(!refused(changed));
+
+    // Each parameter accepts the JSON type of its default, and a number stays in its range.
+    Object node{{"id", "one"}, {"stepType", ref("source")}, {"algorithm", ref("run")}, {"params", Object{}}};
+    registry.add({"source", "Source", {}, {{"n", "number"}}, {method}});
+    const auto issues = [&](const Object& params)
+    {
+        node["params"] = params;
+        return validate({{"schemaVersion", 2}, {"id", "p"}, {"nodes", Array{node}}, {"edges", Array{}}}, registry);
+    };
+    check(issues({{"count", 5}, {"on", false}, {"name", "b"}, {"list", Array{}}}).isEmpty());
+    check(issues({{"count", 6}}) == QStringList{"one: invalid count."});
+    check(issues({{"on", 1}, {"name", true}, {"list", 1}}) ==
+          QStringList({"one: invalid on.", "one: invalid name.", "one: invalid list."}));
 }
 
 static void projectFileSize()
@@ -699,18 +781,15 @@ static Object stableReport(Object run)
 static void compilePlan()
 {
     Registry registry;
-    Object stepType{ref("configured")};
-    stepType["output"] = Object{{"port", "value"}, {"schema", "checked"}};
-    Object algorithm{ref("native")};
-    algorithm["parameters"] = Object{{"number", Object{{"default", 7}, {"min", 0}}}};
-    algorithm["execution"] = Object{{"threadLimit", 3}};
     std::atomic_int calls{0};
     const auto invoke = [&](const Invocation& call)
     {
         ++calls;
         return call.params.value("number").toInt() + call.threads;
     };
-    registry.add({stepType, {{algorithm, invoke, invoke}}});
+    Method method{"native", "Native", {{"number", "Number", Number{7, 0}}}, invoke, invoke};
+    method.execution.threadLimit = 3;
+    registry.add({"configured", "Configured", {}, {{"value", "checked"}}, {method}});
     registry.addOutputValidator("checked",
                                 [&](const QJsonValue&)
                                 {
@@ -746,7 +825,7 @@ static void compilePlan()
     graph["nodes"] = Array{node, other};
     reject({"second: missing algorithm retired@1"});
     // A malformed host registration for an empty reference cannot supply ports for a missing node.
-    registry.add({Object{{"inputs", Object{{"x", "checked"}}}}, {{algorithm, invoke}}});
+    registry.add({{}, {}, {{"x", "checked"}}, {}, {plainMethod("native", invoke)}, 0});
     graph["nodes"] = Array{node};
     graph["edges"] = Array{Object{{"from", endpoint("first", "value")}, {"to", endpoint("missing", "x")}}};
     reject({"first.value is incompatible with missing.x. Choose matching port types."});
@@ -755,8 +834,7 @@ static void compilePlan()
 
 static void planLifetime()
 {
-    const Object source{
-        {"id", "source"}, {"stepType", ref("item")}, {"algorithm", ref("produce")}, {"params", Object{}}};
+    const Object source{{"id", "source"}, {"stepType", ref("item")}, {"algorithm", ref("produce")}, {"params", Object{}}};
     Object sink{source};
     sink["id"] = "sink";
     const Object graph{{"schemaVersion", 2},
@@ -771,23 +849,19 @@ static void planLifetime()
         Registry registry;
         auto factor{std::make_shared<int>(3)};
         captured = factor;
-        Object stepType{ref("item")};
-        stepType["inputs"] = Object{{"in", "checked"}};
-        stepType["optional"] = Array{"in"};
-        stepType["output"] = Object{{"port", "out"}, {"schema", "checked"}};
-        Object algorithm{ref("produce")};
-        algorithm["execution"] = Object{{"reentrant", true}};
         const auto scale = [factor](const Invocation& call) { return call.inputs.value("in").toInt() * *factor; };
-        registry.add({stepType,
-                      {{algorithm,
-                        [scale](const Invocation& call)
-                        {
-                            if (call.inputs.contains("in"))
-                                return scale(call);
-                            call.publish(2);
-                            return 7;
-                        },
-                        scale}}});
+        const auto produce = [scale](const Invocation& call)
+        {
+            if (call.inputs.contains("in"))
+                return scale(call);
+            call.publish(2);
+            return 7;
+        };
+        registry.add({"item",
+                      "Item",
+                      {{"in", "checked", true}},
+                      {{"out", "checked"}},
+                      {reentrantMethod("produce", produce, scale)}});
         registry.addOutputValidator("checked",
                                     [&validations](const QJsonValue&)
                                     {
@@ -797,7 +871,7 @@ static void planLifetime()
         Object original{graph};
         const ExecutionPlan plan{original, registry};
         original["nodes"] = Array{};
-        registry.add({ref("other"), {}});
+        registry.add({"other"});
         return ExecutionPlan{plan};
     };
     const std::atomic_bool stop{false};
@@ -841,10 +915,13 @@ static void planCacheIdentity()
     ExecutionPlanCache worker{plans};
     check(missing.diagnostics().isSharedWith(worker.prepare(graph, registry).diagnostics()));
 
-    Object stepType{ref("item")};
-    stepType["output"] = Object{{"port", "value"}, {"schema", "checked"}};
-    const auto registration = [&](int number) {
-        return Step{stepType, {{ref("produce"), [number](const Invocation&) { return number; }}}};
+    const auto registration = [](int number)
+    {
+        return Step{"item",
+                    "Item",
+                    {},
+                    {{"value", "checked"}},
+                    {plainMethod("produce", [number](const Invocation&) { return number; })}};
     };
     registry.add(registration(7));
     const Registry copy{registry};
@@ -883,26 +960,24 @@ static void planRunIsolation()
     const std::atomic_bool stopSecond{false};
     std::atomic_int firstBudget{0};
     std::atomic_int secondBudget{0};
-    Object descriptor{ref("item")};
-    descriptor["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
-    Object algorithm{ref("produce")};
-    algorithm["execution"] = Object{{"reentrant", true}, {"threadLimit", 3}};
+    const auto produce = [&](const Invocation& call)
+    {
+        const int value{call.context.value("value").toInt()};
+        call.publish(-value);
+        call.progress(value == 7 ? .25 : .75);
+        if (value == 7)
+        {
+            firstBudget = call.threads;
+            cancelled = resume.tryAcquire(1, 5000) && call.cancelled();
+        }
+        else
+            secondBudget = call.threads;
+        return value;
+    };
+    Method method{reentrantMethod("produce", produce)};
+    method.execution.threadLimit = 3;
     Registry registry;
-    registry.add({descriptor,
-                  {{algorithm, [&](const Invocation& call)
-                    {
-                        const int value{call.context.value("value").toInt()};
-                        call.publish(-value);
-                        call.progress(value == 7 ? .25 : .75);
-                        if (value == 7)
-                        {
-                            firstBudget = call.threads;
-                            cancelled = resume.tryAcquire(1, 5000) && call.cancelled();
-                        }
-                        else
-                            secondBudget = call.threads;
-                        return value;
-                    }}}});
+    registry.add({"item", "Item", {}, {{"value", "number@1"}}, {method}});
     const Object node{{"id", "source"}, {"stepType", ref("item")}, {"algorithm", ref("produce")}, {"params", Object{}}};
     const Object graph{{"schemaVersion", 2}, {"id", "overlap"}, {"nodes", Array{node}}, {"edges", Array{}}};
     ExecutionPlanCache plans;
@@ -947,26 +1022,22 @@ static void planRunIsolation()
 
 static void runContextSnapshot()
 {
-    Object sourceStepType{ref("source")};
-    sourceStepType["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
-    Object sinkStepType{ref("sink")};
-    sinkStepType["inputs"] = Object{{"input", "number@1"}};
-    sinkStepType["output"] = sourceStepType.value("output");
-    Object algorithm{ref("read")};
-    algorithm["execution"] = Object{{"reentrant", true}};
     const auto revision = [](const Invocation& call) { return call.context.value("revision"); };
     Registry registry;
-    registry.add({sourceStepType,
-                  {{algorithm, [revision](const Invocation& call)
-                    {
-                        call.publish(10);
-                        return revision(call);
-                    }}}});
-    registry.add({sinkStepType, {{algorithm, revision, [revision](const Invocation& call) {
-                                      return call.inputs.value("input").toInt() + revision(call).toInt();
-                                  }}}});
-    const Object source{
-        {"id", "source"}, {"stepType", ref("source")}, {"algorithm", ref("read")}, {"params", Object{}}};
+    const auto produce = [revision](const Invocation& call)
+    {
+        call.publish(10);
+        return revision(call);
+    };
+    const auto preview = [revision](const Invocation& call)
+    { return call.inputs.value("input").toInt() + revision(call).toInt(); };
+    registry.add({"source", "Source", {}, {{"value", "number@1"}}, {reentrantMethod("read", produce)}});
+    registry.add({"sink",
+                  "Sink",
+                  {{"input", "number@1"}},
+                  {{"value", "number@1"}},
+                  {reentrantMethod("read", revision, preview)}});
+    const Object source{{"id", "source"}, {"stepType", ref("source")}, {"algorithm", ref("read")}, {"params", Object{}}};
     const Object sink{{"id", "sink"}, {"stepType", ref("sink")}, {"algorithm", ref("read")}, {"params", Object{}}};
     const Object graph{
         {"schemaVersion", 2},
@@ -1013,17 +1084,16 @@ static void runContextSnapshot()
 
 static void cachedDefaults()
 {
-    Object stepType{ref("default-source")};
-    stepType["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
-    auto registryWithDefault{
-        [&](int value)
-        {
-            Object algorithm{ref("configured")};
-            algorithm["parameters"] = Object{{"value", Object{{"default", value}}}};
-            Registry registry;
-            registry.add({stepType, {{algorithm, [](const Invocation& call) { return call.params.value("value"); }}}});
-            return registry;
-        }};
+    auto registryWithDefault{[](double value)
+                             {
+                                 const Method method{"configured",
+                                                     "Configured",
+                                                     {{"value", "Value", Number{value}}},
+                                                     [](const Invocation& call) { return call.params.value("value"); }};
+                                 Registry registry;
+                                 registry.add({"default-source", "Source", {}, {{"value", "number@1"}}, {method}});
+                                 return registry;
+                             }};
     const Registry seven{registryWithDefault(7)};
     const Registry nine{registryWithDefault(9)};
     Object node{
@@ -1049,21 +1119,20 @@ static void cachedDefaults()
 
 static void cachedIdentity()
 {
-    auto registryFor{
-        [](Object stepType, qint64 stepTypeVersion, qint64 algorithmVersion, int baseValue)
-        {
-            stepType["id"] = "identity-source";
-            stepType["version"] = stepTypeVersion;
-            const Object algorithm{{"id", "produce"}, {"version", algorithmVersion}};
-            Registry registry;
-            registry.add({stepType, {{algorithm, [baseValue](const Invocation& call) {
-                                          return Object{{"value", baseValue + call.context["offset"].toInt()}};
-                                      }}}});
-            return registry;
-        }};
-    const Object single{{"output", Object{{"port", "value"}, {"schema", "opaque@1"}}}};
-    const Object revisedSchema{{"output", Object{{"port", "value"}, {"schema", "opaque@2"}}}};
-    const Object keyed{{"outputs", Object{{"value", "opaque@2"}}}};
+    const auto returned = [](int value) { return Object{{"value", value}, {"extra", 0}}; };
+    auto registryFor{[returned](const QList<Port>& outputs, qint64 stepVersion, qint64 methodVersion, int baseValue)
+                     {
+                         Method method{plainMethod("produce", [returned, baseValue](const Invocation& call)
+                                                   { return returned(baseValue + call.context["offset"].toInt()); })};
+                         method.version = methodVersion;
+                         Registry registry;
+                         registry.add({"identity-source", "Source", {}, outputs, {method}, stepVersion});
+                         return registry;
+                     }};
+    // One output takes the whole returned object. Several take one member each.
+    const QList<Port> single{{"value", "opaque@1"}};
+    const QList<Port> retyped{{"value", "opaque@2"}};
+    const QList<Port> keyed{{"value", "opaque@2"}, {"extra", "opaque@2"}};
     Object node{
         {"id", "source"}, {"stepType", ref("identity-source")}, {"algorithm", ref("produce")}, {"params", Object{}}};
     Object graph{{"schemaVersion", 2}, {"id", "identity"}, {"nodes", Array{node}}, {"edges", Array{}}};
@@ -1078,17 +1147,17 @@ static void cachedIdentity()
             check(run["outputs"].toObject()[id] == expected && status(run, id)["status"] == expectedStatus);
         }};
     const Registry original{registryFor(single, 1, 1, 7)};
-    checkResult(original, 0, Object{{"value", 7}}, "complete");
-    checkResult(original, 2, Object{{"value", 9}}, "complete");
-    checkResult(original, 0, Object{{"value", 7}}, "reused");
+    checkResult(original, 0, returned(7), "complete");
+    checkResult(original, 2, returned(9), "complete");
+    checkResult(original, 0, returned(7), "reused");
 
     node["algorithm"] = ref("produce", 2);
-    checkResult(registryFor(single, 1, 2, 8), 0, Object{{"value", 8}}, "complete");
+    checkResult(registryFor(single, 1, 2, 8), 0, returned(8), "complete");
     node["stepType"] = ref("identity-source", 2);
-    checkResult(registryFor(single, 2, 2, 9), 0, Object{{"value", 9}}, "complete");
+    checkResult(registryFor(single, 2, 2, 9), 0, returned(9), "complete");
 
     // Both prior values still pass the new declarations, but the operation needs to run again.
-    checkResult(registryFor(revisedSchema, 2, 2, 10), 0, Object{{"value", 10}}, "complete");
+    checkResult(registryFor(retyped, 2, 2, 10), 0, returned(10), "complete");
     const Registry keyedOutput{registryFor(keyed, 2, 2, 11)};
     checkResult(keyedOutput, 0, 11, "complete");
     checkResult(keyedOutput, 0, 11, "reused");
@@ -1111,18 +1180,20 @@ static void cachedIdentity()
     const Object missingStepType{execute(graph, wrongStepType, {{"offset", 0}}, stop, {}, &cache)};
     check(missingStepType["phase"] == "failed" && missingStepType["outputs"].toObject().isEmpty() &&
           missingStepType["diagnostics"].toArray().contains("other: missing step type identity-source@2147483649"));
-    const Registry wrongAlgorithm{registryFor(keyed, secondWideVersion, firstWideVersion, 17)};
-    const Object missingAlgorithm{execute(graph, wrongAlgorithm, {{"offset", 0}}, stop, {}, &cache)};
-    check(missingAlgorithm["phase"] == "failed" && missingAlgorithm["outputs"].toObject().isEmpty() &&
-          missingAlgorithm["diagnostics"].toArray().contains("other: missing algorithm produce@2147483649"));
+    const Registry wrongMethod{registryFor(keyed, secondWideVersion, firstWideVersion, 17)};
+    const Object missingMethod{execute(graph, wrongMethod, {{"offset", 0}}, stop, {}, &cache)};
+    check(missingMethod["phase"] == "failed" && missingMethod["outputs"].toObject().isEmpty() &&
+          missingMethod["diagnostics"].toArray().contains("other: missing algorithm produce@2147483649"));
 }
 
 static void cachedResultsStayBounded()
 {
-    Object stepType{ref("cached-source")};
-    stepType["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
     Registry registry;
-    registry.add({stepType, {{ref("produce"), [](const Invocation& call) { return call.context.value("value"); }}}});
+    registry.add({"cached-source",
+                  "Source",
+                  {},
+                  {{"value", "number@1"}},
+                  {plainMethod("produce", [](const Invocation& call) { return call.context.value("value"); })}});
     const Object node{
         {"id", "source"}, {"stepType", ref("cached-source")}, {"algorithm", ref("produce")}, {"params", Object{}}};
     const Object graph{{"schemaVersion", 2}, {"id", "bounded-cache"}, {"nodes", Array{node}}, {"edges", Array{}}};
@@ -1189,37 +1260,38 @@ static void scheduling()
                   --active;
                   return 1;
               }};
-    auto policy{[](QString id, Object execution)
-                {
-                    Object a{ref(id)};
-                    if (!execution.isEmpty())
-                        a["execution"] = execution;
-                    return a;
-                }};
+    const QList<Port> numberIn{{"x", "number"}};
+    const QList<Port> numberOut{{"n", "number"}};
+    // Most steps here have one reentrant method, called free.
+    const auto freeStep = [](QString id, QList<Port> inputs, QList<Port> outputs, Operation run, Operation preview = {})
+    {
+        return Step{id, id, inputs, outputs, {reentrantMethod("free", run, preview)}};
+    };
     Registry r;
-    Object work{ref("work")};
-    work["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    r.add({work,
-           {{policy("guarded", {}), busy},
-            {policy("free", {{"reentrant", true}}), busy},
-            {policy("wide", {{"reentrant", true}, {"threadLimit", 3}}), busy},
-            {policy("locked", {{"reentrant", true}, {"exclusive", Array{"device"}}}), busy},
-            {policy("bound", {{"reentrant", true}, {"exclusive", Array{"device", "other"}}}), busy}}});
-    auto independent{[](QStringList algorithms)
+    r.add({"work",
+           "Work",
+           {},
+           numberOut,
+           {{"guarded", "Guarded", {}, busy},
+            {"free", "Free", {}, busy, {}, {true}},
+            {"wide", "Wide", {}, busy, {}, {true, 3}},
+            {"locked", "Locked", {}, busy, {}, {true, 1, {"device"}}},
+            {"bound", "Bound", {}, busy, {}, {true, 1, {"device", "other"}}}}});
+    auto independent{[](QStringList methods)
                      {
                          Array nodes;
                          int i{0};
                          for (auto id : {"a", "b", "c", "d"})
                              nodes.append(Object{{"id", id},
                                                  {"stepType", ref("work")},
-                                                 {"algorithm", ref(algorithms[i++ % algorithms.size()])},
+                                                 {"algorithm", ref(methods[i++ % methods.size()])},
                                                  {"params", Object{}}});
                          return Object{{"schemaVersion", 2}, {"id", "wide"}, {"nodes", nodes}, {"edges", Array{}}};
                      }};
-    auto peakOf{[&](QString algorithms, ExecutionOptions options, int expectOverlap)
+    auto peakOf{[&](QString methods, ExecutionOptions options, int expectOverlap)
                 {
                     active = 0, peak = 0, wanted = expectOverlap;
-                    Object run{execute(independent(algorithms.split(' ')), r, {}, stop, {}, nullptr, options)};
+                    Object run{execute(independent(methods.split(' ')), r, {}, stop, {}, nullptr, options)};
                     check(run["phase"] == "complete" && run["completed"] == 4 && run["total"] == 4);
                     return peak.load();
                 }};
@@ -1231,31 +1303,24 @@ static void scheduling()
     check(peakOf("wide", parallel4, 1) == 1 && threads == 3);                       // 3 + 3 exceeds 4
     check(peakOf("wide", {ExecutionOptions::Parallel, 2}, 1) == 1 && threads == 2); // bounded by the budget
     check(peakOf("wide", {ExecutionOptions::Parallel, 64}, 4) == 4 && threads == 3);
-    check(peakOf("locked bound", parallel4, 1) == 1); // two algorithms, one resource
+    check(peakOf("locked bound", parallel4, 1) == 1); // two methods, one resource
     check(peakOf("guarded free", parallel4, 3) == 3); // one guarded step beside both free ones
 
     // One failure skips its consumers; the other branch still finishes.
-    Object flaky{ref("flaky")};
-    flaky["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    Object next{ref("next")};
-    next["inputs"] = Object{{"x", "number"}};
-    next["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    Object reentrant{policy("free", {{"reentrant", true}})};
-    r.add({flaky,
-           {{reentrant,
-             [&](const Invocation& c) -> QJsonValue
-             {
-                 if (c.params["fail"].toBool())
-                     throw std::runtime_error("boom");
-                 return c.params["value"].toInt(1);
-             }}}});
-    r.add({next,
-           {{reentrant, [&](const Invocation& c)
-             {
-                 std::lock_guard<std::mutex> lock{mutex};
-                 order << QString::number(c.inputs["x"].toInt());
-                 return c.inputs["x"].toInt() + 1;
-             }}}});
+    r.add(freeStep("flaky", {}, numberOut,
+                   [&](const Invocation& c) -> QJsonValue
+                   {
+                       if (c.params["fail"].toBool())
+                           throw std::runtime_error("boom");
+                       return c.params["value"].toInt(1);
+                   }));
+    r.add(freeStep("next", numberIn, numberOut,
+                   [&](const Invocation& c)
+                   {
+                       std::lock_guard<std::mutex> lock{mutex};
+                       order << QString::number(c.inputs["x"].toInt());
+                       return c.inputs["x"].toInt() + 1;
+                   }));
     auto node{[](QString id, QString stepType, Object params = {}) {
         return Object{{"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref("free")}, {"params", params}};
     }};
@@ -1279,16 +1344,14 @@ static void scheduling()
         check(run["diagnostics"].toArray().contains("a: boom"));
     }
     // Anything an operation throws fails its own step only.
-    Object exclusive{ref("exclusive")};
-    exclusive["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    const Object device{policy("free", {{"reentrant", true}, {"exclusive", Array{"device"}}})};
-    r.add({exclusive,
-           {{device, [](const Invocation& call)
-             {
-                 if (call.params.value("fail").toBool())
-                     throw std::runtime_error("Device failed.");
-                 return 3;
-             }}}});
+    const Execution device{true, 1, {"device"}};
+    const auto useDevice = [](const Invocation& call)
+    {
+        if (call.params.value("fail").toBool())
+            throw std::runtime_error("Device failed.");
+        return 3;
+    };
+    r.add({"exclusive", "Exclusive", {}, numberOut, {{"free", "Free", {}, useDevice, {}, device}}});
     const Object recovery{{"schemaVersion", 2},
                           {"id", "release"},
                           {"nodes", Array{node("after", "next"), node("fail", "exclusive", {{"fail", true}}),
@@ -1300,9 +1363,7 @@ static void scheduling()
     check(status(recovered, "other")["startedMs"].toDouble() >= status(recovered, "fail")["finishedMs"].toDouble());
 
     // Unknown exceptions are translated into a node failure too.
-    Object odd{ref("odd")};
-    odd["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    r.add({odd, {{reentrant, [](const Invocation&) -> QJsonValue { throw 42; }}}});
+    r.add(freeStep("odd", {}, numberOut, [](const Invocation&) -> QJsonValue { throw 42; }));
     Object strange{branches};
     strange["nodes"] = Array{node("a", "odd"), node("b", "next"), node("d", "flaky", {{"value", 5}})};
     strange["edges"] = Array{wire("a", "b")};
@@ -1346,22 +1407,17 @@ static void scheduling()
 
     // Several outputs: each port is wired by name, and the whole return value is cached.
     int splits{0};
-    Object split{ref("split")};
-    split["inputs"] = Object{{"x", "number"}};
-    split["outputs"] = Object{{"low", "number"}, {"high", "number"}, {"name", "text"}};
-    r.add({split,
-           {{reentrant,
-             [&](const Invocation& c) -> QJsonValue
-             {
-                 ++splits;
-                 int x{c.inputs["x"].toInt()};
-                 Object ports{{"low", x - 1}, {"high", x + 1}};
-                 if (!c.params["partial"].toBool())
-                     ports["name"] = "split";
-                 return ports;
-             }}}});
-    check(outputsOf(split).keys() == QStringList({"high", "low", "name"}) &&
-          outputsOf(work) == Object{{"n", "number"}});
+    const QList<Port> splitOut{{"low", "number"}, {"high", "number"}, {"name", "text"}};
+    r.add(freeStep("split", numberIn, splitOut,
+                   [&](const Invocation& c) -> QJsonValue
+                   {
+                       ++splits;
+                       int x{c.inputs["x"].toInt()};
+                       Object ports{{"low", x - 1}, {"high", x + 1}};
+                       if (!c.params["partial"].toBool())
+                           ports["name"] = "split";
+                       return ports;
+                   }));
     Object fan{{"schemaVersion", 2},
                {"id", "fan"},
                {"nodes", Array{node("in", "flaky", {{"value", 10}}), node("s", "split"), node("lo", "next"),
@@ -1376,7 +1432,7 @@ static void scheduling()
         Object run{execute(fan, r, {}, stop, {}, &cache, options)};
         check(run["phase"] == "complete" && splits == 1);
         check(run["values"].toObject()["s"] == Object{{"low", 9}, {"high", 11}, {"name", "split"}});
-        check(run["outputs"].toObject()["s"] == 11); // the first port by name
+        check(run["outputs"].toObject()["s"] == 9); // the first declared port
         check(run["outputs"].toObject()["lo"] == 10 && run["outputs"].toObject()["hi"] == 12);
         check(run["values"].toObject()["hi"] == Object{{"n", 12}});
         check(status(run, "s")["status"] == (options.mode ? "reused" : "complete"));
@@ -1388,15 +1444,10 @@ static void scheduling()
     check(incomplete["phase"] == "failed" && status(incomplete, "s")["reason"].toString().contains("name"));
     check(status(incomplete, "lo")["status"] == "skipped" && !incomplete["values"].toObject().contains("s"));
     check(execute(partial, r, {}, stop, {}, &cache)["phase"] == "failed" && splits == 3); // failures are not cached
-    // The outputs form is keyed by port even for one port, and a zero-output step keeps its return value.
-    Object single{ref("single")};
-    single["outputs"] = Object{{"only", "number"}};
-    Object sink{ref("sink")};
-    sink["inputs"] = Object{{"x", "number"}};
-    r.add({single, {{reentrant, [](const Invocation& c) -> QJsonValue {
-                         return c.params["raw"].toBool() ? QJsonValue(7) : QJsonValue(Object{{"only", 7}});
-                     }}}});
-    r.add({sink, {{reentrant, [](const Invocation& c) { return c.inputs["x"]; }}}});
+    // One output takes the returned value as it is, and a step without outputs keeps its return value.
+    const QList<Port> onlyOut{{"only", "number"}};
+    r.add(freeStep("single", {}, onlyOut, [](const Invocation&) { return 7; }));
+    r.add(freeStep("sink", numberIn, {}, [](const Invocation& c) { return c.inputs["x"]; }));
     Object ends{{"schemaVersion", 2},
                 {"id", "ends"},
                 {"nodes", Array{node("one", "single"), node("end", "sink")}},
@@ -1404,38 +1455,40 @@ static void scheduling()
     Object ended{execute(ends, r, {}, stop)};
     check(ended["phase"] == "complete" && ended["outputs"] == Object{{"one", 7}, {"end", 7}});
     check(ended["values"] == Object{{"one", Object{{"only", 7}}}, {"end", Object{}}});
-    ends["nodes"] = Array{node("one", "single", {{"raw", true}}), node("end", "sink")};
-    check(status(execute(ends, r, {}, stop), "one")["status"] == "failed");
     // A wider output declaration is computed again.
     Registry changed;
-    Object wider{single};
-    wider["outputs"] = Object{{"only", "number"}, {"more", "number"}};
-    changed.add({wider, {{reentrant, [](const Invocation&) { return Object{{"only", 1}, {"more", 2}}; }}}});
+    changed.add(
+        freeStep("single", {}, {{"only", "number"}, {"more", "number"}},
+                 [](const Invocation& c) -> QJsonValue {
+                     return c.params["raw"].toBool() ? QJsonValue(7) : QJsonValue(Object{{"only", 1}, {"more", 2}});
+                 }));
     Object alone{{"schemaVersion", 2}, {"id", "alone"}, {"nodes", Array{node("one", "single")}}, {"edges", Array{}}};
     Cache shared;
     check(execute(alone, r, {}, stop, {}, &shared)["outputs"] == Object{{"one", 7}});
     Object again{execute(alone, changed, {}, stop, {}, &shared)};
     check(status(again, "one")["status"] == "complete" && again["values"].toObject()["one"].toObject()["more"] == 2);
+    // Several outputs need an object keyed by port.
+    Object raw{alone};
+    raw["nodes"] = Array{node("one", "single", {{"raw", true}})};
+    check(status(execute(raw, changed, {}, stop), "one")["reason"] == "Missing output only.");
 
     // A cached result with the right port but an invalid numeric value must also be computed again.
     Registry numeric;
     numeric.addOutputValidator("number@1", [](const QJsonValue&) { return QString{}; });
-    Object numberOutput{single};
-    numberOutput["outputs"] = Object{{"only", "number@1"}};
-    numeric.add({numberOutput, {{reentrant, [](const Invocation&) { return Object{{"only", 7}}; }}}});
+    numeric.add(freeStep("single", {}, {{"only", "number@1"}}, [](const Invocation&) { return 7; }));
     Cache numericCache;
     check(execute(alone, numeric, {}, stop, {}, &numericCache)["outputs"] == Object{{"one", 7}});
     for (const QJsonValue& invalid : {QJsonValue{"seven"}, QJsonValue{std::numeric_limits<double>::infinity()}})
     {
         check(numericCache.size() == 1);
-        numericCache.begin().value() = Object{{"only", invalid}};
+        numericCache.begin().value() = invalid;
         const Object recomputed{execute(alone, numeric, {}, stop, {}, &numericCache)};
         check(status(recomputed, "one")["status"] == "complete" && recomputed["outputs"] == Object{{"one", 7}});
         const Object reused{execute(alone, numeric, {}, stop, {}, &numericCache)};
         check(status(reused, "one")["status"] == "reused" && reused["outputs"] == Object{{"one", 7}});
     }
 
-    // Registered schemas check settled ports only, including each cache hit. Unknown schemas stay opaque.
+    // Registered types check settled ports only, including each cache hit. Unknown types stay opaque.
     Registry host;
     int validations{0};
     host.addOutputValidator("host.marker@1",
@@ -1448,17 +1501,16 @@ static void scheduling()
                                     throw 42;
                                 return value == "ready" ? QString{} : QString{"Expected a ready marker."};
                             });
-    Object hostOutput{single};
-    hostOutput["outputs"] = Object{{"only", "host.marker@1"}, {"opaque", "host.opaque@1"}};
+    const QList<Port> hostOut{{"only", "host.marker@1"}, {"opaque", "host.opaque@1"}};
     QString marker{"ready"};
     const Object preview{{"only", "working"}};
     const Object validPorts{{"only", "ready"}, {"opaque", Array{"a", 2}}};
-    host.add({hostOutput,
-              {{reentrant, [&](const Invocation& c)
-                {
-                    c.publish(preview);
-                    return Object{{"only", marker}, {"opaque", validPorts.value("opaque")}};
-                }}}});
+    host.add(freeStep("single", {}, hostOut,
+                      [&](const Invocation& c)
+                      {
+                          c.publish(preview);
+                          return Object{{"only", marker}, {"opaque", validPorts.value("opaque")}};
+                      }));
     Cache hostCache;
     bool sawHostPreview{false};
     const Object accepted{execute(
@@ -1495,16 +1547,14 @@ static void scheduling()
     }
 
     // Progress moves forward only and ends at 1; a step waiting for a thread is ready.
-    Object paced{ref("paced")};
-    paced["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    r.add({paced,
-           {{reentrant, [&](const Invocation& c)
-             {
-                 for (double f : {.2, .1, .6, 2.})
-                     c.progress(f);
-                 std::this_thread::sleep_for(milliseconds(30));
-                 return 1;
-             }}}});
+    r.add(freeStep("paced", {}, numberOut,
+                   [&](const Invocation& c)
+                   {
+                       for (double f : {.2, .1, .6, 2.})
+                           c.progress(f);
+                       std::this_thread::sleep_for(milliseconds(30));
+                       return 1;
+                   }));
     Object two{{"schemaVersion", 2},
                {"id", "two"},
                {"nodes", Array{node("p", "paced"), node("q", "paced")}},
@@ -1531,19 +1581,17 @@ static void scheduling()
         check(status(run, "q")["startedMs"].toDouble() >= status(run, "p")["finishedMs"].toDouble());
     }
     // Progress and values published from an operation's own thread are safe in both modes.
-    Object remote{ref("remote")};
-    remote["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    r.add({remote,
-           {{reentrant, [](const Invocation& c)
-             {
-                 std::thread helper{[&]
-                                    {
-                                        c.publish(5);
-                                        c.progress(.5);
-                                    }};
-                 helper.join();
-                 return 6;
-             }}}});
+    r.add(freeStep("remote", {}, numberOut,
+                   [](const Invocation& c)
+                   {
+                       std::thread helper{[&]
+                                          {
+                                              c.publish(5);
+                                              c.progress(.5);
+                                          }};
+                       helper.join();
+                       return 6;
+                   }));
     Object far{{"schemaVersion", 2}, {"id", "far"}, {"nodes", Array{node("p", "remote")}}, {"edges", Array{}}};
     for (auto options : {ExecutionOptions{}, parallel4})
     {
@@ -1566,19 +1614,13 @@ static void scheduling()
     std::atomic_int guardedActive{0};
     std::atomic_bool overlapped{false};
     std::atomic_bool viewed{false};
-    Object emitter{ref("emit")};
-    emitter["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    r.add({emitter,
-           {{reentrant, [](const Invocation& c)
-             {
-                 c.publish(2);
-                 std::this_thread::sleep_for(milliseconds(c.params["ms"].toInt()));
-                 return 3;
-             }}}});
-    Object view{ref("view")};
-    view["inputs"] = Object{{"x", "number"}};
-    view["optional"] = Array{"x"};
-    view["output"] = Object{{"port", "n"}, {"schema", "number"}};
+    r.add(freeStep("emit", {}, numberOut,
+                   [](const Invocation& c)
+                   {
+                       c.publish(2);
+                       std::this_thread::sleep_for(milliseconds(c.params["ms"].toInt()));
+                       return 3;
+                   }));
     auto doubled{[&](const Invocation& c)
                  {
                      if (++guardedActive > 1)
@@ -1593,11 +1635,15 @@ static void scheduling()
                   viewed = true;
                   return c.inputs["x"].toInt() * 2;
               }};
-    r.add({view, {{reentrant, doubled, peek}, {policy("guarded", {}), doubled, peek}}});
-    auto viewer{[&](QString id, QString algorithm)
+    r.add({"view",
+           "View",
+           {{"x", "number", true}},
+           numberOut,
+           {reentrantMethod("free", doubled, peek), plainMethod("guarded", doubled, peek)}});
+    auto viewer{[&](QString id, QString method)
                 {
                     Object n{node(id, "view")};
-                    n["algorithm"] = ref(algorithm);
+                    n["algorithm"] = ref(method);
                     return n;
                 }};
     Object watched{{"schemaVersion", 2},
@@ -1617,43 +1663,35 @@ static void scheduling()
 
     // Both an explicit retraction and an exception clear the entire chain of derived previews.
     // The final operation reads only the settled port, even after a later valid preview.
-    Object burst{ref("burst")};
-    burst["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    r.add({burst,
-           {{reentrant, [](const Invocation& call)
-             {
-                 for (int value : {1, 2, 3, 4, 5})
-                     call.publish(value);
-                 return 6;
-             }}}});
-    Object relay{ref("relay")};
-    relay["inputs"] = Object{{"x", "number"}};
-    relay["outputs"] = Object{{"alias", "number"}, {"other", "number"}};
-    r.add({relay,
-           {{reentrant,
-             [](const Invocation& call) {
-                 return Object{{"alias", call.inputs.value("x").toInt() * 10}, {"other", 0}};
-             },
-             [](const Invocation& call) -> QJsonValue
-             {
-                 const int value{call.inputs.value("x").toInt()};
-                 if (value == 2)
-                     return QJsonValue::Undefined;
-                 if (value == 4)
-                     throw std::runtime_error("Preview unavailable");
-                 return Object{{"alias", value * 10}};
-             }}}});
-    Object tail{ref("tail")};
-    tail["inputs"] = Object{{"x", "number"}};
-    tail["output"] = Object{{"port", "n"}, {"schema", "number"}};
+    r.add(freeStep("burst", {}, numberOut,
+                   [](const Invocation& call)
+                   {
+                       for (int value : {1, 2, 3, 4, 5})
+                           call.publish(value);
+                       return 6;
+                   }));
+    r.add(freeStep(
+        "relay", numberIn, {{"alias", "number"}, {"other", "number"}},
+        [](const Invocation& call) {
+            return Object{{"alias", call.inputs.value("x").toInt() * 10}, {"other", 0}};
+        },
+        [](const Invocation& call) -> QJsonValue
+        {
+            const int value{call.inputs.value("x").toInt()};
+            if (value == 2)
+                return QJsonValue::Undefined;
+            if (value == 4)
+                throw std::runtime_error("Preview unavailable");
+            return Object{{"alias", value * 10}};
+        }));
     Array received;
-    r.add({tail,
-           {{reentrant, [](const Invocation& call) { return call.inputs.value("x"); },
-             [&](const Invocation& call)
-             {
-                 received.append(call.inputs.value("x"));
-                 return call.inputs.value("x");
-             }}}});
+    r.add(freeStep(
+        "tail", numberIn, numberOut, [](const Invocation& call) { return call.inputs.value("x"); },
+        [&](const Invocation& call)
+        {
+            received.append(call.inputs.value("x"));
+            return call.inputs.value("x");
+        }));
     const Object series{{"schemaVersion", 2},
                         {"id", "series"},
                         {"nodes", Array{node("last", "tail"), node("middle", "relay"), node("first", "burst")}},
@@ -1690,71 +1728,57 @@ static void scheduling()
         if (!signal.tryAcquire(1, 5000))
             throw std::runtime_error("Preview synchronization timed out.");
     };
-    Object signal{ref("signal")};
-    signal["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    r.add({signal,
-           {{reentrant, [&](const Invocation& call)
-             {
-                 if (call.params.value("gate").toBool())
-                     waitFor(initial);
-                 else
-                 {
-                     call.publish(1);
-                     waitFor(locked);
-                     call.publish(2);
-                     waitFor(posted);
-                 }
-                 return 3;
-             }}}});
+    r.add(freeStep("signal", {}, numberOut,
+                   [&](const Invocation& call)
+                   {
+                       if (call.params.value("gate").toBool())
+                           waitFor(initial);
+                       else
+                       {
+                           call.publish(1);
+                           waitFor(locked);
+                           call.publish(2);
+                           waitFor(posted);
+                       }
+                       return 3;
+                   }));
     const auto echo = [](const Invocation& call) { return call.inputs.value("x"); };
-    Object unstable{ref("unstable")};
-    unstable["inputs"] = Object{{"x", "number"}};
-    unstable["output"] = signal.value("output");
-    r.add({unstable,
-           {{reentrant, echo,
-             [&](const Invocation& call)
-             {
-                 if (call.inputs.value("x") == 2)
-                 {
-                     invalidated.release();
-                     throw std::runtime_error("Preview failed.");
-                 }
-                 return echo(call);
-             }}}});
+    r.add(freeStep("unstable", numberIn, numberOut, echo,
+                   [&](const Invocation& call)
+                   {
+                       if (call.inputs.value("x") == 2)
+                       {
+                           invalidated.release();
+                           throw std::runtime_error("Preview failed.");
+                       }
+                       return echo(call);
+                   }));
     int protectedCalls{0};
-    Object protectedStep{unstable};
-    protectedStep["id"] = "protected";
-    r.add({protectedStep,
-           {{device,
-             [&](const Invocation& call)
-             {
-                 if (call.params.value("hold").toBool())
-                 {
-                     locked.release();
-                     waitFor(invalidated);
-                     call.publish(5);
-                     posted.release();
-                 }
-                 return echo(call);
-             },
-             [&](const Invocation& call)
-             {
-                 ++protectedCalls;
-                 return echo(call);
-             }}}});
+    const auto hold = [&](const Invocation& call)
+    {
+        if (call.params.value("hold").toBool())
+        {
+            locked.release();
+            waitFor(invalidated);
+            call.publish(5);
+            posted.release();
+        }
+        return echo(call);
+    };
+    const auto countProtected = [&](const Invocation& call)
+    {
+        ++protectedCalls;
+        return echo(call);
+    };
+    r.add({"protected", "Protected", numberIn, numberOut, {{"free", "Free", {}, hold, countProtected, device}}});
     int tailCalls{0};
-    Object merged{unstable};
-    merged["id"] = "merge";
-    merged["inputs"] = Object{{"x", "number"}, {"y", "number"}};
-    merged["optional"] = Array{"y"};
-    r.add({merged,
-           {{reentrant, echo,
-             [&](const Invocation& call)
-             {
-                 ++tailCalls;
-                 initial.release();
-                 return echo(call);
-             }}}});
+    r.add(freeStep("merge", {{"x", "number"}, {"y", "number", true}}, numberOut, echo,
+                   [&](const Invocation& call)
+                   {
+                       ++tailCalls;
+                       initial.release();
+                       return echo(call);
+                   }));
     const Object contention{
         {"schemaVersion", 2},
         {"id", "contention"},
@@ -1774,17 +1798,15 @@ static void scheduling()
     check(cleared && protectedCalls == 1 && tailCalls == 1);
 
     // Cancelling a parallel run lets running steps stop cooperatively and starts nothing else.
-    Object patient{ref("patient")};
-    patient["output"] = Object{{"port", "n"}, {"schema", "number"}};
     std::atomic_int began{0};
-    r.add({patient,
-           {{reentrant, [&](const Invocation& c)
-             {
-                 ++began;
-                 while (!c.cancelled())
-                     std::this_thread::sleep_for(milliseconds(1));
-                 return 1;
-             }}}});
+    r.add(freeStep("patient", {}, numberOut,
+                   [&](const Invocation& c)
+                   {
+                       ++began;
+                       while (!c.cancelled())
+                           std::this_thread::sleep_for(milliseconds(1));
+                       return 1;
+                   }));
     Object held{
         {"schemaVersion", 2},
         {"id", "held"},
@@ -1856,13 +1878,8 @@ static void observerAbortsWorkers()
         return 7;
     };
     Registry registry;
-    Object stepType{ref("worker")};
-    stepType["output"] = Object{{"port", "value"}, {"schema", "number@1"}};
-    Object algorithm{ref("parallel")};
-    algorithm["execution"] = Object{{"reentrant", true}};
-    registry.add({stepType, {{algorithm, operation}}});
-    const Object first{
-        {"id", "first"}, {"stepType", ref("worker")}, {"algorithm", ref("parallel")}, {"params", Object{}}};
+    registry.add({"worker", "Worker", {}, {{"value", "number@1"}}, {reentrantMethod("parallel", operation)}});
+    const Object first{{"id", "first"}, {"stepType", ref("worker")}, {"algorithm", ref("parallel")}, {"params", Object{}}};
     Object second{first};
     second["id"] = "second";
     const Object graph{{"schemaVersion", 2}, {"id", "shutdown"}, {"nodes", Array{first, second}}, {"edges", Array{}}};
@@ -2247,52 +2264,38 @@ static void components()
 {
     Registry r;
     std::atomic_int sums{0};
-    Object number{ref("num")};
-    number["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    Object constant{ref("const")};
-    constant["parameters"] = Object{{"value", Object{{"default", 1}, {"min", -100}, {"max", 100}}}};
-    r.add({number, {{constant, [](const Invocation& c) { return c.params["value"]; }}}});
-    Object add{ref("add")};
-    add["inputs"] = Object{{"a", "number"}, {"b", "number"}};
-    add["optional"] = Array{"b"};
-    add["output"] = Object{{"port", "out"}, {"schema", "number"}};
-    Object sum{ref("sum")};
-    sum["parameters"] = Object{{"extra", Object{{"default", 0}, {"min", 0}, {"max", 50}}}};
-    sum["execution"] = Object{{"reentrant", true}};
+    const QList<Port> numberOut{{"out", "number"}};
+    const Method constant{"const", "Constant", {{"value", "Value", Number{1, -100, 100}}}, [](const Invocation& c) {
+                              return c.params["value"];
+                          }};
+    r.add({"num", "Number", {}, {{"n", "number"}}, {constant}});
     auto sumInputs{[](const Invocation& c) -> QJsonValue
                    { return c.inputs["a"].toDouble() + c.inputs["b"].toDouble() + c.params["extra"].toDouble(); }};
-    r.add({add,
-           {{sum,
-             [&](const Invocation& c) -> QJsonValue
-             {
-                 ++sums;
-                 return sumInputs(c);
-             },
-             sumInputs}}});
-    Object pair{ref("pair")};
-    pair["inputs"] = Object{{"x", "number"}};
-    pair["outputs"] = Object{{"double", "number"}, {"half", "number"}};
-    r.add({pair,
-           {{ref("calc"),
-             [](const Invocation& c) -> QJsonValue
-             {
-                 double x{c.inputs["x"].toDouble()};
-                 c.publish(Object{{"double", x}, {"half", x / 4}});
-                 return Object{{"double", x * 2}, {"half", x / 2}};
-             }}}});
-    Object bad{ref("bad")};
-    bad["inputs"] = Object{{"x", "number"}};
-    bad["output"] = Object{{"port", "out"}, {"schema", "number"}};
-    r.add({bad, {{ref("boom"), [](const Invocation&) -> QJsonValue { throw std::runtime_error("boom"); }}}});
+    auto countedSum{[&](const Invocation& c) -> QJsonValue
+                    {
+                        ++sums;
+                        return sumInputs(c);
+                    }};
+    const Method sum{"sum", "Sum", {{"extra", {}, Number{0, 0, 50}}}, countedSum, sumInputs, {true}};
+    r.add({"add", "Add", {{"a", "number"}, {"b", "number", true}}, numberOut, {sum}});
+    auto calc{[](const Invocation& c) -> QJsonValue
+              {
+                  double x{c.inputs["x"].toDouble()};
+                  c.publish(Object{{"double", x}, {"half", x / 4}});
+                  return Object{{"double", x * 2}, {"half", x / 2}};
+              }};
+    r.add({"pair", "Pair", {{"x", "number"}}, {{"double", "number"}, {"half", "number"}}, {plainMethod("calc", calc)}});
+    auto boom{[](const Invocation&) -> QJsonValue { throw std::runtime_error("boom"); }};
+    r.add({"bad", "Bad", {{"x", "number"}}, numberOut, {plainMethod("boom", boom)}});
     check(throws(
         []
         {
             Registry reserved;
-            reserved.add({ref("smartflow.component"), {}});
+            reserved.add({"smartflow.component"});
         }));
 
-    auto node{[](QString id, QString stepType, QString algorithm, Object params = {}) {
-        return Object{{"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref(algorithm)}, {"params", params}};
+    auto node{[](QString id, QString stepType, QString method, Object params = {}) {
+        return Object{{"id", id}, {"stepType", ref(stepType)}, {"algorithm", ref(method)}, {"params", params}};
     }};
     auto wire{[](QString from, QString out, QString to, QString in) {
         return Object{{"from", endpoint(from, out)}, {"to", endpoint(to, in)}};
@@ -2360,12 +2363,18 @@ static void components()
     const Object instance{findNode(packed, "tool")};
     check(isInstance(instance) && !isInstance(findNode(packed, "sink")) && instance["component"] == tool &&
           instance["algorithm"] == ref("scale-pair"));
-    const Object stepType{stepTypeOf(r, instance)};
-    check(stepType["inputs"] == Object{{"a", "number"}, {"b", "number"}} && stepType["optional"] == Array{"b"} &&
-          outputsOf(stepType) == Object{{"double", "number"}, {"half", "number"}} && stepType["title"] == "Scale pair");
-    const auto field{algorithmOf(r, instance)["parameters"].toObject()["extra"].toObject()};
-    check(field["default"] == 1 && field["max"] == 50 && field["label"] == "extra");
-    check(stepTypeOf(r, findNode(packed, "sink")) == add && algorithmOf(r, findNode(packed, "sink")) == sum);
+    const std::optional<Step> shown{stepOf(r, instance)};
+    check(shown && shown->title == "Scale pair" && portNames(shown->inputs) == QStringList({"a", "b"}) &&
+          portNames(shown->outputs) == QStringList({"double", "half"}));
+    check(!findPort(shown->inputs, "a")->optional && findPort(shown->inputs, "b")->optional &&
+          findPort(shown->outputs, "half")->type == "number");
+    // The control takes its range from the step and its default from the value saved in the component.
+    const std::optional<Method> controls{methodOf(r, instance)};
+    check(controls && controls->parameters.size() == 1);
+    const Parameter& extra{controls->parameters.first()};
+    const Number range{std::get<Number>(extra.kind)};
+    check(extra.name == "extra" && extra.label == "extra" && range.defaultValue == 1 && range.max == 50);
+    check(stepOf(r, findNode(packed, "sink"))->id == "add" && methodOf(r, findNode(packed, "sink"))->id == "sum");
     QList<Object> seen;
     ExecutionPlanCache plans;
     const ExecutionPlan packedPlan{plans.prepare(packed, r)};
@@ -2647,7 +2656,7 @@ static void components()
     check(componentIssue(foreign).isEmpty() && structureIssue(away).isEmpty());
     check(validate(away, r).contains("tool / p: missing step type gone@1") &&
           execute(away, r, {}, stop)["phase"] == "failed");
-    check(outputsOf(stepTypeOf(r, findNode(away, "tool")))["double"].isNull());
+    check(findPort(stepOf(r, findNode(away, "tool"))->outputs, "double")->type.isEmpty());
 
     // A long instance ID still gives every step an ID of its own.
     const QString longId{QString(79, 'i')};
@@ -2678,7 +2687,7 @@ static void components()
     const Object wideGraph{wide.collapse(graph, {"a1", "p"}, "tool")};
     const Object wideNode{findNode(wideGraph, "tool")};
     check(wideNode["algorithm"].toObject()["version"].toInteger() == wideVersion);
-    check(algorithmOf(r, wideNode)["version"].toInteger() == wideVersion);
+    check(methodOf(r, wideNode)->version == wideVersion);
     check(validate(wideGraph, r).isEmpty() && sink(execute(wideGraph, r, {}, stop)) == 10);
     Project library{wideGraph};
     library.addComponent(wide);
@@ -2733,6 +2742,7 @@ int main()
     statefulModels();
     projectRemovesExactComponentVersion();
     projectComponentStorage();
+    stepDeclarations();
     compilePlan();
     planLifetime();
     planCacheIdentity();
@@ -2742,18 +2752,15 @@ int main()
     cachedIdentity();
     cachedResultsStayBounded();
     Registry r;
-    Object descriptor{ref("count")};
-    descriptor["output"] = Object{{"port", "n"}, {"schema", "number"}};
-    Object alg{ref("add")};
     int count{0};
-    r.add({descriptor,
-           {{alg, [&](const Invocation& c)
-             {
-                 ++count;
-                 c.publish(2);
-                 return 3;
-             }}}});
-    auto node{Object{{"id", "first"}, {"stepType", ref("count")}, {"algorithm", alg}, {"params", Object{}}}};
+    auto produce{[&](const Invocation& c)
+                 {
+                     ++count;
+                     c.publish(2);
+                     return 3;
+                 }};
+    r.add({"count", "Count", {}, {{"n", "number"}}, {plainMethod("add", produce)}});
+    auto node{Object{{"id", "first"}, {"stepType", ref("count")}, {"algorithm", ref("add")}, {"params", Object{}}}};
     Object graph{{"schemaVersion", 2}, {"id", "test"}, {"nodes", Array{node}}, {"edges", Array{}}};
     check(validate(graph, r).isEmpty());
     Object w{workspaceFor(graph)};
@@ -2774,15 +2781,11 @@ int main()
           count == 1);
     // A provisional producer value can feed a lightweight preview; the batch operation gets the terminal
     // value.
-    Object consumer{ref("sink")};
-    consumer["inputs"] = Object{{"x", "number"}};
-    consumer["output"] = Object{{"port", "out"}, {"schema", "number"}};
-    r.add({consumer,
-           {{alg, [](const Invocation& c) { return c.inputs.value("x").toInt() * 2; },
-             [](const Invocation& c) { return c.inputs.value("x").toInt() * 2; }}}});
+    auto doubled{[](const Invocation& c) { return c.inputs.value("x").toInt() * 2; }};
+    r.add({"sink", "Sink", {{"x", "number"}}, {{"out", "number"}}, {plainMethod("add", doubled, doubled)}});
     Object sink{node};
     sink["id"] = "second";
-    sink["stepType"] = consumer;
+    sink["stepType"] = ref("sink");
     Object wired{graph};
     wired["nodes"] = Array{node, sink};
     wired["edges"] = Array{Object{{"from", endpoint("first", "n")}, {"to", endpoint("second", "x")}}};

@@ -2,6 +2,7 @@
 #include "../workspaceState.h"
 #include "canvasWidget.h"
 #include "widgetHelpers.h"
+#include <smartflow/stepRegistry.h>
 #include <smartflow/workflowWorkspaceWidget.h>
 #include <QComboBox>
 #include <QFrame>
@@ -30,7 +31,7 @@ QWidget& WorkspaceGraphPanel::build(std::function<void(const ViewerPort&)> viewP
     choices->setMinimumContentsLength(6);
     choices->addItem("Choose a step");
     for (const Step& step : workspaceState.registry.steps())
-        choices->addItem(step.descriptor["title"].toString(), step.descriptor);
+        choices->addItem(step.title, ref(step.id, step.version));
     tools->addWidget(choices, 1);
     QPushButton* addButton{button(
         tools, "Add node", [this, choices] { workspaceState.editing.add(choices->currentData().toJsonObject()); })};

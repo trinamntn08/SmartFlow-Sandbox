@@ -1,4 +1,5 @@
 #include "imageDemo.h"
+#include "demo.h"
 #include <QBitArray>
 #include <QBuffer>
 #include <QFileInfo>
@@ -210,33 +211,12 @@ QJsonValue contours(const Invocation& call)
     return Object{{"image", imageValue(overlay)}, {"objects", count}};
 }
 
-Object numeric(QString label, int value, int min, int max)
+// Every image step has one method.
+void addStep(Registry& registry, QString id, QString title, QList<Port> inputs, QList<Port> outputs, Method method)
 {
-    return {{"label", label}, {"default", value}, {"min", min}, {"max", max}};
-}
-
-// A single-output image step returns the image object itself. Contours also reports an object count.
-void addStep(Registry& registry, QString id, QString title, Object inputs, QString method, QString methodTitle,
-             Object parameters, Operation operation, bool findsContours = false)
-{
-    Object stepType{ref(id)};
     // The headless host can already own this step type ID and version.
-    if (registry.step(stepType))
-        return;
-    stepType["title"] = title;
-    stepType["inputs"] = inputs;
-    if (findsContours)
-    {
-        stepType["outputs"] = Object{{"image", "image@1"}, {"objects", "number@1"}};
-        stepType["optional"] = Array{"background"};
-    }
-    else
-        stepType["output"] = Object{{"port", "image"}, {"schema", "image@1"}};
-    Object algorithm{ref(method)};
-    algorithm["title"] = methodTitle;
-    algorithm["parameters"] = parameters;
-    algorithm["execution"] = Object{{"reentrant", true}};
-    registry.add({stepType, {{algorithm, std::move(operation)}}});
+    if (!registry.step(ref(id)))
+        registry.add({id, title, std::move(inputs), std::move(outputs), {std::move(method)}});
 }
 } // namespace
 
@@ -305,24 +285,28 @@ void addImageSteps(Registry& registry)
                                         return QString{};
                                     });
     // The sample source feeds the same image step types used by the remaining operations.
-    addStep(registry, "image.source", "Image source", {}, "sample", "Sample or loaded image", {},
-            [](const Invocation& call) -> QJsonValue
-            {
-                const QJsonValue input{call.context.value("image")};
-                if (input.isUndefined())
-                    return imageValue(sampleImage());
-                return input;
-            });
-    const Object imageInput{{"image", "image@1"}};
-    addStep(registry, "image.grayscale", "Grayscale", imageInput, "luminance", "Luminance", {}, grayscale);
-    addStep(registry, "image.blur", "Blur", imageInput, "box", "Box blur",
-            {{"radius", numeric("Radius (px)", 3, 0, 32)}}, blur);
-    addStep(registry, "image.threshold", "Threshold", imageInput, "binary", "Binary mask",
-            {{"level", numeric("Threshold", 145, 0, 255)},
-             {"invert", Object{{"label", "Dark foreground"}, {"default", false}}}},
-            threshold);
-    addStep(registry, "image.contours", "Detect contours", {{"mask", "image@1"}, {"background", "image@1"}},
-            "connected", "Connected regions",
-            {{"minimum-area", numeric("Minimum area (px²)", 120, 1, imageLimit * imageLimit)}}, contours, true);
+    const QList<Port> image{{"image", "image@1"}};
+    addStep(registry, "image.source", "Image source", {}, image,
+            reentrantMethod("sample", "Sample or loaded image", {},
+                            [](const Invocation& call) -> QJsonValue
+                            {
+                                const QJsonValue input{call.context.value("image")};
+                                if (input.isUndefined())
+                                    return imageValue(sampleImage());
+                                return input;
+                            }));
+    addStep(registry, "image.grayscale", "Grayscale", image, image,
+            reentrantMethod("luminance", "Luminance", {}, grayscale));
+    addStep(registry, "image.blur", "Blur", image, image,
+            reentrantMethod("box", "Box blur", {{"radius", "Radius (px)", Number{3, 0, 32}}}, blur));
+    addStep(registry, "image.threshold", "Threshold", image, image,
+            reentrantMethod("binary", "Binary mask",
+                            {{"level", "Threshold", Number{145, 0, 255}}, {"invert", "Dark foreground", Toggle{false}}},
+                            threshold));
+    addStep(registry, "image.contours", "Detect contours", {{"mask", "image@1"}, {"background", "image@1", true}},
+            {{"image", "image@1"}, {"objects", "number@1"}},
+            reentrantMethod("connected", "Connected regions",
+                            {{"minimum-area", "Minimum area (px²)", Number{120, 1, imageLimit * imageLimit}}},
+                            contours));
 }
 } // namespace demo

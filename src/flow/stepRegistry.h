@@ -3,7 +3,10 @@
 #include <QtCore/QList>
 #include <QtCore/QMap>
 #include <QtCore/QString>
+#include <QtCore/QStringList>
 #include <functional>
+#include <optional>
+#include <variant>
 
 namespace smartflow
 {
@@ -24,38 +27,92 @@ using Operation = std::function<QJsonValue(const Invocation&)>;
 // Return an empty string to accept a settled value, or a diagnostic to reject it.
 using OutputValidator = std::function<QString(const QJsonValue&)>;
 
-// A step type has id/version/title, inputs {port:schema} and either output {port,schema} or
-// outputs {port:schema}. With output the operation returns the value; with outputs it returns an object
-// keyed by port.
-// An algorithm has id/version/title, parameters {name:{default,label,min,max}} and an optional
-// execution {reentrant:false, threadLimit:1, exclusive:[names]} policy for parallel runs: steps that
-// are not reentrant never overlap each other, and steps sharing an exclusive name never overlap. A
-// preview function runs on the calling thread under the same policy.
-struct Implementation
+/// @brief A named input or output of a step. Connected ports carry the same type, such as "number@1".
+struct Port
 {
-    Object descriptor;
-    Operation invoke;
-    Operation preview{};
+    QString name;
+    QString type;
+    bool optional{false}; // an input that may stay unconnected
 };
 
+struct Number
+{
+    double defaultValue{0};
+    std::optional<double> min{};
+    std::optional<double> max{};
+};
+
+struct Toggle
+{
+    bool defaultValue{false};
+};
+
+struct Text
+{
+    QString defaultValue{};
+};
+
+// Any other JSON value, such as a list or an object.
+struct Json
+{
+    QJsonValue defaultValue{};
+};
+
+using ParameterKind = std::variant<Number, Toggle, Text, Json>;
+
+/// @brief A setting of a method. The label defaults to the name.
+struct Parameter
+{
+    QString name;
+    QString label;
+    ParameterKind kind;
+};
+
+/// @brief How a method may overlap others in a parallel run. A preview function runs on the calling thread
+/// under the same rules.
+struct Execution
+{
+    bool reentrant{false};   // methods that are not reentrant never overlap each other
+    int threadLimit{1};      // threads one invocation may use itself
+    QStringList exclusive{}; // methods sharing one of these names never overlap
+};
+
+/// @brief One way to run a step.
+struct Method
+{
+    QString id;
+    QString title;
+    QList<Parameter> parameters;
+    Operation run;
+    Operation preview{};
+    Execution execution{};
+    qint64 version{1};
+};
+
+/// @brief A kind of node: its ports and the methods that can run it. With one output, a method returns that
+/// output's value. With several, it returns an object keyed by port name.
 struct Step
 {
-    Object descriptor;
-    QList<Implementation> algorithms;
+    QString id;
+    QString title;
+    QList<Port> inputs;
+    QList<Port> outputs;
+    QList<Method> methods;
+    qint64 version{1};
 };
 
 class Registry
 {
   public:
-    void add(Step step);
+    void add(Step step); // throws for a used ID and version, or a duplicate port, method or parameter
     const Step* step(Object ref) const;
-    const Implementation* algorithm(const Step*, Object ref) const;
+    const Method* method(const Step* step, Object ref) const;
 
     QList<Step> steps() const;
 
-    void addOutputValidator(QString schema, OutputValidator validator);
-    bool hasOutputValidator(const QString& schema) const;
-    QString outputIssue(const QString& schema, const QJsonValue& value) const;
+    void addOutputValidator(QString type, OutputValidator validator);
+    bool hasOutputValidator(const QString& type) const;
+    QString outputIssue(const QString& type, const QJsonValue& value) const;
 
   private:
     friend class ExecutionPlan;
@@ -63,8 +120,10 @@ class Registry
     QMap<QString, OutputValidator> outputValidators;
 };
 
-// Build an ID/version reference for a step type or algorithm.
-Object ref(QString id, int version = 1);
-Object defaults(const Object& algorithm);
-Object outputsOf(const Object& stepType); // {port:schema} for either declaration form
+// Build an ID/version reference for a step type or method.
+Object ref(QString id, qint64 version = 1);
+const Port* findPort(const QList<Port>& ports, const QString& name); // null when there is none
+QStringList portNames(const QList<Port>& ports);
+QJsonValue defaultValue(const Parameter& parameter);
+Object defaults(const Method& method); // {parameter name: default value}
 } // namespace smartflow

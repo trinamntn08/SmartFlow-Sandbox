@@ -17,19 +17,14 @@ static void trim(Cache& cache, qsizetype retain)
 
 static QByteArray cacheKey(const CompiledStep& step, const Object& inputs, const Object& context)
 {
-    // Keep the registered JSON declarations in the cache identity.
-    const Object& stepType{step.registration.step->descriptor};
-    const Object& algorithm{step.registration.implementation->descriptor};
-    const Array identity{step.id,
-                         stepType.value("id"),
-                         stepType.value("version"),
-                         algorithm.value("id"),
-                         algorithm.value("version"),
-                         step.params,
-                         inputs,
-                         context,
-                         stepType.value("output"),
-                         stepType.value("outputs")};
+    // The declared outputs decide how a stored value is read, so they are part of its identity.
+    const Step& declared{*step.registration.step};
+    const Method& method{*step.registration.method};
+    Array outputs;
+    for (const Port& port : declared.outputs)
+        outputs.append(Array{port.name, port.type});
+    const Array identity{step.id,     declared.id, declared.version, method.id, method.version,
+                         step.params, inputs,      context,          outputs};
     return QCryptographicHash::hash(QJsonDocument(identity).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256);
 }
 
@@ -53,7 +48,7 @@ std::optional<CachedResult> ResultCache::lookup(const CompiledStep& step, const 
         value = QJsonValue();
     try
     {
-        return CachedResult{value, settledOutputPorts(registry, step.ports, value)};
+        return CachedResult{value, settledOutputPorts(registry, step.registration.step->outputs, value)};
     }
     catch (const std::exception&)
     {

@@ -21,31 +21,24 @@ static void check(bool passed, const char* message)
 
 static Registry numberRegistry(Operation burst = {})
 {
-    auto stepType{[](QString id, QString title, Object inputs)
-                  {
-                      return Object{{"id", id},
-                                    {"version", 1},
-                                    {"title", title},
-                                    {"inputs", inputs},
-                                    {"output", Object{{"port", "number"}, {"schema", "number@1"}}}};
-                  }};
-    auto algorithm{[](QString id, QString parameter, double value)
-                   {
-                       return Object{{"id", id},
-                                     {"version", 1},
-                                     {"title", id},
-                                     {"parameters", Object{{parameter, Object{{"default", value}}}}},
-                                     {"execution", Object{{"reentrant", true}}}};
-                   }};
+    const Execution reentrant{true};
+    const QList<Port> number{{"number", "number@1"}};
+    const QList<Parameter> value{{"value", "Value", Number{7}}};
+    const QList<Parameter> factor{{"factor", "Factor", Number{3}}};
+    const auto constant = [](const Invocation& c) { return c.params.value("value"); };
+    const auto multiply = [](const Invocation& c)
+    { return c.inputs.value("number").toDouble() * c.params.value("factor").toDouble(); };
     Registry registry;
-    Step source{stepType("number.source", "Number source", {}),
-                {{algorithm("constant", "value", 7), [](const Invocation& c) { return c.params.value("value"); }}}};
+    Step source{
+        "number.source", "Number source", {}, number, {{"constant", "constant", value, constant, {}, reentrant}}};
     if (burst)
-        source.algorithms.append({algorithm("burst", "value", 7), std::move(burst)});
+        source.methods.append({"burst", "burst", value, std::move(burst), {}, reentrant});
     registry.add(std::move(source));
-    registry.add({stepType("number.scale", "Scale number", {{"number", "number@1"}}),
-                  {{algorithm("multiply-native", "factor", 3), [](const Invocation& c)
-                    { return c.inputs.value("number").toDouble() * c.params.value("factor").toDouble(); }}}});
+    registry.add({"number.scale",
+                  "Scale number",
+                  number,
+                  number,
+                  {{"multiply-native", "multiply-native", factor, multiply, {}, reentrant}}});
     return registry;
 }
 
@@ -128,8 +121,8 @@ struct Measurements
     }
 };
 
-static void connectEditMeasurement(WorkspaceWidget& workspaceWidget, QObject& receiver, const QElapsedTimer& timer, int& changes,
-                                   double& elapsed)
+static void connectEditMeasurement(WorkspaceWidget& workspaceWidget, QObject& receiver, const QElapsedTimer& timer,
+                                   int& changes, double& elapsed)
 {
     QObject::connect(&workspaceWidget, &WorkspaceWidget::workspaceChanged, &receiver,
                      [&timer, &changes, &elapsed]
@@ -140,8 +133,8 @@ static void connectEditMeasurement(WorkspaceWidget& workspaceWidget, QObject& re
 }
 
 template <typename Action>
-static void edit(Measurements& measurements, WorkspaceWidget& workspaceWidget, const QString& file, const QString& name, int sample,
-                 Action action)
+static void edit(Measurements& measurements, WorkspaceWidget& workspaceWidget, const QString& file, const QString& name,
+                 int sample, Action action)
 {
     QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     QApplication::processEvents();
@@ -168,8 +161,8 @@ static void edit(Measurements& measurements, WorkspaceWidget& workspaceWidget, c
     measurements.record(name, sample, elapsed);
 }
 
-static void pan(Measurements& measurements, WorkspaceWidget& workspaceWidget, QWidget* canvas, const QString& file, const QString& name,
-                int sample)
+static void pan(Measurements& measurements, WorkspaceWidget& workspaceWidget, QWidget* canvas, const QString& file,
+                const QString& name, int sample)
 {
     canvas->setFocus();
     auto expected{workspaceWidget.workspace()["viewport"].toObject()};
@@ -200,7 +193,10 @@ static void smallEdits(Measurements& measurements, const WorkflowWorkspaceWidget
              });
         check(workspaceWidget.workspace()["selection"].toString() == (source ? "source" : "scale"), "selection failed");
     }
-    edit(measurements, workspaceWidget, file, "select", -1, [&] { QTest::mouseClick(canvas, Qt::LeftButton, {}, {200, 35}); });
+    edit(measurements, workspaceWidget, file, "select", -1,
+         [&] {
+             QTest::mouseClick(canvas, Qt::LeftButton, {}, {200, 35});
+         });
     check(workspaceWidget.workspace()["selection"].toString() == "scale", "cannot select scale");
     for (int i{-3}; i < 10; ++i)
     {
@@ -231,7 +227,8 @@ static void smallEdits(Measurements& measurements, const WorkflowWorkspaceWidget
                  QTest::wheelEvent(workspaceWidget.windowHandle(), point, QPoint{0, i % 2 ? 120 : -120});
              });
         const double expected{before * (i % 2 ? 1.12 : 1 / 1.12)};
-        check(qFuzzyCompare(workspaceWidget.workspace()["viewport"].toObject()["scale"].toDouble(), expected), "zoom failed");
+        check(qFuzzyCompare(workspaceWidget.workspace()["viewport"].toObject()["scale"].toDouble(), expected),
+              "zoom failed");
         divider->setFocus();
         const int column{workspaceWidget.workspace()["column"].toInt()};
         edit(measurements, workspaceWidget, file, "divider", i,
@@ -301,9 +298,11 @@ struct RunObservation
     int rebuilt{0};
     QObject context;
 
-    void connectSignals(WorkspaceWidget& workspaceWidget, QTreeWidget& gantt, Measurements& measurements, const QString& name, int sample)
+    void connectSignals(WorkspaceWidget& workspaceWidget, QTreeWidget& gantt, Measurements& measurements,
+                        const QString& name, int sample)
     {
-        QObject::connect(gantt.model(), &QAbstractItemModel::modelAboutToBeReset, &context, [this] { rebuild.start(); });
+        QObject::connect(gantt.model(), &QAbstractItemModel::modelAboutToBeReset, &context,
+                         [this] { rebuild.start(); });
         QObject::connect(&workspaceWidget, &WorkspaceWidget::progress, &context,
                          [this, &measurements, &name, sample](const Object&)
                          {
@@ -318,7 +317,8 @@ struct RunObservation
     }
 };
 
-static void measureRun(Measurements& measurements, WorkspaceWidget& workspaceWidget, QTreeWidget& gantt, const QString& name, int sample)
+static void measureRun(Measurements& measurements, WorkspaceWidget& workspaceWidget, QTreeWidget& gantt,
+                       const QString& name, int sample)
 {
     QElapsedTimer run;
     RunObservation observation;
@@ -337,7 +337,8 @@ static void measureRun(Measurements& measurements, WorkspaceWidget& workspaceWid
           "burst changed the settled result or Gantt rows");
 }
 
-static void measureCancellation(Measurements& measurements, WorkspaceWidget& workspaceWidget, QWidget& canvas, int sample)
+static void measureCancellation(Measurements& measurements, WorkspaceWidget& workspaceWidget, QWidget& canvas,
+                                int sample)
 {
     auto run{workspaceWidget.findChild<QPushButton*>("run")};
     Object workspace{workspaceWidget.workspace()};
@@ -361,15 +362,18 @@ static void measureCancellation(Measurements& measurements, WorkspaceWidget& wor
     canvas.setFocus();
     QTest::keyClick(&canvas, Qt::Key_Tab);
     QTest::keyClick(&canvas, Qt::Key_Space);
-    check(workspaceWidget.workspace().value("selection") == "group", "keyboard selection did not reach the held run's canvas");
+    check(workspaceWidget.workspace().value("selection") == "group",
+          "keyboard selection did not reach the held run's canvas");
     QTest::keyClick(&canvas, Qt::Key_Left);
-    check(workspaceWidget.workspace().value("viewport") != before, "keyboard pan did not reach the canvas during execution");
+    check(workspaceWidget.workspace().value("viewport") != before,
+          "keyboard pan did not reach the canvas during execution");
     QElapsedTimer cancel;
     cancel.start();
     QTest::mouseClick(run, Qt::LeftButton);
     check(finished.count() == 1 || finished.wait(5000), "held run did not cancel");
     measurements.record("cancel_to_idle", sample, cancel.nsecsElapsed() / 1e6);
-    check(finished.count() == 1 && workspaceWidget.lastRun().value("phase") == "cancelled" && run->text() == "Run pipeline",
+    check(finished.count() == 1 && workspaceWidget.lastRun().value("phase") == "cancelled" &&
+              run->text() == "Run pipeline",
           "cancellation did not settle once and restore the Run button");
 }
 

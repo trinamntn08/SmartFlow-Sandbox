@@ -1,6 +1,7 @@
 #include "stepRegistry.h"
+#include "graphTypes.h"
 #include "internal.h"
-#include "stepDescriptors.h"
+#include <QtCore/QSet>
 #include <cmath>
 #include <exception>
 #include <utility>
@@ -10,19 +11,44 @@ namespace smartflow
 using detail::fail;
 using detail::referenceKey;
 
-Object ref(QString id, int version)
+Object ref(QString id, qint64 version)
 {
     return {{"id", id}, {"version", version}};
 }
 
+// Reject a list that names two entries alike or leaves one without a name.
+template <typename Entry> static void requireUniqueNames(const QList<Entry>& entries, const QString& what)
+{
+    QSet<QString> seen;
+    for (const Entry& entry : entries)
+    {
+        if (entry.name.isEmpty())
+            fail(what + " needs a name.");
+        if (seen.contains(entry.name))
+            fail(what + " " + entry.name + " is declared twice.");
+        seen.insert(entry.name);
+    }
+}
+
 void Registry::add(Step step)
 {
-    QString stepTypeKey{referenceKey(step.descriptor)};
-    if (entries.contains(stepTypeKey))
-        fail("Duplicate step type " + stepTypeKey);
-    if (step.descriptor["id"] == "smartflow.component")
+    const QString key{referenceKey(ref(step.id, step.version))};
+    if (entries.contains(key))
+        fail("Duplicate step type " + key);
+    if (step.id == "smartflow.component")
         fail("The step type ID smartflow.component is reserved for component instances.");
-    entries.insert(stepTypeKey, std::move(step));
+    requireUniqueNames(step.inputs, key + " input");
+    requireUniqueNames(step.outputs, key + " output");
+    QSet<QString> methods;
+    for (const Method& method : step.methods)
+    {
+        const QString methodKey{referenceKey(ref(method.id, method.version))};
+        if (methods.contains(methodKey))
+            fail(key + " method " + methodKey + " is declared twice.");
+        methods.insert(methodKey);
+        requireUniqueNames(method.parameters, key + " " + method.id + " parameter");
+    }
+    entries.insert(key, std::move(step));
 }
 
 const Step* Registry::step(Object reference) const
@@ -31,16 +57,13 @@ const Step* Registry::step(Object reference) const
     return entry == entries.cend() ? nullptr : &entry.value();
 }
 
-const Implementation* Registry::algorithm(const Step* step, Object reference) const
+const Method* Registry::method(const Step* step, Object reference) const
 {
     const detail::VersionedReference requested{detail::VersionedReference::fromJson(reference)};
     if (step)
-        for (const Implementation& algorithm : step->algorithms)
-        {
-            const detail::VersionedReference candidate{detail::VersionedReference::fromJson(algorithm.descriptor)};
-            if (candidate.id == requested.id && candidate.version == requested.version)
-                return &algorithm;
-        }
+        for (const Method& method : step->methods)
+            if (method.id == requested.id && method.version == requested.version)
+                return &method;
     return nullptr;
 }
 
@@ -49,25 +72,25 @@ QList<Step> Registry::steps() const
     return entries.values();
 }
 
-void Registry::addOutputValidator(QString schema, OutputValidator validator)
+void Registry::addOutputValidator(QString type, OutputValidator validator)
 {
-    if (schema.isEmpty() || !validator)
-        fail("An output validator requires a schema and a callback.");
-    if (hasOutputValidator(schema))
-        fail("Duplicate output validator for " + schema + ".");
-    outputValidators.insert(schema, std::move(validator));
+    if (type.isEmpty() || !validator)
+        fail("An output validator requires a type and a callback.");
+    if (hasOutputValidator(type))
+        fail("Duplicate output validator for " + type + ".");
+    outputValidators.insert(type, std::move(validator));
 }
 
-bool Registry::hasOutputValidator(const QString& schema) const
+bool Registry::hasOutputValidator(const QString& type) const
 {
-    return outputValidators.contains(schema);
+    return outputValidators.contains(type);
 }
 
-QString Registry::outputIssue(const QString& schema, const QJsonValue& value) const
+QString Registry::outputIssue(const QString& type, const QJsonValue& value) const
 {
-    if (schema == "number@1" && (!value.isDouble() || !std::isfinite(value.toDouble())))
+    if (type == "number@1" && (!value.isDouble() || !std::isfinite(value.toDouble())))
         return "Expected a finite number.";
-    auto validator{outputValidators.constFind(schema)};
+    auto validator{outputValidators.constFind(type)};
     if (validator == outputValidators.cend())
         return {};
     try
@@ -86,17 +109,32 @@ QString Registry::outputIssue(const QString& schema, const QJsonValue& value) co
     return "The output validator threw an exception.";
 }
 
-Object defaults(const Object& algorithm)
+const Port* findPort(const QList<Port>& ports, const QString& name)
 {
-    return detail::algorithmDescriptor(algorithm).defaults();
+    for (const Port& port : ports)
+        if (port.name == name)
+            return &port;
+    return nullptr;
 }
 
-Object outputsOf(const Object& stepType)
+QStringList portNames(const QList<Port>& ports)
 {
-    const detail::StepTypePorts ports{detail::stepTypePorts(stepType)};
-    Object outputs;
-    for (auto output{ports.outputs.constBegin()}; output != ports.outputs.constEnd(); ++output)
-        outputs.insert(output.key(), output.value());
-    return outputs;
+    QStringList names;
+    for (const Port& port : ports)
+        names.append(port.name);
+    return names;
+}
+
+QJsonValue defaultValue(const Parameter& parameter)
+{
+    return std::visit([](const auto& kind) { return QJsonValue(kind.defaultValue); }, parameter.kind);
+}
+
+Object defaults(const Method& method)
+{
+    Object values;
+    for (const Parameter& parameter : method.parameters)
+        values.insert(parameter.name, defaultValue(parameter));
+    return values;
 }
 } // namespace smartflow

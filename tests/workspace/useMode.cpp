@@ -161,22 +161,17 @@ class UseModeTests final : public WorkspaceTest
     void useModePreviews()
     {
         WorkflowWorkspaceWidgetOptions o{opts()};
-        Object stepType{ref("lab.stream-split")};
-        stepType["title"] = "Streaming pair";
-        stepType["inputs"] = Object{};
-        stepType["outputs"] = Object{{"low", "number@1"}, {"high", "number@1"}};
-        Object algorithm{ref("only")};
-        algorithm["parameters"] = Object{};
-        o.registry.add({stepType,
-                        {{algorithm,
-                          [this](const Invocation& c) -> QJsonValue
+        const auto stream{[this](const Invocation& c) -> QJsonValue
                           {
                               c.publish(Object{{"low", 6}, {"high", 8}});
                               c.progress(.5);
                               while (held && !c.cancelled())
                                   QThread::msleep(2);
                               return Object{{"low", 5}, {"high", 9}};
-                          }}}});
+                          }};
+        Step step{numberStep("lab.stream-split", "Streaming pair", {}, {{"only", {}, {}, stream}})};
+        step.outputs = {{"low", "number@1"}, {"high", "number@1"}};
+        o.registry.add(step);
         const Object definition{{"componentVersion", 1},
                                 {"id", "stream-tool"},
                                 {"version", 1},
@@ -204,6 +199,44 @@ class UseModeTests final : public WorkspaceTest
         QCOMPARE(result->text(), "5");
         outputs->setCurrentIndex(1);
         QCOMPARE(result->text(), "9");
+    }
+
+    void useModeFollowsTheControlsOfItsTool()
+    {
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        const Object project{readProject(readFile(example("component.project.json")))};
+        o.initialWorkflowData = project;
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        Object graph{e.activeGraph()};
+        auto nodes{graph["nodes"].toArray()};
+        auto tool{nodes[1].toObject()};
+        auto definition{tool["component"].toObject()};
+        definition["version"] = 2;
+        definition["controls"] = Array{definition["controls"].toArray().first()};
+        QVERIFY(e.addComponent(definition));
+        tool["component"] = definition;
+        tool["algorithm"] = ref(definition["id"].toString(), 2);
+        nodes[1] = tool;
+        graph["nodes"] = nodes;
+        e.setUseMode(true);
+        const QPointer<QLineEdit> kept{useField(e, "first-factor")};
+        QVERIFY(kept && useField(e, "second-factor"));
+        // A saved value leaves the fields in place.
+        kept->setFocus();
+        kept->selectAll();
+        QTest::keyClicks(kept, "8");
+        QTest::keyClick(kept, Qt::Key_Return);
+        QCOMPARE(findNode(e.activeGraph(), "tool")["params"].toObject()["first-factor"].toInt(), 8);
+        QCOMPARE(useField(e, "first-factor"), kept.data());
+        // Undo and redo between two definitions of the same tool show the controls of each.
+        QVERIFY(e.loadDocument(graph));
+        QVERIFY(e.useMode());
+        QVERIFY(useField(e, "first-factor") && !useField(e, "second-factor"));
+        e.undo();
+        QVERIFY(useField(e, "first-factor") && useField(e, "second-factor"));
+        e.redo();
+        QVERIFY(useField(e, "first-factor") && !useField(e, "second-factor"));
     }
 
     void useModeDraftLifetime()
@@ -334,7 +367,8 @@ class UseModeTests final : public WorkspaceTest
         QLineEdit* field{initialUseMode ? useField(*workspaceWidget, "first-factor")
                                         : workspaceWidget->findChild<QLineEdit*>("param-first-factor")};
         QVERIFY(field && field->isVisible());
-        QApplication::setActiveWindow(workspaceWidget.get());
+        workspaceWidget->activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), workspaceWidget.get());
         field->setFocus();
         field->selectAll();
         QTest::keyClicks(field, "4");

@@ -24,13 +24,9 @@ int main(int argc, char** argv)
 {
     QApplication app{argc, argv};
     // Register a host operation and supply the context it reads when invoked.
-    auto step{ref("host.greeting")};
-    step["title"] = "Greeting";
-    step["output"] = Object{{"port", "text"}, {"schema", "text@1"}};
-    auto alg{ref("hello")};
-    alg["title"] = "From host";
+    const Method hello{"hello", "From host", {}, [](const Invocation& c) { return c.context.value("greeting"); }};
     WorkflowWorkspaceWidgetOptions opts;
-    opts.registry.add({step, {{alg, [](const Invocation& c) { return c.context.value("greeting"); }}}});
+    opts.registry.add({"host.greeting", "Greeting", {}, {{"text", "text@1"}}, {hello}});
     opts.context = {{"greeting", "Hello from the external application"}};
     // Start with a one-node graph and place the host's label in the Viewer panel.
     Object n{{"id", "greet"}, {"stepType", ref("host.greeting")}, {"algorithm", ref("hello")}, {"params", Object{}}};
