@@ -1,6 +1,6 @@
 # Reference comparison and verification
 
-The latest checks cover version 2 project storage and portable component definitions. The comparison screenshots show the earlier builds used for the reference comparison. [Single component definitions](#single-component-definitions)
+See the [workspace Log checks](#workspace-log-verification) and [single component definitions](#single-component-definitions) for recent changes. The comparison screenshots show the earlier builds used for the reference comparison.
 
 ## Visual comparison
 
@@ -131,6 +131,23 @@ The Linux port was tested on Debian 13 x86-64 with GCC 14.2, Qt 6.8.2, CMake 3.3
 The installed Qt host passed `--verify` under Xvfb, and the headless Flow consumer built and ran with Qt Core alone. All 162 stable runner reports matched between the Linux build tree and install. The installed Qt desktop produced 21 with the Python method, then 28 after changing the factor to 4. Switching to C++ and reopening the app preserved the factor and produced 28 again.
 
 The native CI workflow runs Debian and Windows builds, CTest, and installed SDK checks. It also launches the installed Windows desktop, verifies Number scale returns 21, and checks that the window closes cleanly.
+
+## Workspace Log verification
+
+The Log was tested on `codex/log-integration` from `ffaf089` with Debian 13, Qt 6.8.2 and a Linux Release build. The new [state tests](../tests/workspaceState.cpp) and [widget tests](../tests/workspace/log.cpp) first reproduced the missing history and controls. Additional failing cases exposed a downstream skip appearing before its cause and a missing pause indicator. An independent reviewer found that returning to a hidden host tab left the run filter and Follow position stale. The regression test now checks both after a second run while hidden. All five state and seven widget Log tests passed after the fixes.
+
+A separate Qt host ran two workspaces concurrently with 32 steps each, parallel execution and public widget signals blocked. Each retained its own latest 2,000 entries. After a hidden workspace lost the selected run to eviction, showing it again restored the full list and scrolled to the latest entry. Closing the workspaces during execution preserved the host's Qt message handler.
+
+The installed app ran under Xvfb with separate `SMARTFLOW_TEST_DATA_DIR` profiles. The [native screenshot](guide/images/log.png) shows Number scale at the default 1080 × 720 size.
+
+| Action | Observed result |
+| --- | --- |
+| Open Log, run Number scale and press Enter on the source step | Viewer changed from 21 to 7. The graph, inspector and Gantt selected the source. |
+| Pause, rerun and filter by selected node | The Gantt reported cached steps. Log kept the first run's matching rows visible until Resume. |
+| Search for `reused`, select the second run, export and clear | The UTF-8 file contained one source entry. The Log emptied and the result and Gantt remained visible. |
+| Launch `--use out/examples/component.project.json`, run and filter by selected node | The output was 42. Log showed the four transitions for `tool.first` and `tool.second`. Pressing Enter on a source row kept the component selected. |
+
+All six CTest suites passed. The installed Python suite passed 21 tests and skipped the Windows private-runtime check. The installed Python example returned `{"offset": 12, "source": 7}`, the external Qt host passed `--verify`, and all 162 runner reports matched between the build and install. The Windows desktop automation was outside this Linux check.
 
 ## Reproduce the checks
 

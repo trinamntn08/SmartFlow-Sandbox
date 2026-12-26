@@ -63,7 +63,7 @@ WorkspaceToolbar::WorkspaceToolbar(WorkspaceState& workspaceState, WorkflowWorks
 {
 }
 
-void WorkspaceToolbar::build(QVBoxLayout* root)
+void WorkspaceToolbar::build(QVBoxLayout* root, QPushButton& logButton)
 {
     auto headerWidget{new QWidget};
     headerWidget->setObjectName("workspaceWidgetHeader");
@@ -148,6 +148,12 @@ void WorkspaceToolbar::build(QVBoxLayout* root)
     status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     header->addWidget(status, 1);
     header->addSpacing(8);
+    logButton.setObjectName("logButton");
+    logButton.setText("Log");
+    logButton.setAccessibleName("Log");
+    logButton.setToolTip("Show or hide the workspace log");
+    logButton.setCheckable(true);
+    header->addWidget(&logButton);
     runButton = button(header, "Run pipeline",
                        [this]
                        {
@@ -161,7 +167,7 @@ void WorkspaceToolbar::build(QVBoxLayout* root)
     runButton->setMinimumWidth(108);
     emphasize(*runButton);
     runSettings.build(header);
-    for (QWidget* control : QList<QWidget*>{file, graphButton, modeSelector, runButton})
+    for (QWidget* control : QList<QWidget*>{file, graphButton, modeSelector, &logButton, runButton})
         control->setMinimumHeight(32);
 }
 

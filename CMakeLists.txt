@@ -97,6 +97,7 @@ add_library(WorkspaceStateObjects OBJECT
   src/workspace/workspaceState.cpp
   src/workspace/workspaceEditing.cpp
   src/workspace/workspaceHistory.cpp
+  src/workspace/workspaceLog.cpp
   src/workspace/workspaceComponentCommands.cpp
   src/workspace/workspaceFiles.cpp
   src/workspace/workspaceRecovery.cpp
@@ -117,6 +118,7 @@ add_library(WorkflowWorkspaceWidget STATIC
   src/workspace/ui/workspaceFileDialogs.cpp
   src/workspace/ui/workspaceDock.cpp
   src/workspace/ui/workspaceGraphPanel.cpp
+  src/workspace/ui/workspaceLogWidget.cpp
   src/workspace/ui/workspaceToolbar.cpp
   src/workspace/ui/workspaceRunSettings.cpp
   src/workspace/ui/workspaceUi.cpp

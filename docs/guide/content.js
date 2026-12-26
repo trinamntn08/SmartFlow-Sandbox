@@ -56,6 +56,24 @@ window.GUIDE_CONTENT = {
         ['viewer-value', 'viewer-value']
       ]
     },
+    log: {
+      title: 'Inspect the Log',
+      alt: 'Number scale after a run. The selected Log entry for scale matches the blue node and Gantt row. Viewer shows 21.',
+      spots: [
+        ['log-panel', 'log-button', 'log-panel', 'log-close'],
+        ['run', 'run'],
+        ['canvas', 'canvas'],
+        ['viewer', 'viewer'],
+        ['gantt', 'gantt'],
+        ['inspector', 'inspector'],
+        ['log-stream', 'log-stream'],
+        ['log-details', 'log-details', 'log-text'],
+        ['log-share', 'log-share'],
+        ['log-clear', 'log-clear'],
+        ['log-filters', 'log-filters'],
+        ['log-rows', 'log-rows']
+      ]
+    },
     image: {
       title: 'Process an image',
       alt: 'SmartFlow with the five-step image contours graph and three outlined shapes in Viewer',
@@ -187,7 +205,7 @@ window.GUIDE_CONTENT = {
 
   groups: [
     'Toolbar', 'File menu', 'Graph menu', 'Workflows', 'Components', 'Create component dialog', 'Run settings',
-    'Panels', 'Pipeline graph', 'Right-click menus', 'Steps', 'Step inspector', 'Execution Gantt', 'Viewer', 'Use mode'
+    'Panels', 'Pipeline graph', 'Right-click menus', 'Steps', 'Step inspector', 'Execution Gantt', 'Log', 'Viewer', 'Use mode'
   ],
 
   topics: {
@@ -216,7 +234,7 @@ window.GUIDE_CONTENT = {
       group: 'Toolbar', title: 'Run status', kind: 'Display',
       text: 'Tells you where the current run is. It reads Ready before the first run, counts the finished steps during a run, then says whether the pipeline is complete, failed or cancelled.',
       do: ['If a run fails, select the step marked “failed” to read the reason in Step inspector.'],
-      see: ['run', 'step-report', 'gantt-state']
+      see: ['run', 'step-report', 'gantt-state', 'log-panel']
     },
     run: {
       group: 'Toolbar', title: 'Run pipeline', kind: 'Button',
@@ -261,7 +279,7 @@ window.GUIDE_CONTENT = {
       group: 'File menu', title: 'Export diagnostics…', kind: 'Menu item',
       text: 'Saves a report of the last run, with the state, times and results of each step. It helps when you need to show someone why a run failed.',
       do: ['It is available after a run, once the pipeline has stopped.'],
-      see: ['gantt', 'step-report']
+      see: ['gantt', 'step-report', 'log-share']
     },
 
     // Graph menu
@@ -692,6 +710,49 @@ window.GUIDE_CONTENT = {
       group: 'Execution Gantt', title: 'Run', kind: 'Column',
       text: 'How long the step worked. A Python step takes longer than the same step in C++, because the app starts Python for each run of it.',
       see: ['method', 'gantt-queue']
+    },
+
+    // Log
+    'log-panel': {
+      group: 'Log', title: 'Log', kind: 'Panel',
+      text: 'Open Log in Build or Use mode to see runs, step changes and workspace warnings for the active graph. Closing the panel keeps recording.',
+      do: ['Drag the divider above Log to resize it.', 'Run Number scale twice and look for “Step reused” on the second run.'],
+      see: ['log-rows', 'log-filters', 'log-stream', 'log-clear']
+    },
+    'log-rows': {
+      group: 'Log', title: 'Log entries', kind: 'Table',
+      text: 'Time shows when the workspace received each event. Use Execution Gantt for the duration of a step.',
+      do: ['In Build mode, double-click a step to select its node in the graph and Gantt. A step inside a component selects the component.'],
+      keys: [['Enter', 'Select the node in Build mode'], ['Ctrl+C', 'Copy the selected entry and details']],
+      see: ['log-details', 'log-filters', 'gantt']
+    },
+    'log-filters': {
+      group: 'Log', title: 'Search and filter', kind: 'Filters',
+      text: 'Search messages, details and IDs. Narrow the results by level, category or run. Selected node follows the current selection.',
+      do: ['Choose Error and Step to find a failed operation. Select its row and open Details to read the reason.'],
+      see: ['log-details', 'log-share']
+    },
+    'log-stream': {
+      group: 'Log', title: 'Follow and Pause', kind: 'Buttons',
+      text: 'Follow scrolls to the newest matching row. Turn it off to read earlier entries. Pause holds new rows back while recording continues.',
+      do: ['Choose Resume to show the retained entries again.'],
+      see: ['log-filters', 'log-clear']
+    },
+    'log-details': {
+      group: 'Log', title: 'Details', kind: 'Button',
+      text: 'Show the selected entry’s local timestamp, IDs and diagnostic text, including a Python traceback when available. Long diagnostics keep the beginning and end.',
+      see: ['log-share', 'step-report']
+    },
+    'log-share': {
+      group: 'Log', title: 'Copy and Export', kind: 'Buttons',
+      text: 'Copy takes one entry with its details. Export saves all rows that match the current view as UTF-8 text. Check diagnostics for private paths and exception text before sharing.',
+      do: ['For the complete last-run report, use Export diagnostics in the File menu.'],
+      see: ['log-filters', 'export-diagnostics']
+    },
+    'log-clear': {
+      group: 'Log', title: 'Clear', kind: 'Button',
+      text: 'Clear removes all entries, including filtered rows. The graph and run report stay intact. The workspace keeps the latest 2,000 entries in memory until you switch graphs, load a document or close the workspace.',
+      see: ['log-share', 'log-panel']
     },
 
     // Viewer

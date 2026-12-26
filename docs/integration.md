@@ -26,6 +26,8 @@ cmake --build build-host
 
 Supply a custom Viewer through `WorkflowWorkspaceWidgetOptions::viewer`. When omitted, the workspace widget provides a text Viewer.
 
+Each embedded widget has its own **Log** panel. It reads workspace issues and execution status on the UI thread, including when a host blocks the widget's public signals. History is session-local and limited to 2,000 entries. The widget leaves the host's Qt message handler untouched. The Log does not collect input context, previews or output values. Diagnostics can include paths and text supplied by an operation. Users can copy or export that text explicitly. Keep using `lastRun()` and the existing signals for programmatic access.
+
 In your project, call `find_package(SmartFlow CONFIG REQUIRED)` and link to `SmartFlow::WorkflowWorkspaceWidget`. The default package request loads both libraries. To explicitly request the workspace widget, use `find_package(SmartFlow CONFIG REQUIRED COMPONENTS WorkflowWorkspaceWidget)`. This loads Flow and finds Qt Widgets and Concurrent.
 
 To require a version, add it to the call. `find_package(SmartFlow 1.0 CONFIG REQUIRED)` accepts any later 1.x version and refuses 2.0.

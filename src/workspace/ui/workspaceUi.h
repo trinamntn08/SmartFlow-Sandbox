@@ -17,6 +17,7 @@ QT_END_NAMESPACE
 namespace smartflow
 {
 class WorkflowWorkspaceWidget;
+class WorkspaceLogWidget;
 struct WorkspaceState;
 
 /// @brief Assembles the workspace controls and keeps them in step with workspace state.
@@ -48,5 +49,6 @@ class WorkspaceUi final
     WorkspaceGantt executionGanttPanel;
     WorkspaceViewer viewerPanel;
     WorkspaceDock dock;
+    WorkspaceLogWidget* logPanel{nullptr};
 };
 } // namespace smartflow

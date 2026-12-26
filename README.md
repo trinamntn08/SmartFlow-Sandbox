@@ -102,6 +102,17 @@ Shows a number, a text or a picture. Right-click a node and choose **View port**
 
 The name at the top of each panel is a list. Use it to swap panels or to bring back one you closed. Drag the lines between panels to resize them.
 
+## Inspect a run in the Log
+
+Press **Log** in the toolbar in Build or Use mode. The workspace records events even while the panel is closed. Run **Number scale** twice and filter by the second run to see which steps reused cached results.
+
+- Search the messages or filter by level, category, run or the selected node. In Build mode, press **Enter** on a step row to select its node in the graph and Gantt. A component step selects its instance.
+- Use **Details** to read the diagnostic text, including Python tracebacks when available. **Pause** holds back new rows while execution continues. **Follow** keeps the newest visible row in view.
+- **Copy** takes the selected entry. **Export** writes the filtered rows as UTF-8 text. Check the text for private paths or exception messages before sharing. The File menu's **Export diagnostics** still saves the full last-run report.
+- **Clear** empties the Log and leaves the graph and run report intact. Each workspace keeps up to 2,000 entries in memory. Loading another document, switching graphs or closing the workspace discards that history.
+
+[Explore the Log in the interactive guide](docs/guide/index.html#log/log-panel)
+
 ## Your first run
 
 1. Build and start the app on [Windows](#build-and-launch-on-windows) or [Linux](#build-and-launch-on-linux). It opens with two steps: **Number source** sends 7 to **Scale number**, which multiplies it by 3.

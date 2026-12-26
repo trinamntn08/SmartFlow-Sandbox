@@ -4,6 +4,7 @@ Issue #5 was integrated on `codex/issue-5-integration` from `main` at `74f0322`.
 build changes and guide are based on the cumulative issue attachment. The document formats
 retain the versioning established by the previous integrations.
 Linux support was developed on `linux-support` from `main` at `6228cbd`.
+The workspace Log was integrated on `codex/log-integration` against `main` at `ffaf089`.
 This Markdown file is the source of the
 [PDF](SmartFlow-Sandbox-System-Architecture.pdf).
 
@@ -53,6 +54,7 @@ multiplies it by `3` in Python, and the Viewer shows `21`.
 | Wire two steps | Drag an output to an input, click output then input, or choose a source in the inspector |
 | Change a step's settings or method | Select it; the inspector shows its method and parameters |
 | Run the workflow and see the result | **Run pipeline**; the Viewer shows the result, the Gantt shows timings |
+| Trace a failure across runs | Open **Log**, filter by run or node and choose **Details** |
 | Run independent branches at once | **Run settings** → **Parallel**, **Threads** |
 | Rerun automatically after each change | **Run settings** → **Live updates** |
 | Keep several workflows in one file | **Graph** menu: switch, add, remove graphs of the project |
@@ -118,7 +120,7 @@ The presets use the same `build` folder as the commands above.
 
 ```text
 +--------------------------------------------------------------------------+
-| File  Graph  Build|Use  status...          [Run pipeline] [Run settings]  |  header
+| File  Graph  Build|Use  status...    [Log] [Run pipeline] [Run settings]  |  header
 +-------------------------------------+------------------------------------+
 | Graph (canvas)                      | Viewer                             |
 |   [source] --number--> [scale]      |   21                               |
@@ -128,6 +130,8 @@ The presets use the same `build` folder as the commands above.
 |   source  #       complete          |   Scale number                     |
 |   scale    ####   complete          |   Multiply - Python, Factor [3]    |
 +-------------------------------------+------------------------------------+
+| Log (optional)    Time   Level   Category   Node   Message                |
++--------------------------------------------------------------------------+
 ```
 
 | Element | What it does |
@@ -141,10 +145,16 @@ The presets use the same `build` folder as the commands above.
 | Viewer | The run's main result. The application can supply its own widget (the desktop app's shows images and lets you pick an output) |
 | Inspector | The selected step: method choice, parameters, input sources, and its result after a run |
 | Gantt | Each step's time waiting in the ready queue and running, with progress percentages and `reused` marks |
-| Results | An optional panel the application can supply |
+| **Log** | Search and filter run events, validation messages and recovery warnings in Build and Use modes |
 
-Each panel has a selector to swap it for another display. Dividers can be dragged or moved with the
-arrow keys. The layout is saved with the project.
+The dock selectors swap displays. The project saves the dock layout. **Log** opens separately below
+the workspace. Closing the panel keeps recording events. **Pause** holds back new rows and **Follow**
+scrolls to the latest visible event. Select **Details** for multiline diagnostics. In Build mode,
+activate a step row to select the corresponding graph node or component instance in the Gantt and inspector.
+
+**Copy** takes the selected entry. **Export** writes visible rows as UTF-8 text. Review diagnostics
+for private information before sharing. **Clear** removes the entries without changing the last
+run report, the graph or its undo history. Switching graphs or opening a document resets the history.
 
 ## A5. Documents and where they live
 
@@ -323,7 +333,7 @@ The rule: **a refused edit leaves the document exactly as it was** and says why 
 | Symptom | Cause and fix |
 |---|---|
 | **Run pipeline** is disabled, the header shows an issue | The graph does not validate. Read the issue: missing registration, unwired input, invalid parameter |
-| A step shows `failed` with a Python traceback | The function raised. The trace is the worker's stderr (last 4 KiB) |
+| A step shows `failed` with a Python traceback | Choose **Log**, filter to **Error**, select the failed step and open **Details**. The worker supplies the last 4 KiB of stderr |
 | A step fails with *"Python worker crashed (exit code …)"* | The process died without writing to stderr. Run the function by hand with the same inputs |
 | *"Python worker returned an invalid response."* | Something other than the protocol reached the worker's stdout, for example a C extension writing directly to file descriptor 1 |
 | A changed Python function still gives the old result | The result was `reused` from the cache. Bump the method version or put a revision in the context |
@@ -380,6 +390,7 @@ src/workspace/                      editor state, Qt Core + Concurrent
 ├─ cardGeometry.{h,cpp}             card sizes, port positions and free places, in graph coordinates
 ├─ workspaceHistory.{h,cpp}         per-graph undo and redo
 ├─ workspaceExecution.{h,cpp}       run jobs, cancellation, Live updates, displayed report
+├─ workspaceLog.{h,cpp}             bounded table of run events and workspace issues
 ├─ workspaceRecovery.{h,cpp}        recovery file: restore, atomic store, stale-writer check
 ├─ workspaceWorkflowLibrary.{h,cpp} named workflows file
 ├─ workspaceFiles.{h,cpp}           open, import, export, save project
@@ -390,6 +401,7 @@ src/workspace/                      editor state, Qt Core + Concurrent
    ├─ workflowWorkspaceWidget.{h,cpp} the public widget; owns WorkspaceState and WorkspaceUi
    ├─ workspaceUi.{h,cpp}           WorkspaceUi: assembles the parts, tells each one what changed
    ├─ workspaceToolbar.{h,cpp}      File and Graph menus, mode, run button and status
+   ├─ workspaceLogWidget.{h,cpp}    Log filters, details, navigation, copy and export
    ├─ workspaceFileDialogs.{h,cpp}  asks for the paths of files to open, import, export and save
    ├─ workspaceDock.{h,cpp}         panel arrangement, selectors, dividers
    ├─ workspaceRunSettings.{h,cpp}  Sequential/Parallel, threads, Live popup
@@ -398,7 +410,7 @@ src/workspace/                      editor state, Qt Core + Concurrent
    ├─ canvasScene.{h,cpp}           where cards, ports and wires are; what is under a point
    ├─ inspection.{h,cpp}            the selected step: method, parameters, inputs, run result
    ├─ parameterForm.{h,cpp}         ParameterForm: one field per parameter (inspector, Use mode)
-   ├─ workspaceViewer.{h,cpp}       the host's Viewer and Results, or the default ones
+   ├─ workspaceViewer.{h,cpp}       the host's Viewer or the default Viewer
    ├─ gantt.{h,cpp}                 execution timeline
    ├─ workspaceComponents.{h,cpp}   Components menu
    ├─ componentDialog.{h,cpp}       Create component dialog
@@ -442,8 +454,10 @@ flowchart TB
         CppHost["Headless C++ app"]
         PyHost["Python host<br/>python/smartflow"]
     end
-    subgraph widget["WorkflowWorkspaceWidget (Qt Widgets)"]
-        UI["ui: WorkspaceUi, canvas,<br/>inspector, Gantt, dock"]
+    subgraph widget["WorkflowWorkspaceWidget"]
+        UI["WorkspaceUi, canvas,<br/>inspector, Gantt, dock"]
+        Panel["WorkspaceLogWidget<br/>filters and details"]
+        Log["WorkspaceLog<br/>Qt Core table model"]
         State["state: WorkspaceState<br/>editing, history, execution,<br/>recovery (Qt Core + Concurrent)"]
     end
     subgraph flow["Flow (Qt Core only)"]
@@ -459,6 +473,9 @@ flowchart TB
     Desktop --> Demo
     QtHost --> UI
     UI --> State
+    UI --> Panel
+    Panel --> Log
+    Log --> State
     State --> Exec
     State --> Persist
     State --> Model
@@ -546,13 +563,13 @@ smartflow-sandbox [--use] [file]
       │  ├─ viewer = new ImageViewerWidget(registry)               (deleted if never adopted)
       │  └─ new WorkflowWorkspaceWidget(options)                   src/workspace/ui/workflowWorkspaceWidget.cpp
       │     ├─ Private{ WorkspaceState(startup) }                  src/workspace/workspaceState.cpp
-      │     │  └─ ProjectState(initial data)        ◄── readProject(): graph | workspace | project
-      │     ├─ connect state signals → widget signals (for the host)
+      │     │  ├─ ProjectState(initial data)        ◄── readProject(): graph | workspace | project
+      │     │  └─ WorkspaceLog subscribes to workspace issues and run changes
       │     ├─ issues = state.restore()             ◄── a readable recovery file replaces the initial data;
       │     │                                           the workflow library is loaded beside it
-      │     ├─ WorkspaceUi(state, widget, viewer, results)
-      │     ├─ connect state signals → WorkspaceUi refreshers (Qt::DirectConnection)
-      │     ├─ ui.build()                            ◄── header, panels, canvas, timeline, in tab order
+      │     ├─ WorkspaceUi(state, widget, viewerTitle)
+      │     ├─ connect state signals → host signals and WorkspaceUi refreshers
+      │     ├─ ui.build()                            ◄── header, panels, canvas, timeline, hidden Log
       │     └─ state.viewsReady(issues)                              src/workspace/workspaceState.cpp
       │        ├─ recovery.enableWrites()           ◄── no write can happen before the restore
       │        ├─ workspaceUpdated(Document), then the validation issue
@@ -760,11 +777,13 @@ Click "Run pipeline"                                              src/workspace/
             └─ QMetaObject::invokeMethod(watcher, …, Qt::QueuedConnection)  ◄── back to the UI thread
    … UI thread: publishProgress(token, snapshot)
       ├─ token ≠ generation → dropped (an edit superseded this run)
-      └─ displayedReport = snapshot; runProgressChanged → WorkspaceUi::refreshProgress(); progress()
+      ├─ displayedReport = snapshot → runProgressChanged → WorkspaceLog records step transitions
+      └─ WorkspaceUi::refreshProgress() updates the panels, then the host receives progress()
    … watcher finished → finish(token, caches)
       ├─ caches = job's caches                ◄── kept even when the run was superseded
       ├─ token ≠ generation → start any queued request, return
-      └─ displayedReport = report; runStateChanged; finished(report) → Viewer shows 21
+      ├─ displayedReport = report → runStateChanged → WorkspaceLog records completion
+      └─ Viewer shows 21 and the host receives finished(report)
 ```
 
 The engine call is a plain function of its inputs: a graph, a registry, a context, a stop flag, an
@@ -895,6 +914,7 @@ module, function}` from a runner request into a `Method` whose `run` is `pythonO
 | `workflowLibrary` | `WorkspaceWorkflowLibrary`: named workflows file |
 | `editing` | `WorkspaceEditing`: all edits, publication |
 | `execution` | `WorkspaceExecution`: jobs, Live updates, displayed report |
+| `log` | [WorkspaceLog](../src/workspace/workspaceLog.cpp) keeps the active document's recent events in memory |
 | `files` | `WorkspaceFiles`: opens, imports, exports and saves the files a person chooses |
 | `componentCommands` | `WorkspaceComponentCommands`: create, insert, expand, update |
 
@@ -924,6 +944,22 @@ does not overwrite a layout change made since.
 | `QPointer` checks after each emit | Continuing after a host slot destroyed the editor |
 | `~WorkspaceExecution` waits for the job | A worker thread outliving the editor |
 
+### Log history
+
+The [table model](../src/workspace/workspaceLog.h) observes the workspace's internal run and issue
+signals on the UI thread. A run starts before the worker assigns its ID. The first accepted
+snapshot associates that ID with the start entry. The model tracks step status so repeated
+progress updates do not repeat rows. For components it records the inner steps and maps each
+one to its instance through `scopes`. The report remains the source of execution state.
+
+Each workspace keeps at most 2,000 rows. A sequence number orders events even when timestamps
+coincide. The model stores UTC timestamps and shows local time at receipt on the UI thread.
+Use the Gantt for execution durations. Summaries are limited to 256 UTF-16 code units and
+diagnostic details to 8,192. Long messages keep the start and end of the text.
+History excludes the graph, input context, previews and results. Diagnostic text can still
+contain paths or exception values. The model neither installs a Qt message handler nor writes
+to the runner or Python transport. Projects, recovery files and the SDK contain no Log data.
+
 ### Recovery
 
 `WorkspaceRecovery::store()` runs after every accepted publication (synchronously; measured at
@@ -952,14 +988,15 @@ controls and is the only one that changes them:
 |---|---|---|
 | `WorkspaceToolbar` | `workspaceToolbar.cpp` | File and Graph menus, mode selector, run button and status |
 | `WorkspaceFileDialogs` | `workspaceFileDialogs.cpp` | The path of every file a menu opens, imports, exports or saves |
-| `WorkspaceDock` | `workspaceDock.cpp` | The five panels, their selectors and dividers |
+| `WorkspaceDock` | `workspaceDock.cpp` | The dock panels, their selectors and dividers |
+| `WorkspaceLogWidget` | [workspaceLogWidget.cpp](../src/workspace/ui/workspaceLogWidget.cpp) | A filtered table, details and explicit copy or export below the dock |
 | `WorkspaceRunSettings` | `workspaceRunSettings.cpp` | The scheduling popup |
 | `WorkspaceGraphPanel` | `workspaceGraphPanel.cpp` | Step chooser, undo and redo, the canvas and its zoom tools |
 | `CanvasWidget` | `canvasWidget.cpp` | Painting, drag gestures, keyboard focus |
 | `CanvasScene` | `canvasScene.cpp` | Where the cards, ports and wires are and what is under a point. Reads contracts again only when the graph changed |
 | `WorkspaceInspection` | `inspection.cpp` | The selected step: method, parameters, inputs, run result |
 | `ParameterForm` | `parameterForm.cpp` | One field per parameter, used by the inspector and Use mode |
-| `WorkspaceViewer` | `workspaceViewer.cpp` | The host's Viewer and Results panels, or the default ones |
+| `WorkspaceViewer` | `workspaceViewer.cpp` | The host's Viewer or the default Viewer |
 | `WorkspaceGantt` | `gantt.cpp` | The timeline |
 | `WorkspaceComponents` | `workspaceComponents.cpp` | Components menu |
 | `ComponentDialog` | `componentDialog.cpp` | The Create component dialog |
@@ -1034,8 +1071,8 @@ These are contracts, enforced by `tests/core.cpp` against the reference fixtures
 | CTest name | Executable or script | What it covers |
 |---|---|---|
 | `core` | `tests/core.cpp` (links `Flow` only) | Registry, validation, components, persistence, plan reuse, scheduling, previews, cache identity, report shape, fixture compatibility |
-| `workspace-state` | `tests/workspaceState.cpp` (Qt Core, no widgets) | Startup order, restore issues, validation reports, graph edits, placement of new steps, step IDs |
-| `workspace` | `tests/workspace/` (Qt Test, offscreen) | Edits and refusals, undo/redo, recovery and stale writers, run lifecycle and invalidation, Live updates, Use mode, canvas and inspector interactions, host reentrancy |
+| `workspace-state` | [tests/workspaceState.cpp](../tests/workspaceState.cpp) (Qt Core) | Startup order, restore issues, validation reports, graph edits, placement of new steps, step IDs, Log retention and isolation |
+| `workspace` | `tests/workspace/` (Qt Test, offscreen) | Edits, undo/redo, recovery, run lifecycle, Live updates, Use mode, canvas, inspector, host reentrancy and [Log interactions](../tests/workspace/log.cpp) |
 | `python-host` | `tests/test_python_host.py` | Bundled interpreter, worker event order and isolation, crashes, runner request envelope, projects, components, image demo, parallel overlap |
 | `cpp-headers` | `tools/check_cpp_headers.py` | File names, matching headers, first includes, include-only public stubs |
 | `boundaries` | `tools/check_boundaries.py` | Layer include rules, headless Qt modules, exported targets (B1) |
@@ -1132,7 +1169,7 @@ Checklist:
 
 | Route | Link | You provide | You get |
 |---|---|---|---|
-| **Embed the editor** | `SmartFlow::WorkflowWorkspaceWidget` | `WorkflowWorkspaceWidgetOptions`: registry, initial workflow data, optional context, presets, autosave path, Viewer and Results widgets, run options | The full editor in your window; signals `progress`, `finished`, `lastRunInvalidated`, `workspaceChanged`, `projectChanged`, `diagnostic`… |
+| **Embed the editor** | `SmartFlow::WorkflowWorkspaceWidget` | `WorkflowWorkspaceWidgetOptions`: registry, initial workflow data, optional context, presets, autosave path, optional Viewer, run options | The full editor in your window; signals `progress`, `finished`, `lastRunInvalidated`, `workspaceChanged`, `projectChanged`, `diagnostic`… |
 | **Headless C++** | `SmartFlow::Flow` (Qt Core only) | A registry and a graph | `validate()`, `execute()`, `ExecutionPlan` for repeated runs, project and component helpers |
 | **Out of process** | `smartflow-run` | A JSON request on stdin | A JSON report on stdout. The Python SDK wraps this |
 
@@ -1172,7 +1209,7 @@ if (plan.diagnostics().isEmpty()) {
 | `Flow`: registry, validation, plan, scheduler, cache, report | **As is** | Qt Core only. Operations are `std::function`s |
 | Persistence: `WorkspaceData`, `Project`, `Component` | **As is** | Versioned JSON, unknown keys retained, portable graph exports |
 | `pythonOperation` and `worker.py` | **As is** | Needs a Python interpreter and the worker script path. The bundled runtime is optional |
-| `WorkflowWorkspaceWidget` | **As is** | Supply your own Viewer and Results widgets |
+| `WorkflowWorkspaceWidget` | **As is** | Supply your own Viewer and use the built-in Log |
 | Recovery file and workflow library | **Optional** | Off when `autosaveFile` is empty |
 | `smartflow-run` | **Almost** | Its registry includes the demo's number and image steps; a product runner would register its own |
 | `src/app/demo/*`, the image Viewer | **No** | Sandbox samples. The *pattern* (a registry factory, a Viewer attached to signals) is the reusable part |
@@ -1182,7 +1219,7 @@ if (plan.diagnostics().isEmpty()) {
 
 | Contract | Detail |
 |---|---|
-| **Widget ownership** | The editor takes Qt parent ownership of the Viewer and Results widgets you pass. Omit `autosaveFile` for a memory-only session. Create and destroy the editor on the UI thread |
+| **Widget ownership** | The editor takes Qt parent ownership of the Viewer you pass. Omit `autosaveFile` for a memory-only session. Create and destroy the editor on the UI thread |
 | **Signals on the UI thread** | Every widget signal is emitted on the UI thread. A slot may call back into the editor, or delete it: the editor checks for that |
 | **Callable lifetime** | A plan keeps the registry's callables alive, but objects they capture by reference belong to the host and must outlive every invocation, including background jobs |
 | **Thread safety of operations** | An operation may run on a worker thread. Declare `reentrant: true` only if concurrent calls are safe; use `exclusive` names for shared resources. Limits apply within one run, not across runs |

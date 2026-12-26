@@ -44,7 +44,7 @@ Object WorkspaceState::ProjectState::activeGraph() const
 WorkspaceState::WorkspaceState(WorkspaceStartup startup)
     : registry(std::move(startup.registry)), presets(std::move(startup.presets)),
       projectState{std::move(startup.workflowData)}, recovery{startup.autosaveFile},
-      workflowLibrary{startup.autosaveFile}, editing(*this),
+      workflowLibrary{startup.autosaveFile}, editing(*this), log(*this),
       execution{*this, std::move(startup.context), startup.execution, startup.liveUpdates}, files(*this),
       componentCommands(*this)
 {

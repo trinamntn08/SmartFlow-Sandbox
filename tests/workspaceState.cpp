@@ -6,12 +6,15 @@
 #include <smartflow/graphData.h>
 #include <smartflow/project.h>
 #include <smartflow/workspaceData.h>
+#include <QAbstractItemModel>
 #include <QFile>
 #include <QPointer>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
 #include <QUuid>
+#include <stdexcept>
 #include <utility>
 using namespace smartflow;
 
@@ -92,7 +95,174 @@ class WorkspaceStateTests : public QObject
         return saved.open(QIODevice::ReadOnly) ? saved.readAll() : QByteArray{};
     }
 
+    static QStringList column(const QAbstractItemModel& log, int index, int role = Qt::DisplayRole)
+    {
+        QStringList values;
+        for (int row{0}; row < log.rowCount(); ++row)
+            values << log.index(row, index).data(role).toString();
+        return values;
+    }
+
+    static WorkspaceStartup customSource(Operation operation)
+    {
+        WorkspaceStartup options{startup()};
+        options.registry.add(numberStep("custom", "Custom", {}, {"run", "Run", {}, std::move(operation)}));
+        options.workflowData = graph_edits::replaceNode(options.workflowData, node("source", "custom", "run"));
+        return options;
+    }
+
   private slots:
+
+    void logTracksRunsAndScopedSteps()
+    {
+        WorkspaceStartup options{startup()};
+        options.workflowData = componentGraph(scaleComponent());
+        options.execution = {ExecutionOptions::Parallel, 2};
+        WorkspaceState state{std::move(options)};
+        state.viewsReady(state.restore());
+        QAbstractItemModel* log{state.findChild<QAbstractItemModel*>("workspaceLog")};
+        QVERIFY(log);
+        QCOMPARE(log->rowCount(), 0);
+        QStringList headers;
+        for (int i{0}; i < log->columnCount(); ++i)
+            headers << log->headerData(i, Qt::Horizontal).toString();
+        QCOMPARE(headers, QStringList({"Time", "Level", "Category", "Node", "Message"}));
+        connect(log, &QAbstractItemModel::rowsInserted, this,
+                [&] { QCOMPARE(QThread::currentThread(), state.thread()); });
+        QSignalSpy finished{&state, &WorkspaceState::finished};
+        state.execution.start();
+        QCOMPARE(log->rowCount(), 1);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(column(*log, 2), QStringList({"Run", "Step", "Step", "Step", "Step", "Run"}));
+        QCOMPARE(column(*log, 3).count("tool.source"), 2);
+        QCOMPARE(column(*log, 3).count("tool.scale"), 2);
+        QCOMPARE(column(*log, 1).count("Info"), 6);
+        QVERIFY(!column(*log, 0).contains(QString{}));
+        const auto id{state.execution.report().value("id").toString()};
+        QVERIFY(!id.isEmpty());
+        for (int row{0}; row < log->rowCount(); ++row)
+        {
+            const LogEntry& item{state.log.entry(row)};
+            QCOMPARE(item.runId, id);
+            QCOMPARE(item.graphId, "outer");
+            QVERIFY(item.timestamp.isValid());
+            if (item.category == "Step")
+                QCOMPARE(item.instanceId, "tool");
+        }
+        state.execution.start();
+        QTRY_COMPARE(finished.size(), 2);
+        QCOMPARE(column(*log, 2).count("Run"), 4);
+        QCOMPARE(column(*log, 4).filter("reused", Qt::CaseInsensitive).size(), 2);
+        state.editing.select("tool");
+        QVERIFY(log->rowCount() > 0);
+        QVERIFY(state.editing.load(state.activeGraph()));
+        QCOMPARE(log->rowCount(), 0);
+    }
+
+    void logRetainsOnlyNewIssuesInThisWorkspace()
+    {
+        WorkspaceState state{startup()};
+        WorkspaceState other{startup()};
+        QAbstractItemModel* log{state.findChild<QAbstractItemModel*>("workspaceLog")};
+        QAbstractItemModel* independent{other.findChild<QAbstractItemModel*>("workspaceLog")};
+        QVERIFY(log && independent);
+        state.viewsReady({"Recovery warning", {}});
+        state.editing.connectPorts({}, endpoint("scale", "number"), {});
+        state.reportValidation();
+        state.execution.start();
+        QCOMPARE(column(*log, 2), QStringList({"Recovery", "Workspace"}));
+        state.refuse("Invalid edit");
+        state.refuse("Invalid edit");
+        QCOMPARE(log->rowCount(), 3);
+        QStringList issues;
+        for (int i{0}; i < 2010; ++i)
+            issues << QString("Issue %1").arg(i);
+        QSignalSpy inserted{log, &QAbstractItemModel::rowsInserted};
+        state.showIssues(issues);
+        QCOMPARE(inserted.size(), 1);
+        QCOMPARE(log->rowCount(), 2000);
+        QCOMPARE(log->index(0, 4).data().toString(), QString("Issue 10"));
+        state.showIssues(issues);
+        QCOMPARE(inserted.size(), 1);
+        state.showIssue(QString(100000, 'x'));
+        QCOMPARE(log->rowCount(), 2000);
+        QCOMPARE(log->index(0, 4).data().toString(), QString("Issue 11"));
+        QVERIFY(log->index(1999, 4).data().toString().size() <= 256);
+        QVERIFY(log->index(1999, 4).data(Qt::AccessibleDescriptionRole).toString().size() <= 8192);
+        QCOMPARE(independent->rowCount(), 0);
+    }
+
+    void logRecordsFailuresAndSkipsOnce()
+    {
+        const QString traceback{QStringLiteral("Traceback\n  line 42\nValueError: \u03b1 <bad>")};
+        WorkspaceState state{customSource(
+            [traceback](const Invocation& call) -> int
+            {
+                call.publish("preview-secret");
+                call.progress(.25);
+                call.progress(.75);
+                throw std::runtime_error(traceback.toStdString());
+            })};
+        state.viewsReady(state.restore());
+        QAbstractItemModel* log{state.findChild<QAbstractItemModel*>("workspaceLog")};
+        QVERIFY(log);
+        state.execution.setInputContext({{"data", "context-secret"}});
+        QSignalSpy finished{&state, &WorkspaceState::finished};
+        state.execution.start();
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(column(*log, 2), QStringList({"Run", "Step", "Step", "Step", "Run"}));
+        // The failure precedes the steps it caused to be skipped, even when the keys sort the other way.
+        QCOMPARE(column(*log, 3), QStringList({"", "source", "source", "scale", ""}));
+        const QStringList details{column(*log, 4, Qt::AccessibleDescriptionRole)};
+        QCOMPARE(details.filter(traceback).size(), 1);
+        QCOMPARE(log->index(2, 1).data().toString(), QString("Error"));
+        QCOMPARE(details.at(2), traceback);
+        QCOMPARE(details.at(3), QString("Upstream step failed."));
+        QVERIFY(details.filter("secret").isEmpty());
+        QVERIFY(column(*log, 4).filter("secret").isEmpty());
+    }
+
+    void logClearsDuringProgressAndRecordsCancellation()
+    {
+        WorkspaceState state{customSource(
+            [](const Invocation& call)
+            {
+                call.progress(.5);
+                while (!call.cancelled())
+                    QThread::msleep(1);
+                return 7;
+            })};
+        state.viewsReady(state.restore());
+        QAbstractItemModel* log{state.findChild<QAbstractItemModel*>("workspaceLog")};
+        QVERIFY(log);
+        QSignalSpy finished{&state, &WorkspaceState::finished};
+        state.execution.start();
+        QTRY_COMPARE(log->rowCount(), 2);
+        const quint64 sequence{state.log.entry(1).sequence};
+        QVERIFY(QMetaObject::invokeMethod(log, "clear"));
+        QCOMPARE(log->rowCount(), 0);
+        state.execution.cancelRun();
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(state.log.entry(0).sequence > sequence);
+        QCOMPARE(column(*log, 2).count("Run"), 2);
+        QCOMPARE(column(*log, 3).count("source"), 1);
+        QVERIFY(column(*log, 4).last().contains("cancelled", Qt::CaseInsensitive));
+    }
+
+    void logReportsInFlightRunInvalidationOnce()
+    {
+        WorkspaceState state{startup()};
+        state.viewsReady(state.restore());
+        state.execution.start();
+        state.execution.setInputContext({{"changed", true}});
+        QCOMPARE(state.log.rowCount(), 2);
+        QVERIFY(state.log.entry(1).message.contains("cancelled"));
+        state.execution.start();
+        QSignalSpy finished{&state, &WorkspaceState::finished};
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(column(state.log, 2).count("Run"), 4);
+        QCOMPARE(column(state.log, 4).filter("cancelled").size(), 1);
+    }
 
     void nothingIsSavedBeforeTheViewsAreReady()
     {

@@ -5,6 +5,7 @@
 #include "workspaceExecution.h"
 #include "workspaceFiles.h"
 #include "workspaceHistory.h"
+#include "workspaceLog.h"
 #include "workspaceRecovery.h"
 #include "workspaceWorkflowLibrary.h"
 #include <smartflow/stepRegistry.h>
@@ -70,6 +71,7 @@ struct WorkspaceState final : QObject
     WorkspaceWorkflowLibrary workflowLibrary;
 
     WorkspaceEditing editing;
+    WorkspaceLog log;
     WorkspaceExecution execution;
     WorkspaceFiles files;
     WorkspaceComponentCommands componentCommands;

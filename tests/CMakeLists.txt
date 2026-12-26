@@ -23,6 +23,7 @@ add_executable(workspace-test
   workspace/documents.cpp
   workspace/hostLifetime.cpp
   workspace/inspector.cpp
+  workspace/log.cpp
   workspace/recovery.cpp
   workspace/runs.cpp
   workspace/useMode.cpp)

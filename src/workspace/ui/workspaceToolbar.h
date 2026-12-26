@@ -29,7 +29,7 @@ class WorkspaceToolbar
     WorkspaceToolbar(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget,
                      WorkspaceComponents& components);
 
-    void build(QVBoxLayout* root);
+    void build(QVBoxLayout* root, QPushButton& logButton);
     void refreshGraphMenu();
     void refreshMenus();
     void refreshMode(bool use);

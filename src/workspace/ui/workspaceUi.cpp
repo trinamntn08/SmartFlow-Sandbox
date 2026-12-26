@@ -2,9 +2,11 @@
 #include "../workspaceState.h"
 #include "widgetHelpers.h"
 #include "workspaceBannerWidget.h"
+#include "workspaceLogWidget.h"
 #include <smartflow/workflowWorkspaceWidget.h>
 #include <QPointer>
 #include <QShortcut>
+#include <QSplitter>
 #include <functional>
 #include <utility>
 
@@ -28,12 +30,19 @@ void WorkspaceUi::build(QWidget& workspaceWidget, QWidget* viewer)
     workspaceWidget.setAutoFillBackground(true);
     QVBoxLayout* root{widget_helpers::column(&workspaceWidget, 8)};
     root->setSpacing(8);
-    toolbar.build(root);
+    auto logButton{new QPushButton};
+    toolbar.build(root, *logButton);
     root->addWidget(new WorkspaceBannerWidget(workspaceState, &workspaceWidget));
-    auto middle{new QHBoxLayout};
+    // Keep the log outside the saved layout of graph, Viewer, inspector and timeline.
+    auto split{new QSplitter(Qt::Vertical)};
+    split->setChildrenCollapsible(false);
+    split->setHandleWidth(7);
+    root->addWidget(split, 1);
+    auto contents{new QWidget};
+    split->addWidget(contents);
+    auto middle{new QHBoxLayout(contents)};
     middle->setContentsMargins(0, 0, 0, 0);
     middle->setSpacing(7);
-    root->addLayout(middle, 1);
     dock.build(middle);
     usePanel.build(middle);
     QWidget& viewerWidget{viewerPanel.viewerOrDefault(viewer)};
@@ -53,6 +62,8 @@ void WorkspaceUi::build(QWidget& workspaceWidget, QWidget* viewer)
     QWidget& timeline{executionGanttPanel.build()};
     QWidget& inspector{stepInspectorPanel.build()};
     dock.attachPanels({graph, viewerWidget, inspector, timeline});
+    logPanel = new WorkspaceLogWidget(workspaceState, *logButton, *split);
+    split->setStretchFactor(0, 1);
     connectHistoryShortcuts(workspaceWidget);
 }
 
@@ -122,6 +133,7 @@ void WorkspaceUi::refresh(WorkspaceChanges changes)
     }
     if (document || selection)
     {
+        logPanel->refreshSelection();
         stepInspectorPanel.refreshInspector();
         if (!alive)
             return;
@@ -193,6 +205,8 @@ void WorkspaceUi::discardDrafts()
 
 void WorkspaceUi::detach()
 {
+    if (logPanel)
+        logPanel->silence();
     dock.silence();
     toolbar.silence();
     pipelineGraphPanel.resetInteraction();
