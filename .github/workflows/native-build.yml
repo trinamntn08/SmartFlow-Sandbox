@@ -64,13 +64,14 @@ jobs:
           python out/tests/test_python_host.py out -v
           & ./out/libexec/python/python.exe out/tests/test_python_host.py out -v
       - name: Verify the installed Qt SDK
+        timeout-minutes: 5
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           cmake -S out/examples/qt-host -B build-host -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$PWD/out;$env:QT_ROOT_DIR"
           cmake --build build-host --config Release
           $env:PATH = "$PWD/out/bin;$env:PATH"
           $env:QT_PLUGIN_PATH = "$PWD/out/bin"
-          $env:QT_QPA_PLATFORM = "offscreen"
+          $env:QT_QPA_PLATFORM = "windows"
           & ./build-host/Release/embedded-flow.exe --verify
       - name: Smoke-test the installed desktop
         shell: pwsh
