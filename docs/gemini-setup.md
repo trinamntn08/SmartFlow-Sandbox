@@ -2,11 +2,13 @@
 
 Open the repository root and start a fresh session. [AGENTS.md](../AGENTS.md) is the shared source of project rules. [GEMINI.md](../GEMINI.md) imports it for Gemini CLI using `@./AGENTS.md`. See [Gemini context imports](https://geminicli.com/docs/cli/gemini-md/).
 
+For each new feature or bug fix, assign a builder and a different read-only reviewer. Use separate subagents or separate agent sessions. The delivery and review workflows both use [smartflow-sandbox-tdd](../.agents/skills/smartflow-sandbox-tdd/SKILL.md) for test-first development and independent review.
+
 ## Gemini CLI
 
 Project roles live in [.gemini/agents/](../.gemini/agents/): `ui-builder`, `domain-builder` and `change-reviewer`. They share names, descriptions and instructions with the other clients, with Gemini-specific tool names. Models inherit the main session. Use `/agents` to inspect available roles and `/memory show` to inspect loaded guidance. See [Gemini CLI subagents](https://geminicli.com/docs/core/subagents/).
 
-The delivery and review workflows live in [.agents/skills/](../.agents/skills/). Use your client's skill discovery or open the requested skill file directly. See [Gemini skills](https://geminicli.com/docs/cli/skills/).
+The three workflows live in [.agents/skills/](../.agents/skills/). Use your client's skill discovery or open the requested skill file directly. See [Gemini skills](https://geminicli.com/docs/cli/skills/).
 
 ## Antigravity
 

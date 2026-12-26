@@ -37,9 +37,11 @@ Read and follow [the C++ coding style guide](docs/coding-style.md) before editin
 
 ## Checks
 
-For a bug fix, first add or extend a test that reproduces the failure. Run it before the fix to confirm it fails for the expected reason.
+For every new feature and bug fix, follow the [shared TDD skill](.agents/skills/smartflow-sandbox-tdd/SKILL.md). Write or extend a test for the requested behavior, reproduce the bug when applicable and confirm the test fails for the expected reason before implementation. Make it pass, refactor and rerun it. Give the independent reviewer the failing and passing commands and results.
 
 Use the native configure, build, and install steps in the README for [Windows](README.md#build-and-launch-on-windows) or [Linux](README.md#build-and-launch-on-linux). The application supports CPython 3.9+. The agent setup checker needs Python 3.11+.
+
+On Linux, use `ctest --preset linux-release` with the same `-R` filter as the focused CTest commands below and in the builder instructions.
 
 | Change | Minimum meaningful verification |
 | --- | --- |
@@ -60,14 +62,15 @@ Run the full CTest suite before completing an app change. Use `ctest --test-dir 
 | `domain-builder` | Graph types, execution, Python bridge and assigned persistence work | [.toml](.codex/agents/domain-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/domain-builder.md) | [.md](.gemini/agents/domain-builder.md) | [.md](.claude/agents/domain-builder.md) |
 | `change-reviewer` | Read-only review of an assigned diff and its evidence | [.toml](.codex/agents/change-reviewer.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/change-reviewer.md) | [.md](.gemini/agents/change-reviewer.md) | [.md](.claude/agents/change-reviewer.md) |
 
-- Assign UI work to `ui-builder` when the client supports delegation. If unavailable, follow that role's instructions directly. For other tasks, delegate when requested or useful within the session's authorization; keep small changes proportional.
+- Assign all UI work to `ui-builder` and domain work to `domain-builder`. Split mixed changes by ownership. For each feature or fix, the primary agent assigns development to a builder subagent and independent review to a different `change-reviewer` subagent. If delegation is unavailable, use separate agent sessions.
+- Anyone who authored tests, implementation or integration changes is ineligible to review that change. If no independent reviewer is available, prepare a handoff and keep review pending. Resolve findings and obtain independent review of the final diff before publication.
 - Give each worker the baseline, owned paths, acceptance criteria, compatibility requirements and checks. Workers report changes and evidence without staging or committing. The primary agent owns integration and final validation.
 - Keep each role's name, description and instruction body identical in all four formats. Model choices inherit the active session; do not pin a provider model in shared project definitions.
-- Shared skills: [smartflow-sandbox-deliver-feature](.agents/skills/smartflow-sandbox-deliver-feature/SKILL.md) and [smartflow-sandbox-review-change](.agents/skills/smartflow-sandbox-review-change/SKILL.md). Claude Code uses thin wrappers in `.claude/skills/`.
+- Shared skills cover [delivery](.agents/skills/smartflow-sandbox-deliver-feature/SKILL.md), [TDD](.agents/skills/smartflow-sandbox-tdd/SKILL.md) and [review](.agents/skills/smartflow-sandbox-review-change/SKILL.md). Claude Code uses thin wrappers in `.claude/skills/`.
 
 ## Git and scope
 
 - After completing and verifying each task that changes the repository, commit the task's changes, push them promptly to this repository's remote, and merge them into `main`. If already working on `main`, push the completed commit to `main`; no separate merge is needed. This is the user's standing authorization for SmartFlow Sandbox, subject to any newer instructions or repository protections.
 - Keep changes focused and preserve unrelated edits. Verify the destination remote and the commits that will be published before pushing. Do not force-push or overwrite remote work. If the merge or push cannot be completed safely, report the blocker.
-- Review the diff and whitespace checks before committing. After staging, also review `git diff --cached` and `git diff --cached --check`.
+- The primary agent checks the diff and whitespace before committing. After staging, inspect `git diff --cached` and run `git diff --cached --check`. These checks do not replace independent review.
 - Keep build/install trees, local profiles, credentials and personal client overrides out of Git. Do not copy unrelated integrations, footage, generated output, or app-specific SmartSmash rules.

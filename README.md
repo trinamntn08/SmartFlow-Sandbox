@@ -248,7 +248,9 @@ Adjust the path for another Visual Studio edition or a clang-format on `PATH`. R
 
 ## Coding agents
 
-In the source checkout, [AGENTS.md](AGENTS.md) shares repository guidance across Codex/GPT, Gemini and Claude Code. The SmartSmash roles and delivery/review skills are adapted to this native Qt/C++ and Python project. Setup: [Codex](docs/codex-setup.md), [Gemini/Antigravity](docs/gemini-setup.md), [Claude Code](docs/claude-setup.md). Use the [shared workflow](docs/agents/workflow.md) and run `python tools/check_agents.py` (Python 3.11+) when updating the agent setup. Agent configuration, skills, checker and the work records in `docs/agents` are development files and are not included in the application install.
+[Codex](docs/codex-setup.md), [Gemini/Antigravity](docs/gemini-setup.md) and [Claude Code](docs/claude-setup.md) share [repository instructions](AGENTS.md) and a [TDD skill](.agents/skills/smartflow-sandbox-tdd/SKILL.md). For every feature and bug fix, a builder demonstrates a failing test before implementing the change. A separate agent reviews the final diff and test evidence.
+
+Use the [shared workflow](docs/agents/workflow.md) and run `python tools/check_agents.py` (Python 3.11+) when updating the agent setup. Agent configuration, skills, checker and work records in `docs/agents` stay in the source checkout.
 
 ## Guide publishing
 

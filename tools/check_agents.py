@@ -16,7 +16,9 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 ROLES = {"ui-builder", "domain-builder", "change-reviewer"}
-SKILLS = {"smartflow-sandbox-deliver-feature", "smartflow-sandbox-review-change"}
+TDD_SKILL = "smartflow-sandbox-tdd"
+TDD_WORKFLOWS = {"smartflow-sandbox-deliver-feature", "smartflow-sandbox-review-change"}
+SKILLS = TDD_WORKFLOWS | {TDD_SKILL}
 PLUGIN = Path(".agents/plugins/smartflow-sandbox")
 CLIENTS = {
     "antigravity": PLUGIN / "agents",
@@ -60,7 +62,8 @@ def check_roles():
         source = tomllib.loads((codex / f"{name}.toml").read_text(encoding="utf-8"))
         require(source["name"] == name and source["description"], f"{name}: invalid Codex metadata")
         instructions = source["developer_instructions"].strip()
-        require(instructions, f"{name}: empty instructions")
+        require(f".agents/skills/{TDD_SKILL}/SKILL.md" in instructions,
+                f"{name}: missing shared TDD instructions")
         require("model" not in source and "model_reasoning_effort" not in source,
                 f"{name}: Codex must inherit the model")
         for client, directory in CLIENTS.items():
@@ -94,6 +97,8 @@ def check_skills():
         shared = ROOT / ".agents/skills" / name / "SKILL.md"
         metadata, body = read_frontmatter(shared)
         require(metadata["name"] == name and body, f"{shared}: invalid shared skill")
+        if name in TDD_WORKFLOWS:
+            require(f"(../{TDD_SKILL}/SKILL.md)" in body, f"{shared}: missing shared TDD link")
         wrapper = ROOT / ".claude/skills" / name / "SKILL.md"
         wrapper_metadata, wrapper_body = read_frontmatter(wrapper)
         require(wrapper_metadata == metadata, f"{wrapper}: metadata differs from shared skill")
@@ -194,7 +199,8 @@ def main():
     except (ValueError, KeyError, OSError) as error:
         print(f"Agent setup check failed: {error}", file=sys.stderr)
         return 1
-    print(f"Agent setup OK: 3 roles across 4 formats, 2 shared skills and wrappers, {documents} Markdown files.")
+    print(f"Agent setup OK: {len(ROLES)} roles across {len(CLIENTS) + 1} formats, "
+          f"{len(SKILLS)} shared skills and wrappers, {documents} Markdown files.")
     print("Client runtime discovery is a separate check; see docs/*-setup.md.")
     return 0
 
