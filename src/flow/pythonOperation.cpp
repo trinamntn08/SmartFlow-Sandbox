@@ -15,7 +15,8 @@ Operation pythonOperation(QString interpreter, QString worker, QString moduleFil
         child.setArguments({"-I", "-X", "utf8", "-u", worker, moduleFile, function});
         child.start();
         if (!child.waitForStarted())
-            throw std::runtime_error(child.errorString().toStdString());
+            throw std::runtime_error(
+                QString("Could not start Python interpreter '%1': %2").arg(interpreter, child.errorString()).toStdString());
         child.write(QJsonDocument(Object{{"inputs", call.inputs}, {"params", call.params}, {"context", call.context}})
                         .toJson(QJsonDocument::Compact));
         child.closeWriteChannel();

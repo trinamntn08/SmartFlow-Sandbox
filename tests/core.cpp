@@ -122,7 +122,7 @@ static void graphViewRoundTrip()
 {
     const Object sample{readProject(readFile(QString(FIXTURES) + "/../../examples/component.project.json"))};
     Object graph{sample["graphs"].toArray().first().toObject()};
-    auto nodes{graph["nodes"].toArray()};
+    auto nodes = graph["nodes"].toArray();
     auto node{nodes.at(1).toObject()};
     auto definition{node["component"].toObject()};
     definition["customDefinition"] = Object{{"notes", "retained"}};
@@ -130,7 +130,7 @@ static void graphViewRoundTrip()
     node["customNode"] = Array{1, 2, 3};
     nodes[1] = node;
     graph["nodes"] = nodes;
-    auto edges{graph["edges"].toArray()};
+    auto edges = graph["edges"].toArray();
     auto edge{edges.first().toObject()};
     edge["customEdge"] = true;
     edges[0] = edge;
@@ -663,8 +663,8 @@ static void projects()
         Object w{readFile(QString(FIXTURES) + "/" + name)};
         const auto graph{w["graph"].toObject()};
         const detail::GraphView snapshot{graph};
-        const auto nodes{graph["nodes"].toArray()};
-        const auto edges{graph["edges"].toArray()};
+        const auto nodes = graph["nodes"].toArray();
+        const auto edges = graph["edges"].toArray();
         check(snapshot.structureIssue().isEmpty());
         check(snapshot.nodes().size() == nodes.size() && snapshot.edges().size() == edges.size());
         for (qsizetype i{0}; i < nodes.size(); ++i)
@@ -2097,7 +2097,7 @@ static void flattenedGraphOutput()
                      wire(endpoint(gone, "n"), endpoint(two, "y"), "unknown step")};
     };
     // Inner wires come first. An outer endpoint on an instance becomes a plain inner endpoint without its extra keys.
-    Array edges{innerWires("tool.one", "tool.two", "tool.gone")};
+    Array edges = innerWires("tool.one", "tool.two", "tool.gone");
     for (const QJsonValue inner : innerWires(longOne, longTwo, longId + ".gone"))
         edges.append(inner);
     edges.append(wire(marked("source", "n"), endpoint("tool.one", "x"), "into"));
@@ -2177,7 +2177,7 @@ static void componentExpansionKeepsConnections()
     invalid["nodes"] = Array{source, instanceNode(definition, "tool")};
     invalid["edges"] = Array{inlet};
     reject(invalid, "unknown component step lost");
-    Array repeated{body.value("nodes").toArray()};
+    Array repeated = body.value("nodes").toArray();
     repeated.append(repeated.first().toObject());
     body["edges"] = Array{inner};
     body["nodes"] = repeated;
@@ -2188,7 +2188,7 @@ static void componentExpansionKeepsConnections()
     repeated.removeLast();
     body["nodes"] = repeated;
     definition["graph"] = body;
-    Array outputs{definition.value("outputs").toArray()};
+    Array outputs = definition.value("outputs").toArray();
     outputs.append(Object{{"id", "alternate"}, {"node", "second"}, {"port", "number"}});
     definition["outputs"] = outputs;
     graph["nodes"] = Array{source, instanceNode(definition, "tool", {{"first-factor", 5}}), sink};
@@ -2247,11 +2247,11 @@ static void componentCollapseRejectsNewCycles()
     Object unrelated{graph};
     Object extra{findNode(graph, "source")};
     extra["id"] = "other";
-    Array nodes{unrelated.value("nodes").toArray()};
+    Array nodes = unrelated.value("nodes").toArray();
     nodes.append(extra);
     unrelated["nodes"] = nodes;
     const Object selfEdge{{"from", endpoint("other", "number")}, {"to", endpoint("other", "number")}};
-    Array edges{unrelated.value("edges").toArray()};
+    Array edges = unrelated.value("edges").toArray();
     edges.append(selfEdge);
     unrelated["edges"] = edges;
     const Object definition{
@@ -2302,7 +2302,7 @@ static void components()
     }};
     auto withParams{[](Object g, QString id, Object params)
                     {
-                        auto nodes{g["nodes"].toArray()};
+                        auto nodes = g["nodes"].toArray();
                         for (int i{0}; i < nodes.size(); ++i)
                         {
                             auto n{nodes[i].toObject()};
@@ -2478,7 +2478,7 @@ static void components()
     {
         Object overrideTool{tool};
         auto overrideBody{tool["graph"].toObject()};
-        auto overrideNodes{overrideBody["nodes"].toArray()};
+        auto overrideNodes = overrideBody["nodes"].toArray();
         auto inner{overrideNodes[0].toObject()};
         inner["params"] = Object{{"extra", invalidDefault}};
         overrideNodes[0] = inner;
@@ -2494,7 +2494,7 @@ static void components()
 
     Object unknownParams{graph};
     unknownParams = withParams(unknownParams, "a1", {{"extra", 1}, {"future", "retained"}});
-    const auto knownControls{componentCandidates(unknownParams, r, {"a1"})["controls"].toArray()};
+    const auto knownControls = componentCandidates(unknownParams, r, {"a1"})["controls"].toArray();
     check(knownControls.size() == 1 && knownControls[0].toObject()["param"] == "extra");
 
     // Unknown instance versions and mismatched embedded definitions remain loadable but cannot run.
@@ -2513,7 +2513,7 @@ static void components()
     for (QString section : {"inputs", "outputs", "controls"})
     {
         Object invalidComponent{tool};
-        auto entries{invalidComponent[section].toArray()};
+        auto entries = invalidComponent[section].toArray();
         auto exposed{entries[0].toObject()};
         exposed[section == "controls" ? "param" : "port"] = "missing";
         entries[0] = exposed;
@@ -2602,14 +2602,14 @@ static void components()
 
     // What does not fit is refused, and the reason names the place.
     auto body{tool["graph"].toObject()};
-    auto bodyNodes{body["nodes"].toArray()};
+    auto bodyNodes = body["nodes"].toArray();
     bodyNodes.append(instanceNode(tool, "again"));
     body["nodes"] = bodyNodes;
     Object nested{tool};
     nested["graph"] = body;
     check(componentIssue(nested).contains("another component"));
     Object holder{withParams(packed, "none", {})};
-    auto held{holder["nodes"].toArray()};
+    auto held = holder["nodes"].toArray();
     held[1] = instanceNode(nested, "tool");
     holder["nodes"] = held;
     check(validate(holder, r).value(0).startsWith("tool: ") && execute(holder, r, {}, stop)["phase"] == "failed");
@@ -2636,7 +2636,7 @@ static void components()
               }) &&
           throws([&] { collapsed(graph, {}, tool, "tool"); }));
     Object crowded{packed};
-    auto crowd{crowded["nodes"].toArray()};
+    auto crowd = crowded["nodes"].toArray();
     crowd.append(node("tool.a1", "num", "const"));
     crowded["nodes"] = crowd;
     check(validate(crowded, r).join(" ").contains("collides"));

@@ -1,8 +1,9 @@
-"""Compare stable SmartFlow CLI report fields between two Windows installs."""
+"""Compare stable SmartFlow CLI report fields between two installs on the current platform."""
 
 import argparse
 import copy
 import json
+import os
 from pathlib import Path
 import random
 import subprocess
@@ -80,7 +81,8 @@ def graphs():
 
 
 def run(prefix, request):
-    result = subprocess.run([prefix / "bin" / "smartflow-run.exe"], input=request,
+    runner_name = "smartflow-run.exe" if os.name == "nt" else "smartflow-run"
+    result = subprocess.run([prefix / "bin" / runner_name], input=request,
                             capture_output=True, check=True, timeout=30)
     report = json.loads(result.stdout)
     del report["id"], report["elapsedMs"]

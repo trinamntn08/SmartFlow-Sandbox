@@ -174,7 +174,7 @@ static void measureExecution(const char* workload, const Object& graph, const Re
                              ExecutionOptions options, const QString& terminal, int expectedValue, int stepCount,
                              bool reuse)
 {
-    const Array scheduled{flattened(graph)["graph"].toObject()["nodes"].toArray()};
+    const Array scheduled = flattened(graph)["graph"].toObject()["nodes"].toArray();
     measureRuns("execute", workload, scheduled, calls, options, terminal, expectedValue, stepCount, reuse,
                 [&](const std::atomic_bool& stop, const Observer& observer, Cache* cache)
                 { return execute(graph, registry, {}, stop, observer, cache, options); });

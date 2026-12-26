@@ -1,6 +1,6 @@
 # SmartFlow Sandbox
 
-SmartFlow Sandbox is a Windows app for building data pipelines by connecting steps on a canvas. Each step can run C++ or Python. You see the result of every step and how long it took. The workspace also works as a Qt widget inside your own application.
+SmartFlow Sandbox is a desktop app for Windows and Linux that builds data pipelines by connecting steps on a canvas. Each step can run C++ or Python. You see the result of every step and how long it took. The workspace also works as a Qt widget inside your own application.
 
 ### Interactive guide
 
@@ -104,7 +104,7 @@ The name at the top of each panel is a list. Use it to swap panels or to bring b
 
 ## Your first run
 
-1. [Build and start the app](#build-and-launch-on-windows). It opens with two steps: **Number source** sends 7 to **Scale number**, which multiplies it by 3.
+1. Build and start the app on [Windows](#build-and-launch-on-windows) or [Linux](#build-and-launch-on-linux). It opens with two steps: **Number source** sends 7 to **Scale number**, which multiplies it by 3.
 2. Press **Run pipeline**. **Viewer** shows **21**.
 3. Select **Scale number**, type 5 in **Factor** and press **Enter**. Run again to get **35**.
 4. Change **Method** to **Multiply · C++** and run again. The result is the same, and the Gantt shows that it is much faster.
@@ -152,6 +152,35 @@ Pass `-DPython3_EXECUTABLE=C:/path/to/python.exe` during configuration to select
 The selected interpreter precompiles its standard library during packaging. The ZIP retains the Python sources for inspection. Rebuild the runtime to change that library, since the archive contains matching bytecode. The SDK and registered operations remain separate from this archive. See the [worker measurements](docs/roadmap.md#python-worker-decision).
 
 Reconfiguring a build with another interpreter rebuilds the private runtime as a complete stage. Install into a fresh prefix when changing Python versions so the deployment contains only the selected runtime.
+
+## Build and launch on Linux
+
+Use a C++17 compiler, CMake 3.23+, Ninja, Qt 6.5+ with Core, Gui, Widgets, Concurrent and Test, and CPython 3.9+. On Debian 13 x86-64, install the development dependencies with:
+
+```bash
+sudo apt-get update
+sudo apt-get install g++ cmake ninja-build python3 qt6-base-dev qt6-qpa-plugins
+```
+
+From the checkout:
+
+```bash
+cmake --preset linux-release
+cmake --build --preset linux-release
+ctest --preset linux-release
+cmake --install build-linux --prefix "$PWD/out"
+./out/bin/smartflow-sandbox
+```
+
+The Linux install uses system Qt libraries and the `python3` on `PATH`. For an X11 runtime on Debian, install `libqt6widgets6 libqt6concurrent6 qt6-qpa-plugins python3`. Install `qt6-wayland` for the native Wayland plugin. Keep the installation's `bin`, `python`, and `examples` paths under the same prefix. In the build tree, `-DPython3_EXECUTABLE=/path/to/python3` selects the worker interpreter and the Python used by CTest.
+
+Run the app in a desktop session. To try the component example with isolated recovery data:
+
+```bash
+SMARTFLOW_TEST_DATA_DIR="$(mktemp -d)" ./out/bin/smartflow-sandbox --use ./out/examples/component.project.json
+```
+
+Use the `linux-release` configure, build, and test presets in VS Code CMake Tools.
 
 ## Build and debug in VS Code
 

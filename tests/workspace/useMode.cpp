@@ -209,7 +209,7 @@ class UseModeTests final : public WorkspaceTest
         WorkflowWorkspaceWidget e{o};
         show(e);
         Object graph{e.activeGraph()};
-        auto nodes{graph["nodes"].toArray()};
+        auto nodes = graph["nodes"].toArray();
         auto tool{nodes[1].toObject()};
         auto definition{tool["component"].toObject()};
         definition["version"] = 2;
@@ -245,7 +245,7 @@ class UseModeTests final : public WorkspaceTest
         const Object first{readProject(readFile(example("component.project.json")))};
         auto second{workspaceOf(first).value("graph").toObject()};
         second["id"] = "second";
-        auto nodes{second["nodes"].toArray()};
+        auto nodes = second["nodes"].toArray();
         auto tool{nodes[1].toObject()};
         tool["params"] = Object{{"first-factor", 5}, {"second-factor", 2}};
         nodes[1] = tool;

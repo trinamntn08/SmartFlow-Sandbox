@@ -168,7 +168,7 @@ void WorkspaceDock::connectPanelHeader(const QString& id, QComboBox* selector, Q
                      [this, id]
                      {
                          Object next{readWorkspace()};
-                         auto panels{next[view_keys::panelsKey].toArray()};
+                         auto panels = next[view_keys::panelsKey].toArray();
                          if (panels.size() > 1)
                          {
                              panels.removeAt(panels.toVariantList().indexOf(id));
@@ -181,7 +181,7 @@ void WorkspaceDock::connectPanelHeader(const QString& id, QComboBox* selector, Q
                      {
                          auto choice{selector->itemData(index).toString()};
                          Object next{readWorkspace()};
-                         auto panels{next[view_keys::panelsKey].toArray()};
+                         auto panels = next[view_keys::panelsKey].toArray();
                          int slot{static_cast<int>(panels.toVariantList().indexOf(id))};
                          if (choice.startsWith("+"))
                              panels.append(choice.mid(1));
@@ -235,7 +235,7 @@ bool WorkspaceDock::showingUseMode() const
 
 void WorkspaceDock::refresh(bool use)
 {
-    const auto panels{readWorkspace()[view_keys::panelsKey].toArray()};
+    const auto panels = readWorkspace()[view_keys::panelsKey].toArray();
     if (panels != arranged || use != arrangedUse)
     {
         arranged = panels;

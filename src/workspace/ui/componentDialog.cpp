@@ -165,7 +165,7 @@ void ComponentDialog::showCandidates()
     candidates = componentCandidates(graph, workspaceState.registry, chosenSteps());
     for (Section& section : sections)
     {
-        const auto offered{candidates.value(section.key).toArray()};
+        const auto offered = candidates.value(section.key).toArray();
         section.table->setRowCount(int(offered.size()));
         for (int row{0}; row < offered.size(); ++row)
             showRow(section, row, offered[row].toObject());
@@ -215,7 +215,7 @@ Object ComponentDialog::choice() const
     for (const Section& section : sections)
     {
         Array list;
-        const auto offered{candidates.value(section.key).toArray()};
+        const auto offered = candidates.value(section.key).toArray();
         for (int row{0}; row < offered.size(); ++row)
         {
             auto entry{offered[row].toObject()};

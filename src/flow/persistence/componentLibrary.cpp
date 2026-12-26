@@ -8,8 +8,8 @@ namespace smartflow::detail
 {
 static Object joinedComponents(Object project, QStringList* notices, const Object* added)
 {
-    auto graphs{project["graphs"].toArray()};
-    auto definitions{project.value("components").toArray()};
+    auto graphs = project["graphs"].toArray();
+    auto definitions = project.value("components").toArray();
     collectGraphComponents(graphs, definitions, notices, added);
     if (!definitions.isEmpty() || project.contains("components"))
         project["components"] = definitions;

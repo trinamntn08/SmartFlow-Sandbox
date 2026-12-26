@@ -1,6 +1,6 @@
 # Python as a host and as a workflow step
 
-A **Python host** is a program that asks SmartFlow to run a graph. It uses `Registry.register()` to make named functions available to the engine. When it calls `Registry.run()`, the SDK sends a JSON request to `smartflow-run.exe` and reads the completed report. The host can inspect outputs, step status, and errors in that report.
+A **Python host** is a program that asks SmartFlow to run a graph. It uses `Registry.register()` to make named functions available to the engine. When it calls `Registry.run()`, the SDK sends a JSON request to `smartflow-run` (`smartflow-run.exe` on Windows) and reads the completed report. The host can inspect outputs, step status, and errors in that report.
 
 `Registry.run()` accepts a graph or project. For a project, pass `graph_id` to select a graph or omit it to run the active graph. Request errors raise `RuntimeError`. A failure reported by an operation appears in the returned report, so check `phase` and the node's diagnostic. Use `instance()` to embed a component definition and a copy of its exposed settings in the graph. The runner also accepts graphs with a `components` list and components referenced by ID and version. [Python host interface](../../docs/integration.md#register-and-execute-a-python-step)
 

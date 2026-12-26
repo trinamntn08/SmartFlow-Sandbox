@@ -43,9 +43,9 @@ class ComponentTests final : public WorkspaceTest
         else
         {
             options.initialWorkflowData = readFile(example("component.project.json"));
-            auto graphs{options.initialWorkflowData["graphs"].toArray()};
+            auto graphs = options.initialWorkflowData["graphs"].toArray();
             auto graph{graphs.first().toObject()};
-            auto edges{graph["edges"].toArray()};
+            auto edges = graph["edges"].toArray();
             auto edge{edges.first().toObject()};
             auto target{edge["to"].toObject()};
             target["port"] = "ghost";
@@ -761,9 +761,9 @@ class ComponentTests final : public WorkspaceTest
     {
         WorkflowWorkspaceWidgetOptions options{opts()};
         Object project{readProject(readFile(example("component.project.json")))};
-        auto graphs{project["graphs"].toArray()};
+        auto graphs = project["graphs"].toArray();
         auto graph{graphs.first().toObject()};
-        auto nodes{graph["nodes"].toArray()};
+        auto nodes = graph["nodes"].toArray();
         const auto tool{nodes[1].toObject()};
         auto definition{tool["component"].toObject()};
         const qint64 version{9'007'199'254'740'992};
@@ -787,7 +787,7 @@ class ComponentTests final : public WorkspaceTest
 
         Object incompatible{definition};
         incompatible["version"] = version + 1;
-        auto inputs{incompatible["inputs"].toArray()};
+        auto inputs = incompatible["inputs"].toArray();
         auto input{inputs.first().toObject()};
         input["id"] = "amount";
         inputs[0] = input;

@@ -379,7 +379,7 @@ Object expanded(const Object& input, QString instanceId, Object* ids)
     const std::optional<GraphView> bodyView{checkedComponentBody(definition, issue)};
     if (!bodyView)
         fail(instanceId + " is not a usable component: " + issue);
-    const auto nodesBefore{graph["nodes"].toArray()};
+    const auto nodesBefore = graph["nodes"].toArray();
     QSet<QString> used;
     bool foundInstance{false};
     for (auto itemValue : nodesBefore)
@@ -422,7 +422,7 @@ Object expanded(const Object& input, QString instanceId, Object* ids)
             fail(instanceId + " connects an unknown component step " + end.node.value + ".");
         return withEndpoint(original, {id, end.port});
     };
-    const auto bodyEdges{bodyView->json()["edges"].toArray()};
+    const auto bodyEdges = bodyView->json()["edges"].toArray();
     for (qsizetype i{0}; i < bodyEdges.size(); ++i)
     {
         auto entryObject{bodyEdges.at(i).toObject()};

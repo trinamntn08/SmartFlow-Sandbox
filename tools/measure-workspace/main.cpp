@@ -46,7 +46,7 @@ static Object projectFor(const Object& project, int count)
 {
     Object workspace{workspaceOf(project)};
     auto graph{workspace["graph"].toObject()};
-    auto nodes{graph["nodes"].toArray()};
+    auto nodes = graph["nodes"].toArray();
     check(nodes.size() == 2 && nodes[0].toObject()["id"] == "source" && nodes[1].toObject()["id"] == "scale",
           "expected the installed number.project.json example");
     if (count == 2)
@@ -276,7 +276,7 @@ static Object burstProject(const Object& project, const Registry& registry)
     const Object large{projectFor(project, 64)};
     Object workspace{workspaceOf(large)};
     auto graph{workspace.value("graph").toObject()};
-    auto nodes{graph.value("nodes").toArray()};
+    auto nodes = graph.value("nodes").toArray();
     auto first{nodes.first().toObject()};
     first["algorithm"] = Object{{"id", "burst"}, {"version", 1}};
     nodes[0] = first;

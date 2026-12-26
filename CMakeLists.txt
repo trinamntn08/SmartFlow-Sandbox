@@ -1,8 +1,7 @@
 cmake_minimum_required(VERSION 3.23)
 project(SmartFlowSandbox VERSION 1.0.0 LANGUAGES CXX)
-if(NOT WIN32)
-  message(FATAL_ERROR "SmartFlow Sandbox builds on Windows only. "
-    "It ships a Windows Python runtime and deploys Qt with windeployqt.")
+if(NOT WIN32 AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  message(FATAL_ERROR "SmartFlow Sandbox supports Windows and Linux. Target: ${CMAKE_SYSTEM_NAME}")
 endif()
 
 # === Settings for every target in this build. Host projects do not receive them. ===
@@ -26,7 +25,14 @@ find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 include(CTest)                          # defines BUILD_TESTING
 include(CMakePackageConfigHelpers)
 qt_standard_project_setup(REQUIRES 6.5) # turns on AUTOMOC
-include(cmake/PythonRuntime.cmake)      # defines the python-runtime target and python_runtime_dir
+if(WIN32)
+  include(cmake/PythonRuntime.cmake)
+else()
+  # The Linux build uses the selected interpreter. The install uses python3 on PATH.
+  set(build_python_dir "${PROJECT_BINARY_DIR}/libexec/python")
+  file(MAKE_DIRECTORY "${build_python_dir}")
+  file(CREATE_LINK "${Python3_EXECUTABLE}" "${build_python_dir}/python3" SYMBOLIC)
+endif()
 
 # === SDK: the libraries that host projects link to ===
 
@@ -130,8 +136,9 @@ target_link_libraries(WorkflowWorkspaceWidget
 add_library(Runtime STATIC src/runtime/runtime.cpp)
 target_include_directories(Runtime PUBLIC src/runtime)
 target_link_libraries(Runtime PUBLIC Flow)
-# Runtime finds the staged interpreter, so every program that links it needs the stage.
-add_dependencies(Runtime python-runtime)
+if(WIN32)
+  add_dependencies(Runtime python-runtime)
+endif()
 
 add_library(Demo STATIC
   src/app/demo/demo.cpp
@@ -154,13 +161,15 @@ target_link_libraries(DesktopWidgets
 qt_add_executable(smartflow-sandbox WIN32
   src/app/desktop/main.cpp
   src/app/desktop/desktopApplication.cpp
-  src/app/demo/desktopDemo.cpp
-  resources/smartflow.rc)
+  src/app/demo/desktopDemo.cpp)
+if(WIN32)
+  target_sources(smartflow-sandbox PRIVATE resources/smartflow.rc)
+  target_include_directories(smartflow-sandbox PRIVATE resources)
+endif()
 qt_add_resources(smartflow-sandbox app_icons
   PREFIX "/icons"
   BASE resources/icons
   FILES resources/icons/smartflow.png)
-target_include_directories(smartflow-sandbox PRIVATE resources) # for the icon in smartflow.rc
 target_link_libraries(smartflow-sandbox PRIVATE DesktopWidgets Demo Runtime)
 
 add_executable(smartflow-run
@@ -211,25 +220,25 @@ install(FILES
 install(EXPORT SmartFlowTargets NAMESPACE SmartFlow:: DESTINATION ${package_dir})
 install(EXPORT SmartFlowWidgetTargets NAMESPACE SmartFlow:: DESTINATION ${package_dir})
 
-# The programs with the MSVC and Qt runtimes. src/runtime and python/smartflow expect these folder names.
+# Keep the programs relative to the Python SDK and examples in every install.
 install(TARGETS smartflow-sandbox smartflow-run RUNTIME DESTINATION bin)
-set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION bin)
-include(InstallRequiredSystemLibraries)
-get_target_property(qmake Qt6::qmake IMPORTED_LOCATION)
-get_filename_component(qt_bin "${qmake}" DIRECTORY)
-find_program(WINDEPLOYQT_EXECUTABLE windeployqt HINTS "${qt_bin}" REQUIRED)
-# windeployqt picks the Debug or Release Qt DLLs that match the program. The MSVC runtime comes from the include above.
-# Qt's own qt_generate_deploy_app_script() would move the plugins out of bin, where the host guides expect them.
-install(CODE "
-  execute_process(
-    COMMAND \"${WINDEPLOYQT_EXECUTABLE}\"
-      --no-translations --no-opengl-sw --no-system-d3d-compiler --no-compiler-runtime
-      \"\${CMAKE_INSTALL_PREFIX}/bin/$<TARGET_FILE_NAME:smartflow-sandbox>\"
-    COMMAND_ERROR_IS_FATAL ANY)
-")
+if(WIN32)
+  set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION bin)
+  include(InstallRequiredSystemLibraries)
+  get_target_property(qmake Qt6::qmake IMPORTED_LOCATION)
+  get_filename_component(qt_bin "${qmake}" DIRECTORY)
+  find_program(WINDEPLOYQT_EXECUTABLE windeployqt HINTS "${qt_bin}" REQUIRED)
+  # Deploy the matching Debug or Release Qt DLLs and leave the plugins beside the executable.
+  install(CODE "
+    execute_process(
+      COMMAND \"${WINDEPLOYQT_EXECUTABLE}\"
+        --no-translations --no-opengl-sw --no-system-d3d-compiler --no-compiler-runtime
+        \"\${CMAKE_INSTALL_PREFIX}/bin/$<TARGET_FILE_NAME:smartflow-sandbox>\"
+      COMMAND_ERROR_IS_FATAL ANY)
+  ")
+  install(DIRECTORY "${python_runtime_dir}/" DESTINATION libexec/python PATTERN ".stamp" EXCLUDE)
+endif()
 
-# The private Python runtime and the Python SDK.
-install(DIRECTORY "${python_runtime_dir}/" DESTINATION libexec/python PATTERN ".stamp" EXCLUDE)
 install(DIRECTORY python/ DESTINATION python PATTERN "__pycache__" EXCLUDE)
 
 # Guides, examples and the checks for an installed copy. docs/agents and changes.md are records of the development work.

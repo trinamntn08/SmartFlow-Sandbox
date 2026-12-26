@@ -15,7 +15,7 @@ NodeView::NodeView(const Object& node)
 
 GraphView::GraphView(const Object& graph) : document{graph}
 {
-    const auto nodes{graph["nodes"].toArray()};
+    const auto nodes = graph["nodes"].toArray();
     orderedNodes.reserve(nodes.size());
     firstById.reserve(nodes.size());
     for (QJsonValue nodeValue : nodes)
@@ -27,7 +27,7 @@ GraphView::GraphView(const Object& graph) : document{graph}
             firstById.insert(id, orderedNodes.size() - 1);
     }
 
-    const auto edges{graph["edges"].toArray()};
+    const auto edges = graph["edges"].toArray();
     orderedEdges.reserve(edges.size());
     for (QJsonValue edgeValue : edges)
         orderedEdges.append(GraphEdge::fromJson(edgeValue.toObject()));
@@ -69,7 +69,7 @@ static bool boundedJson(QJsonValue value, int depth = 0)
     }
     if (value.isArray())
     {
-        auto arr{value.toArray()};
+        auto arr = value.toArray();
         if (arr.size() > 64)
             return false;
         for (auto val : arr)
@@ -85,8 +85,8 @@ QString GraphView::shapeIssue(const Object& graph)
         return QString("Unsupported graph schema version. Expected version %1.").arg(graphSchemaVersion);
     if (!identifier(graph["id"]))
         return "Expected a graph with a valid ID.";
-    auto nodes{graph["nodes"].toArray()};
-    auto edges{graph["edges"].toArray()};
+    auto nodes = graph["nodes"].toArray();
+    auto edges = graph["edges"].toArray();
     if (nodes.isEmpty() || nodes.size() > graphNodeLimit || !graph["edges"].isArray() || edges.size() > graphEdgeLimit)
         return QString("A graph needs 1–%1 nodes and at most %2 edges.").arg(graphNodeLimit).arg(graphEdgeLimit);
     return {};

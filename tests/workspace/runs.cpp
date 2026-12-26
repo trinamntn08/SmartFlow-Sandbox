@@ -23,7 +23,7 @@ class RunTests final : public WorkspaceTest
     {
         WorkflowWorkspaceWidgetOptions o{opts()};
         auto graph{o.initialWorkflowData["graph"].toObject()};
-        auto nodes{graph["nodes"].toArray()};
+        auto nodes = graph["nodes"].toArray();
         auto scale{nodes[1].toObject()};
         scale["algorithm"] = ref("multiply-native");
         nodes[1] = scale;
@@ -952,7 +952,7 @@ class RunTests final : public WorkspaceTest
         options.autosaveFile = file;
         options.initialWorkflowData =
             twoGraphs(graphOf("held", {node("hold", "lab.hold", "only", {{"value", 7}})}, {}));
-        auto graphs{options.initialWorkflowData["graphs"].toArray()};
+        auto graphs = options.initialWorkflowData["graphs"].toArray();
         graphs.append(sourceGraph("third", 11));
         options.initialWorkflowData["graphs"] = graphs;
         WorkflowWorkspaceWidget workspaceWidget{std::move(options)};

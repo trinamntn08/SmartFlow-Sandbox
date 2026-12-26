@@ -53,7 +53,7 @@ QString projectIssue(const Object& project)
         return "Unsupported project version.";
     if (!identifier(project["id"]))
         return "Expected a project with a valid ID.";
-    auto graphs{project["graphs"].toArray()};
+    auto graphs = project["graphs"].toArray();
     if (graphs.isEmpty() || graphs.size() > projectGraphLimit)
         return QString("A project needs 1–%1 graphs.").arg(projectGraphLimit);
     QSet<QString> seen;
@@ -136,7 +136,7 @@ Object detail::withWorkspaceNotices(Object project, const Object& workspace, QSt
     QString active{activeGraph(project)};
     if (id != active && ids.contains(id))
         fail("The project already has a graph with the ID " + id + ".");
-    auto graphs{project["graphs"].toArray()};
+    auto graphs = project["graphs"].toArray();
     const bool graphChanged{ids.isEmpty() || graphs.at(ids.indexOf(active)) != graph};
     if (ids.isEmpty())
         graphs.append(graph);
@@ -276,7 +276,7 @@ Object detail::withGraphNotices(Object project, const Object& graph, QStringList
     const QString issue{structureIssue(graph)};
     if (!issue.isEmpty())
         fail(issue);
-    auto graphs{project["graphs"].toArray()};
+    auto graphs = project["graphs"].toArray();
     if (graphIds(project).contains(graph["id"].toString()))
         fail("The project already has a graph with the ID " + graph["id"].toString() + ".");
     if (graphs.size() >= projectGraphLimit)
@@ -294,7 +294,7 @@ Object withoutGraph(Object project, QString graphId)
     if (ids.size() == 1)
         fail("A project keeps at least one graph.");
     QString active{activeGraph(project)};
-    auto graphs{project["graphs"].toArray()};
+    auto graphs = project["graphs"].toArray();
     graphs.removeAt(ids.indexOf(graphId));
     ids.removeAll(graphId);
     project["graphs"] = graphs;

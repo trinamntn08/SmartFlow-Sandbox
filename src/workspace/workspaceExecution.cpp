@@ -300,7 +300,7 @@ void WorkspaceExecution::finish(quint64 token, Caches& completedCaches)
     workspaceState.notifyRunState();
     if (!alive)
         return;
-    const auto issues{result.value("diagnostics").toArray()};
+    const auto issues = result.value("diagnostics").toArray();
     if (token == generation && !issues.isEmpty())
     {
         workspaceState.showIssue(issues.first().toString());

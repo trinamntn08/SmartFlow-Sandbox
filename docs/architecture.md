@@ -3,6 +3,7 @@
 Issue #5 was integrated on `codex/issue-5-integration` from `main` at `74f0322`. The typed registry,
 build changes and guide are based on the cumulative issue attachment. The document formats
 retain the versioning established by the previous integrations.
+Linux support was developed on `linux-support` from `main` at `6228cbd`.
 This Markdown file is the source of the
 [PDF](SmartFlow-Sandbox-System-Architecture.pdf).
 
@@ -25,7 +26,7 @@ This Markdown file is the source of the
   the code that runs.
 - **One engine, four entry points.** The library `Flow` (Qt Core only) validates, plans and runs a
   graph. The desktop app, an embedding Qt application, a headless C++ program and a Python program
-  (through `smartflow-run.exe`) all call the same `ExecutionPlan`.
+  (through `smartflow-run`) all call the same `ExecutionPlan`.
 - **Steps run in C++ or in Python.** A C++ step is a callable. A Python step runs a trusted
   module-level function in a fresh child process, with JSON over pipes.
 - **The editor never blocks on a run.** Runs execute on a background job; progress returns to the UI
@@ -58,21 +59,23 @@ multiplies it by `3` in Python, and the Viewer shows `21`.
 | Package steps as one reusable node | **Graph → Components → Create component…** |
 | Give someone a simple form over a workflow | **Use** mode: one component's exposed controls and output |
 | Try image processing | **Graph → Workflows → Image contours** |
-| Run a workflow from Python or a script | `smartflow.Registry.run()`, or `smartflow-run.exe` with a JSON request |
+| Run a workflow from Python or a script | `smartflow.Registry.run()`, or `smartflow-run` with a JSON request |
 | Put the editor inside your own Qt app | `smartflow::WorkflowWorkspaceWidget` (Part C) |
 
 ## A2. Requirements
 
 | Requirement | Detail |
 |---|---|
-| Operating system | Windows x64. The packaging (interpreter staging, `windeployqt`, `.rc` icon) targets Windows. On another system, the configure step stops with a message |
-| Compiler | MSVC 2022 x64, C++17 |
-| Build system | CMake 3.23 or newer |
-| Qt | 6.5 or newer, MSVC x64 kit with Core, Gui, Widgets, Concurrent and Test. Tested with Qt 6.11.1 |
-| Python | A standard Windows x64 CPython 3.9 or newer. The build copies it into the install as a private runtime |
+| Operating system | Windows x64 and Linux. The Linux reference system is Debian 13 x86-64 |
+| Compiler | C++17 with MSVC 2022 x64 on Windows or GCC on the Linux reference system |
+| Build system | CMake 3.23 or newer, with Ninja for the Linux preset |
+| Qt | 6.5 or newer with Core, Gui, Widgets, Concurrent and Test. Windows uses an MSVC kit. Linux uses system Qt or a compatible kit |
+| Python | CPython 3.9 or newer. Windows ships a private runtime. The Linux install uses `python3` on `PATH` |
 | Network | None. Editing and running need no network service |
 
 ## A3. Building and launching
+
+On Windows:
 
 ```powershell
 $qtKit = 'C:/Qt/6.11.1/msvc2022_64'
@@ -86,6 +89,19 @@ cmake --install build --config Release --prefix "$PWD/out"
 Add `-DPython3_EXECUTABLE=C:/path/to/python.exe` to choose the interpreter to ship. The install
 folder is self-contained (Qt runtime, MSVC runtime, private CPython, SDK, examples): copy the whole
 folder to move it. Install into a fresh prefix when you change Python versions.
+
+On Linux:
+
+```bash
+cmake --preset linux-release
+cmake --build --preset linux-release
+ctest --preset linux-release
+cmake --install build-linux --prefix "$PWD/out"
+./out/bin/smartflow-sandbox
+```
+
+The Linux install uses the available Qt and Python runtimes. See the [Linux setup instructions](../README.md#build-and-launch-on-linux) for Debian prerequisites.
+The examples below use the Windows executable name. On Linux the executable is `smartflow-sandbox`.
 
 | Command line | Effect |
 |---|---|
@@ -229,7 +245,7 @@ Python appears in two roles.
 | Role | Who starts it | What happens |
 |---|---|---|
 | **Python step** (worker) | The engine, when it reaches a step implemented in Python | A fresh `python.exe` process imports the registered module, calls the function, returns JSON |
-| **Python host** | Your Python program | `smartflow.Registry.run()` sends the graph to `smartflow-run.exe` and returns the report |
+| **Python host** | Your Python program | `smartflow.Registry.run()` sends the graph to `smartflow-run` and returns the report |
 
 A Python step function takes three dictionaries and returns a JSON value:
 
@@ -392,8 +408,8 @@ src/workspace/                      editor state, Qt Core + Concurrent
 
 src/runtime/runtime.{h,cpp}         install paths (python.exe, worker.py); addPython() registrations
 src/app/demo/                       Number scale and Image contours registrations, desktop factory
-src/app/desktop/                    smartflow-sandbox.exe: startup, options, image Viewer
-src/app/runner/                     smartflow-run.exe: request → execute → report
+src/app/desktop/                    smartflow-sandbox: startup, options, image Viewer
+src/app/runner/                     smartflow-run: request → execute → report
 python/smartflow/                   SDK (__init__.py: Registry, Progress, instance) and worker.py
 
 CMakeLists.txt                      settings, dependencies, SDK and application targets, install rules
@@ -420,8 +436,8 @@ fails the build when a production `#include` breaks these rules.
 ```mermaid
 flowchart TB
     subgraph hosts["Entry points"]
-        Desktop["smartflow-sandbox.exe<br/>src/app/desktop"]
-        Runner["smartflow-run.exe<br/>src/app/runner"]
+        Desktop["smartflow-sandbox<br/>src/app/desktop"]
+        Runner["smartflow-run<br/>src/app/runner"]
         QtHost["Embedding Qt app"]
         CppHost["Headless C++ app"]
         PyHost["Python host<br/>python/smartflow"]
@@ -477,7 +493,7 @@ exactly two targets, `Flow` and `WorkflowWorkspaceWidget`.
 
 The [root build file](../CMakeLists.txt) orders settings, dependencies, the SDK, the application,
 tests and installation. The [test build file](../tests/CMakeLists.txt) defines the tests. The
-[Python staging module](../cmake/PythonRuntime.cmake) prepares the bundled runtime.
+[Python staging module](../cmake/PythonRuntime.cmake) prepares the Windows bundled runtime.
 
 | CMake target | Kind | Contains | Links |
 |---|---|---|---|
@@ -489,7 +505,7 @@ tests and installation. The [test build file](../tests/CMakeLists.txt) defines t
 | `DesktopWidgets` | static, private | options, image Viewer and preview | WorkflowWorkspaceWidget, Demo, Concurrent |
 | `smartflow-sandbox` | executable | desktop startup | DesktopWidgets, Demo, Runtime |
 | `smartflow-run` | executable | runner | Demo, Runtime |
-| `python-runtime` | custom target | stages the private CPython into `libexec/python` | |
+| `python-runtime` | Windows custom target | stages the private CPython into `libexec/python` | |
 
 **Headers live next to their sources.** Each public header in `include/smartflow/` is a one-line
 forward to `<smartflow/detail/NAME.h>`. In the build tree, CMake generates `detail/NAME.h` as an
@@ -498,8 +514,9 @@ include of the real `src/…/NAME.h`; at install, it copies the real header into
 
 **The private Python runtime.** `cmake/package_python.py` copies the chosen interpreter into
 `libexec/python`, with a standard library ZIP that holds both sources and matching bytecode
-(precompiled: fresh-worker start fell from about 330 ms to about 80 ms). The build stages it again when
-the script, the interpreter file, or the interpreter's path or version changes.
+(precompiled: fresh-worker start fell from about 330 ms to about 80 ms). The Windows build stages it again when
+the script, the interpreter file, or the interpreter's path or version changes. On Linux the build tree
+links to the interpreter selected by CMake and the installed binary finds `python3` on `PATH`.
 
 **The package.** `find_package(SmartFlow CONFIG COMPONENTS Flow)` needs only Qt Core;
 `COMPONENTS WorkflowWorkspaceWidget` also finds Qt Widgets and Concurrent. With no component list,
@@ -507,16 +524,16 @@ both targets are loaded. A host can also ask for a version: `find_package(SmartF
 any 1.x and refuses 2.0. Raise the major version in `project()` when a change to the public headers
 breaks hosts. In the build tree, alias targets give both libraries the same `SmartFlow::` names.
 
-**The installed runtimes.** `windeployqt` copies the Debug or Release Qt DLLs that match the installed
-program. CMake adds the MSVC runtime.
+**The installed runtimes.** On Windows, `windeployqt` copies the Debug or Release Qt DLLs that match the installed
+program, and CMake adds the MSVC runtime. On Linux, Qt's libraries and platform plugins come from the installed Qt kit.
 
-**Warnings.** Every target builds with `/W4`. Warnings do not stop the build, and hosts do not receive
+**Warnings.** MSVC builds use `/W4`. Warnings do not stop the build, and hosts do not receive
 the setting.
 
 ## B3. Startup and lifecycle
 
 ```text
-smartflow-sandbox.exe [--use] [file]
+smartflow-sandbox [--use] [file]
 └─ main()                                                          src/app/desktop/main.cpp
    ├─ QApplication, initializeDesktop()               app name, organisation, icon
    ├─ parseDesktopOptions()                           ◄── file, --use, SMARTFLOW_TEST_DATA_DIR
@@ -1109,7 +1126,7 @@ Checklist:
   with its own headers. It was verified from a relocated install with an external Qt host and seven
   CMake discovery cases.
 - For an application that is not Qt, the engine can still be used **out of process** through
-  `smartflow-run.exe` and JSON, as the Python SDK does.
+  `smartflow-run` and JSON, as the Python SDK does.
 
 ## C2. Three integration routes
 
@@ -1117,7 +1134,7 @@ Checklist:
 |---|---|---|---|
 | **Embed the editor** | `SmartFlow::WorkflowWorkspaceWidget` | `WorkflowWorkspaceWidgetOptions`: registry, initial workflow data, optional context, presets, autosave path, Viewer and Results widgets, run options | The full editor in your window; signals `progress`, `finished`, `lastRunInvalidated`, `workspaceChanged`, `projectChanged`, `diagnostic`… |
 | **Headless C++** | `SmartFlow::Flow` (Qt Core only) | A registry and a graph | `validate()`, `execute()`, `ExecutionPlan` for repeated runs, project and component helpers |
-| **Out of process** | `smartflow-run.exe` | A JSON request on stdin | A JSON report on stdout. The Python SDK wraps this |
+| **Out of process** | `smartflow-run` | A JSON request on stdin | A JSON report on stdout. The Python SDK wraps this |
 
 The [Qt host example](../examples/qt-host/main.cpp) embeds the editor in about 50 lines. The essential part:
 
@@ -1157,9 +1174,9 @@ if (plan.diagnostics().isEmpty()) {
 | `pythonOperation` and `worker.py` | **As is** | Needs a Python interpreter and the worker script path. The bundled runtime is optional |
 | `WorkflowWorkspaceWidget` | **As is** | Supply your own Viewer and Results widgets |
 | Recovery file and workflow library | **Optional** | Off when `autosaveFile` is empty |
-| `smartflow-run.exe` | **Almost** | Its registry includes the demo's number and image steps; a product runner would register its own |
+| `smartflow-run` | **Almost** | Its registry includes the demo's number and image steps; a product runner would register its own |
 | `src/app/demo/*`, the image Viewer | **No** | Sandbox samples. The *pattern* (a registry factory, a Viewer attached to signals) is the reusable part |
-| Windows packaging (`package_python.py`, `windeployqt`) | **Windows only** | Other platforms need their own staging |
+| Packaging | **Platform-specific** | Windows stages private Qt and Python runtimes. Linux uses system dependencies |
 
 ## C4. Contracts a host must keep
 
@@ -1212,7 +1229,7 @@ These made SmartFlow easy to embed and safe to extend; they apply to other stack
 | Result cache in memory, 256 entries | No reuse across sessions | `resultCache.cpp` |
 | Synchronous recovery writes | Each edit waits for a small local write (~3 ms measured) | `workspaceRecovery.cpp`; the roadmap lists what a background writer would need |
 | One run at a time per editor | A new run cancels or queues behind the current one | `workspaceExecution.cpp` |
-| Windows-only packaging | Interpreter staging and deployment are Windows-specific | `CMakeLists.txt`, `cmake/PythonRuntime.cmake`, `cmake/package_python.py` |
+| Installed dependencies | Windows stages private Qt and Python runtimes. Linux requires Qt and Python on the target machine | `CMakeLists.txt`, `cmake/PythonRuntime.cmake`, `cmake/package_python.py` |
 | JSON file limit 16 MiB | Very large projects are refused | `jsonFile.cpp` |
 
 ---

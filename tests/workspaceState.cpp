@@ -294,7 +294,7 @@ class WorkspaceStateTests : public QObject
     static Object annotated()
     {
         Object graph{numbers("annotated")};
-        auto nodes{graph["nodes"].toArray()};
+        auto nodes = graph["nodes"].toArray();
         nodes.append(node("last", "number.scale", "multiply"));
         auto source{nodes[0].toObject()};
         source["note"] = "node";
@@ -330,7 +330,7 @@ class WorkspaceStateTests : public QObject
     {
         const Registry registry{startup().registry};
         const Object graph{annotated()};
-        const auto edges{graph["edges"].toArray()};
+        const auto edges = graph["edges"].toArray();
         const Object source{endpoint("source", "number")};
         const Object scale{endpoint("scale", "number")};
         const Object last{endpoint("last", "number")};
