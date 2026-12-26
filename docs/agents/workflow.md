@@ -21,3 +21,13 @@ Supply `change-reviewer` with the baseline, assigned diff, acceptance criteria a
 Change all four definitions of a role together: `.codex/agents/`, `.agents/plugins/smartflow-sandbox/agents/`, `.gemini/agents/` and `.claude/agents/`. Only client metadata and tools should differ. Keep shared skill metadata synchronized with the Claude wrappers. Frontmatter uses one JSON-compatible YAML value per line so the dependency-free checker can read it.
 
 Run `python tools/check_agents.py` with Python 3.11+ and `git diff --check`. The checker verifies structure, role parity, wrapper metadata and local Markdown link targets. It does not launch clients or prove their runtime discovery. Use the setup guides for client-specific discovery checks.
+
+The [source checks workflow](../../.github/workflows/source-checks.yml) runs the agent setup and C++ header checks on Linux for pull requests and pushes to `main`. The agent check also verifies inline paths and globs in active setup guides, roles and skills. Historical records can cite old paths in prose.
+
+| Instruction | Location |
+| --- | --- |
+| Rules shared across clients | `AGENTS.md` |
+| Client settings and discovery | The client configuration and its setup guide |
+| Role responsibilities | The matching role definitions in all four formats |
+| Delivery and review steps | The shared skills in `.agents/skills/` |
+| C++ conventions | `docs/coding-style.md` |

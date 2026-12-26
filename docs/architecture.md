@@ -1,9 +1,9 @@
 # SmartFlow Sandbox: user guide, technical guide, reuse
 
-Reviewed on `main` `4245f40` (2026-12-22). The structure described here comes from the refactoring
-closed on 2026-12-13 (milestones M1 to M6, implementation `badf4a7`, closeout `31d7b0a`), the
-workspace follow-up of 2026-12-16 (`5e67828`, measurements `8e54bf6`) and the split of the editor
-state and UI into smaller classes of 2026-12-22. This Markdown file is the source of the
+Reviewed on `main` at `2c9ce38` for issue #4, starting from `25a7ca2`. This guide covers the version 2 graph
+schema and single-definition project storage. The workspace and engine boundaries follow the
+December refactoring and the [schema 2 integration](verification.md#issue-3-schema-2-integration-2026-12-24).
+This Markdown file is the source of the
 [PDF](SmartFlow-Sandbox-System-Architecture.pdf).
 
 | Part | For whom | What it answers |
@@ -19,7 +19,7 @@ state and UI into smaller classes of 2026-12-22. This Markdown file is the sourc
 - **SmartFlow Sandbox is a native Qt workflow editor and engine.** A workflow is a small directed
   graph of *steps* (nodes) joined by *wires* (edges). You build it on a canvas, press **Run
   pipeline**, and read the result in the Viewer.
-- **The graph names what to do, the host supplies how.** A node refers to a versioned *contract*
+- **The graph names what to do, the host supplies how.** A node refers to a versioned *step type*
   (`number.scale@1`: ports and types) and a versioned *algorithm* (`multiply-python@1`: parameters
   and code). The code comes from a *registry* the application builds. A saved graph can never choose
   the code that runs.
@@ -131,22 +131,23 @@ arrow keys. The layout is saved with the project.
 
 ## A5. Documents and where they live
 
-SmartFlow reads and writes plain JSON, versioned at 1.
+SmartFlow reads and writes plain JSON. Document kinds have separate version fields.
 
 | Kind | Top-level key | Holds | Example |
 |---|---|---|---|
-| Graph | `schemaVersion: 1` | `id`, `nodes` (id, contract, algorithm, params), `edges` (from/to node and port) | [number.graph.json](../examples/number.graph.json) |
+| Graph | `schemaVersion: 2` | `id`, `nodes` (id, stepType, algorithm, params), `edges` (from/to node and port), optional `components[]` | [number.graph.json](../examples/number.graph.json) |
 | Workspace | `workspaceVersion: 1` | One `graph` plus its view: `positions`, `selection`, `viewport`, `panels`, `column`, `row` | [number.workspace.json](../examples/number.workspace.json) |
-| Project | `projectVersion: 1` | `graphs[]`, a component library `components[]`, and `workspace` (active graph, a view per graph, shared panel layout) | [number.project.json](../examples/number.project.json) |
+| Project | `projectVersion: 2` | `graphs[]`, a shared component library `components[]`, and `workspace` (active graph, a view per graph, shared panel layout) | [component.project.json](../examples/component.project.json) |
 | Component | `componentVersion: 1` | A small graph behind chosen `inputs`, `outputs` and `controls` | [scale-twice.component.json](../examples/scale-twice.component.json) |
 
 Rules worth knowing:
 
 - **Opening** a graph or workspace replaces the active graph as one undoable edit. Opening a
   project replaces every graph and starts a fresh undo history.
-- **Unknown keys are kept.** A file written by a newer tool keeps its extra fields through load and
-  save. A step whose contract or algorithm is not registered stays in the graph; the run reports it
-  as unavailable.
+- **Unknown keys are kept.** A file keeps its extra fields through load and save. The run reports
+  unavailable step types and algorithms that a graph retains.
+- **Version 1 projects still open** when their graphs use schema 2. Saving produces a version 2 project.
+  Standalone graph and workspace exports keep their own component lists.
 - **Limits:** a graph has 1 to 64 nodes and at most 256 edges; a run has at most 1,024 steps after
   components are expanded; a JSON file is at most 16 MiB.
 
@@ -201,12 +202,16 @@ A **component** packages several steps as one node with chosen inputs, outputs a
 - **Create component…** asks for a title, the steps to include, and what to expose. Every connection
   between the chosen steps and the rest of the graph must be exposed. A selection that would create a
   cycle through the new node is refused.
-- An **instance** is a node that carries its own copy of the definition, so a graph with instances
-  runs without the library it came from. **Insert** adds a library component as one node or as plain
+- An **instance** is a node that names the component ID and version. The project saves the
+  definition once in its library. The reader attaches it to nodes in memory, and a standalone
+  export carries its own definitions. **Insert** adds a library component as one node or as plain
   steps; **Expand selected component** turns an instance back into its steps; **Update selected from
   library** takes a higher version when its wired ports still fit; **Edit a copy of selected…** opens
   its steps as a new graph.
 - Components are **one level deep**: a component cannot contain an instance.
+- **Remove from library** lists the graphs that still use a definition. Opening a conflicting
+  definition assigns it a new ID and shows the mapping in the banner. A missing definition blocks a
+  run until the component is imported.
 - At run time an instance runs as its inner steps. In
   [component.project.json](../examples/component.project.json), `tool.first` multiplies 7 by 3 in
   C++, `tool.second` multiplies 21 by 2 in Python, and the report gives `42` under `tool`.
@@ -239,7 +244,7 @@ A Python host registers functions and runs a graph ([python_host.py](../examples
 ```python
 from smartflow import Registry
 registry = Registry()
-registry.register(contract, [(algorithm, offset)])   # offset is a module-level function
+registry.register(step_type, [(algorithm, offset)])  # offset is a module-level function
 run = registry.run(graph)                            # or registry.run(project, graph_id="...")
 assert run["phase"] == "complete" and run["outputs"]["offset"] == 12
 ```
@@ -257,7 +262,7 @@ $report.outputs.scale   # 21
 | Request field | Meaning |
 |---|---|
 | `graph` or `project` | Exactly one. With a project, optional `graphId` picks a graph, else the active one runs |
-| `steps` | Trusted Python registrations: `{contract, algorithms: [{descriptor, module, function}]}` |
+| `steps` | Trusted Python registrations: `{stepType, algorithms: [{descriptor, module, function}]}` |
 | `context` | An object every operation receives |
 | `options` | `{mode: "sequential" or "parallel", threads: 1..64}` |
 | `interpreter` | The Python to use for registered steps (the SDK passes its own interpreter) |
@@ -319,21 +324,22 @@ The rule: **a refused edit leaves the document exactly as it was** and says why 
 include/smartflow/                  public headers: one-line forwards to smartflow/detail/<name>.h
 ├─ flow.h                           includes every headless header (for hosts, not for production code)
 ├─ types.h                          Object = QJsonObject, Array = QJsonArray
-└─ stepRegistry.h, graphData.h, validation.h, component.h, runner.h, pythonOperation.h,
+└─ stepRegistry.h, graphData.h, validation.h, component.h, componentStorage.h, runner.h, pythonOperation.h,
    workspaceData.h, project.h, workflowWorkspaceWidget.h
 
-src/flow/                           library Flow (Qt Core only, ~4,000 lines)
+src/flow/                           library Flow (Qt Core only)
 ├─ stepRegistry.{h,cpp}             Registry, Step, Implementation, Invocation, Operation
-├─ stepDescriptors.{h,cpp}          typed reading of contracts and algorithms: ports, parameters, policy
+├─ stepDescriptors.{h,cpp}          typed reading of step types and algorithms: ports, parameters, policy
 ├─ graphTypes.h, graphView.{h,cpp}  NodeId, PortEndpoint, GraphEdge; GraphView, GraphConnections
 ├─ graphData.{h,cpp}                public helpers: endpoint(), findNode(), structureIssue()
 ├─ validation.{h,cpp}               validate(), wireIssue(); graphValidation.h: validateGraph()
 ├─ component.{h,cpp}                Component; collapsed(), expanded(), flattened()
 ├─ componentDefinition.{h,cpp}      checks a definition, finds its interface rows, applies control values
+├─ componentStorage.{h,cpp}         attaches definitions when reading graphs, writes portable graph files
 ├─ graphFlattening.{h,cpp}          FlattenedGraph: instances replaced by their steps, step IDs, scopes
 ├─ pythonOperation.{h,cpp}          the C++ side of the Python bridge (QProcess)
 ├─ internal.{h,cpp}                 shared helpers: fail(), referenceKey(), settledOutputPorts()
-├─ execution/                       (~1,400 lines)
+├─ execution/
 │  ├─ runner.{h,cpp}                execute(), ExecutionPlan, ExecutionPlanCache, ExecutionOptions
 │  ├─ executionPlan.{h,cpp}         ExecutionPlan::Data: CompiledStep list, dependencies
 │  ├─ runSession.{h,cpp}            RunSession: one run's coordinator loop
@@ -342,13 +348,13 @@ src/flow/                           library Flow (Qt Core only, ~4,000 lines)
 │  ├─ runPreviews.{h,cpp}           provisional values and preview propagation
 │  ├─ resultCache.{h,cpp}           settled-result cache keyed by invocation identity
 │  └─ runnerReport.{h,cpp}          the run report; StepStatus, InstanceSummary: a component's combined status
-└─ persistence/                     (~650 lines)
+└─ persistence/
    ├─ workspaceData.{h,cpp}         WorkspaceData, readWorkspace(), readFile(), writeFile()
    ├─ project.{h,cpp}               Project, readProject(), with…/without… project transforms
    ├─ jsonFile.{h,cpp}              bounded file read, JSON parse
-   └─ componentLibrary.h            exact-version library removal
+   └─ componentLibrary.{h,cpp}      library reconciliation, conflict IDs and exact-version removal
 
-src/workspace/                      editor state, Qt Core + Concurrent, no widgets (~2,500 lines)
+src/workspace/                      editor state, Qt Core + Concurrent
 ├─ workspaceState.{h,cpp}           WorkspaceState: owns everything below, startup order, change signals
 ├─ workspaceEditing.{h,cpp}         every edit: prepare → accept → publish
 ├─ graphEdits.{h,cpp}               plain functions that return an edited graph: replace, remove, connect
@@ -362,19 +368,19 @@ src/workspace/                      editor state, Qt Core + Concurrent, no widge
 ├─ workspaceComponentCommands.{h,cpp} create, insert, expand, update components
 ├─ workspaceChanges.h               WorkspaceChange flags: what a publication changed
 ├─ workspaceHelpers.{h,cpp}         small shared helpers
-└─ ui/                              Qt Widgets (~4,700 lines)
+└─ ui/                              Qt Widgets
    ├─ workflowWorkspaceWidget.{h,cpp} the public widget; owns WorkspaceState and WorkspaceUi
    ├─ workspaceUi.{h,cpp}           WorkspaceUi: assembles the parts, tells each one what changed
-   ├─ workspaceHeader.{h,cpp}       File and Graph menus, mode, run button, status, banner
+   ├─ workspaceToolbar.{h,cpp}      File and Graph menus, mode, run button and status
    ├─ workspaceFileDialogs.{h,cpp}  asks for the paths of files to open, import, export and save
    ├─ workspaceDock.{h,cpp}         panel arrangement, selectors, dividers
    ├─ workspaceRunSettings.{h,cpp}  Sequential/Parallel, threads, Live popup
-   ├─ graphPanel.{h,cpp}            step chooser, undo and redo, the canvas, zoom tools
+   ├─ workspaceGraphPanel.{h,cpp}   step chooser, undo and redo, the canvas, zoom tools
    ├─ canvasWidget.{h,cpp}          paints the graph; mouse gestures and keyboard focus
    ├─ canvasScene.{h,cpp}           where cards, ports and wires are; what is under a point
    ├─ inspection.{h,cpp}            the selected step: algorithm, parameters, inputs, run result
    ├─ parameterForm.{h,cpp}         ParameterForm: one field per parameter (inspector, Use mode)
-   ├─ resultPanels.{h,cpp}          the host's Viewer and Results, or the default ones
+   ├─ workspaceViewer.{h,cpp}       the host's Viewer and Results, or the default ones
    ├─ gantt.{h,cpp}                 execution timeline
    ├─ workspaceComponents.{h,cpp}   Components menu
    ├─ componentDialog.{h,cpp}       Create component dialog
@@ -388,9 +394,9 @@ src/app/desktop/                    smartflow-sandbox.exe: startup, options, ima
 src/app/runner/                     smartflow-run.exe: request → execute → report
 python/smartflow/                   SDK (__init__.py: Registry, Progress, instance) and worker.py
 
-tests/core.cpp                      core: Flow, headless (~2,700 lines)
+tests/core.cpp                      core: Flow, headless
 tests/workspaceState.cpp            workspace-state: the state layer alone, without widgets
-tests/workspace/                    workspace: editor and widgets, offscreen Qt (~6,700 lines);
+tests/workspace/                    workspace: editor and widgets, offscreen Qt;
                                     one file per area, support.{h,cpp} shared by all
 tests/test_python_host.py           python-host: SDK, runner, worker
 tests/desktop.py                    installed native desktop checks (manual run)
@@ -418,7 +424,7 @@ flowchart TB
     subgraph flow["Flow (Qt Core only)"]
         Model["model: Registry, graph views,<br/>validation, components"]
         Exec["execution: ExecutionPlan,<br/>RunSession, scheduler, cache"]
-        Persist["persistence: WorkspaceData,<br/>Project, JSON files"]
+        Persist["persistence: WorkspaceData,<br/>Project, component library and JSON files"]
         Adapter["adapter: pythonOperation"]
     end
     Demo["demo + runtime<br/>registrations, install paths"]
@@ -526,7 +532,7 @@ Shutdown is ordered by member declaration in `WorkflowWorkspaceWidget::Private`:
 declared first so it is destroyed **after** the state. `~WorkspaceExecution` blocks the job's
 signals, requests a stop and waits for the worker, so no callback can reach a destroyed widget.
 
-## B4. The model: registry, contracts, algorithms
+## B4. The model: registry, step types, algorithms
 
 A **graph** names steps; the **registry** says what they are. The registry is built by the
 application, never read from a document.
@@ -544,11 +550,11 @@ struct Invocation {                       // what an operation receives
 using Operation = std::function<QJsonValue(const Invocation&)>;
 
 struct Implementation { Object descriptor; Operation invoke; Operation preview{}; };  // an algorithm
-struct Step { Object descriptor; QList<Implementation> algorithms; };                // a contract
+struct Step { Object descriptor; QList<Implementation> algorithms; };                 // a step type
 
 class Registry {
  public:
-  void add(Step step);                                          // key: contract id@version
+  void add(Step step);                                          // key: step type id@version
   const Step* step(Object ref) const;
   const Implementation* algorithm(const Step*, Object ref) const;
   void addOutputValidator(QString schema, OutputValidator validator);  // e.g. "image@1"
@@ -558,16 +564,16 @@ class Registry {
 
 | Descriptor | Fields | Example (`number.scale`) |
 |---|---|---|
-| Contract | `id`, `version`, `title`, `inputs {port: schema}`, then `output {port, schema}` (one value) or `outputs {port: schema}` (an object keyed by port), optional `optional [ports]` | `inputs {number: "number@1"}`, `output {port: "number", schema: "number@1"}` |
+| Step type | `id`, `version`, `title`, `inputs {port: schema}`, then `output {port, schema}` (one value) or `outputs {port: schema}` (an object keyed by port), optional `optional [ports]` | `inputs {number: "number@1"}`, `output {port: "number", schema: "number@1"}` |
 | Algorithm | `id`, `version`, `title`, `parameters {name: {default, label, min, max}}`, optional `execution {reentrant, threadLimit, exclusive}` | `multiply-python@1` and `multiply-native@1`, both with `factor` (default 3) |
 
-One contract can have several algorithms: Number scale offers `multiply-python` and
+One step type can have several algorithms: Number scale offers `multiply-python` and
 `multiply-native` under `number.scale@1`, so the inspector can swap the implementation without
 touching the wires.
 
 Two kinds of code read these JSON objects:
 
-- `src/flow/stepDescriptors.*` turns them into typed values once: `ContractPorts` (inputs, outputs,
+- `src/flow/stepDescriptors.*` turns them into typed values once: `StepTypePorts` (inputs, outputs,
   primary output, single or keyed form), `AlgorithmDescriptor` (parameter declarations, defaults,
   bounds, `ExecutionPolicy`).
 - `src/flow/graphView.*` gives a typed view of a graph without copying away its JSON: `NodeView`,
@@ -596,7 +602,7 @@ Two entry points, `src/flow/validation.cpp`:
 |---|---|
 | Structure: version, IDs, array sizes (1..64 nodes, ≤256 edges) | *"A graph needs 1–64 nodes and at most 256 edges."* |
 | Two nodes with one ID | *"Duplicate node ID …"* |
-| Unregistered contract or algorithm | *"… missing contract number.scale@2"* |
+| Unregistered step type or algorithm | *"… missing step type number.scale@2"* |
 | A component instance whose algorithm does not match its embedded definition | *"component algorithm does not match its embedded definition."* |
 | Exposed component ports or controls that refer to missing inner steps | *"component inputs … refers to missing …"* |
 | An unconnected required input | *"… connect input number."* |
@@ -656,7 +662,7 @@ Design points visible in this tree:
 The user presses **Run pipeline** on Number scale.
 
 ```text
-Click "Run pipeline"                                              src/workspace/ui/workspaceHeader.cpp
+Click "Run pipeline"                                              src/workspace/ui/workspaceToolbar.cpp
 └─ the run button's handler                  ◄── a host calls WorkflowWorkspaceWidget::start() instead
    └─ WorkspaceExecution::start() → begin(automatic = false)      src/workspace/workspaceExecution.cpp
       ├─ validationIssues(graph)             ◄── issues are shown in the header; no run
@@ -863,7 +869,8 @@ about 3 ms for a standalone write, and kept synchronous on purpose, see the
 2. Read the file on disk and compare it with what this window last saw (`autosaveRevision`, or a
    SHA-256 of the bytes for older files). A different file means **another window saved**: refuse
    and ask the user to save a copy.
-3. Write the project with a new `autosaveRevision` UUID through `QSaveFile` (written in full, then
+3. Use `projectForFile` to write the version 2 project with a new `autosaveRevision` UUID through
+   `QSaveFile` (written in full, then
    renamed over the old file).
 
 `restore()` runs once at startup, before writes are enabled. An unreadable file is reported and
@@ -878,16 +885,16 @@ controls and is the only one that changes them:
 
 | Collaborator | File | Area |
 |---|---|---|
-| `WorkspaceHeader` | `workspaceHeader.cpp` | File and Graph menus, mode selector, run button and status, banner |
+| `WorkspaceToolbar` | `workspaceToolbar.cpp` | File and Graph menus, mode selector, run button and status |
 | `WorkspaceFileDialogs` | `workspaceFileDialogs.cpp` | The path of every file a menu opens, imports, exports or saves |
 | `WorkspaceDock` | `workspaceDock.cpp` | The five panels, their selectors and dividers |
 | `WorkspaceRunSettings` | `workspaceRunSettings.cpp` | The scheduling popup |
-| `GraphPanel` | `graphPanel.cpp` | Step chooser, undo and redo, the canvas and its zoom tools |
+| `WorkspaceGraphPanel` | `workspaceGraphPanel.cpp` | Step chooser, undo and redo, the canvas and its zoom tools |
 | `CanvasWidget` | `canvasWidget.cpp` | Painting, drag gestures, keyboard focus |
 | `CanvasScene` | `canvasScene.cpp` | Where the cards, ports and wires are and what is under a point. Reads contracts again only when the graph changed |
 | `WorkspaceInspection` | `inspection.cpp` | The selected step: algorithm, parameters, inputs, run result |
 | `ParameterForm` | `parameterForm.cpp` | One field per parameter, used by the inspector and Use mode |
-| `ResultPanels` | `resultPanels.cpp` | The host's Viewer and Results panels, or the default ones |
+| `WorkspaceViewer` | `workspaceViewer.cpp` | The host's Viewer and Results panels, or the default ones |
 | `WorkspaceGantt` | `gantt.cpp` | The timeline |
 | `WorkspaceComponents` | `workspaceComponents.cpp` | Components menu |
 | `ComponentDialog` | `componentDialog.cpp` | The Create component dialog |
@@ -922,16 +929,36 @@ characters. They are stable, so cache entries and timeline rows survive edits el
 control values are applied to the inner steps before they are validated. Flattening itself is in
 `graphFlattening.cpp`, which validation and the execution plan also use.
 
+### Component definitions on disk
+
+The [project reader](../src/flow/persistence/project.cpp) accepts legacy embedded definitions
+and resolves references against the saved library. The [library](../src/flow/persistence/componentLibrary.cpp)
+collects definitions from graphs, resolves ID conflicts and checks whether removal would leave a
+graph without a definition. The [graph storage helpers](../src/flow/componentStorage.cpp) support
+the same file and memory forms for standalone graphs.
+
+```mermaid
+flowchart LR
+    Project["Project v1 or v2"] --> Read["readProject"]
+    Portable["Portable graph"] --> Resolve["graphFromFile"]
+    Read --> Memory["Graph in memory<br/>Definition attached to each instance"]
+    Resolve --> Memory
+    Memory --> Engine["Validation and execution"]
+    Memory --> SaveProject["projectForFile<br/>Shared project library"]
+    Memory --> SaveGraph["graphForFile<br/>Portable graph library"]
+```
+
 ## B13. Compatibility rules
 
 These are contracts, enforced by `tests/core.cpp` against the reference fixtures in
 `tests/fixtures/`:
 
-- Version-1 graphs, workspaces and projects stay loadable. Unknown keys are retained.
-- Unknown contracts and algorithms are retained on load and save; execution reports them as
+- Graphs use schema 2, including graphs in older workspaces, components and projects. The reader
+  accepts workspace and component version 1 and project versions 1 and 2. Unknown keys are retained.
+- Unknown step types and algorithms are retained on load and save; execution reports them as
   unavailable.
-- A component instance keeps its embedded definition and its step IDs, and runs without the project
-  library.
+- A component instance keeps its step IDs. A graph can run from a portable export or from its
+  in-memory definitions.
 - Node IDs, wiring and positions survive undo and redo. A refused edit leaves the document intact.
 - Recovery writes are atomic and protected against stale writers.
 
@@ -963,14 +990,14 @@ check the installed application; see the [verification guide](verification.md#re
 
 Example: a C++ `number.offset` step with one native algorithm.
 
-**1. Describe the contract and the algorithm** in the code that builds your registry (for the
+**1. Describe the step type and the algorithm** in the code that builds your registry (for the
 sandbox, `src/app/demo/demo.cpp`):
 
 ```cpp
-Object contract{ref("number.offset")};                     // {id, version: 1}
-contract["title"] = "Offset number";
-contract["inputs"] = Object{{"number", "number@1"}};
-contract["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
+Object stepType{ref("number.offset")};                     // {id, version: 1}
+stepType["title"] = "Offset number";
+stepType["inputs"] = Object{{"number", "number@1"}};
+stepType["output"] = Object{{"port", "number"}, {"schema", "number@1"}};
 
 Object algorithm{ref("add-native")};
 algorithm["title"] = "Add · C++";
@@ -988,15 +1015,15 @@ const Operation add{[](const Invocation& call) {
 }};
 ```
 
-**3. Register it:** `registry.add({contract, {{algorithm, add}}});`. It now appears in **Add
+**3. Register it:** `registry.add({stepType, {{algorithm, add}}});`. It now appears in **Add
 node**, and the inspector builds a numeric field for `amount` from the descriptor.
 
 **4. For a Python implementation instead**, write a module-level function and register
 `pythonOperation(runtime::python(), runtime::worker(), modulePath, "offset")` as the operation, or,
-from Python, `Registry.register(contract, [(algorithm, offset)])`.
+from Python, `Registry.register(step_type, [(algorithm, offset)])`.
 
 **5. Version deliberately.** Change the algorithm version when the same inputs could give a
-different result (the cache keys on it). Change the contract version when ports change
+different result (the cache keys on it). Change the step type version when ports change
 incompatibly. Never change the meaning of an existing `id@version`.
 
 **6. Test it** in `tests/core.cpp` (headless, through `execute()` or an `ExecutionPlan`), and in
@@ -1071,7 +1098,7 @@ if (plan.diagnostics().isEmpty()) {
 | Piece | Reusable in another Qt app? | Notes |
 |---|---|---|
 | `Flow`: registry, validation, plan, scheduler, cache, report | **As is** | Qt Core only. Operations are `std::function`s |
-| Persistence: `WorkspaceData`, `Project`, `Component` | **As is** | Version-1 JSON, unknown keys retained |
+| Persistence: `WorkspaceData`, `Project`, `Component` | **As is** | Versioned JSON, unknown keys retained, portable graph exports |
 | `pythonOperation` and `worker.py` | **As is** | Needs a Python interpreter and the worker script path. The bundled runtime is optional |
 | `WorkflowWorkspaceWidget` | **As is** | Supply your own Viewer and Results widgets |
 | Recovery file and workflow library | **Optional** | Off when `autosaveFile` is empty |
@@ -1098,7 +1125,7 @@ if (plan.diagnostics().isEmpty()) {
 
 These made SmartFlow easy to embed and safe to extend; they apply to other stacks.
 
-1. **Documents describe, registries implement.** A saved graph names versioned contracts and
+1. **Documents describe, registries implement.** A saved graph names versioned step types and
    algorithms; only the host maps them to code. Imported files can never run arbitrary code.
 2. **One engine, many entry points.** The desktop app, an embedded widget, a C++ program and a
    Python script call the same plan and scheduler, so behaviour cannot drift between them.
@@ -1139,10 +1166,10 @@ These made SmartFlow easy to embed and safe to extend; they apply to other stack
 
 | Term | Meaning |
 |---|---|
-| Step / node | One box in a graph: an ID, a contract reference, an algorithm reference, parameters |
+| Step / node | One box in a graph: an ID, a step type reference, an algorithm reference, parameters |
 | Contract | A versioned step type: input ports with schemas, output port(s) |
-| Algorithm | A versioned implementation of a contract: parameters, execution policy, code |
-| Registry | The host's table of contracts and algorithms, with their callables |
+| Algorithm | A versioned implementation of a step type: parameters, execution policy, code |
+| Registry | The host's table of step types and algorithms, with their callables |
 | Operation | The callable that runs an algorithm: `QJsonValue(const Invocation&)` |
 | Invocation | What an operation receives: inputs, params, context, cancellation, publish, progress |
 | Settled value | A step's final, checked output; the only kind used as input and cached |
@@ -1152,7 +1179,7 @@ These made SmartFlow easy to embed and safe to extend; they apply to other stack
 | Workspace | A graph plus its view (positions, selection, viewport, panels) |
 | Project | Several graphs, a component library, and a view per graph |
 | Component | A small graph packaged behind exposed inputs, outputs and controls |
-| Instance | A node that embeds a component definition |
+| Instance | A node that names a component ID and version and holds its definition in memory |
 | Use mode | The editor showing one instance as a simple tool |
 | Live updates | Automatic rerun after each change |
 | Recovery file | The editor's autosave, `workspace.json`, with stale-writer protection |

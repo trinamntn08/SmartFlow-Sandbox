@@ -12,6 +12,8 @@ Invoke `/smartflow-sandbox-deliver-feature` or `/smartflow-sandbox-review-change
 
 [.claude/settings.json](../.claude/settings.json) lists specific local checks and read-only Git commands for the Bash tool. Review these settings when trusting the workspace. Other commands use normal session permissions. Read-only reviewer behavior is an instruction; Bash access can still modify files. See [Claude settings](https://code.claude.com/docs/en/settings).
 
+Claude's file tools exclude `.env`, PEM and key files, and files inside directories named `secrets`. Shell access uses the session permissions. [Claude file permissions](https://code.claude.com/docs/en/permissions#read-and-edit)
+
 README build commands use PowerShell. Translate quoting, paths and environment assignments if using Git Bash. Personal overrides belong in ignored `CLAUDE.local.md` or `.claude/settings.local.json`.
 
 Run `python tools/check_agents.py` (Python 3.11+) and `git diff --check`. In a fresh Claude session, use `/memory`, `/agents` and the skill menu to verify imported guidance, all roles and both skills.

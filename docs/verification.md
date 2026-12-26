@@ -1,6 +1,6 @@
 # Reference comparison and verification
 
-The December 13 refactoring closeout is the current verification baseline. The comparison screenshots show the earlier builds used for the reference comparison. [Final refactoring verification](#refactoring-verification-2026-12-13)
+The latest checks cover version 2 project storage and portable component definitions. The comparison screenshots show the earlier builds used for the reference comparison. [Single component definitions](#single-component-definitions)
 
 ## Visual comparison
 
@@ -93,6 +93,20 @@ The installed runner matched 162 stable CLI reports against the retained schema 
 The installed desktop produced 21 and passed layout, zoom and restart checks. In Use mode, editing the first factor changed the result from 42 to 56. Undo and redo restored each factor, and reopening recovered factor 4. In Build mode, the component dialog opened and Cancel preserved the project. Expanding the component and selecting the second timeline row showed 56, and Undo restored the component. Run settings accepted Parallel with four threads and dismissed with Escape. The native file picker refused a JSON array, retained the runnable graph, and summarized eight validation issues after opening a structurally valid graph with missing registrations.
 
 The wheel regressions use simulated deltas. A physical precision trackpad and a screen reader were unavailable for native checks. All eight pages of the refreshed architecture PDF were rendered and reviewed.
+
+## Single component definitions
+
+The integration started from `main` at `25a7ca2`. The attachment describes unpublished commits, so the changes were implemented and verified against this checkout. The existing main history accounts for the attachments from issues #1 through #3. [Issue #4 change record](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/4)
+
+The Release build at `2c9ce38` used Windows x64, MSVC 19.37 and Qt 6.11.1. All six CTest suites passed in 52.30 seconds. Both system and bundled Python passed all 21 installed host tests. The external Qt host passed `--verify`, and the headless Flow consumer linked with Qt Core alone. It exercised the installed storage header and preserved existing function pointer signatures.
+
+The candidate runner matched 162 stable CLI reports against the retained issue #3 install. The headless storage probe completed 300 project and 1,200 portable graph round trips. Its 128-instance project with eight definitions shrank from 118,332 bytes to 28,525 bytes in compact JSON.
+
+The installed desktop saved a version 2 project, refused removal of the component used by `component-demo`, opened a conflicting definition with a new ID, and verified the compact recovery file before undoing the import. Importing the missing definition in a separate profile enabled the graph to run to 42 and produced a portable diagnostics export. The standard desktop check also restored its edited zoom and layout after restart and reran Number scale to 21.
+
+The agent setup checker, C++ header checker and Qt include/export boundary checks passed. The agent checker also rejected a wrong-case filename, a missing folder, an unmatched glob and a missing Claude file-read rule in temporary fixtures.
+
+All 29 pages of the refreshed architecture PDF were rendered and reviewed. Its code and fixture links point to the verified implementation commit.
 
 ## Reproduce the checks
 

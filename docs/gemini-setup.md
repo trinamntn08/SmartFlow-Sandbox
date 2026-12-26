@@ -6,7 +6,7 @@ Open the repository root and start a fresh session. [AGENTS.md](../AGENTS.md) is
 
 Project roles live in [.gemini/agents/](../.gemini/agents/): `ui-builder`, `domain-builder` and `change-reviewer`. They share names, descriptions and instructions with the other clients, with Gemini-specific tool names. Models inherit the main session. Use `/agents` to inspect available roles and `/memory show` to inspect loaded guidance. See [Gemini CLI subagents](https://geminicli.com/docs/core/subagents/).
 
-The delivery and review workflows live in [.agents/skills/](../.agents/skills/). Use your client's skill discovery or read the requested `SKILL.md` explicitly if discovery is unavailable. See [Gemini skills](https://geminicli.com/docs/cli/skills/).
+The delivery and review workflows live in [.agents/skills/](../.agents/skills/). Use your client's skill discovery or open the requested skill file directly. See [Gemini skills](https://geminicli.com/docs/cli/skills/).
 
 ## Antigravity
 

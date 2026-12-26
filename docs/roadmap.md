@@ -23,10 +23,10 @@ This diagram traces requests through the architecture at the December 13 closeou
 flowchart LR
     Desktop[Desktop app] --> Widget[Qt workspace]
     Host[C++ host] --> Widget
-    Widget --> Workspace widget[Workspace controller]
-    Workspace widget --> Document[Document and history]
+    Widget --> Workspace[Workspace controller]
+    Workspace --> Document[Document and history]
     Document --> Files[Project files and recovery]
-    Workspace widget --> Runs[Execution controller]
+    Workspace --> Runs[Execution controller]
     Runs --> Flow
     Host --> Flow
     Python[Python SDK] --> CLI[smartflow-run]

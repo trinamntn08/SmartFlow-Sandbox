@@ -21,6 +21,8 @@ This file is the source of truth for SmartFlow Sandbox C++ style. Add or refine 
 
 ## Workspace state
 
+- Use the shared [graph limits](../src/flow/graphData.h) and [project view keys and bounds](../src/flow/persistence/projectView.h) in persistence and the workspace. Read component data with the [component helpers](../src/flow/component.h).
+
 - [workspaceState.h](../src/workspace/workspaceState.h) retains the project in `ProjectState` and derives the active graph and workspace from it. It holds execution state in [WorkspaceExecution](../src/workspace/workspaceExecution.h), and the editing and file commands. [History](../src/workspace/workspaceHistory.h), [recovery](../src/workspace/workspaceRecovery.h) and [named workflows](../src/workspace/workspaceWorkflowLibrary.h) encapsulate their own state. Editing, execution, file and component commands live next to it and include no `ui/` header or Qt dialog.
 - `WorkspaceStartup` carries the state inputs from the public widget options. Compile that state in the private `WorkspaceStateObjects` target with Flow, Qt Core and Concurrent. The widget includes those objects. The include and export check runs as `boundaries` in CTest. [Build targets](../CMakeLists.txt) · [Boundary checker](../tools/check_boundaries.py)
 - Keep graph transformations in functions that return candidate graphs. Let the editing command validate, record undo history and publish the accepted workspace. Reuse the saved view helpers and card geometry when changing positions or the viewport. [Graph edits](../src/workspace/graphEdits.h) · [Saved view](../src/workspace/workspaceView.h) · [Card geometry](../src/workspace/cardGeometry.h)
