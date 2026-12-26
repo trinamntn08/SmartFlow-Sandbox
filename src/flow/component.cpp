@@ -1,4 +1,5 @@
 #include "component.h"
+#include "componentStorage.h"
 #include "graphData.h"
 #include "graphView.h"
 #include "componentDefinition.h"
@@ -53,6 +54,23 @@ bool isInstance(const Object& node)
     return node["stepType"].toObject()["id"] == componentStepTypeId;
 }
 
+Object componentOf(const Object& node)
+{
+    if (isInstance(node))
+        return node["component"].toObject();
+    return {};
+}
+
+Array componentSteps(const Object& node)
+{
+    return componentOf(node)["graph"].toObject()["nodes"].toArray();
+}
+
+Array componentOutputs(const Object& node)
+{
+    return componentOf(node)["outputs"].toArray();
+}
+
 QString componentIssue(const Object& definition)
 {
     QString issue;
@@ -82,7 +100,7 @@ Object stepTypeOf(const Registry& registry, const Object& node)
         const Step* step{registry.step(node["stepType"].toObject())};
         return step ? step->descriptor : Object{};
     }
-    const auto definition{node["component"].toObject()};
+    const Object definition{componentOf(node)};
     QString issue;
     const std::optional<GraphView> body{checkedComponentBody(definition, issue)};
     if (!body)
@@ -126,7 +144,7 @@ Object algorithmOf(const Registry& registry, const Object& node)
             registry.algorithm(registry.step(node["stepType"].toObject()), node["algorithm"].toObject())};
         return implementation ? implementation->descriptor : Object{};
     }
-    const auto definition{node["component"].toObject()};
+    const Object definition{componentOf(node)};
     QString issue;
     const std::optional<GraphView> body{checkedComponentBody(definition, issue)};
     if (!body)
@@ -156,7 +174,7 @@ Object algorithmOf(const Registry& registry, const Object& node)
 
 Object flattened(const Object& graph)
 {
-    const detail::FlattenedGraph flat{detail::flattenGraph(GraphView{graph})};
+    const detail::FlattenedGraph flat{detail::flattenGraph(GraphView{graphFromFile(graph)})};
     return {{"graph", flat.graph}, {"scopes", flat.scopes}, {"issues", Array::fromStringList(flat.issues)}};
 }
 
@@ -344,12 +362,13 @@ Object collapsed(const Object& graph, QStringList chosen, const Object& componen
     return out;
 }
 
-Object expanded(const Object& graph, QString instanceId, Object* ids)
+Object expanded(const Object& input, QString instanceId, Object* ids)
 {
+    const Object graph{graphFromFile(input)};
     const Object instance{findNode(graph, instanceId)};
     if (!isInstance(instance))
         fail(instanceId + " is not a usable component.");
-    const auto definition{instance["component"].toObject()};
+    const Object definition{componentOf(instance)};
     QString issue;
     const std::optional<GraphView> bodyView{checkedComponentBody(definition, issue)};
     if (!bodyView)

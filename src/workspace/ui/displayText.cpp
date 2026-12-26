@@ -10,7 +10,7 @@ QString stepTitle(const Object& stepType, const Object& node)
     if (!title.isEmpty())
         return title;
     if (isInstance(node))
-        return node["component"].toObject().value("title").toString("Component");
+        return componentOf(node).value("title").toString("Component");
     return node["stepType"].toObject().value("id").toString();
 }
 

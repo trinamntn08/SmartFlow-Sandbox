@@ -35,8 +35,8 @@ bool usesImageSource(const QJsonValue& nodeValue)
     if (isSource(nodeValue))
         return true;
     const auto node{nodeValue.toObject()};
-    const auto body{node.value("component").toObject().value("graph").toObject().value("nodes").toArray()};
-    return isInstance(node) && std::any_of(body.begin(), body.end(), isSource);
+    const Array body{componentSteps(node)};
+    return std::any_of(body.begin(), body.end(), isSource);
 }
 
 QString valueText(const QJsonValue& value)

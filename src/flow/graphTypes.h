@@ -21,7 +21,7 @@ struct NodeId
     }
 };
 
-inline size_t qHash(const NodeId& id, size_t seed) noexcept
+inline size_t qHash(const NodeId& id, size_t seed = 0) noexcept
 {
     return ::qHash(id.value, seed);
 }

@@ -2,6 +2,7 @@
 #include "../src/workspace/graphEdits.h"
 #include "../src/workspace/workspaceState.h"
 #include "../src/workspace/workspaceView.h"
+#include <smartflow/componentStorage.h>
 #include <smartflow/graphData.h>
 #include <smartflow/project.h>
 #include <smartflow/workspaceData.h>
@@ -63,6 +64,26 @@ class WorkspaceStateTests : public QObject
                 {"edges", Array{Object{{"from", endpoint("source", "number")}, {"to", endpoint("scale", "number")}}}}};
     }
 
+    static Object scaleComponent()
+    {
+        return {{"componentVersion", 1},
+                {"id", "twice"},
+                {"version", 1},
+                {"title", "Scale component"},
+                {"graph", numbers("body")},
+                {"inputs", Array{}},
+                {"outputs", Array{Object{{"id", "number"}, {"node", "scale"}, {"port", "number"}}}},
+                {"controls", Array{}}};
+    }
+
+    static Object componentGraph(const Object& component)
+    {
+        return {{"schemaVersion", graphSchemaVersion},
+                {"id", "outer"},
+                {"nodes", Array{instanceNode(component, "tool")}},
+                {"edges", Array{}}};
+    }
+
     QString path() const
     {
         return tmp.filePath(QUuid::createUuid().toString(QUuid::WithoutBraces) + ".json");
@@ -117,6 +138,100 @@ class WorkspaceStateTests : public QObject
         QCOMPARE(order, QStringList({"shown", "issue:", "recovery"}));
         QCOMPARE(diagnostics.size(), 1);
         QCOMPARE(diagnostics.first().first().toString(), issues.recovery);
+    }
+
+    void startupComponentConflictIsRetainedUntilAnEdit_data()
+    {
+        QTest::addColumn<bool>("fromRecovery");
+        QTest::newRow("initial-document") << false;
+        QTest::newRow("recovered-project") << true;
+    }
+
+    void startupComponentConflictIsRetainedUntilAnEdit()
+    {
+        QFETCH(bool, fromRecovery);
+        const Object definition{scaleComponent()};
+        Object alternate{definition};
+        alternate["title"] = "Another scale";
+        const Object project{{"projectVersion", 1},
+                             {"id", "project"},
+                             {"components", Array{definition}},
+                             {"graphs", Array{componentGraph(alternate)}}};
+        WorkspaceStartup options{startup()};
+        if (fromRecovery)
+        {
+            options.autosaveFile = path();
+            writeFile(options.autosaveFile, project);
+        }
+        else
+            options.workflowData = project;
+        WorkspaceState state{std::move(options)};
+        QSignalSpy banners{&state, &WorkspaceState::issuesChanged};
+        const WorkspaceState::RestoreIssues issues{state.restore()};
+        QVERIFY(issues.recovery.isEmpty());
+        QVERIFY(banners.isEmpty());
+        state.viewsReady(issues);
+        QVERIFY(!banners.isEmpty());
+        const QStringList noticed{banners.last().first().toStringList()};
+        QCOMPARE(noticed.size(), 1);
+        QVERIFY(noticed.first().contains("twice is now twice-2"));
+        QCOMPARE(findNode(state.activeGraph(), "tool").value("algorithm").toObject(), ref("twice-2"));
+        state.editing.setView({20, 20}, 1.0);
+        QCOMPARE(banners.last().first().toStringList(), noticed);
+        state.notifyRunState();
+        QCOMPARE(banners.last().first().toStringList(), noticed);
+        state.editing.add(ref("number.source"), QPointF{400, 40});
+        QVERIFY(banners.last().first().toStringList().isEmpty());
+    }
+
+    void presetWithAStandaloneComponentTableLoadsItsDefinition()
+    {
+        const Object definition{scaleComponent()};
+        const Object graph{componentGraph(definition)};
+        WorkspaceStartup options{startup()};
+        options.presets.insert("Tool", graphForFile(graph));
+        WorkspaceState state{std::move(options)};
+        state.viewsReady(state.restore());
+        state.editing.loadWorkflow(state.presets.value("Tool"));
+        QCOMPARE(state.activeGraph(), graph);
+        QCOMPARE(state.projectState.project().value("components").toArray(), Array{definition});
+        QVERIFY(state.execution.validationIssues(state.activeGraph()).isEmpty());
+        state.editing.travel(WorkspaceHistory::Direction::Undo);
+        QCOMPARE(state.activeGraph(), numbers("start"));
+        state.editing.travel(WorkspaceHistory::Direction::Redo);
+        QCOMPARE(state.activeGraph(), graph);
+    }
+
+    void portableExportsKeepReferencedOpaqueDefinitions()
+    {
+        const Object definition{scaleComponent()};
+        Object future{definition};
+        future["componentVersion"] = 99;
+        future["future"] = Object{{"form", "retained"}};
+        Object graph{graphForFile(componentGraph(definition))};
+        graph["components"] = Array{future};
+        const QString recovery{path()};
+        WorkspaceStartup options{startup(recovery)};
+        options.workflowData = graph;
+        WorkspaceState state{std::move(options)};
+        state.viewsReady(state.restore());
+        QVERIFY(state.execution.validationIssues(state.activeGraph()).join('\n').contains("missing component twice@1"));
+        const QString graphPath{path()};
+        state.files.save(graphPath, state.files.exportGraph());
+        QCOMPARE(readFile(graphPath), graph);
+        QCOMPARE(readFile(recovery + ".workflows.json").value("outer").toObject(), graph);
+
+        const QString projectPath{path()};
+        state.files.saveProject(projectPath);
+        const Object saved{readFile(projectPath)};
+        QCOMPARE(saved.value("components").toArray(), Array{future});
+        QVERIFY(!saved.value("graphs").toArray().first().toObject().contains("components"));
+        WorkspaceStartup reopenedOptions{startup()};
+        reopenedOptions.workflowData = saved;
+        WorkspaceState reopened{std::move(reopenedOptions)};
+        const QString workspacePath{path()};
+        reopened.files.save(workspacePath, reopened.files.exportWorkspace());
+        QCOMPARE(readFile(workspacePath).value("graph").toObject(), graph);
     }
 
     void aReceiverCanDeleteTheStateAtStartup()

@@ -20,7 +20,7 @@ function(smartflow_public_header source_header)
     CONTENT "#pragma once\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/${source_header}\"\n")
   install(FILES "${source_header}" DESTINATION include/smartflow/detail)
 endfunction()
-foreach(flow_header IN ITEMS component graphData pythonOperation stepRegistry validation)
+foreach(flow_header IN ITEMS component componentStorage graphData pythonOperation stepRegistry validation)
   smartflow_public_header(src/flow/${flow_header}.h)
 endforeach()
 smartflow_public_header(src/flow/execution/runner.h)
@@ -30,12 +30,14 @@ smartflow_public_header(src/flow/persistence/project.h)
 add_library(Flow STATIC
   src/flow/component.cpp
   src/flow/componentDefinition.cpp
+  src/flow/componentStorage.cpp
   src/flow/graphData.cpp
   src/flow/graphFlattening.cpp
   src/flow/graphView.cpp
   src/flow/internal.cpp
   src/flow/stepDescriptors.cpp
   src/flow/stepRegistry.cpp
+  src/flow/persistence/componentLibrary.cpp
   src/flow/persistence/jsonFile.cpp
   src/flow/persistence/workspaceData.cpp
   src/flow/persistence/project.cpp

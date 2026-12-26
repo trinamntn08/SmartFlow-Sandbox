@@ -1,6 +1,9 @@
 #include "project.h"
 #include "componentLibrary.h"
 #include "projectView.h"
+#include "../componentDefinition.h"
+#include "../componentStorage.h"
+#include "../componentStorageInternal.h"
 #include "../graphData.h"
 #include "../graphTypes.h"
 #include "../internal.h"
@@ -12,6 +15,12 @@ namespace smartflow
 using detail::fail;
 using detail::identifier;
 using detail::VersionedReference;
+namespace view_keys = detail::project_view;
+
+static bool supportedProjectVersion(const QJsonValue& value)
+{
+    return value == 1 || value == projectFileVersion;
+}
 
 QStringList graphIds(const Object& project)
 {
@@ -40,11 +49,13 @@ Object withActiveGraph(Object project, QString graphId)
 
 QString projectIssue(const Object& project)
 {
-    if (project["projectVersion"] != 1 || !identifier(project["id"]))
-        return "Expected a version-1 project with a valid ID.";
+    if (!supportedProjectVersion(project["projectVersion"]))
+        return "Unsupported project version.";
+    if (!identifier(project["id"]))
+        return "Expected a project with a valid ID.";
     auto graphs{project["graphs"].toArray()};
-    if (graphs.isEmpty() || graphs.size() > 64)
-        return "A project needs 1–64 graphs.";
+    if (graphs.isEmpty() || graphs.size() > projectGraphLimit)
+        return QString("A project needs 1–%1 graphs.").arg(projectGraphLimit);
     QSet<QString> seen;
     for (auto graph : graphs)
     {
@@ -63,6 +74,12 @@ QString projectIssue(const Object& project)
     if ((project.contains("components") && !project["components"].isArray()) ||
         (project.contains("workspace") && !project["workspace"].isObject()) || !views)
         return "Invalid project components or workspace.";
+    for (const QJsonValue definition : project["components"].toArray())
+    {
+        const QString issue{detail::oldComponentGraphIssue(definition.toObject())};
+        if (!issue.isEmpty())
+            return issue;
+    }
     return {};
 }
 
@@ -71,13 +88,13 @@ Object detail::storedWorkspace(const Object& project, const QJsonValue& graph)
     auto state{project["workspace"].toObject()};
     auto view{state["graphs"].toObject()[graph.toObject()["id"].toString()].toObject()};
     Object workspace{{"workspaceVersion", 1}, {"graph", graph}};
-    for (auto key : {"positions", "selection", "viewport"})
+    for (const char* key : {view_keys::positionsKey, view_keys::selectionKey, view_keys::viewportKey})
         if (view.contains(key))
             workspace[key] = view[key];
     // A graph without stored view state opens like a bare graph, with its first node selected.
-    if (!view.contains("selection"))
-        workspace["selection"] = graph.toObject()["nodes"].toArray().first().toObject()["id"];
-    for (auto key : {"panels", "column", "row"})
+    if (!view.contains(view_keys::selectionKey))
+        workspace[view_keys::selectionKey] = graph.toObject()["nodes"].toArray().first().toObject()["id"];
+    for (const char* key : {view_keys::panelsKey, view_keys::columnKey, view_keys::rowKey})
         if (state.contains(key))
             workspace[key] = state[key];
     return workspace;
@@ -90,7 +107,11 @@ static Object storedView(const Object& project, QString graphId)
         graphId = activeGraph(project);
     for (auto graph : project["graphs"].toArray())
         if (graph.toObject()["id"] == graphId)
-            return detail::storedWorkspace(project, graph);
+        {
+            const Object local{graphFromFile(graph.toObject())};
+            const Object hydrated{detail::embedProjectComponents(local, project["components"].toArray(), true)};
+            return detail::storedWorkspace(project, hydrated);
+        }
     fail("The project has no graph " + graphId + ".");
     return {};
 }
@@ -102,7 +123,12 @@ Object workspaceOf(const Object& project, QString graphId)
 
 Object withWorkspace(Object project, const Object& workspace)
 {
-    auto graph{workspace["graph"].toObject()};
+    return detail::withWorkspaceNotices(std::move(project), workspace, nullptr);
+}
+
+Object detail::withWorkspaceNotices(Object project, const Object& workspace, QStringList* notices)
+{
+    const auto graph{workspace["graph"].toObject()};
     QString issue{structureIssue(graph)};
     if (!issue.isEmpty())
         fail(issue);
@@ -112,6 +138,7 @@ Object withWorkspace(Object project, const Object& workspace)
     if (id != active && ids.contains(id))
         fail("The project already has a graph with the ID " + id + ".");
     auto graphs{project["graphs"].toArray()};
+    const bool graphChanged{ids.isEmpty() || graphs.at(ids.indexOf(active)) != graph};
     if (ids.isEmpty())
         graphs.append(graph);
     else
@@ -122,31 +149,36 @@ Object withWorkspace(Object project, const Object& workspace)
     // A replacement graph with another ID takes over the slot, including its unknown view keys.
     auto view{views[active].toObject()};
     views.remove(active);
-    for (auto key : {"positions", "selection", "viewport"})
+    for (const char* key : {view_keys::positionsKey, view_keys::selectionKey, view_keys::viewportKey})
         view[key] = workspace[key];
     views[id] = view;
     state["graphs"] = views;
     state["active"] = id;
-    for (auto key : {"panels", "column", "row"})
+    for (const char* key : {view_keys::panelsKey, view_keys::columnKey, view_keys::rowKey})
         state[key] = workspace[key];
     project["workspace"] = state;
+    if (graphChanged)
+        return detail::joinProjectComponents(std::move(project), notices);
     return project;
 }
 
 Object readProject(Object input, bool imported)
 {
+    return detail::readProjectWithNotices(std::move(input), imported, nullptr);
+}
+
+Object detail::readProjectWithNotices(Object input, bool imported, QStringList* notices)
+{
     // Wrap legacy graph or workspace input in a project before normalizing its view state.
     if (!input.contains("projectVersion"))
     {
         Object workspace{readWorkspace(input, imported)};
-        return withWorkspace({{"projectVersion", 1},
-                              {"id", workspace["graph"].toObject()["id"]},
-                              {"graphs", Array{}},
-                              {"components", Array{}}},
-                             workspace);
+        return withWorkspaceNotices({{"projectVersion", projectFileVersion},
+                                     {"id", workspace["graph"].toObject()["id"]},
+                                     {"graphs", Array{}},
+                                     {"components", Array{}}},
+                                    workspace, notices);
     }
-    if (input["projectVersion"] != 1)
-        fail("Unsupported project version.");
     QString issue{projectIssue(input)};
     if (!issue.isEmpty())
         fail(issue);
@@ -159,40 +191,56 @@ Object readProject(Object input, bool imported)
         auto id{graph.toObject()["id"].toString()};
         clean = readWorkspace(detail::storedWorkspace(input, graph), imported);
         auto view{views[id].toObject()};
-        for (auto key : {"positions", "selection", "viewport"})
+        for (const char* key : {view_keys::positionsKey, view_keys::selectionKey, view_keys::viewportKey})
             view[key] = clean[key];
         views[id] = view;
     }
     state["graphs"] = views;
     state["active"] = activeGraph(input);
-    for (auto key : {"panels", "column", "row"})
+    for (const char* key : {view_keys::panelsKey, view_keys::columnKey, view_keys::rowKey})
         state[key] = clean[key];
     input["workspace"] = state;
-    return input;
+    input["projectVersion"] = projectFileVersion;
+    return detail::joinProjectComponents(std::move(input), notices);
+}
+
+Object projectForFile(const Object& project)
+{
+    const QString issue{projectIssue(project)};
+    if (!issue.isEmpty())
+        fail(issue);
+    Object saved{detail::joinProjectComponents(project)};
+    saved["projectVersion"] = projectFileVersion;
+    Array graphs;
+    for (const QJsonValue graph : saved["graphs"].toArray())
+        graphs.append(detail::graphWithComponentReferences(graph.toObject()));
+    saved["graphs"] = graphs;
+    return saved;
 }
 
 Object withComponent(Object project, const Object& component)
 {
-    QString issue{componentIssue(component)};
-    if (!issue.isEmpty())
-        fail(issue);
-    const VersionedReference wanted{VersionedReference::fromJson(component)};
-    auto list{project["components"].toArray()};
-    for (auto componentValue : list)
+    return detail::addProjectComponent(std::move(project), component);
+}
+
+QStringList graphsUsingComponent(const Object& project, QString id, qint64 version)
+{
+    QStringList used;
+    const VersionedReference wanted{std::move(id), version};
+    for (const QJsonValue graphValue : project["graphs"].toArray())
     {
-        const auto existing{componentValue.toObject()};
-        const VersionedReference reference{VersionedReference::fromJson(existing)};
-        if (reference.id != wanted.id || reference.version != wanted.version)
-            continue;
-        if (existing == component)
-            return project;
-        fail(QString("The project already has a different component %1 version %2.")
-                 .arg(reference.id)
-                 .arg(reference.version));
+        const auto graph{graphValue.toObject()};
+        for (const QJsonValue nodeValue : graph["nodes"].toArray())
+        {
+            const auto node{nodeValue.toObject()};
+            if (isInstance(node) && VersionedReference::fromJson(node["algorithm"].toObject()) == wanted)
+            {
+                used.append(graph["id"].toString());
+                break;
+            }
+        }
     }
-    list.append(component);
-    project["components"] = list;
-    return project;
+    return used;
 }
 
 Object withoutComponent(Object project, QString id, int version)
@@ -202,22 +250,41 @@ Object withoutComponent(Object project, QString id, int version)
 
 Object withoutComponentVersion(Object project, QString id, qint64 version)
 {
-    return detail::withoutComponentVersion(std::move(project), id, version);
+    const QStringList used{graphsUsingComponent(project, id, version)};
+    if (!used.isEmpty())
+        fail(QString("%1 version %2 is used in %3. Expand or delete its nodes there first.")
+                 .arg(id)
+                 .arg(version)
+                 .arg(used.join(", ")));
+    Array retained;
+    for (const QJsonValue value : project["components"].toArray())
+    {
+        const auto component{value.toObject()};
+        if (component["id"] != id || component["version"] != QJsonValue{version})
+            retained.append(value);
+    }
+    project["components"] = retained;
+    return project;
 }
 
 Object withGraph(Object project, const Object& graph)
 {
-    QString issue{structureIssue(graph)};
+    return detail::withGraphNotices(std::move(project), graph, nullptr);
+}
+
+Object detail::withGraphNotices(Object project, const Object& graph, QStringList* notices)
+{
+    const QString issue{structureIssue(graph)};
     if (!issue.isEmpty())
         fail(issue);
     auto graphs{project["graphs"].toArray()};
     if (graphIds(project).contains(graph["id"].toString()))
         fail("The project already has a graph with the ID " + graph["id"].toString() + ".");
-    if (graphs.size() >= 64)
-        fail("A project holds at most 64 graphs.");
+    if (graphs.size() >= projectGraphLimit)
+        fail(QString("A project holds at most %1 graphs.").arg(projectGraphLimit));
     graphs.append(graph);
     project["graphs"] = graphs;
-    return withActiveGraph(project, graph["id"].toString());
+    return detail::joinProjectComponents(withActiveGraph(std::move(project), graph["id"].toString()), notices);
 }
 
 Object withoutGraph(Object project, QString graphId)
@@ -254,7 +321,8 @@ Object withViewValue(Object project, QString key, QJsonValue value, QString grap
         graphId = activeGraph(project);
     if (!graphIds(project).contains(graphId))
         fail("The project has no graph " + graphId + ".");
-    if (QStringList({"positions", "selection", "viewport"}).contains(key) || key.isEmpty())
+    if (QStringList({view_keys::positionsKey, view_keys::selectionKey, view_keys::viewportKey}).contains(key) ||
+        key.isEmpty())
         fail(key + " belongs to the graph's workspace view.");
     auto state{project["workspace"].toObject()};
     auto views{state["graphs"].toObject()};

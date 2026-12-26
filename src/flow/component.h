@@ -35,11 +35,13 @@ Object algorithmOf(const Registry&, const Object& node);
 // {componentVersion:1, id, version, title, graph:<version-2 graph without instances>,
 //  inputs:[{id,node,port}], outputs:[{id,node,port}], controls:[{id,node,param}]}.
 // An instance is a graph node with the step type smartflow.component@1, the component's id and version
-// as its algorithm, params {controlId:value} and the definition itself under "component", so a graph
-// runs without the library it came from. Its ports are the exposed input and output IDs. A project keeps
-// its library in components [].
+// as its algorithm and params {controlId:value}. It embeds its definition under "component" in memory.
+// Its ports are the exposed input and output IDs.
 QString componentIssue(const Object& component);
 bool isInstance(const Object& node);
+Object componentOf(const Object& node);
+Array componentSteps(const Object& node);
+Array componentOutputs(const Object& node);
 Object instanceNode(const Object& component, QString nodeId, Object params = {});
 
 // What the chosen nodes could expose: {inputs,outputs:[{id,node,port,schema,required,exposed}],

@@ -353,7 +353,9 @@ class PythonHostTests(unittest.TestCase):
         project = json.loads((prefix / "examples/component.project.json").read_text())
         component = json.loads((prefix / "examples/scale-twice.component.json").read_text())
         self.assertEqual(project["components"], [component])
-        self.assertEqual(project["graphs"][0]["nodes"][1], instance(component, "tool", {"second-factor": 2}))
+        embedded = instance(component, "tool", {"second-factor": 2})
+        embedded.pop("component")
+        self.assertEqual(project["graphs"][0]["nodes"][1], embedded)
         run = self.registry.run(project)
         self.assertEqual(run["outputs"], {"source": 7, "tool.first": 21, "tool.second": 42, "tool": 42}, run)
         self.assertEqual(run["values"]["tool"], {"number": 42})
@@ -367,6 +369,18 @@ class PythonHostTests(unittest.TestCase):
         invalid = self.registry.run(graph)
         self.assertIn("tool: invalid second-factor.", invalid["diagnostics"])
         self.assertEqual((invalid["phase"], invalid["outputs"]), ("failed", {}))
+
+    def test_graph_with_shared_component_definition(self):
+        project = json.loads((prefix / "examples/component.project.json").read_text())
+        graph = dict(project["graphs"][0], components=project["components"])
+        report = self.registry.run(graph)
+        self.assertEqual((report["phase"], report["outputs"]["tool"]), ("complete", 42), report)
+        self.assertEqual(report["values"]["tool"], {"number": 42})
+        self.assertEqual(report["scopes"]["tool.second"], {"instance": "tool", "node": "second"})
+        graph.pop("components")
+        failed = self.registry.run(graph)
+        self.assertEqual(failed["phase"], "failed")
+        self.assertIn("tool: missing component scale-twice@1", failed["diagnostics"])
 
     def test_component_instance_owns_definition_and_params(self):
         from collections import UserDict

@@ -56,8 +56,10 @@ struct WorkspaceState final : QObject
 
       private:
         friend class WorkspaceEditing;
+        friend struct WorkspaceState;
         static Object activeGraphForProject(const Object& project);
         static Object workspaceForProject(const Object& project);
+        QStringList notices;
         Object projectData;
     };
 

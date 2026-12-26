@@ -229,7 +229,7 @@ class UseModeTests final : public WorkspaceTest
         draft->selectAll();
         QTest::keyClicks(draft, "99");
         QVERIFY(draft->isModified());
-        QVERIFY(!e.loadDocument(Object{{"projectVersion", 2}}));
+        QVERIFY(!e.loadDocument(Object{{"projectVersion", 3}}));
         QCOMPARE(useField(e, "first-factor"), draft);
         QCOMPARE(draft->text(), "99");
         QVERIFY(draft->isModified());

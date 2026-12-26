@@ -4,8 +4,11 @@
 
 namespace smartflow
 {
-// Owns a project or a graph/workspace wrapped as a project. Mutations use the version-1 checks and
-// leave the current value intact on failure. Accessors return copies.
+inline constexpr int projectFileVersion{2};
+inline constexpr int projectGraphLimit{64};
+
+// Owns a project or a graph/workspace wrapped as a project. Mutations leave the current value
+// intact on failure. Accessors return copies with resolved component definitions.
 class Project
 {
   public:
@@ -28,11 +31,13 @@ class Project
     Object projectData;
 };
 
-// A project has projectVersion 1, an id, graphs [version-2 graph], optional components [] and a
+// A project has projectVersion 2, an id, graphs [version-2 graph], optional components [] and a
 // workspace {active, graphs {graphId:{positions,selection,viewport,…}}, panels, column, row}.
-// Unknown keys are retained. The active graph is edited through its version-1 workspace view.
+// Version-1 projects are read as well. Unknown keys are retained.
 QString projectIssue(const Object& project);
 Object readProject(Object input, bool imported = true); // project, workspace or graph; throws like readWorkspace
+// The file form stores component definitions once, in the project library.
+Object projectForFile(const Object& project);
 QStringList graphIds(const Object& project);
 QString activeGraph(const Object& project);
 Object withActiveGraph(Object project, QString graphId);         // throws for an unknown graph
@@ -41,6 +46,8 @@ Object workspaceOf(const Object& project, QString graphId = {}); // throws for a
 Object withWorkspace(Object project, const Object& workspace);
 
 Object withComponent(Object project, const Object& component); // throws when it differs from a stored one
+QStringList graphsUsingComponent(const Object& project, QString id, qint64 version);
+// Removing a definition still used in a graph throws.
 Object withoutComponent(Object project, QString id, int version);
 Object withoutComponentVersion(Object project, QString id, qint64 version);
 Object withGraph(Object project, const Object& graph); // appended and made active; throws on a used ID

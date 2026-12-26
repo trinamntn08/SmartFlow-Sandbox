@@ -1,5 +1,8 @@
 #include "validation.h"
 #include "component.h"
+#include "componentDefinition.h"
+#include "componentStorage.h"
+#include "graphData.h"
 #include "graphValidation.h"
 #include "internal.h"
 #include "stepDescriptors.h"
@@ -38,7 +41,7 @@ static QString cycleIssue(const NodeId& source)
 
 QString wireIssue(const Object& graph, const Registry& registry, Object from, Object to)
 {
-    const GraphView view{graph};
+    const GraphView view{graphFromFile(graph)};
     const GraphEdge proposed{PortEndpoint::fromJson(from), PortEndpoint::fromJson(to)};
     const NodeView* source{view.findNode(proposed.from.node)};
     const NodeView* destination{view.findNode(proposed.to.node)};
@@ -116,6 +119,8 @@ static QString registrationIssue(const NodeView& node, const StepRegistration& r
 
 static QString instanceIssue(const NodeView& node, const Object& component)
 {
+    if (!node.json().contains("component"))
+        return detail::missingComponentIssue(node.json());
     const QString issue{componentIssue(component)};
     if (!issue.isEmpty())
         return issue;
@@ -199,7 +204,7 @@ static QStringList levelIssues(const GraphView& graph, const Registry& registry,
         detail::AlgorithmDescriptor algorithm;
         if (isInstance(node.json()))
         {
-            const auto component{node.json()["component"].toObject()};
+            const Object component{componentOf(node.json())};
             const QString issue{instanceIssue(node, component)};
             if (!issue.isEmpty())
             {
@@ -234,7 +239,7 @@ QStringList detail::validateGraph(const Object& graph, const Registry& registry,
     QString issue{GraphView::shapeIssue(graph)};
     if (!issue.isEmpty())
         return {issue};
-    const GraphView view{graph};
+    const GraphView view{graphFromFile(graph)};
     issue = view.structureIssue();
     if (!issue.isEmpty())
         return {issue};
@@ -250,7 +255,7 @@ QStringList detail::validateGraph(const Object& graph, const Registry& registry,
             ++steps;
             continue;
         }
-        const auto component{node.json()["component"].toObject()};
+        const Object component{componentOf(node.json())};
         QSet<PortEndpoint> open;
         for (const QJsonValue input : component["inputs"].toArray())
             open.insert(PortEndpoint::fromJson(input.toObject()));
@@ -258,8 +263,8 @@ QStringList detail::validateGraph(const Object& graph, const Registry& registry,
         errors += levelIssues(*body, registry, open, node.id(), result);
     }
     errors += flat.issues;
-    if (steps > 1024)
-        errors << QString("The graph runs %1 steps; at most 1024 are supported.").arg(steps);
+    if (steps > graphStepLimit)
+        errors << QString("The graph runs %1 steps; at most %2 are supported.").arg(steps).arg(graphStepLimit);
     errors.removeDuplicates();
     if (result && errors.isEmpty())
         result->flat = std::move(flat);

@@ -4,6 +4,7 @@
 #include "widgetHelpers.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
+#include <smartflow/project.h>
 #include <smartflow/workflowWorkspaceWidget.h>
 #include <QMenu>
 
@@ -40,8 +41,7 @@ void WorkspaceComponents::build(QMenu& graphMenu)
         [this]
         {
             const QString selection{workspaceState.projectState.workspace().value("selection").toString()};
-            workspaceState.componentCommands.editCopy(
-                findNode(workspaceState.activeGraph(), selection).value("component").toObject());
+            workspaceState.componentCommands.editCopy(componentOf(findNode(workspaceState.activeGraph(), selection)));
         });
     menu->addSeparator();
     removeMenu = menu->addMenu("Remove from library");
@@ -70,7 +70,7 @@ void WorkspaceComponents::refreshComponents()
     if (state == componentsShown)
         return;
     componentsShown = state;
-    const bool instance{isInstance(selected) && componentIssue(selected["component"].toObject()).isEmpty()};
+    const bool instance{isInstance(selected) && componentIssue(componentOf(selected)).isEmpty()};
     expandAction->setEnabled(instance);
     copyAction->setEnabled(instance);
     updateAction->setEnabled(!workspaceState.componentCommands.libraryUpdate(selected).isEmpty());
@@ -94,8 +94,7 @@ void WorkspaceComponents::refreshComponents()
         [this]
         {
             const QString selection{workspaceState.projectState.workspace().value("selection").toString()};
-            fileDialogs.exportComponent(
-                findNode(workspaceState.activeGraph(), selection).value("component").toObject());
+            fileDialogs.exportComponent(componentOf(findNode(workspaceState.activeGraph(), selection)));
         })};
     held->setEnabled(instance);
     for (const Object& component : entries)
@@ -114,10 +113,13 @@ void WorkspaceComponents::refreshComponents()
                 const QPointer<WorkflowWorkspaceWidget> owner{&workspaceWidget};
                 const qint64 version{component["version"].toInteger()};
                 const QString id{component["id"].toString()};
-                const QString message{
-                    QString("Remove %1 version %2 from the library? This cannot be undone. Nodes that use it keep "
-                            "their own copy and keep working.")
-                        .arg(component["title"].toString(), QString::number(version))};
+                if (!graphsUsingComponent(workspaceState.projectState.project(), id, version).isEmpty())
+                {
+                    owner->removeComponentVersion(id, version);
+                    return;
+                }
+                const QString message{QString("Remove %1 version %2 from the library? This cannot be undone.")
+                                          .arg(component["title"].toString(), QString::number(version))};
                 if (widget_helpers::confirmRemoval(owner, "Remove from library", message) && owner)
                     owner->removeComponentVersion(id, version);
             });

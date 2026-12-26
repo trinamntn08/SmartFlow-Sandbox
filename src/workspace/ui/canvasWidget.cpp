@@ -1,4 +1,5 @@
 #include "canvasWidget.h"
+#include "../../flow/persistence/projectView.h"
 #include "../../flow/graphTypes.h"
 #include "../cardGeometry.h"
 #include "workspaceViewer.h"
@@ -19,6 +20,8 @@
 
 namespace smartflow
 {
+namespace view_keys = detail::project_view;
+
 static QPointF point(Object value)
 {
     return {value["x"].toDouble(), value["y"].toDouble()};
@@ -36,13 +39,14 @@ CanvasWidget::CanvasWidget(const Registry& sourceRegistry, Object initialWorkspa
 
 double CanvasWidget::scale() const
 {
-    return gesture.phase == Phase::Pan ? gesture.panScale
-                                       : workspace.value("viewport").toObject()["scale"].toDouble(.75);
+    return gesture.phase == Phase::Pan
+               ? gesture.panScale
+               : workspace.value(view_keys::viewportKey).toObject()["scale"].toDouble(view_keys::defaultZoom);
 }
 
 QPointF CanvasWidget::translation() const
 {
-    return gesture.phase == Phase::Pan ? gesture.offset : point(workspace.value("viewport").toObject());
+    return gesture.phase == Phase::Pan ? gesture.offset : point(workspace.value(view_keys::viewportKey).toObject());
 }
 
 QPointF CanvasWidget::world(QPointF screenPoint) const
@@ -184,7 +188,8 @@ void CanvasWidget::paintEvent(QPaintEvent*)
     paintCards(painter, colors, accent);
     paintFocus(painter, canvasText);
     if (gesture.phase == Phase::Move)
-        scene.move(gesture.moving, point(workspace.value("positions").toObject().value(gesture.moving).toObject()));
+        scene.move(gesture.moving,
+                   point(workspace.value(view_keys::positionsKey).toObject().value(gesture.moving).toObject()));
 }
 
 void CanvasWidget::paintGrid(QPainter& painter, const QColor& text) const
@@ -200,7 +205,7 @@ void CanvasWidget::paintGrid(QPainter& painter, const QColor& text) const
 
 void CanvasWidget::paintWires(QPainter& painter, const QColor& accent, const QColor& text) const
 {
-    const QString selected{workspace.value("selection").toString()};
+    const QString selected{workspace.value(view_keys::selectionKey).toString()};
     for (const CanvasScene::Wire& wire : scene.wires())
         curve(painter, wire.from, wire.to, wire.source == selected || wire.target == selected ? accent : text);
     if (gesture.phase == Phase::Wire)
@@ -209,7 +214,7 @@ void CanvasWidget::paintWires(QPainter& painter, const QColor& accent, const QCo
 
 void CanvasWidget::paintCards(QPainter& painter, const QPalette& colors, const QColor& accent) const
 {
-    const QString selected{workspace.value("selection").toString()};
+    const QString selected{workspace.value(view_keys::selectionKey).toString()};
     const QFont cardFont{fitCardFont(font(), this, 18)};
     QFont titleFont{font()};
     titleFont.setWeight(qMax(titleFont.weight(), QFont::DemiBold));
@@ -314,7 +319,7 @@ void CanvasWidget::dispatchWire(Object from, Object target, Object previous)
 
 void CanvasWidget::zoom(double factor, QPointF center)
 {
-    double zoomLevel{qBound(.25, scale() * factor, 2.)};
+    double zoomLevel{qBound(view_keys::minZoom, scale() * factor, view_keys::maxZoom)};
     QPointF viewOffset{center - world(center) * zoomLevel};
     if (gesture.phase == Phase::Pan)
     {
@@ -332,7 +337,8 @@ void CanvasWidget::fit()
     const QRectF bounds{scene.bounds()};
     if (bounds.isEmpty())
         return;
-    double zoomLevel{qBound(.25, qMin((width() - 42) / bounds.width(), (height() - 42) / bounds.height()), 1.25)};
+    double zoomLevel{
+        qBound(view_keys::minZoom, qMin((width() - 42) / bounds.width(), (height() - 42) / bounds.height()), 1.25)};
     commitView(QPointF(width() / 2., height() / 2.) - bounds.center() * zoomLevel, zoomLevel);
 }
 
@@ -505,7 +511,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* event)
         if (!event->isAutoRepeat())
         {
             const std::function<void(QString)> erase{remove};
-            erase(workspace.value("selection").toString());
+            erase(workspace.value(view_keys::selectionKey).toString());
         }
         return;
     default:
@@ -517,7 +523,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* event)
         gesture.origin += delta;
         gesture.offset += delta;
     }
-    auto retained{workspace.value("viewport").toObject()};
+    auto retained{workspace.value(view_keys::viewportKey).toObject()};
     commitView(point(retained) + delta, retained["scale"].toDouble());
 }
 
@@ -528,8 +534,8 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* event)
     const QPointF pt{world(local)};
     const Object graph{workspace.value("graph").toObject()};
     QString target{scene.cardAt(pt)};
-    if (keyboard && !workspace.value("selection").toString().isEmpty())
-        target = workspace.value("selection").toString();
+    if (keyboard && !workspace.value(view_keys::selectionKey).toString().isEmpty())
+        target = workspace.value(view_keys::selectionKey).toString();
     const QPointer<QMenu> menu{new QMenu(this)};
     QHash<QAction*, ViewerPort> portActions;
     if (viewPort && !target.isEmpty())
@@ -595,7 +601,7 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* event)
         const QPointer<CanvasWidget> alive{this};
         selectNode(target);
         if (alive && revision == documentRevision && workspace.value("graph").toObject() == graph &&
-            workspace.value("selection").toString() == target)
+            workspace.value(view_keys::selectionKey).toString() == target)
             show(port);
         return;
     }

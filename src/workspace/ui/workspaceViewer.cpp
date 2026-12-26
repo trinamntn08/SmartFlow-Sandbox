@@ -14,8 +14,8 @@ QString primaryOutput(const Object& node, const Object& stepType, const Object& 
     const auto single{stepType.value("output").toObject().value("port").toString()};
     if (!single.isEmpty())
         return single;
-    const auto exposed{node.value("component").toObject().value("outputs").toArray()};
-    if (isInstance(node) && !exposed.isEmpty())
+    const Array exposed{componentOutputs(node)};
+    if (!exposed.isEmpty())
         return exposed.first().toObject().value("id").toString();
     return outputs.keys().value(0);
 }

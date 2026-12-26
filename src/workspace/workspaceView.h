@@ -1,4 +1,5 @@
 #pragma once
+#include "../flow/persistence/projectView.h"
 #include <smartflow/project.h>
 #include <QPointF>
 #include <utility>
@@ -7,12 +8,12 @@ namespace smartflow::workspace_view
 {
 inline QString selection(const Object& workspace)
 {
-    return workspace.value("selection").toString();
+    return workspace.value(detail::project_view::selectionKey).toString();
 }
 
 inline Object positions(const Object& workspace)
 {
-    return workspace.value("positions").toObject();
+    return workspace.value(detail::project_view::positionsKey).toObject();
 }
 
 inline Object useSettings(const Object& project)

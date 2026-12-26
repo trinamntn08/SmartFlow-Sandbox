@@ -1,4 +1,5 @@
 #include "graphFlattening.h"
+#include "component.h"
 #include "componentDefinition.h"
 #include "graphData.h"
 #include <QCryptographicHash>
@@ -31,7 +32,12 @@ FlattenedGraph flattenGraph(const GraphView& view)
             nodes.append(node.json());
             continue;
         }
-        const auto definition{node.json()["component"].toObject()};
+        const Object definition{componentOf(node.json())};
+        if (!node.json().contains("component"))
+        {
+            issues << id + ": " + missingComponentIssue(node.json());
+            continue;
+        }
         QString issue;
         const std::optional<GraphView> body{checkedComponentBody(definition, issue)};
         if (!body)

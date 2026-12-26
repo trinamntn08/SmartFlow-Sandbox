@@ -1,6 +1,7 @@
 #include "workspaceRecovery.h"
 #include "../flow/persistence/jsonFile.h"
 #include "workspaceEditing.h"
+#include <smartflow/project.h>
 #include <smartflow/workspaceData.h>
 #include <QCryptographicHash>
 #include <QDir>
@@ -113,7 +114,7 @@ QString WorkspaceRecovery::store(const Object& project)
                        ? "The recovery file can no longer be read. Use Save project to keep this copy."
                        : "Another window saved a newer project. Use Save project to keep this copy.";
         }
-        Object out{project};
+        Object out{projectForFile(project)};
         const QString nextRevision{QUuid::createUuid().toString()};
         out["autosaveRevision"] = nextRevision;
         writeFile(path, out);

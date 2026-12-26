@@ -1,5 +1,6 @@
 #include "graphEdits.h"
 #include "../flow/graphTypes.h"
+#include <smartflow/graphData.h>
 #include <smartflow/validation.h>
 #include <utility>
 
@@ -81,7 +82,7 @@ ConnectionEdit connectPorts(Object graph, const Registry& registry, Object from,
         QString issue{wireIssue(graph, registry, from, to)};
         if (!issue.isEmpty())
             return {{}, issue};
-        if (edges.size() >= 256)
+        if (edges.size() >= graphEdgeLimit)
             return {{}, "Connection limit reached."};
         if (savedIndex >= 0)
             edges.insert(savedIndex, savedEdge);

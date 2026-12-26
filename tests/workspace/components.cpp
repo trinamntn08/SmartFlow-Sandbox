@@ -4,6 +4,7 @@
 #include "imageViewerWidget.h"
 #include "../../src/workspace/ui/gantt.h"
 #include <smartflow/component.h>
+#include <smartflow/componentStorage.h>
 #include <smartflow/graphData.h>
 #include <smartflow/project.h>
 #include <smartflow/workspaceData.h>
@@ -699,22 +700,48 @@ class ComponentTests final : public WorkspaceTest
         copy->trigger();
         QCOMPARE(graphIds(e.project()), QStringList({"component-demo", "scale-twice", "scale-twice-2"}));
         QVERIFY(e.setActiveGraph("component-demo"));
-        // Removing a component from the library is confirmed. Instances keep their own copy.
+        // A used entry reports where it is used before asking for confirmation.
         QCOMPARE(library(e), QStringList({"scale-twice@1", "scale-twice@2", "scale-twice@3"}));
         QAction* gone{libraryAction(e, "componentRemove", "Scale twice more (scale-twice v2)")};
+        QVERIFY(gone);
+        before = e.project();
+        bool confirmed{false};
+        QTimer confirmation;
+        confirmation.setSingleShot(true);
+        connect(&confirmation, &QTimer::timeout, &e,
+                [&]
+                {
+                    if (auto* box{qobject_cast<QMessageBox*>(QApplication::activeModalWidget())})
+                    {
+                        confirmed = true;
+                        box->reject();
+                    }
+                });
+        confirmation.start(0);
+        gone->trigger();
+        confirmation.stop();
+        QVERIFY(!confirmed);
+        QVERIFY(banner(e).contains("scale-twice version 2 is used in component-demo"));
+        QCOMPARE(e.project(), before);
+        QCOMPARE(findNode(e.activeGraph(), "tool")["component"].toObject(), v2);
+        QCOMPARE(e.activeGraph(), workspaceOf(before, "component-demo")["graph"].toObject());
+        QVERIFY(!e.removeComponent("scale-twice", 2));
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 10000);
+        QCOMPARE(output(e, "tool").toInt(), 70);
+
+        QVERIFY(e.expandInstance("tool"));
+        gone = libraryAction(e, "componentRemove", "Scale twice more (scale-twice v2)");
         QVERIFY(gone);
         before = e.project();
         answer(QMessageBox::Cancel);
         gone->trigger();
         QCOMPARE(e.project(), before);
-        gone = libraryAction(e, "componentRemove", "Scale twice more (scale-twice v2)");
-        QVERIFY(gone);
         answer(QMessageBox::Yes);
         gone->trigger();
         QCOMPARE(library(e), QStringList({"scale-twice@1", "scale-twice@3"}));
         QVERIFY(!libraryAction(e, "componentRemove", "Scale twice more (scale-twice v2)"));
-        QCOMPARE(findNode(e.activeGraph(), "tool")["component"].toObject(), v2);
-        QCOMPARE(e.activeGraph(), workspaceOf(before, "component-demo")["graph"].toObject());
         QVERIFY(!e.removeComponent("scale-twice", 2));
         QVERIFY(banner(e).contains("no component scale-twice version 2"));
         QVERIFY(e.removeComponent("scale-twice", 3));
@@ -722,16 +749,12 @@ class ComponentTests final : public WorkspaceTest
         QVERIFY(library(e).isEmpty());
         QVERIFY(libraryAction(e, "componentInsert", "No components in this project"));
         QVERIFY(!libraryAction(e, "componentInsert", "No components in this project")->isEnabled());
-        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
-        e.start();
-        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 10000);
-        QCOMPARE(output(e, "tool").toInt(), 70);
     }
 
     void componentUpdateIsMonotonic()
     {
         WorkflowWorkspaceWidgetOptions options{opts()};
-        Object project{readFile(example("component.project.json"))};
+        Object project{readProject(readFile(example("component.project.json")))};
         auto graphs{project["graphs"].toArray()};
         auto graph{graphs.first().toObject()};
         auto nodes{graph["nodes"].toArray()};
@@ -752,7 +775,7 @@ class ComponentTests final : public WorkspaceTest
 
         Object alternate{held};
         alternate["title"] = "Different definition at the same version";
-        QVERIFY(workspaceWidget.addComponent(alternate));
+        QVERIFY(!workspaceWidget.addComponent(alternate));
         QVERIFY(!update->isEnabled());
         QCOMPARE(workspaceWidget.activeGraph(), graph);
 
@@ -771,16 +794,17 @@ class ComponentTests final : public WorkspaceTest
         QVERIFY(diagnostics.first().first().toString().contains("no matching input number"));
         QCOMPARE(workspaceWidget.activeGraph(), graph);
 
-        QVERIFY(workspaceWidget.removeComponentVersion("scale-twice", version));
-        QVERIFY(update->isEnabled()); // The adjacent version is still in the library.
         QVERIFY(!workspaceWidget.removeComponentVersion("scale-twice", version));
+        QVERIFY(update->isEnabled()); // The adjacent version is still in the library.
         QVERIFY(workspaceWidget.removeComponentVersion("scale-twice", version + 1));
         QVERIFY(!update->isEnabled());
+        QVERIFY(workspaceWidget.expandInstance("tool"));
+        QVERIFY(workspaceWidget.removeComponentVersion("scale-twice", version));
         QVERIFY(workspaceWidget.removeComponent("scale-twice", 1));
         QVERIFY(workspaceWidget.project()["components"].toArray().isEmpty());
-        QCOMPARE(workspaceWidget.activeGraph(), graph);
         workspaceWidget.undo();
         QCOMPARE(workspaceWidget.activeGraph(), graph);
+        QCOMPARE(library(workspaceWidget), QStringList{QString("scale-twice@%1").arg(version)});
     }
 
     void wideComponentVersions()
@@ -818,6 +842,8 @@ class ComponentTests final : public WorkspaceTest
         e.redo();
         QCOMPARE(e.activeGraph(), updated);
 
+        e.undo();
+        QCOMPARE(e.activeGraph(), original);
         QAction* remove{libraryAction(e, "componentRemove", label)};
         QVERIFY(remove);
         QString confirmationText;
@@ -835,9 +861,10 @@ class ComponentTests final : public WorkspaceTest
                            });
         remove->trigger();
         QVERIFY(confirmationText.contains("<b>Scale %2 and %3</b> version 2147483649"));
+        QVERIFY(confirmationText.endsWith("This cannot be undone."));
         QCOMPARE(confirmationFormat, Qt::PlainText);
         QCOMPARE(library(e), QStringList({"scale-twice@1", "scale-twice@2147483648"}));
-        QCOMPARE(e.activeGraph(), updated);
+        QCOMPARE(e.activeGraph(), original);
 
         WorkflowWorkspaceWidget reopened{opts(file)};
         QCOMPARE(reopened.project(), e.project());
@@ -901,9 +928,11 @@ class ComponentTests final : public WorkspaceTest
         chooseFile(out);
         listed->trigger();
         QCOMPARE(readFile(out), extended);
-        // So is the definition the selected instance holds, which need not be in the library.
-        QCOMPARE(e.insertComponent(extended), QStringList{"kept"});
+        // Inserting an instance adds its definition back to the library.
         QVERIFY(e.removeComponent("kept", 1));
+        QCOMPARE(e.insertComponent(extended), QStringList{"kept"});
+        QCOMPARE(library(e), QStringList({"scale-twice@1", "kept@1"}));
+        QVERIFY(!e.removeComponent("kept", 1));
         QAction* held{libraryAction(e, "componentExport", "Selected instance")};
         QVERIFY(held && held->isEnabled());
         QString embedded{tmp.filePath("embedded.component.json")};
@@ -919,13 +948,139 @@ class ComponentTests final : public WorkspaceTest
         writeFile(path, saved);
         disk = readFile(file);
         disk.remove("autosaveRevision");
-        QCOMPARE(disk, saved);
+        QCOMPARE(disk, projectForFile(saved));
         WorkflowWorkspaceWidget reopened{opts()};
         show(reopened);
         QVERIFY(reopened.loadDocument(readFile(path)));
         QCOMPARE(reopened.project(), saved);
         QVERIFY(libraryAction(reopened, "componentInsert", "Scale twice (kept v1)"));
         QCOMPARE(findNode(reopened.activeGraph(), "kept")["component"].toObject(), extended);
+    }
+
+    void graphImportKeepsBothDefinitionsAndTheirIdentity()
+    {
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        const Object definition{readFile(example("scale-twice.component.json"))};
+        const Object project{readProject(readFile(example("component.project.json")))};
+        options.initialWorkflowData = project;
+        const Object original{workspaceOf(project).value("graph").toObject()};
+        Object alternate{definition};
+        alternate["title"] = "Another scale";
+        const Object incoming{graphOf("new-graph", {findNode(original, "source"), instanceNode(alternate, "tool")},
+                                      {wire("source", "number", "tool")})};
+        WorkflowWorkspaceWidget e{options};
+        show(e);
+        QVERIFY(e.loadDocument(graphForFile(incoming)));
+        const Object renamedGraph{e.activeGraph()};
+        const Object tool{findNode(renamedGraph, "tool")};
+        QCOMPARE(tool.value("algorithm").toObject(), ref("scale-twice-2"));
+        QCOMPARE(componentOf(tool).value("title").toString(), "Another scale");
+        QCOMPARE(library(e), QStringList({"scale-twice@1", "scale-twice-2@1"}));
+        QCOMPARE(renamedGraph.value("edges"), incoming.value("edges"));
+        QVERIFY(banner(e).contains("scale-twice is now scale-twice-2"));
+        QVERIFY(e.loadDocument(graphForFile(incoming)));
+        QCOMPARE(e.activeGraph(), renamedGraph);
+        QCOMPARE(library(e), QStringList({"scale-twice@1", "scale-twice-2@1"}));
+        QVERIFY(banner(e).contains("scale-twice is now scale-twice-2"));
+        e.setInputContext({{"revision", 2}});
+        QVERIFY(banner(e).contains("scale-twice is now scale-twice-2"));
+        e.undo();
+        QCOMPARE(e.activeGraph(), original);
+        QVERIFY(banner(e).isEmpty());
+        e.redo();
+        QCOMPARE(e.activeGraph(), renamedGraph);
+        QCOMPARE(library(e), QStringList({"scale-twice@1", "scale-twice-2@1"}));
+        QVERIFY(banner(e).isEmpty());
+    }
+
+    void creatingAComponentReservesIdsUsedByOtherGraphs()
+    {
+        const Object definition{readFile(example("scale-twice.component.json"))};
+        Object unresolved{instanceNode(definition, "tool")};
+        unresolved.remove("component");
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        options.initialWorkflowData = twoGraphs(graphOf("missing", {unresolved}, {}));
+        options.initialWorkflowData.remove("components");
+        WorkflowWorkspaceWidget e{options};
+        show(e);
+        const Object withoutLibrary{e.project()};
+        QVERIFY(!e.removeComponent("unknown", 1));
+        QCOMPARE(e.project(), withoutLibrary);
+        QVERIFY(e.setActiveGraph("second"));
+        const QStringList chosen{"source"};
+        const Object choice{componentCandidates(e.activeGraph(), options.registry, chosen)};
+        const QString created{e.createComponent(chosen, "Scale twice", choice)};
+        QVERIFY(!created.isEmpty());
+        QCOMPARE(componentOf(findNode(e.activeGraph(), created)).value("id").toString(), "scale-twice-2");
+        QVERIFY(e.setActiveGraph("missing"));
+        QVERIFY(banner(e).contains("missing component scale-twice@1"));
+        QCOMPARE(componentOf(findNode(e.activeGraph(), "tool")), Object{});
+        const Object before{e.project()};
+        QVERIFY(!e.removeComponent("scale-twice-2", 1));
+        QVERIFY(banner(e).contains("scale-twice-2 version 1 is used in second"));
+        QCOMPARE(e.project(), before);
+    }
+
+    void importingAMissingDefinitionRepairsAndExportsTheGraph()
+    {
+        const QString recovery{profile()};
+        const Object definition{readFile(example("scale-twice.component.json"))};
+        const Object project{readProject(readFile(example("component.project.json")))};
+        const Object portable{graphForFile(workspaceOf(project).value("graph").toObject())};
+        Object missing{portable};
+        missing.remove("components");
+        WorkflowWorkspaceWidgetOptions options{opts(recovery)};
+        options.initialWorkflowData = missing;
+        WorkflowWorkspaceWidget e{options};
+        show(e);
+        QVERIFY(banner(e).contains("missing component scale-twice@1"));
+        auto* run{e.findChild<QPushButton*>("run")};
+        QVERIFY(run && !run->isEnabled());
+        QVERIFY(e.addComponent(definition));
+        QVERIFY(run->isEnabled());
+        QVERIFY(banner(e).isEmpty());
+        QCOMPARE(componentOf(findNode(e.activeGraph(), "tool")), definition);
+        QVERIFY(!e.removeComponent("scale-twice", 1));
+
+        const QString inputPath{tmp.filePath("Portable component graph.json")};
+        writeFile(inputPath, portable);
+        auto* workflows{e.findChild<QMenu*>("workflowMenu")};
+        QVERIFY(workflows);
+        QAction* importGraph{entry(workflows, "Import graph JSON…")};
+        QVERIFY(importGraph);
+        chooseFile(inputPath);
+        importGraph->trigger();
+        QCOMPARE(readFile(recovery + ".workflows.json").value("Portable component graph").toObject(), portable);
+
+        QSignalSpy finished{&e, &WorkflowWorkspaceWidget::finished};
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        QCOMPARE(output(e, "tool").toInt(), 42);
+        const auto exportFile{[&](QMenu* menu, const QString& actionName, const QString& fileName)
+                              {
+                                  QAction* action{entry(menu, actionName)};
+                                  if (!action)
+                                      return Object{};
+                                  const QString outputPath{tmp.filePath(fileName)};
+                                  chooseFile(outputPath);
+                                  action->trigger();
+                                  return readFile(outputPath);
+                              }};
+        auto* fileButton{e.findChild<QPushButton*>("fileButton")};
+        QVERIFY(fileButton && fileButton->menu());
+        QMenu* fileMenu{fileButton->menu()};
+        QCOMPARE(exportFile(workflows, "Export graph JSON…", "component-graph.json"), portable);
+        QCOMPARE(exportFile(fileMenu, "Export workspace JSON…", "component-workspace.json").value("graph").toObject(),
+                 portable);
+        QCOMPARE(exportFile(fileMenu, "Export diagnostics…", "component-run.json").value("graph").toObject(), portable);
+        const Object disk{exportFile(fileMenu, "Save project…", "component-project.json")};
+        QCOMPARE(disk.value("projectVersion").toInt(), 2);
+        QCOMPARE(disk.value("components").toArray(), Array{definition});
+        QCOMPARE(disk.value("graphs").toArray(), Array{missing});
+        QCOMPARE(readFile(recovery).value("graphs").toArray(), Array{missing});
+        WorkflowWorkspaceWidget restored{opts(recovery)};
+        QCOMPARE(restored.activeGraph(), e.activeGraph());
+        QVERIFY(entry(restored.findChild<QMenu*>("workflowMenu"), "Portable component graph"));
     }
 };
 

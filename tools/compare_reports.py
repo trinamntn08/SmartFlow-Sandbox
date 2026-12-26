@@ -40,7 +40,15 @@ def graphs():
         change(graph)
         yield name, graph
 
-    example = read_example("component.project.json")["graphs"][0]
+    project = read_example("component.project.json")
+    example = project["graphs"][0]
+    definitions = {(component["id"], component["version"]): component
+                   for component in project["components"]}
+    # Send the portable embedded form to both runners, including pre-v2-project installs.
+    for node in example["nodes"]:
+        if node["stepType"]["id"] == "smartflow.component" and "component" not in node:
+            algorithm = node["algorithm"]
+            node["component"] = definitions[(algorithm["id"], algorithm["version"])]
     yield "component", example
     for name, change in (
         ("missing inner", lambda g, c: c["graph"]["nodes"][0]["algorithm"].update(version=99)),

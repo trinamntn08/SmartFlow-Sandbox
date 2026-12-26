@@ -1,4 +1,5 @@
 #include "workspaceWorkflowLibrary.h"
+#include <smartflow/componentStorage.h>
 #include <smartflow/workspaceData.h>
 #include <smartflow/graphData.h>
 #include <QDir>
@@ -25,7 +26,7 @@ QString WorkspaceWorkflowLibrary::restore()
         {
             const auto graph{saved.value(name).toObject()};
             if (structureIssue(graph).isEmpty())
-                workflows[name] = graph;
+                workflows[name] = graphFromFile(graph);
         }
     }
     catch (const std::exception& e)
@@ -51,6 +52,12 @@ bool WorkspaceWorkflowLibrary::remember(const QString& name, const Object& graph
         if (QFile::exists(path))
             saved = readFile(path);
         saved[name] = graph;
+        for (auto entry{saved.begin()}; entry != saved.end(); ++entry)
+        {
+            const auto stored{entry.value().toObject()};
+            if (structureIssue(stored).isEmpty())
+                entry.value() = graphForFile(stored);
+        }
         writeFile(path, saved);
     }
     const auto existing{workflows.constFind(name)};

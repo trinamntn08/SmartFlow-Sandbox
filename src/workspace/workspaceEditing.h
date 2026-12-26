@@ -2,6 +2,7 @@
 #include "workspaceHistory.h"
 #include <smartflow/types.h>
 #include <QPointF>
+#include <QStringList>
 #include <optional>
 
 namespace smartflow
@@ -49,14 +50,14 @@ class WorkspaceEditing
         Startup
     };
 
-    Object prepareWorkspace(const Object& workspace, const Object& base = {}) const;
-    Object prepareWorkflow(Object graph) const;
+    Object prepareWorkspace(const Object& workspace, const Object& base, QStringList* notices) const;
+    Object prepareWorkflow(Object graph, QStringList* notices) const;
     Object stepNode(const Object& stepType, const Object& graph) const;
     Object makeStarterGraph(QString id) const;
     bool apply(Object next, bool history, Object base = {}, QString* refusal = nullptr);
-    void acceptWorkspace(Object nextProject, bool history, bool loading = false);
-    void present(Object nextProject);
-    void publish(Object nextProject, Publication publication = Publication::Edit);
+    void acceptWorkspace(Object nextProject, bool history, bool loading = false, QStringList notices = {});
+    void present(Object nextProject, QStringList notices = {});
+    void publish(Object nextProject, Publication publication = Publication::Edit, QStringList notices = {});
     void setUse(QString key, QJsonValue value);
     void announceUse();
 

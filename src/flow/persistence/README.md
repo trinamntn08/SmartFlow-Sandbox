@@ -18,10 +18,13 @@ The desktop app normally keeps `workspace.json` in its local app-data directory.
 
 Named workflows use a separate `workspace.json.workflows.json` file. An imported graph can open and an export can succeed before writing its name to the library. If that optional write fails, the workspace widget reports the library problem. [File commands](../../workspace/workspaceFiles.cpp) · [Workflow library](../../workspace/workspaceWorkflowLibrary.cpp)
 
+Project and recovery writes use `projectForFile()` to collect definitions in the version 2 project library. Version 1 projects with schema 2 graphs can still be read. Standalone exports put definitions in the graph's own list.
+
 ## Start reading here
 
 - [`workspaceData.cpp`](workspaceData.cpp) has `readWorkspace()` for filling in display settings and `writeFile()` for saving a complete replacement file.
 - [`project.cpp`](project.cpp) has `readProject()` for opening any of these three shapes and `workspaceOf()` for reading one graph with its saved view.
+- [`componentLibrary.cpp`](componentLibrary.cpp) reconciles definitions with the project's library, assigns IDs on conflict, and checks whether any graph still uses a version.
 - [`jsonFile.cpp`](jsonFile.cpp) shows how the reader checks the file size and parses JSON.
 
 [Architecture walkthrough](../../../docs/architecture.md#b7-a-run-end-to-end) · [Workspace state](../../workspace/README.md)

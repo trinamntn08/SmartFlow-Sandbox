@@ -11,6 +11,7 @@ To **run a graph without opening a window**, include [`smartflow/flow.h`](flow.h
 - [`workflowWorkspaceWidget.h`](workflowWorkspaceWidget.h) leads to the widget options and signals, including `finished`.
 - [`flow.h`](flow.h) collects the headless headers so you can find the registry, graph, and validation entry points together.
 - [`runner.h`](runner.h) leads to `execute()` and `ExecutionPlan`. Look at how a graph, registry, context, and cancellation flag enter a run.
-- [`project.h`](project.h) leads to the project model, including `removeComponentVersion()` and `withoutComponentVersion()` for exact `qint64` library versions.
+- [`project.h`](project.h) leads to the project model, `projectForFile()`, and exact-version library usage and removal.
+- [`componentStorage.h`](componentStorage.h) converts standalone graphs between portable files and in-memory definitions.
 
 [Architecture walkthrough](../../docs/architecture.md#b7-a-run-end-to-end) · [Host integration and build commands](../../docs/integration.md) · [Flow execution](../../src/flow/execution/README.md)

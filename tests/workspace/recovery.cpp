@@ -77,7 +77,7 @@ class RecoveryTests final : public WorkspaceTest
         QCOMPARE(backup.readAll(), QByteArray("{"));
         backup.close();
         // A readable file this build rejects is kept beside the recovery file before an edit replaces it.
-        Object future{{"projectVersion", 2}, {"autosaveRevision", "later"}};
+        Object future{{"projectVersion", 3}, {"autosaveRevision", "later"}};
         writeFile(file, future);
         WorkflowWorkspaceWidget rejected{opts(file)};
         show(rejected);
@@ -199,7 +199,7 @@ class RecoveryTests final : public WorkspaceTest
     void startupRecoveryWarningSurvivesLiveUpdates()
     {
         const QString path{profile()};
-        const Object unsupported{{"projectVersion", 2}};
+        const Object unsupported{{"projectVersion", 3}};
         writeFile(path, unsupported);
         QFile library{path + ".workflows.json"};
         QVERIFY(library.open(QIODevice::WriteOnly));
@@ -368,7 +368,7 @@ class RecoveryTests final : public WorkspaceTest
         QTest::keyClick(canvas(e), Qt::Key_Left);
         QVERIFY(!banner(e).contains("Another window"));
         Object disk{readFile(file)};
-        QCOMPARE(disk["projectVersion"].toInt(), 1);
+        QCOMPARE(disk["projectVersion"].toInt(), 2);
         QVERIFY(!disk.contains("workspaceVersion"));
         QVERIFY(disk["autosaveRevision"].toString() != "legacy");
         QCOMPARE(workspaceOf(readProject(disk, false)), e.workspace());

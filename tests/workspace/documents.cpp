@@ -95,7 +95,7 @@ class DocumentTests final : public WorkspaceTest
         saveProject->trigger();
         Object saved{e.project()};
         QCOMPARE(readFile(projectPath), saved);
-        QCOMPARE(saved["projectVersion"].toInt(), 1);
+        QCOMPARE(saved["projectVersion"].toInt(), 2);
         e.redo();
         QCOMPARE(e.activeGraph(), imported);
         choose(projectPath);
@@ -369,7 +369,7 @@ class DocumentTests final : public WorkspaceTest
         Object twice{{"projectVersion", 1}, {"id", "twice"}, {"graphs", Array{first, first}}};
         QVERIFY(!e.loadDocument(twice));
         QVERIFY(banner(e).contains("Duplicate graph ID"));
-        QVERIFY(!e.loadDocument(Object{{"projectVersion", 2}, {"id", "later"}, {"graphs", Array{first}}}));
+        QVERIFY(!e.loadDocument(Object{{"projectVersion", 3}, {"id", "later"}, {"graphs", Array{first}}}));
         QCOMPARE(e.project(), before);
         QCOMPARE(projects.size(), 0);
         QCOMPARE(workspaceChanges.size(), 0);

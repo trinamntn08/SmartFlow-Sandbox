@@ -11,6 +11,12 @@
       "Bash(git diff --cached --check)",
       "Bash(git log -1 --oneline)",
       "Bash(git remote -v)"
+    ],
+    "deny": [
+      "Read(.env)",
+      "Read(*.pem)",
+      "Read(*.key)",
+      "Read(secrets/**)"
     ]
   }
 }

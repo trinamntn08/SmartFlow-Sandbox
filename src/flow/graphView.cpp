@@ -1,4 +1,5 @@
 #include "graphView.h"
+#include "componentDefinition.h"
 #include "graphData.h"
 #include "internal.h"
 #include <QtCore/QSet>
@@ -86,8 +87,8 @@ QString GraphView::shapeIssue(const Object& graph)
         return "Expected a graph with a valid ID.";
     auto nodes{graph["nodes"].toArray()};
     auto edges{graph["edges"].toArray()};
-    if (nodes.isEmpty() || nodes.size() > 64 || !graph["edges"].isArray() || edges.size() > 256)
-        return "A graph needs 1–64 nodes and at most 256 edges.";
+    if (nodes.isEmpty() || nodes.size() > graphNodeLimit || !graph["edges"].isArray() || edges.size() > graphEdgeLimit)
+        return QString("A graph needs 1–%1 nodes and at most %2 edges.").arg(graphNodeLimit).arg(graphEdgeLimit);
     return {};
 }
 
@@ -103,6 +104,18 @@ QString GraphView::structureIssue() const
             return "A node needs a valid step type ID and version.";
         if (!identifier(node.id().value) || !versioned(node.algorithm()) || !params.isObject() || !boundedJson(params))
             return "Invalid node identity, version or parameters.";
+        if (node.stepType().id == componentStepTypeId)
+        {
+            const QString componentIssue{oldComponentGraphIssue(node.json()["component"].toObject())};
+            if (!componentIssue.isEmpty())
+                return componentIssue;
+        }
+    }
+    for (const QJsonValue definition : document["components"].toArray())
+    {
+        const QString componentIssue{oldComponentGraphIssue(definition.toObject())};
+        if (!componentIssue.isEmpty())
+            return componentIssue;
     }
     for (const GraphEdge& edge : orderedEdges)
         if (!validEndpoint(edge.from) || !validEndpoint(edge.to))

@@ -1,5 +1,6 @@
 #include "workspaceFileDialogs.h"
 #include "../workspaceState.h"
+#include <smartflow/componentStorage.h>
 #include <smartflow/workspaceData.h>
 #include <QFileDialog>
 #include <QInputDialog>
@@ -59,7 +60,10 @@ void WorkspaceFileDialogs::exportDiagnostics()
     {
         try
         {
-            writeFile(path, workspaceState.execution.report());
+            Object report{workspaceState.execution.report()};
+            if (report.value("graph").isObject())
+                report["graph"] = graphForFile(report.value("graph").toObject());
+            writeFile(path, report);
         }
         catch (const std::exception& error)
         {

@@ -2,6 +2,7 @@
 #include "../src/flow/execution/resultCache.h"
 #include "../src/flow/execution/runnerReport.h"
 #include <smartflow/component.h>
+#include <smartflow/componentStorage.h>
 #include <smartflow/workspaceData.h>
 #include <smartflow/runner.h>
 #include <smartflow/graphData.h>
@@ -106,7 +107,7 @@ static void graphTypes()
 
 static void graphViewRoundTrip()
 {
-    const Object sample{readFile(QString(FIXTURES) + "/../../examples/component.project.json")};
+    const Object sample{readProject(readFile(QString(FIXTURES) + "/../../examples/component.project.json"))};
     Object graph{sample["graphs"].toArray().first().toObject()};
     auto nodes{graph["nodes"].toArray()};
     auto node{nodes.at(1).toObject()};
@@ -138,11 +139,12 @@ static void graphViewRoundTrip()
     QTemporaryDir directory;
     check(directory.isValid());
     const QString path{directory.filePath("typed.project.json")};
-    writeFile(path, project);
+    writeFile(path, projectForFile(project));
     const Object persisted{readFile(path)};
-    check(persisted == project);
+    check(persisted["projectVersion"] == projectFileVersion);
+    check(!findNode(persisted["graphs"].toArray().first().toObject(), "tool").contains("component"));
     const Object reopened{readProject(persisted)};
-    check(reopened["customProject"] == "retained" && reopened["components"].toArray().isEmpty());
+    check(reopened["customProject"] == "retained" && reopened["components"].toArray() == Array{definition});
     check(reopened["graphs"].toArray() == Array{snapshot.json(), unavailable});
     const Object active{workspaceOf(reopened)};
     check(active["graph"] == unavailable);
@@ -363,7 +365,7 @@ static void statefulModels()
     Object beforeProject{project.data()};
     check(throws([&] { project.setActiveGraph("missing"); }));
     check(throws([&] { project.addComponent(unavailable); }));
-    check(throws([&] { project.replace(Object{{"projectVersion", 2}}); }));
+    check(throws([&] { project.replace(Object{{"projectVersion", 3}}); }));
     check(throws([&] { project.replace(brokenGraph); }));
     check(project.data() == beforeProject);
     project.addComponent(component);
@@ -394,7 +396,7 @@ static void statefulModels()
 
 static void projectRemovesExactComponentVersion()
 {
-    const Object sample{readFile(QString(FIXTURES) + "/../../examples/component.project.json")};
+    const Object sample{readProject(readFile(QString(FIXTURES) + "/../../examples/component.project.json"))};
     const QString id{"scale-twice"};
     constexpr qint64 olderVersion{9'007'199'254'740'992};
     constexpr qint64 newerVersion{olderVersion + 1};
@@ -408,14 +410,95 @@ static void projectRemovesExactComponentVersion()
     const Object removed{withoutComponentVersion(decoded, id, newerVersion)};
     check(removed.value("components") == Array{original, older} && removed.value("graphs") == sample.value("graphs"));
     check(withoutComponentVersion(decoded, id, newerVersion + 1) == decoded);
-    check(withoutComponent(decoded, id, 1).value("components") == Array{older, newer});
+    check(throws([&] { withoutComponent(decoded, id, 1); }));
 
     Project model{decoded};
     model.removeComponentVersion(id, olderVersion);
     check(model.data().value("components") == Array{original, newer});
+    check(throws([&] { model.removeComponent(id, 1); }));
+    const Object plain{readFile(QString(FIXTURES) + "/../../examples/number.graph.json")};
+    model.setWorkspaceData(WorkspaceData{plain});
     model.removeComponent(id, 1);
     model.removeComponentVersion(id, olderVersion);
     check(model.data().value("components") == Array{newer});
+}
+
+static void projectComponentStorage()
+{
+    const Object legacy{readFile(QString(FIXTURES) + "/component-embedded.project.json")};
+    const Object sample{readFile(QString(FIXTURES) + "/../../examples/component.project.json")};
+    const Object project{readProject(sample)};
+    check(legacy["projectVersion"] == 1 && sample["projectVersion"] == projectFileVersion);
+    check(readProject(legacy) == project && readProject(projectForFile(project)) == project);
+
+    const Object graph{workspaceOf(project)["graph"].toObject()};
+    const Object tool{findNode(graph, "tool")};
+    const Object definition{componentOf(tool)};
+    Object reference{tool};
+    reference.remove("component");
+    check(!definition.isEmpty() && componentSteps(tool).size() == 2 && componentOutputs(tool).size() == 1);
+    check(findNode(sample["graphs"].toArray().at(0).toObject(), "tool") == reference);
+    check(workspaceOf(sample)["graph"] == graph);
+    const Object portable{graphForFile(graph)};
+    check(portable["components"] == Array{definition} && findNode(portable, "tool") == reference);
+    check(graphFromFile(portable) == graph && readWorkspace(portable)["graph"] == graph);
+
+    Object future{definition};
+    future["componentVersion"] = 99;
+    future["unknown"] = Object{{"kept", true}};
+    Object unavailable{portable};
+    unavailable["components"] = Array{future};
+    const Object missing{readProject(unavailable)};
+    const Object missingGraph{workspaceOf(missing)["graph"].toObject()};
+    check(componentOf(findNode(missingGraph, "tool")).isEmpty());
+    check(validate(missingGraph, Registry{}).contains("tool: missing component scale-twice@1"));
+    check(graphForFile(missingGraph).value("components").toArray() == Array{future});
+    const Object missingFile{projectForFile(missing)};
+    check(missingFile["components"] == Array{future} &&
+          !missingFile["graphs"].toArray().at(0).toObject().contains("components"));
+    check(graphForFile(workspaceOf(missingFile)["graph"].toObject()).value("components").toArray() == Array{future});
+    const Object repaired{withComponent(missing, definition)};
+    check(repaired["components"] == Array{future, definition});
+    check(componentOf(findNode(workspaceOf(repaired)["graph"].toObject(), "tool")) == definition);
+    check(readProject(projectForFile(repaired)) == repaired);
+
+    Object conflicting{definition};
+    conflicting["title"] = "Incoming scale";
+    Object newer{conflicting};
+    newer["version"] = 2;
+    Object incoming{portable};
+    incoming["id"] = "incoming";
+    incoming["components"] = Array{conflicting, newer};
+    Object later{reference};
+    later["id"] = "later";
+    later["algorithm"] = ref("scale-twice", 2);
+    incoming["nodes"] = Array{findNode(graph, "source"), reference, later};
+    const Object imported{withGraph(project, incoming)};
+    const Object reopenedGraph{workspaceOf(imported)["graph"].toObject()};
+    check(imported["components"].toArray().size() == 3 &&
+          graphsUsingComponent(imported, "scale-twice", 1) == QStringList{"component-demo"});
+    check(graphsUsingComponent(imported, "scale-twice", 2).isEmpty());
+    check(graphsUsingComponent(imported, "scale-twice-2", 1) == QStringList{"incoming"} &&
+          graphsUsingComponent(imported, "scale-twice-2", 2) == QStringList{"incoming"});
+    check(componentOf(findNode(reopenedGraph, "tool"))["title"] == "Incoming scale");
+    check(withoutComponentVersion(withoutGraph(imported, "incoming"), "scale-twice-2", 2)["components"]
+              .toArray()
+              .size() == 2);
+    incoming["id"] = "another-import";
+    const Object repeated{withGraph(imported, incoming)};
+    check(repeated["components"] == imported["components"]);
+    check(graphsUsingComponent(repeated, "scale-twice-2", 1) == QStringList{"incoming", "another-import"});
+
+    Object old{definition};
+    auto oldBody{old["graph"].toObject()};
+    oldBody["schemaVersion"] = 1;
+    old["graph"] = oldBody;
+    Object oldProject{sample};
+    oldProject["components"] = Array{old};
+    check(throws([&] { readProject(oldProject); }));
+    Object oldGraph{portable};
+    oldGraph["components"] = Array{old};
+    check(throws([&] { readWorkspace(oldGraph); }));
 }
 
 static void projectFileSize()
@@ -588,7 +671,7 @@ static void projects()
     broken["workspace"] = Object{{"graphs", Object{{"first", 1}}}};
     check(!projectIssue(broken).isEmpty() && throws([&] { readProject(broken); }));
     broken = project;
-    broken["projectVersion"] = 2;
+    broken["projectVersion"] = 3;
     check(throws([&] { readProject(broken); }));
 }
 
@@ -2031,7 +2114,7 @@ static void flattenedGraphOutput()
 
 static void componentExpansionKeepsConnections()
 {
-    const Object project{readFile(QString(FIXTURES) + "/../../examples/component.project.json")};
+    const Object project{readProject(readFile(QString(FIXTURES) + "/../../examples/component.project.json"))};
     Object graph{project.value("graphs").toArray().first().toObject()};
     const auto marked = [](const QString& id, const QString& port, const QString& marker) {
         return Object{{"node", id}, {"port", port}, {"marker", marker}};
@@ -2119,7 +2202,7 @@ static void componentExpansionKeepsConnections()
 
 static void componentCollapseRejectsNewCycles()
 {
-    const Object sample{readFile(QString(FIXTURES) + "/../../examples/component.project.json")};
+    const Object sample{readProject(readFile(QString(FIXTURES) + "/../../examples/component.project.json"))};
     const Object graph{expanded(sample.value("graphs").toArray().first().toObject(), "tool")};
     const Registry unavailable;
     const QStringList separated{"source", "second"};
@@ -2584,8 +2667,8 @@ static void components()
     check(throws([&] { withComponent(stocked, other); }) && throws([&] { withComponent(stocked, nested); }));
     other["version"] = 2;
     const Object larger{withComponent(stocked, other)};
-    check(larger["components"].toArray().size() == 2 &&
-          withoutComponent(larger, "scale-pair", 1)["components"].toArray() == Array{other} &&
+    check(larger["components"].toArray().size() == 2 && throws([&] { withoutComponent(larger, "scale-pair", 1); }) &&
+          withoutComponent(larger, "scale-pair", 2)["components"].toArray() == Array{tool} &&
           withoutComponent(larger, "missing", 1) == larger);
 
     constexpr qint64 wideVersion{9'007'199'254'740'993};
@@ -2649,6 +2732,7 @@ int main()
     unreadableJsonFiles();
     statefulModels();
     projectRemovesExactComponentVersion();
+    projectComponentStorage();
     compilePlan();
     planLifetime();
     planCacheIdentity();

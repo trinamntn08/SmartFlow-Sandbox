@@ -1,6 +1,8 @@
 """Check shared agent setup with Python 3.11+; no client or extra packages needed."""
 
+from fnmatch import fnmatchcase
 import json
+from os.path import normpath
 from pathlib import Path
 import re
 import sys
@@ -21,6 +23,10 @@ CLIENTS = {
     "gemini": Path(".gemini/agents"),
     "claude": Path(".claude/agents"),
 }
+LOCAL_OVERRIDES = {"CLAUDE.local.md", ".claude/settings.local.json"}
+SOURCE_NAME = re.compile(r"[\w.*?/-]+\.(?:cpp|h|json|md|pdf|py|toml|txt|ya?ml)", re.IGNORECASE)
+FENCED_BLOCK = re.compile(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$",
+                          re.MULTILINE | re.DOTALL)
 
 
 def require(condition, message):
@@ -103,12 +109,22 @@ def check_config():
     require(manifest.get("name") == PLUGIN.name and manifest.get("version")
             and manifest.get("description"), "Invalid Antigravity manifest")
     settings = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))
-    allow = settings["permissions"]["allow"]
+    permissions = settings["permissions"]
+    allow = permissions["allow"]
     require(isinstance(allow, list) and all(isinstance(rule, str) for rule in allow),
             "Invalid Claude allow rules")
+    deny = permissions["deny"]
+    require(isinstance(deny, list) and all(isinstance(rule, str) for rule in deny),
+            "Invalid Claude deny rules")
+    secret_reads = {"Read(.env)", "Read(*.pem)", "Read(*.key)", "Read(secrets/**)"}
+    require(secret_reads.issubset(deny), "Claude settings must deny the shared secret file patterns")
     for filename, directive in (("CLAUDE.md", "@AGENTS.md"), ("GEMINI.md", "@./AGENTS.md")):
         require(directive in (ROOT / filename).read_text(encoding="utf-8").splitlines(),
                 f"{filename}: missing shared instructions import")
+
+
+def markdown_without_examples(document):
+    return FENCED_BLOCK.sub("", document.read_text(encoding="utf-8"))
 
 
 def check_links():
@@ -116,9 +132,8 @@ def check_links():
     for directory in ("docs", ".agents", ".claude", ".gemini"):
         documents.extend((ROOT / directory).rglob("*.md"))
     for document in documents:
-        text = document.read_text(encoding="utf-8")
         # C++ lambdas in fenced examples can resemble Markdown links.
-        text = re.sub(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$", "", text, flags=re.MULTILINE | re.DOTALL)
+        text = markdown_without_examples(document)
         for target in re.findall(r"\[[^\]]+\]\(([^)]+)\)", text):
             url = urlsplit(target)
             if url.scheme or url.netloc or not url.path:
@@ -129,12 +144,53 @@ def check_links():
     return len(documents)
 
 
+def repo_path_exists(base, path):
+    # Check each component with case-sensitive matching on Windows too.
+    path = Path(normpath(base / path))
+    if not path.is_relative_to(ROOT):
+        return False
+    matches = [ROOT]
+    for part in path.relative_to(ROOT).parts:
+        matches = [child for directory in matches if directory.is_dir()
+                   for child in directory.iterdir() if fnmatchcase(child.name, part)]
+    return bool(matches)
+
+
+def check_instruction_paths():
+    documents = [ROOT / name for name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md", "docs/agents/workflow.md")]
+    documents.extend((ROOT / "docs").glob("*-setup.md"))
+    documents.extend((ROOT / ".codex/agents").glob("*.toml"))
+    for directory in (*CLIENTS.values(), Path(".agents/skills"), Path(".claude/skills")):
+        documents.extend((ROOT / directory).rglob("*.md"))
+
+    for document in documents:
+        text = markdown_without_examples(document)
+        # Links have their own check. A code span in prose names a path only
+        # when it looks like a source filename or a relative directory path.
+        text = re.sub(r"\[[^\]]+\]\([^)]+\)", "", text)
+        for value in re.findall(r"`([^`\r\n]+)`", text):
+            path = value.removeprefix("@")
+            directory_path = re.fullmatch(r"[\w.*?/-]+/", path)
+            glob_path = "/" in path and re.fullmatch(r"[\w./-]+/\w+[.*?]+", path)
+            if path in LOCAL_OVERRIDES or path.startswith("/") or not (
+                    SOURCE_NAME.fullmatch(path) or directory_path or glob_path):
+                continue
+            if value.startswith("@"):
+                exists = repo_path_exists(ROOT, path)
+            elif path.startswith(("./", "../")):
+                exists = repo_path_exists(document.parent, path)
+            else:
+                exists = repo_path_exists(ROOT, path) or repo_path_exists(document.parent, path)
+            require(exists, f"{document.relative_to(ROOT)}: missing instruction path: {value}")
+
+
 def main():
     try:
         check_config()
         check_roles()
         check_skills()
         documents = check_links()
+        check_instruction_paths()
     except (ValueError, KeyError, OSError) as error:
         print(f"Agent setup check failed: {error}", file=sys.stderr)
         return 1

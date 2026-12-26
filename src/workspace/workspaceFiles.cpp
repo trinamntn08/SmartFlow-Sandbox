@@ -1,5 +1,7 @@
 #include "workspaceFiles.h"
 #include "workspaceState.h"
+#include <smartflow/componentStorage.h>
+#include <smartflow/project.h>
 #include <smartflow/workspaceData.h>
 #include <QFileInfo>
 #include <exception>
@@ -65,7 +67,14 @@ void WorkspaceFiles::save(const QString& path, const Export& choice)
         return;
     try
     {
-        writeFile(path, choice.workspace ? workspaceState.projectState.workspace() : choice.graph);
+        if (choice.workspace)
+        {
+            Object workspace{workspaceState.projectState.workspace()};
+            workspace["graph"] = graphForFile(workspace.value("graph").toObject());
+            writeFile(path, workspace);
+        }
+        else
+            writeFile(path, graphForFile(choice.graph));
     }
     catch (const std::exception& e)
     {
@@ -95,7 +104,7 @@ void WorkspaceFiles::saveProject(const QString& path)
         return;
     try
     {
-        writeFile(path, workspaceState.projectState.project());
+        writeFile(path, projectForFile(workspaceState.projectState.project()));
     }
     catch (const std::exception& e)
     {

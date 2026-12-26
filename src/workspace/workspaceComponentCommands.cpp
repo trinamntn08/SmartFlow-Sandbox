@@ -8,6 +8,7 @@
 #include <smartflow/graphData.h>
 #include <smartflow/validation.h>
 #include <smartflow/project.h>
+#include <QSet>
 #include <stdexcept>
 #include <utility>
 
@@ -46,7 +47,7 @@ Object WorkspaceComponentCommands::libraryUpdate(const Object& node) const
 {
     if (!isInstance(node))
         return {};
-    const auto held{node["component"].toObject()};
+    const Object held{componentOf(node)};
     const auto algorithm{node["algorithm"].toObject()};
     const QJsonValue id{held.contains("id") ? held.value("id") : algorithm.value("id")};
     qint64 newestVersion{held.value("version").toInteger(algorithm.value("version").toInteger())};
@@ -78,12 +79,19 @@ bool WorkspaceComponentCommands::addComponent(Object component)
 
 bool WorkspaceComponentCommands::removeComponent(QString id, qint64 version)
 {
-    const Object& project{workspaceState.projectState.project()};
-    Object next{withoutComponentVersion(project, id, version)};
-    if (next.value("components").toArray() == project.value("components").toArray())
-        return workspaceState.refuse(QString("The library has no component %1 version %2.").arg(id).arg(version));
-    workspaceState.editing.setProject(next);
-    return true;
+    try
+    {
+        const Object& project{workspaceState.projectState.project()};
+        Object next{withoutComponentVersion(project, id, version)};
+        if (next.value("components").toArray() == project.value("components").toArray())
+            return workspaceState.refuse(QString("The library has no component %1 version %2.").arg(id).arg(version));
+        workspaceState.editing.setProject(std::move(next));
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        return workspaceState.refuse(QString::fromUtf8(e.what()));
+    }
 }
 
 QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString title, Object choice, QString* refusal)
@@ -101,9 +109,16 @@ QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString t
             throw std::runtime_error("Enter a title for the component.");
         if (nodes.isEmpty())
             throw std::runtime_error("Choose the steps the component replaces.");
-        QStringList stored;
-        for (const QJsonValue& value : workspaceState.projectState.project().value("components").toArray())
-            stored << value.toObject()["id"].toString();
+        QSet<QString> stored;
+        for (const Object& component : components())
+            stored.insert(component.value("id").toString());
+        for (const QJsonValue& graphValue : workspaceState.projectState.project().value("graphs").toArray())
+            for (const QJsonValue& nodeValue : graphValue.toObject().value("nodes").toArray())
+            {
+                const auto node{nodeValue.toObject()};
+                if (isInstance(node))
+                    stored.insert(node.value("algorithm").toObject().value("id").toString());
+            }
         QString base{slug(title, "component")};
         QString id{unusedId(base, [&](const QString& candidate) { return stored.contains(candidate); })};
         const Object component{makeComponent(graph, workspaceState.registry, nodes, id, title, choice)};
@@ -194,8 +209,7 @@ bool WorkspaceComponentCommands::expandInstance(QString nodeId)
         QList<QRectF> cards{card::placed(workspaceState.registry, remaining, positions)};
         positions.remove(nodeId);
         QStringList steps;
-        for (const QJsonValue& value :
-             findNode(graph, nodeId)["component"].toObject()["graph"].toObject()["nodes"].toArray())
+        for (const QJsonValue& value : componentSteps(findNode(graph, nodeId)))
             steps << ids[value.toObject()["id"].toString()].toString();
         for (qsizetype i{0}; i < steps.size(); ++i)
         {

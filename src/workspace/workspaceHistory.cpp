@@ -1,9 +1,12 @@
 #include "workspaceHistory.h"
+#include "../flow/persistence/projectView.h"
 #include <smartflow/graphData.h>
 #include <utility>
 
 namespace smartflow
 {
+namespace view_keys = detail::project_view;
+
 bool WorkspaceHistory::Entry::applies(const Object& workspace, const QString& key) const
 {
     // Layout belongs to all graphs. A more recent change to this field wins.
@@ -24,15 +27,15 @@ void WorkspaceHistory::record(const Object& previous, const Object& next, Scope 
 {
     Entry change;
     change.scope = scope;
-    for (const char* key : {"graph", "positions"})
+    for (const char* key : {"graph", view_keys::positionsKey})
         if (previous[key] != next[key])
             change.fields[key] = previous[key];
     if (scope == Scope::WorkspaceLoad)
     {
-        for (const char* key : {"selection", "viewport"})
+        for (const char* key : {view_keys::selectionKey, view_keys::viewportKey})
             if (previous[key] != next[key])
                 change.fields[key] = previous[key];
-        for (const char* key : {"panels", "row", "column"})
+        for (const char* key : {view_keys::panelsKey, view_keys::rowKey, view_keys::columnKey})
             if (previous[key] != next[key])
             {
                 change.fields[key] = previous[key];
@@ -58,11 +61,12 @@ Object WorkspaceHistory::destination(const Object& workspace, Direction directio
         if (saved.applies(workspace, field.key()))
             next[field.key()] = field.value();
     if (saved.scope == Scope::GraphEdit ||
-        (saved.fields.contains("graph") && !saved.fields.contains("selection") && !next["selection"].isNull()))
+        (saved.fields.contains("graph") && !saved.fields.contains(view_keys::selectionKey) &&
+         !next[view_keys::selectionKey].isNull()))
     {
         const auto graph{next["graph"].toObject()};
-        if (findNode(graph, next["selection"].toString()).isEmpty())
-            next["selection"] = graph["nodes"].toArray().first().toObject()["id"];
+        if (findNode(graph, next[view_keys::selectionKey].toString()).isEmpty())
+            next[view_keys::selectionKey] = graph["nodes"].toArray().first().toObject()["id"];
     }
     return next;
 }

@@ -2,6 +2,7 @@
 
 // Convenience include for the whole headless Flow API. Code can also include the module headers it uses.
 #include <smartflow/component.h>
+#include <smartflow/componentStorage.h>
 #include <smartflow/graphData.h>
 #include <smartflow/project.h>
 #include <smartflow/pythonOperation.h>

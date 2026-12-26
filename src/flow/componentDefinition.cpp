@@ -1,9 +1,30 @@
 #include "componentDefinition.h"
+#include "component.h"
 #include "internal.h"
 #include <QSet>
 
 namespace smartflow::detail
 {
+bool isSupportedInstance(const Object& node)
+{
+    return isInstance(node) && node["stepType"].toObject()["version"] == 1;
+}
+
+QString missingComponentIssue(const Object& node)
+{
+    if (!isSupportedInstance(node))
+        return "missing step type " + referenceKey(node["stepType"].toObject());
+    return "missing component " + referenceKey(node["algorithm"].toObject());
+}
+
+QString oldComponentGraphIssue(const Object& definition)
+{
+    const auto body{definition["graph"].toObject()};
+    if (definition["componentVersion"] == 1 && body["schemaVersion"] == 1)
+        return GraphView::shapeIssue(body);
+    return {};
+}
+
 static QString target(const Object& entryObject, const char* member)
 {
     return entryObject["node"].toString() + "/" + entryObject[member].toString();

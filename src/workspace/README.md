@@ -1,4 +1,4 @@
-# Workspace widget state, edits, and runs
+#Workspace widget state, edits, and runs
 
 The workspace retains the current project. It reads the active graph from that project and assembles workspace snapshots from the graph, its saved canvas view, and the shared panel layout. It receives commands from panels or an embedding host, applies accepted changes, and tells the panels what to refresh. The widget passes its nonvisual options through `WorkspaceStartup`. CMake compiles the state in the private `WorkspaceStateObjects` target with Qt Core and Concurrent and includes its objects in the widget library. [Workspace state](workspaceState.h) · [Build targets](../../CMakeLists.txt)
 
@@ -13,6 +13,7 @@ When you start a run, the workspace hands snapshots of the graph, registry and i
 - [`graphEdits.cpp`](graphEdits.cpp) prepares node and connection edits as graph values. [`cardGeometry.cpp`](cardGeometry.cpp) gives edits and the canvas the same card dimensions.
 - [`workspaceState.cpp`](workspaceState.cpp) restores the project and library, then reports validation and recovery issues once the views are ready.
 - [`workspaceRecovery.cpp`](workspaceRecovery.cpp) has `restore()` and `store()`. Follow the saved project between the workspace widget and the local recovery file.
+- [`workspaceComponentCommands.cpp`](workspaceComponentCommands.cpp) handles component insertion, import and removal. Project reads and edits can report when an imported definition receives a new ID.
 - [`workspaceWorkflowLibrary.cpp`](workspaceWorkflowLibrary.cpp) has `remember()`, which updates the file-backed library before publishing an entry to the session.
 
 [Architecture walkthrough](../../docs/architecture.md#b7-a-run-end-to-end) · [Workspace UI](ui/README.md) · [Saved documents](../flow/persistence/README.md)

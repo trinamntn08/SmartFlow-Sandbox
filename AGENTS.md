@@ -14,8 +14,8 @@ Codex/GPT, Gemini and Claude Code share these rules. Setup: [Codex](docs/codex-s
 | Paths | Responsibility | Role |
 | --- | --- | --- |
 | `src/workspace/`, `include/smartflow/workflowWorkspaceWidget.h`, `src/app/desktop/`, `src/app/demo/desktopDemo.*` | Native workspace widget, panels, interactions, workspace UI | `ui-builder` |
-| `src/flow/`, `include/smartflow/` (except `workflowWorkspaceWidget.h`) | Graph types, components, validation, `execution/`, `persistence/` and Python process bridge | `domain-builder` |
-| `python/smartflow/`, `src/runtime/`, `src/app/runner/`, `src/app/demo/` (except `desktopDemo.*`), `examples/` | Python SDK, runner, registry and host examples | `domain-builder` |
+| `src/flow/`, `include/smartflow/` (except `include/smartflow/workflowWorkspaceWidget.h`) | Graph types, components, validation, `src/flow/execution/`, `src/flow/persistence/` and Python process bridge | `domain-builder` |
+| `python/smartflow/`, `src/runtime/`, `src/app/runner/`, `src/app/demo/` (except `src/app/demo/desktopDemo.*`), `examples/` | Python SDK, runner, registry and host examples | `domain-builder` |
 | `tests/core.cpp`, `tests/workspace/`, `tests/workspaceState.cpp`, `tests/test_python_host.py`, `tests/desktop.py` | Core, offscreen Qt, Python boundary, installed desktop checks | Owner of changed behavior |
 | `CMakeLists.txt`, `cmake/`, `docs/`, agent configuration | Build, packaging, public documentation and shared setup | Primary agent |
 
@@ -27,13 +27,16 @@ Read and follow [the C++ coding style guide](docs/coding-style.md) before editin
 
 ## Compatibility and behavior
 
-- Use graph schema version 2 and the `stepType` field. Reject older graph versions, including when nested in a project, workspace or component. Keep the current fixtures and unknown keys round-trippable. Retain unknown step types and algorithms when loading and saving; execution must report unavailable registrations. A component instance is a node that embeds its definition; keep it runnable without the project library, keep its step IDs (`instance.node`) stable, and do not nest components. See [provenance](docs/provenance.md).
+- Use graph schema version 2 and the `stepType` field. Reject older graph versions, including when nested in a project, workspace or component. Keep the current fixtures and unknown keys round-trippable. Retain unknown step types and algorithms when loading and saving; execution must report unavailable registrations.
+- Save projects and recovery with `projectVersion` 2 and one definition per component ID and version. Continue to read version 1 projects containing schema 2 graphs. Keep standalone graphs portable by saving their definitions at graph level and resolving them into nodes in memory. Keep instance step IDs such as `instance.node` stable. Components are one level deep. See the [architecture guide](docs/architecture.md#a5-documents-and-where-they-live).
 - Preserve node IDs, wiring, positions and undo/redo behavior. Rejected edits must leave the retained document intact. Preserve atomic recovery writes and stale-writer protection.
 - Keep execution work off the UI thread, signal delivery on the UI thread, cancellation cooperative for native operations, and preview values distinct from settled outputs. Context affecting results belongs in cache identity.
 - Python operations use trusted registry module paths and named module-level functions in a child process. Keep transport JSON-compatible and UTF-8. Imported documents must not choose arbitrary executable code.
 - Keep the SDK and install tree independent of sibling checkouts. Preserve Qt widget ownership and callable lifetime rules documented in [integration.md](docs/integration.md).
 
 ## Checks
+
+For a bug fix, first add or extend a test that reproduces the failure. Run it before the fix to confirm it fails for the expected reason.
 
 Use the Windows x64 MSVC/Qt kit and configure/build/install commands in [README.md](README.md#build-and-launch-on-windows). The application supports CPython 3.9+; the agent setup checker alone needs Python 3.11+.
 

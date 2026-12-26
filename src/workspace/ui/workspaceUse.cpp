@@ -249,7 +249,7 @@ void WorkspaceUse::refreshUse(const QStringList& issues)
     QStringList ports;
     QStringList portLabels;
     const Object schemas{outputsOf(stepTypeOf(workspaceState.registry, node))};
-    for (const QJsonValue& value : node["component"].toObject().value("outputs").toArray())
+    for (const QJsonValue& value : componentOutputs(node))
     {
         auto id{value.toObject().value("id").toString()};
         if (!schemas.contains(id))

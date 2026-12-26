@@ -1,5 +1,6 @@
 #include "gantt.h"
 #include "../workspaceState.h"
+#include <smartflow/component.h>
 #include <smartflow/workflowWorkspaceWidget.h>
 #include <QHeaderView>
 #include <QHBoxLayout>
@@ -103,8 +104,7 @@ QList<TimelineRow> timelineRows(const Object& graph, const Object& scopes)
             rows << TimelineRow{name, name, name};
             continue;
         }
-        for (const QJsonValue& bodyNode :
-             node["component"].toObject().value("graph").toObject().value("nodes").toArray())
+        for (const QJsonValue& bodyNode : componentSteps(node))
         {
             auto local{bodyNode.toObject().value("id").toString()};
             if (inner.contains(local))

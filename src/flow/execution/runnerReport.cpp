@@ -2,6 +2,7 @@
 #include "executionPlan.h"
 #include "../internal.h"
 #include "../component.h"
+#include "../componentStorage.h"
 #include "../graphView.h"
 #include <QUuid>
 
@@ -114,18 +115,19 @@ ComponentReports::ComponentReports(const Object& graph, const Object& scopes)
         const auto fields{scope.value().toObject()};
         stepsByInstance[NodeId::fromJson(fields["instance"])].insert(NodeId::fromJson(fields["node"]), {scope.key()});
     }
-    const GraphView original{graph};
+    const GraphView original{graphFromFile(graph)};
     for (const NodeView& node : original.nodes())
     {
         if (!isInstance(node.json()))
             continue;
-        const auto component{node.json()["component"].toObject()};
         Group group{node.id().value, {}, {}};
         const QHash<NodeId, NodeId> stepOf{stepsByInstance.value(node.id())};
-        const GraphView body{component["graph"].toObject()};
-        for (const NodeView& inner : body.nodes())
-            group.steps.append(StepEntry{stepOf.value(inner.id()).value, inner.id().value});
-        for (const QJsonValue out : component["outputs"].toArray())
+        for (const QJsonValue value : componentSteps(node.json()))
+        {
+            const NodeId inner{NodeId::fromJson(value.toObject()["id"])};
+            group.steps.append(StepEntry{stepOf.value(inner).value, inner.value});
+        }
+        for (const QJsonValue out : componentOutputs(node.json()))
         {
             const auto entry{out.toObject()};
             const PortEndpoint exposed{PortEndpoint::fromJson(entry)};

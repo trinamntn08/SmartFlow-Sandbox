@@ -1,7 +1,9 @@
 #include "workspaceData.h"
+#include "../componentStorage.h"
 #include "../graphView.h"
 #include "../internal.h"
 #include "jsonFile.h"
+#include "projectView.h"
 #include "../validation.h"
 #include <QJsonDocument>
 #include <QSaveFile>
@@ -14,13 +16,14 @@ using detail::fail;
 using detail::GraphView;
 using detail::maxJsonFileBytes;
 using detail::NodeView;
+namespace view_keys = detail::project_view;
 
 Object workspaceFor(Object graph)
 {
     QString issue{GraphView::shapeIssue(graph)};
     if (!issue.isEmpty())
         fail(issue);
-    const GraphView view{graph};
+    const GraphView view{graphFromFile(std::move(graph))};
     issue = view.structureIssue();
     if (!issue.isEmpty())
         fail(issue);
@@ -33,12 +36,13 @@ Object workspaceFor(Object graph)
     }
     return {{"workspaceVersion", 1},
             {"graph", view.json()},
-            {"positions", positions},
-            {"selection", view.nodes().first().id().value},
-            {"viewport", Object{{"x", 8}, {"y", 12}, {"scale", .75}}},
-            {"panels", Array{"graph", "viewer", "gantt", "inspector"}},
-            {"column", 56},
-            {"row", 63}};
+            {view_keys::positionsKey, positions},
+            {view_keys::selectionKey, view.nodes().first().id().value},
+            {view_keys::viewportKey, Object{{"x", 8}, {"y", 12}, {"scale", view_keys::defaultZoom}}},
+            {view_keys::panelsKey,
+             Array{view_keys::graphPanel, view_keys::viewerPanel, view_keys::ganttPanel, view_keys::inspectorPanel}},
+            {view_keys::columnKey, view_keys::defaultColumn},
+            {view_keys::rowKey, view_keys::defaultRow}};
 }
 
 Object readWorkspace(Object workspace, bool imported)
@@ -49,8 +53,8 @@ Object readWorkspace(Object workspace, bool imported)
         fail("Unsupported workspace version.");
     // Start from graph defaults, then restore valid view state and bound imported coordinates.
     Object normalized{workspaceFor(workspace["graph"].toObject())};
-    auto positions{normalized["positions"].toObject()};
-    const auto savedPositions{workspace["positions"].toObject()};
+    auto positions{normalized[view_keys::positionsKey].toObject()};
+    const auto savedPositions{workspace[view_keys::positionsKey].toObject()};
     auto coordinate{[imported](QJsonValue value, int limit)
                     {
                         double coordinateValue{value.toDouble()};
@@ -72,35 +76,39 @@ Object readWorkspace(Object workspace, bool imported)
         }
         positionIt.value() = position;
     }
-    normalized["positions"] = positions;
-    auto view{workspace["viewport"].toObject()};
+    normalized[view_keys::positionsKey] = positions;
+    auto view{workspace[view_keys::viewportKey].toObject()};
     if (view["x"].isDouble() && view["y"].isDouble() && view["scale"].isDouble())
     {
         view["x"] = coordinate(view["x"], 20000);
         view["y"] = coordinate(view["y"], 20000);
-        view["scale"] = qBound(.25, view["scale"].toDouble(), 2.);
+        view["scale"] = qBound(view_keys::minZoom, view["scale"].toDouble(), view_keys::maxZoom);
     }
     else
     {
-        const auto defaults{normalized["viewport"].toObject()};
+        const auto defaults{normalized[view_keys::viewportKey].toObject()};
         for (auto key : {"x", "y", "scale"})
             view[key] = defaults.value(key);
     }
-    normalized["viewport"] = view;
-    auto panels{workspace["panels"].toArray()};
+    normalized[view_keys::viewportKey] = view;
+    auto panels{workspace[view_keys::panelsKey].toArray()};
     QSet<QString> seen;
-    const QStringList allowed{"graph", "viewer", "gantt", "inspector"};
+    const QStringList allowed{view_keys::graphPanel, view_keys::viewerPanel, view_keys::ganttPanel,
+                              view_keys::inspectorPanel};
     for (auto panel : panels)
         if (allowed.contains(panel.toString()))
             seen.insert(panel.toString());
     if (!panels.isEmpty() && seen.size() == panels.size())
-        normalized["panels"] = panels;
-    if (workspace["column"].isDouble())
-        normalized["column"] = qBound(27., workspace["column"].toDouble(), 73.);
-    if (workspace["row"].isDouble())
-        normalized["row"] = qBound(30., workspace["row"].toDouble(), 75.);
-    if (workspace["selection"].isNull() || positions.contains(workspace["selection"].toString()))
-        normalized["selection"] = workspace["selection"];
+        normalized[view_keys::panelsKey] = panels;
+    if (workspace[view_keys::columnKey].isDouble())
+        normalized[view_keys::columnKey] =
+            qBound(view_keys::minColumn, workspace[view_keys::columnKey].toDouble(), view_keys::maxColumn);
+    if (workspace[view_keys::rowKey].isDouble())
+        normalized[view_keys::rowKey] =
+            qBound(view_keys::minRow, workspace[view_keys::rowKey].toDouble(), view_keys::maxRow);
+    if (workspace[view_keys::selectionKey].isNull() ||
+        positions.contains(workspace[view_keys::selectionKey].toString()))
+        normalized[view_keys::selectionKey] = workspace[view_keys::selectionKey];
     return normalized;
 }
 

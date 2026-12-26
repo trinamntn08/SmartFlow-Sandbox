@@ -1,13 +1,17 @@
 #include "workspaceState.h"
 #include "../flow/persistence/projectView.h"
 #include "workspaceView.h"
+#include <smartflow/componentStorage.h>
 #include <smartflow/project.h>
 #include <QPointer>
 #include <utility>
 
 namespace smartflow
 {
-WorkspaceState::ProjectState::ProjectState(Object workflowData) : projectData{readProject(std::move(workflowData))} {}
+WorkspaceState::ProjectState::ProjectState(Object workflowData)
+    : projectData{detail::readProjectWithNotices(std::move(workflowData), true, &notices)}
+{
+}
 
 Object WorkspaceState::ProjectState::activeGraphForProject(const Object& project)
 {
@@ -44,6 +48,8 @@ WorkspaceState::WorkspaceState(WorkspaceStartup startup)
       execution{*this, std::move(startup.context), startup.execution, startup.liveUpdates}, files(*this),
       componentCommands(*this)
 {
+    for (Object& preset : presets)
+        preset = graphFromFile(std::move(preset));
 }
 
 WorkspaceState::RestoreIssues WorkspaceState::restore()
@@ -110,10 +116,11 @@ void WorkspaceState::showIssue(QString message)
 
 void WorkspaceState::showIssues(const QStringList& issues)
 {
+    const QStringList displayed{projectState.notices + issues};
     const QPointer<WorkspaceState> alive{this};
-    emit issuesChanged(issues);
-    if (alive && !issues.isEmpty())
-        emit diagnostic(issues.size() == 1 ? issues.first() : issues.join('\n'));
+    emit issuesChanged(displayed);
+    if (alive && !displayed.isEmpty())
+        emit diagnostic(displayed.size() == 1 ? displayed.first() : displayed.join('\n'));
 }
 
 bool WorkspaceState::refuse(QString message, QString* reason)
