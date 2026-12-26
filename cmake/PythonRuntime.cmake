@@ -20,6 +20,6 @@ add_custom_command(
   OUTPUT "${python_runtime_dir}/.stamp"
   COMMAND "${Python3_EXECUTABLE}" -B "${python_runtime_script}" "${PROJECT_BINARY_DIR}" "${python_runtime_key}"
   DEPENDS "${python_runtime_script}" "${python_runtime_key_file}" "${Python3_EXECUTABLE}"
-  COMMENT "Staging the private Python runtime"
+  COMMENT "Checking the private Python runtime"
   VERBATIM)
 add_custom_target(python-runtime DEPENDS "${python_runtime_dir}/.stamp")

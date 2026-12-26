@@ -19,9 +19,8 @@ def bytecode(source, name):
     return header + marshal.dumps(compile(source, name, "exec", dont_inherit=True, optimize=0))
 
 
-def write_runtime(destination):
+def write_runtime(destination, tag):
     root = Path(sys.base_prefix)
-    tag = f"python{sys.version_info.major}{sys.version_info.minor}"
     for name in ("python.exe", tag + ".dll", "python3.dll"):
         shutil.copy2(root / name, destination)
     for source in [root / "LICENSE.txt", *root.glob("vcruntime*.dll")]:
@@ -56,12 +55,23 @@ def stage(build_directory, generation):
     if len(generation) != 64 or any(char not in "0123456789abcdef" for char in generation):
         raise ValueError("Invalid Python runtime generation")
 
+    # Visual Studio can invoke the custom command again even with an up-to-date output.
+    tag = f"python{sys.version_info.major}{sys.version_info.minor}"
+    stamp = destination / ".stamp"
+    latest_input = max(Path(__file__).stat().st_mtime_ns, Path(sys.executable).stat().st_mtime_ns)
+    try:
+        if (stamp.stat().st_mtime_ns >= latest_input and stamp.read_text(encoding="ascii").strip() == generation
+                and (destination / "python.exe").is_file() and (destination / (tag + ".zip")).is_file()):
+            return
+    except (FileNotFoundError, UnicodeError):
+        pass
+
     transaction = Path(tempfile.mkdtemp(prefix=f".python-{generation[:12]}-", dir=parent))
     candidate = transaction / "candidate"
     previous = transaction / "previous"
     try:
         candidate.mkdir()
-        write_runtime(candidate)
+        write_runtime(candidate, tag)
         (candidate / ".stamp").write_text(generation + "\n", encoding="ascii")
         if destination.exists():
             destination.rename(previous)
