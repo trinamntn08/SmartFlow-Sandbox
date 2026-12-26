@@ -108,6 +108,22 @@ The agent setup checker, C++ header checker and Qt include/export boundary check
 
 All 29 pages of the refreshed architecture PDF were rendered and reviewed. Its code and fixture links point to the verified implementation commit.
 
+## Issue #5 integration
+
+The integration started from `main` at `74f0322`. The third attachment includes the build changes and interactive guide from the first two files. The typed registry, inspector Method selector, build cleanup and guide landed at `0872649`. Graph schema 2, the persisted `algorithm` reference and project versions 1 and 2 remain supported. C++ and Python hosts use the new registration declarations. [Issue #5](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/5)
+
+| Check | Result |
+| --- | --- |
+| Release build | Visual Studio 2022, Windows x64, MSVC 19.37, Qt 6.11.1 and CMake 3.23. The build script configured, built, tested and installed the app. No compiler warnings. |
+| CTest | All six Release suites passed in 51.13 seconds. |
+| Installed Python and C++ hosts | All 22 Python tests passed with both the system and bundled interpreters. The Python example returned 12 and 7. The external Qt host passed `--verify`. The headless Flow consumer built against the install, and a version 1.0 Flow-only package request succeeded with Qt Core alone. A major version 2.0 request was refused. |
+| Runner comparison | All 162 stable CLI reports matched the prior install. |
+| Installed desktop | Number scale produced 21 with the Python method. Switching to C++ preserved wiring and supported undo and redo. Factor 4 produced 28, including after reopening. Unsupported recovery data was backed up byte-for-byte. The standard desktop check also passed zoom, panel layout and restart checks. |
+| Interactive guide | In Chromium at 1440 × 950 and 375 × 812, all 93 topic links, nine tour steps, three screens and 12 overlays loaded. Search, keyboard focus, menus and invalid address handling passed offline. |
+| Debug deployment | The fresh Debug install contained Qt's Debug DLLs and Windows platform plugin. The installed runner returned 21 and the native desktop smoke test passed, including restart. |
+| Incremental Python staging | After the fix at `cf632ff`, repeated builds kept the runtime stamp. Switching from Python 3.10.5 to 3.13.14 replaced the runtime with the new interpreter and one matching standard library archive. |
+| Architecture PDF | All 35 pages were rendered and reviewed. The 16 source destinations resolve against the verified code. |
+
 ## Reproduce the checks
 
 To compare two installations that support graph schema version 2, run `python tools/compare_reports.py <baseline-install> <candidate-install>` from the checkout. The [comparison tool](../tools/compare_reports.py) sends the same 81 graphs to both installed runners in sequential and parallel modes. It checks all report fields except the generated run ID and elapsed, ready, start and finish times. Cases include a component with a Python step, independent branches, invalid registrations, duplicate nodes and wires, bad interfaces and 60 seeded cyclic graphs.

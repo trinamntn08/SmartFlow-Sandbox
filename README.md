@@ -134,7 +134,7 @@ This command finds Visual Studio, CMake, Qt and Python on your PC, then configur
 powershell -ExecutionPolicy Bypass -File .\tools\build.ps1 -Run
 ```
 
-It uses the newest versions it finds and does not install any tools. Add `-QtKit D:/Qt/6.8.3/msvc2022_64` if Qt is in an unusual place, `-Python C:/path/to/python.exe` to choose the interpreter, or `-SkipTests` for a quicker build. Each Visual Studio and Qt combination has its own build folder, such as `build-vs18-qt6.8.3`.
+The script selects an installed Visual Studio and Qt kit and a compatible CMake. Add `-QtKit D:/Qt/6.8.3/msvc2022_64` if Qt is in an unusual place, `-Python C:/path/to/python.exe` to choose the interpreter, or `-SkipTests` for a quicker build. Each Visual Studio and Qt combination has its own build folder, such as `build-vs18-qt6.8.3`.
 
 To run the steps yourself, set your Qt folder and Visual Studio version in these commands:
 
