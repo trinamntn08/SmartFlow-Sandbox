@@ -130,7 +130,7 @@ The Linux port was tested on Debian 13 x86-64 with GCC 14.2, Qt 6.8.2, CMake 3.3
 
 The installed Qt host passed `--verify` under Xvfb, and the headless Flow consumer built and ran with Qt Core alone. All 162 stable runner reports matched between the Linux build tree and install. The installed Qt desktop produced 21 with the Python method, then 28 after changing the factor to 4. Switching to C++ and reopening the app preserved the factor and produced 28 again.
 
-The native CI workflow defines Debian and Windows build, CTest, and installed SDK checks. The Windows build and tests require a Windows runner.
+The native CI workflow runs Debian and Windows builds, CTest, and installed SDK checks. It also launches the installed Windows desktop, verifies Number scale returns 21, and checks that the window closes cleanly.
 
 ## Reproduce the checks
 

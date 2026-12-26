@@ -43,7 +43,7 @@ def check_panel_positions(window):
     wait(lambda: inspector.rectangle().top < viewer.rectangle().top)
 
 
-def exercise(exe, images):
+def exercise(exe, images, smoke):
     images.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as local_app_data:
         environment = os.environ.copy()
@@ -72,9 +72,15 @@ def exercise(exe, images):
         try:
             run = window.child_window(title="Run pipeline", control_type="Button")
             run.wait("visible")
-            capture(window, images / "native-default.png")
+            if not smoke:
+                capture(window, images / "native-default.png")
             run.invoke()
             wait(lambda: window.child_window(title="21", control_type="Text").exists(timeout=0))
+            if smoke:
+                window.close()
+                assert proc.wait(timeout=8) == 0
+                print("Installed Windows desktop: result 21 and clean exit passed.")
+                return
             canvas = window.child_window(title="Graph canvas")
             bounds = canvas.rectangle()
             window.set_focus()
@@ -133,6 +139,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("executable", type=Path)
     parser.add_argument("images", type=Path)
+    parser.add_argument("--smoke", action="store_true", help="Run Number scale and close the app.")
     options = parser.parse_args()
-    exercise(options.executable.resolve(), options.images)
+    exercise(options.executable.resolve(), options.images, options.smoke)
 

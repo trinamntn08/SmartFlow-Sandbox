@@ -3,7 +3,7 @@ name: Native build
 on:
   pull_request:
   push:
-    branches: [main, linux-support]
+    branches: [main]
 
 permissions:
   contents: read
@@ -60,3 +60,9 @@ jobs:
           $env:QT_PLUGIN_PATH = "$PWD/out/bin"
           $env:QT_QPA_PLATFORM = "offscreen"
           & ./build-host/Release/embedded-flow.exe --verify
+      - name: Smoke-test the installed desktop
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install pywinauto "pillow>=12.1"
+          python tests/desktop.py out/bin/smartflow-sandbox.exe build/desktop-smoke --smoke
