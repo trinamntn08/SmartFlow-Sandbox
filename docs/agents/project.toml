@@ -1,0 +1,12 @@
+# Local identifiers, AGENTS.md anchors and credential exclusions.
+project = "SmartFlow Sandbox"
+slug = "smartflow-sandbox"
+checks = "checks"
+git = "git-and-scope"
+local_paths = ["CLAUDE.local.md", ".claude/settings.local.json", ".tmp/", ".gemini/settings.local.json", "out/"]
+required_read_denials = [
+  "Read(.env)",
+  "Read(*.pem)",
+  "Read(*.key)",
+  "Read(secrets/**)"
+]

@@ -19,8 +19,8 @@ Repeat for each observable behavior.
 
 1. **Red.** Write or extend a focused test before changing production code. For a feature, assert the new outcome through the relevant entry point. For a fix, reproduce the reported failure and assert the corrected outcome. Run the test against the unchanged behavior. Record the command, test name and observed failure. Confirm it failed for the expected reason. If it passes, investigate the scenario. An unrelated build, dependency or setup failure does not count.
 2. **Green.** Make the smallest change that satisfies the behavior. Rerun the same test and record the passing result. Keep the assertion meaningful. If the requirement or test was wrong, explain the correction and demonstrate the failure again.
-3. **Refactor.** Simplify while keeping the test green. Rerun the focused test and affected suites. For example, test a runner failure in `tests/core.cpp` and its visible workspace behavior in `tests/workspace/` when both change.
-4. **Verify.** Return the changed paths, before and after results, and remaining gaps. The primary agent integrates the changes and runs the applicable [repository checks](../../../AGENTS.md#checks), including native journeys for UI changes. Record any check that could not run and why. Never claim an unobserved result.
+3. **Refactor.** Simplify while keeping the test green. Rerun the focused test and affected suites. Follow the [project test guidance](../../../docs/agents/project.md#tdd-engineer) for cases that span modules.
+4. **Verify.** Return the changed paths, before and after results, and remaining gaps. The primary agent integrates the changes and runs the applicable [repository checks](../../../AGENTS.md#checks), including observation on the affected platform for UI changes. Record any check that could not run and why. Never claim an unobserved result.
 
 ## Independent review
 

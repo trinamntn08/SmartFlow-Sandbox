@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - run: python tools/agent_config/generate.py --check
+      - run: python -B -m unittest discover -s tools -p 'test_generate_agents.py'
       - run: python tools/check_agents.py
       - run: python -B -m unittest discover -s tools -p 'test_check_agents.py'
       - run: python tools/check_cpp_headers.py

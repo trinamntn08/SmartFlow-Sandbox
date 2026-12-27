@@ -37,11 +37,9 @@ Read and follow [the C++ coding style guide](docs/coding-style.md) before editin
 
 ## Checks
 
-For every new feature and bug fix, follow the [shared TDD skill](.agents/skills/smartflow-sandbox-tdd/SKILL.md). Write or extend a test for the requested behavior, reproduce the bug when applicable and confirm the test fails for the expected reason before implementation. Make it pass, refactor and rerun it. Give the independent reviewer the failing and passing commands and results.
-
 Use the native configure, build, and install steps in the README for [Windows](README.md#build-and-launch-on-windows) or [Linux](README.md#build-and-launch-on-linux). The application supports CPython 3.9+. The agent setup checker needs Python 3.11+.
 
-On Linux, use `ctest --preset linux-release` with the same `-R` filter as the focused CTest commands below and in the builder instructions.
+On Linux, use `ctest --preset linux-release` with the same `-R` filter as the focused CTest commands below.
 
 | Change | Minimum meaningful verification |
 | --- | --- |
@@ -49,28 +47,33 @@ On Linux, use `ctest --preset linux-release` with the same `-R` filter as the fo
 | Workspace widget, workspace or interactions | Release build; `ctest --test-dir build -C Release -R '^workspace' --output-on-failure`; observe the affected journey in the native app |
 | Python SDK or process bridge | Release build; `ctest --test-dir build -C Release -R '^python-host$' --output-on-failure`; include `core`/`workspace` when their paths change |
 | Public API, packaging or host integration | Full CTest suite, install, installed Python checks and external Qt host verification from [integration.md](docs/integration.md) |
-| Agent instructions, roles, skills or checker | `python tools/check_agents.py`, `python -B -m unittest discover -s tools -p 'test_check_agents.py'`, `git diff --check` |
+| Agent instructions, roles, skills or checker | `python tools/agent_config/generate.py --check`, `python -B -m unittest discover -s tools -p 'test_generate_agents.py'`, `python tools/check_agents.py`, `python -B -m unittest discover -s tools -p 'test_check_agents.py'`, `git diff --check` |
 | Other documentation | Check referenced paths, examples and commands; `git diff --check` |
 
 Run the full CTest suite before completing an app change. Use `ctest --test-dir build -C Release --output-on-failure` on Windows or `ctest --preset linux-release` on Linux. For desktop changes, also verify the affected journey in a graphical session. Follow [verification.md](docs/verification.md#reproduce-the-checks) for installed checks and record any checks you could not run. Documentation-only agent setup changes can use the source checks.
 
 ## Project roles and skills
 
+<!-- shared-agents:start -->
+Use the [project-specific instructions](docs/agents/project.md) for role assignments, platform checks and examples.
+
 | Role | Assign | Codex | Antigravity | Gemini CLI | Claude Code |
 | --- | --- | --- | --- | --- | --- |
 | `ui-builder` | All UI work, including copy, accessibility and interaction fixes | [.toml](.codex/agents/ui-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/ui-builder.md) | [.md](.gemini/agents/ui-builder.md) | [.md](.claude/agents/ui-builder.md) |
-| `domain-builder` | Graph types, execution, Python bridge and assigned persistence work | [.toml](.codex/agents/domain-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/domain-builder.md) | [.md](.gemini/agents/domain-builder.md) | [.md](.claude/agents/domain-builder.md) |
+| `domain-builder` | Domain logic, graph execution, integrations and persistence | [.toml](.codex/agents/domain-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/domain-builder.md) | [.md](.gemini/agents/domain-builder.md) | [.md](.claude/agents/domain-builder.md) |
 | `tdd-engineer` | Shared acceptance tests, reproductions and fixtures | [.toml](.codex/agents/tdd-engineer.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/tdd-engineer.md) | [.md](.gemini/agents/tdd-engineer.md) | [.md](.claude/agents/tdd-engineer.md) |
-| `graph-tester` | Read-only checks of graph execution, storage and Python boundaries | [.toml](.codex/agents/graph-tester.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/graph-tester.md) | [.md](.gemini/agents/graph-tester.md) | [.md](.claude/agents/graph-tester.md) |
-| `workspace-tester` | Read-only checks of native editing, run feedback and recovery | [.toml](.codex/agents/workspace-tester.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/workspace-tester.md) | [.md](.gemini/agents/workspace-tester.md) | [.md](.claude/agents/workspace-tester.md) |
+| `graph-tester` | Read-only checks of graph execution and host boundaries | [.toml](.codex/agents/graph-tester.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/graph-tester.md) | [.md](.gemini/agents/graph-tester.md) | [.md](.claude/agents/graph-tester.md) |
+| `workspace-tester` | Read-only checks of editing, feedback and workspace restore | [.toml](.codex/agents/workspace-tester.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/workspace-tester.md) | [.md](.gemini/agents/workspace-tester.md) | [.md](.claude/agents/workspace-tester.md) |
 | `change-reviewer` | Read-only review of an assigned diff and its evidence | [.toml](.codex/agents/change-reviewer.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/change-reviewer.md) | [.md](.gemini/agents/change-reviewer.md) | [.md](.claude/agents/change-reviewer.md) |
 
 - Assign all UI work to `ui-builder` and domain work to `domain-builder`. Split mixed changes by ownership. For each feature or fix, the primary agent assigns development to a builder subagent and independent review to a different `change-reviewer` subagent. If delegation is unavailable, use separate agent sessions.
+- For every feature or bug fix, write or extend a test, confirm that it fails for the expected reason, make it pass, refactor and rerun it. Give the independent reviewer the failing and passing commands and results.
 - Anyone who authored tests, implementation or integration changes is ineligible to review that change. If no independent reviewer is available, prepare a handoff and keep review pending. Resolve findings and obtain independent review of the final diff before publication.
 - Give each worker the baseline, dependencies, exclusive files or read-only scope, acceptance criteria, compatibility requirements and checks. Only the primary agent delegates, integrates, runs final validation and performs Git writes.
-- Use [exploratory testing](docs/agents/workflow.md#exploratory-testing) for risky changes. Use both testers when graph behavior and native interactions change together. Keep the candidate stable and give testers separate disposable data.
-- Keep each role's name, description and instruction body identical in all four formats. Model choices inherit the active session; do not pin a provider model in shared project definitions.
-- Use [orchestration](.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) for dependent assignments, testing campaigns and handoffs. Shared skills also cover [delivery](.agents/skills/smartflow-sandbox-deliver-feature/SKILL.md), [TDD](.agents/skills/smartflow-sandbox-tdd/SKILL.md) and [review](.agents/skills/smartflow-sandbox-review-change/SKILL.md). Claude Code uses thin wrappers in `.claude/skills/`.
+- Use [exploratory testing](docs/agents/workflow.md#exploratory-testing) for risky changes. Use both testers when graph behavior and workspace interactions change together. Keep the candidate stable and give testers separate disposable data.
+- Keep each role's name, description and instruction body identical in all four formats. Regenerate all four definitions together from the [shared source](docs/agents/workflow.md#maintain-this-setup). Inherit the active session model.
+- Use [orchestration](.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) for dependent assignments, testing campaigns and handoffs. Shared skills also cover [delivery](.agents/skills/smartflow-sandbox-deliver-feature/SKILL.md), [TDD](.agents/skills/smartflow-sandbox-tdd/SKILL.md) and [review](.agents/skills/smartflow-sandbox-review-change/SKILL.md). Claude Code uses thin wrappers in `.claude/skills/` with matching names and descriptions.
+<!-- shared-agents:end -->
 
 ## Git and scope
 

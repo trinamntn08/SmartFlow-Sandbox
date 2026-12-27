@@ -6,7 +6,7 @@ Open the repository root and start a fresh session. [CLAUDE.md](../CLAUDE.md) im
 
 The [six project roles](../AGENTS.md#project-roles-and-skills) live in [.claude/agents/](../.claude/agents/). Use `/agents` to inspect them, then ask Claude to delegate by name with the baseline, owned paths, acceptance criteria and [checks](../AGENTS.md#checks). They inherit the session model. See [Claude subagents](https://code.claude.com/docs/en/sub-agents).
 
-Both `/smartflow-sandbox-deliver-feature` and `/smartflow-sandbox-review-change` use `/smartflow-sandbox-tdd`. Assign a builder for each feature or bug fix and a separate read-only reviewer. If delegation is unavailable, use separate agent sessions. Use `/smartflow-sandbox-orchestrate` for shared acceptance tests and [exploratory testing](agents/workflow.md#exploratory-testing). Thin wrappers in [.claude/skills/](../.claude/skills/) load the shared workflows in [.agents/skills/](../.agents/skills/). Update shared instructions there and keep wrapper metadata in sync. See [Claude skills](https://code.claude.com/docs/en/skills).
+Both `/smartflow-sandbox-deliver-feature` and `/smartflow-sandbox-review-change` use `/smartflow-sandbox-tdd`. Assign a builder for each feature or bug fix and a separate read-only reviewer. If delegation is unavailable, use separate agent sessions. Use `/smartflow-sandbox-orchestrate` for shared acceptance tests and [exploratory testing](agents/workflow.md#exploratory-testing). Thin wrappers in [.claude/skills/](../.claude/skills/) load the shared workflows in [.agents/skills/](../.agents/skills/). Regenerate both from the [shared source](agents/workflow.md#maintain-this-setup). See [Claude skills](https://code.claude.com/docs/en/skills).
 
 ## Settings and verification
 

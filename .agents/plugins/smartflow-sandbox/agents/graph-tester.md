@@ -1,11 +1,11 @@
 ---
 name: "graph-tester"
-description: "Independently exercise SmartFlow Sandbox graph validation, execution, Python boundaries, persistence and recovery on disposable inputs."
+description: "Independently exercise SmartFlow Sandbox graph validation, execution, persistence and host boundaries on disposable inputs."
 subagent: true
 mainAgent: false
 tools: ["read_file","run_command"]
 ---
 
-Read AGENTS.md, .agents/skills/smartflow-sandbox-tdd/SKILL.md and the exploration procedure in docs/agents/workflow.md. Test the assigned revision and matching build within the agreed limits. Keep sources, maintained tests and the index read-only. Work only in your private scratch directory with disposable data and trusted registered operations.
-Start with a passing graph. Vary one condition at a time. Try invalid wiring, unavailable steps, nested older schemas, component IDs across save and reopen, cancelled or superseded runs, changed cache inputs and Python failures where relevant. Compare retained JSON, per-port results and diagnostics. Check that previews never replace settled outputs.
-Report the smallest reproduction, expected and actual results, frequency, seed if relevant and gaps. Repeat the original case on a correction. Do not fix findings, delegate further, stage, commit, push or merge.
+Read AGENTS.md, the graph-tester section of `docs/agents/project.md`, .agents/skills/smartflow-sandbox-tdd/SKILL.md and the exploration procedure in `docs/agents/workflow.md`. Use the assigned revision, matching build, private scratch space, trusted operations and disposable inputs. Keep sources, maintained tests and the index read-only.
+Start with a passing graph. Vary one condition at a time. Try invalid wiring, unavailable operations, changed cache inputs and cancelled or superseded runs where relevant. Compare retained data, results and diagnostics. Check that previews never replace settled outputs.
+Report the smallest reproduction, expected and actual results, frequency, seed if relevant and gaps. Repeat the original case on a correction. Do not fix findings, delegate, stage, commit, push or merge.

@@ -1,0 +1,158 @@
+"""Generate client-specific roles and workflows for one or more repositories."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+import tomllib
+
+
+SOURCE = Path(__file__).resolve().parent
+ROLES = {"ui-builder", "domain-builder", "tdd-engineer", "graph-tester", "workspace-tester", "change-reviewer"}
+SKILLS = {"deliver-feature.md", "orchestrate.md", "review-change.md", "tdd.md"}
+SHARED_FILES = {
+    ".codex/config.toml", "CLAUDE.md", "GEMINI.md",
+    "docs/agents/workflow.md", "docs/agents/handoff_template.md",
+    "tools/check_agents.py", "tools/test_check_agents.py",
+}
+SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+TOKEN = re.compile(r"{{(slug|project|checks|git)}}")
+
+
+def check_sources(label, actual, expected):
+    if actual != expected:
+        raise ValueError(f"{label}: missing {sorted(expected - actual)}, unexpected {sorted(actual - expected)}")
+
+
+def quote(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def role_files(name, description, body, slug):
+    """Use the same role text everywhere. Only builders and test authors can edit."""
+    if not SLUG.fullmatch(name):
+        raise ValueError(f"Invalid role name: {name}")
+    builder = name in {"ui-builder", "domain-builder"}
+    writer = builder or name == "tdd-engineer"
+    claude = ["Read", "Glob", "Grep", "Bash"]
+    gemini = ["read_file", "list_directory", "glob", "grep_search"]
+    antigravity = ["read_file"]
+    if writer:
+        claude = ["Read", "Edit", "Write", "Bash", "Glob", "Grep"]
+        gemini.extend(["replace", "write_file"])
+        antigravity.extend(["edit_file", "write_file"])
+    gemini.append("run_shell_command")
+    antigravity.append("run_command")
+    if builder:
+        claude.extend(["WebFetch", "WebSearch"])
+        antigravity.extend(["manage_task", "search_web"])
+
+    escaped = body.replace("\\", "\\\\").replace('"', '\\"')
+    yield f".codex/agents/{name}.toml", (
+        f'name = {quote(name)}\ndescription = {quote(description)}\n\n'
+        f'developer_instructions = """\n{escaped}\n"""\n')
+    clients = {
+        f".agents/plugins/{slug}": dict(subagent=True, mainAgent=False, tools=antigravity),
+        ".gemini": dict(kind="local", tools=gemini),
+        ".claude": dict(tools=", ".join(claude)),
+    }
+    for directory, fields in clients.items():
+        metadata = dict(name=name, description=description, **fields)
+        header = "\n".join(f"{key}: {quote(value)}" for key, value in metadata.items())
+        yield f"{directory}/agents/{name}.md", f"---\n{header}\n---\n\n{body}\n"
+
+
+def update_guide(path, section):
+    # Keep local instructions byte-for-byte, including Windows line endings.
+    text = path.read_bytes().decode("utf-8")
+    start = "<!-- shared-agents:start -->"
+    end = "<!-- shared-agents:end -->"
+    block = re.search(rf"^{start}(\r?\n)(.*?)^{end}\r?$", text, re.MULTILINE | re.DOTALL)
+    if not block or text.count(start) != 1 or text.count(end) != 1:
+        raise ValueError(f"{path}: expected one pair of shared-agents markers on separate lines")
+    newline = block[1]
+    replacement = section.rstrip().replace("\n", newline) + newline
+    return text[:block.start(2)] + replacement + text[block.end(2):]
+
+
+def render(root):
+    settings = root / "docs/agents/project.toml"
+    project = tomllib.loads(settings.read_text(encoding="utf-8"))
+    for key in ("slug", "checks", "git", "project"):
+        value = project.get(key)
+        pattern = r'[^"\\\r\n]+' if key == "project" else SLUG
+        if not isinstance(value, str) or not re.fullmatch(pattern, value) or not value.strip():
+            raise ValueError(f"{settings}: invalid or missing {key}")
+    slug = project["slug"]
+
+    def expand(text):
+        return TOKEN.sub(lambda match: project[match[1]], text)
+
+    def template(path):
+        return expand(path.read_text(encoding="utf-8"))
+
+    yield "AGENTS.md", update_guide(root / "AGENTS.md", template(SOURCE / "roles.md"))
+    roles = tomllib.loads((SOURCE / "roles.toml").read_text(encoding="utf-8"))
+    check_sources("roles.toml", set(roles), ROLES)
+    for name, role in roles.items():
+        yield from role_files(name, expand(role["description"]), expand(role["instructions"]).strip(), slug)
+
+    skills = sorted((SOURCE / "skills").glob("*.md"))
+    check_sources("skills", {path.name for path in skills}, SKILLS)
+    for path in skills:
+        name = f"{slug}-{path.stem}"
+        skill = template(path)
+        header, separator, _ = skill.partition("\n---\n")
+        if not separator or not header.startswith("---\n") or f'name: "{name}"' not in header.splitlines():
+            raise ValueError(f"{path}: expected skill named {name}")
+        target = f".agents/skills/{name}/SKILL.md"
+        yield target, skill
+        review = " Keep review read-only." if path.stem == "review-change" else ""
+        yield f".claude/skills/{name}/SKILL.md", (
+            f"{header}\n---\n\nRead and follow the shared [{target}](../../../{target}). "
+            f"Resolve its links relative to that shared file.{review}\n")
+
+    files = SOURCE / "files"
+    templates = {path.relative_to(files).as_posix() for path in files.rglob("*")
+                 if path.is_file() and "__pycache__" not in path.relative_to(files).parts and path.suffix != ".pyc"}
+    check_sources("files", templates, {name + ".in" for name in SHARED_FILES})
+    for relative in sorted(SHARED_FILES):
+        yield relative, template(files / (relative + ".in"))
+
+
+def differences(root):
+    destinations = {root / "docs/agents/project.toml"}
+    for relative, expected in render(root):
+        path = root / relative
+        if path in destinations:
+            raise ValueError(f"Conflicting generator targets: {path}")
+        destinations.add(path)
+        if path.resolve() != path:
+            raise ValueError(f"Refusing redirected output: {path}")
+        actual = path.read_bytes().decode("utf-8") if path.exists() else None
+        if actual is None or actual.replace("\r\n", "\n") != expected.replace("\r\n", "\n"):
+            yield path, expected
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="Report stale files without writing them")
+    parser.add_argument("roots", nargs="*", type=Path, default=[SOURCE.parents[1]])
+    args = parser.parse_args()
+    try:
+        # Validate all inputs and destinations before writing to any project.
+        changes = [pair for root in args.roots for pair in differences(root.resolve())]
+        for path, expected in changes:
+            print(path)
+            if not args.check:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(expected.encode("utf-8"))
+    except (OSError, ValueError, KeyError) as error:
+        print(f"Agent generation failed: {error}", file=sys.stderr)
+        return 1
+    return int(args.check and bool(changes))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
