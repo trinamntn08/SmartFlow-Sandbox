@@ -15,16 +15,29 @@ import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ROLES = {"ui-builder", "domain-builder", "change-reviewer"}
+READ_ONLY_ROLES = {"graph-tester", "workspace-tester", "change-reviewer"}
+ROLES = {"ui-builder", "domain-builder", "tdd-engineer"} | READ_ONLY_ROLES
 TDD_SKILL = "smartflow-sandbox-tdd"
-TDD_WORKFLOWS = {"smartflow-sandbox-deliver-feature", "smartflow-sandbox-review-change"}
-SKILLS = TDD_WORKFLOWS | {TDD_SKILL}
+SKILL_LINKS = {
+    "orchestration": "smartflow-sandbox-orchestrate",
+    "delivery": "smartflow-sandbox-deliver-feature",
+    "TDD": TDD_SKILL,
+    "review": "smartflow-sandbox-review-change",
+}
+SKILLS = set(SKILL_LINKS.values())
 PLUGIN = Path(".agents/plugins/smartflow-sandbox")
 CLIENTS = {
     "antigravity": PLUGIN / "agents",
     "gemini": Path(".gemini/agents"),
     "claude": Path(".claude/agents"),
 }
+# Shell access still relies on session permissions and the role's instructions.
+READ_ONLY_TOOLS = {
+    "antigravity": {"read_file", "run_command"},
+    "gemini": {"read_file", "list_directory", "glob", "grep_search", "run_shell_command"},
+    "claude": {"Read", "Glob", "Grep", "Bash"},
+}
+LINK = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 LOCAL_OVERRIDES = {"CLAUDE.local.md", ".claude/settings.local.json"}
 SOURCE_NAME = re.compile(r"[\w.*?/-]+\.(?:cpp|h|json|md|pdf|py|toml|txt|ya?ml)", re.IGNORECASE)
 FENCED_BLOCK = re.compile(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$",
@@ -52,20 +65,42 @@ def read_frontmatter(path):
     return metadata, body.strip()
 
 
+def check_names(label, actual, expected):
+    require(actual == expected,
+            f"{label}: missing {sorted(expected - actual)}, unexpected {sorted(actual - expected)}")
+
+
+def link_targets(markdown):
+    return [target for _, target in LINK.findall(markdown)]
+
+
+def check_role_links(guide, name):
+    # A link to another existing role passes the ordinary file check.
+    rows = [line for line in guide.splitlines() if re.match(rf"^\|\s*`{name}`\s*\|", line)]
+    targets = [f".codex/agents/{name}.toml"]
+    targets.extend(f"{directory.as_posix()}/{name}.md" for directory in CLIENTS.values())
+    require(len(rows) == 1 and link_targets(rows[0]) == targets,
+            f"AGENTS.md: expected one {name} row with matching links for all clients")
+
+
 def check_roles():
     codex = ROOT / ".codex/agents"
-    require({path.stem for path in codex.glob("*.toml")} == ROLES, "Codex role set differs")
+    check_names("Codex roles", {path.stem for path in codex.glob("*.toml")}, ROLES)
     for client, directory in CLIENTS.items():
-        require({path.stem for path in (ROOT / directory).glob("*.md")} == ROLES,
-                f"{client}: role set differs")
+        check_names(f"{client} roles", {path.stem for path in (ROOT / directory).glob("*.md")}, ROLES)
+    guide = markdown_without_examples(ROOT / "AGENTS.md")
     for name in sorted(ROLES):
-        source = tomllib.loads((codex / f"{name}.toml").read_text(encoding="utf-8"))
-        require(source["name"] == name and source["description"], f"{name}: invalid Codex metadata")
+        check_role_links(guide, name)
+        path = codex / f"{name}.toml"
+        source = tomllib.loads(path.read_text(encoding="utf-8"))
+        require(set(source) == {"name", "description", "developer_instructions"},
+                f"{path}: expected only name, description and developer_instructions")
+        require(source["name"] == name, f"{path}: role name must match filename")
+        for field in ("description", "developer_instructions"):
+            require(isinstance(source[field], str) and source[field].strip(), f"{path}: invalid {field}")
         instructions = source["developer_instructions"].strip()
         require(f".agents/skills/{TDD_SKILL}/SKILL.md" in instructions,
                 f"{name}: missing shared TDD instructions")
-        require("model" not in source and "model_reasoning_effort" not in source,
-                f"{name}: Codex must inherit the model")
         for client, directory in CLIENTS.items():
             path = ROOT / directory / f"{name}.md"
             metadata, body = read_frontmatter(path)
@@ -84,25 +119,33 @@ def check_roles():
                 tools = [tool.strip() for tool in tools.split(",")]
             require(isinstance(tools, list) and tools and all(isinstance(tool, str) for tool in tools),
                     f"{path}: expected tool list")
-            if name == "change-reviewer":
-                editing = {"Edit", "Write", "edit_file", "write_file", "replace", "*"}
-                require(not editing.intersection(tools), f"{path}: reviewer has file-edit tools")
+            if name in READ_ONLY_ROLES:
+                check_names(f"{path}: read-only tools", set(tools), READ_ONLY_TOOLS[client])
 
 
 def check_skills():
     for directory in (".agents/skills", ".claude/skills"):
-        require({path.parent.name for path in (ROOT / directory).glob("*/SKILL.md")} == SKILLS,
-                f"{directory}: skill set differs")
-    for name in sorted(SKILLS):
-        shared = ROOT / ".agents/skills" / name / "SKILL.md"
+        names = {path.parent.name for path in (ROOT / directory).glob("*/SKILL.md")}
+        check_names(directory, names, SKILLS)
+    links = LINK.findall(markdown_without_examples(ROOT / "AGENTS.md"))
+    for label, name in SKILL_LINKS.items():
+        target = f".agents/skills/{name}/SKILL.md"
+        require((label, target) in links, f"AGENTS.md: expected [{label}]({target})")
+        shared = ROOT / target
         metadata, body = read_frontmatter(shared)
+        body = FENCED_BLOCK.sub("", body).strip()
         require(metadata["name"] == name and body, f"{shared}: invalid shared skill")
-        if name in TDD_WORKFLOWS:
-            require(f"(../{TDD_SKILL}/SKILL.md)" in body, f"{shared}: missing shared TDD link")
+        if name != TDD_SKILL:
+            require(f"../{TDD_SKILL}/SKILL.md" in link_targets(body),
+                    f"{shared}: missing shared TDD link")
+        if label == "orchestration":
+            for role in sorted(ROLES):
+                require(f"`{role}`" in body, f"{shared}: missing role {role}")
         wrapper = ROOT / ".claude/skills" / name / "SKILL.md"
         wrapper_metadata, wrapper_body = read_frontmatter(wrapper)
+        wrapper_body = FENCED_BLOCK.sub("", wrapper_body)
         require(wrapper_metadata == metadata, f"{wrapper}: metadata differs from shared skill")
-        require(f"../../../.agents/skills/{name}/SKILL.md" in wrapper_body,
+        require(f"../../../{target}" in link_targets(wrapper_body),
                 f"{wrapper}: missing shared workflow reference")
 
 
@@ -139,7 +182,7 @@ def check_links():
     for document in documents:
         # C++ lambdas in fenced examples can resemble Markdown links.
         text = markdown_without_examples(document)
-        for target in re.findall(r"\[[^\]]+\]\(([^)]+)\)", text):
+        for target in link_targets(text):
             url = urlsplit(target)
             if url.scheme or url.netloc or not url.path:
                 continue

@@ -1,0 +1,16 @@
+---
+name: "smartflow-sandbox-orchestrate"
+description: "Coordinate dependent SmartFlow Sandbox changes, independent graph and native workspace testing, or a resumed handoff."
+---
+
+# Coordinate SmartFlow Sandbox work
+
+Act as the primary agent. Follow [AGENTS.md](../../../AGENTS.md) and the [shared workflow](../../../docs/agents/workflow.md). For a single focused fix use [delivery](../smartflow-sandbox-deliver-feature/SKILL.md) with one builder and a separate reviewer.
+
+For planning, review or testing alone, stay read-only and return the requested plan, findings or evidence. Skip implementation and publication. For an implementation request, follow these steps.
+
+1. **Define the outcome.** Check the branch, starting commit and existing edits. Identify the entry point, a passing control, the requested behavior, a failure case and applicable checks. For dependent edits or a handoff, maintain one [task record](../../../docs/agents/handoff_template.md). Reconcile it with the current tree on resume.
+2. **Assign ownership.** Settle shared headers, graph formats, fixtures and build targets first. Give `domain-builder` graph, runner and SDK work and `ui-builder` native workspace work. Assign each file to one writer. Specify prerequisites, acceptance cases and evidence. Run independent assignments in parallel within session limits. Serialize builds sharing a directory.
+3. **Establish the failure.** Follow [TDD](../smartflow-sandbox-tdd/SKILL.md). Builders own focused tests. For shared cases, assign `tdd-engineer` the relevant test files and confirm the intended failure before releasing dependent implementation work. Revisit affected cases if a contract changes.
+4. **Integrate and challenge.** Run the affected checks. Give `graph-tester` and `workspace-tester` the [relevant journeys](../../../docs/agents/workflow.md#exploratory-testing) on one stable candidate. Route confirmed failures through a regression test and correction. Rerun affected checks and have the original tester repeat the sequence.
+5. **Close.** Give a separate `change-reviewer` the final diff, authors and evidence for [independent review](../smartflow-sandbox-review-change/SKILL.md). Resolve findings and recheck corrections. Report the candidate, observed results, skipped checks and open risks. Follow the [Git rules](../../../AGENTS.md#git-and-scope) for completed changes.

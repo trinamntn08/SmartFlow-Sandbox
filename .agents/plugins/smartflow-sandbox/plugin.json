@@ -2,6 +2,6 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "smartflow-sandbox",
   "displayName": "SmartFlow Sandbox",
-  "version": "0.1.0",
-  "description": "Native Qt workspace widget, flow engine and read-only review roles using the repository AGENTS.md and shared workflows."
+  "version": "0.2.0",
+  "description": "SmartFlow Sandbox builders, acceptance test author, graph and native workspace testers, and independent reviewer."
 }

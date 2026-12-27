@@ -1,0 +1,137 @@
+"""Exercise the agent checker on disposable copies of the shared configuration."""
+
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import check_agents
+
+
+class AgentChecks(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for pattern in ("AGENTS.md", ".codex/agents/*.toml", ".agents/plugins/*/agents/*.md",
+                        ".gemini/agents/*.md", ".claude/agents/*.md",
+                        ".agents/skills/*/SKILL.md", ".claude/skills/*/SKILL.md"):
+            for source in check_agents.ROOT.glob(pattern):
+                copy = self.root / source.relative_to(check_agents.ROOT)
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, copy)
+        self.enterContext(patch.object(check_agents, "ROOT", self.root))
+
+    def replace(self, filename, before, after):
+        path = self.root / filename
+        text = path.read_text(encoding="utf-8")
+        self.assertIn(before, text)
+        path.write_text(text.replace(before, after), encoding="utf-8")
+
+    def swap_destinations(self, first, second):
+        self.replace("AGENTS.md", first, "placeholder")
+        self.replace("AGENTS.md", second, first)
+        self.replace("AGENTS.md", "placeholder", second)
+
+    def move_to_example(self, filename, reference, replacement):
+        self.replace(filename, reference, replacement)
+        with (self.root / filename).open("a", encoding="utf-8") as file:
+            file.write(f"\n```markdown\n{reference}\n```\n")
+
+    def test_shared_setup(self):
+        check_agents.check_roles()
+        check_agents.check_skills()
+
+    def test_missing_role(self):
+        (self.root / ".codex/agents/tdd-engineer.toml").unlink()
+        with self.assertRaisesRegex(ValueError, "Codex.*tdd-engineer"):
+            check_agents.check_roles()
+
+    def test_swapped_role_destinations(self):
+        self.swap_destinations("ui-builder.toml", "domain-builder.toml")
+        with self.assertRaisesRegex(ValueError, "AGENTS.md.*builder"):
+            check_agents.check_roles()
+
+    def test_swapped_skill_destinations(self):
+        self.swap_destinations("smartflow-sandbox-review-change/SKILL.md",
+                               "smartflow-sandbox-deliver-feature/SKILL.md")
+        with self.assertRaisesRegex(ValueError, "AGENTS.md.*(review-change|deliver-feature)"):
+            check_agents.check_skills()
+
+    def test_wrong_wrapper_destination(self):
+        self.replace(".claude/skills/smartflow-sandbox-tdd/SKILL.md",
+                     "(../../../.agents/skills/smartflow-sandbox-tdd/SKILL.md)",
+                     "(../../../.agents/skills/smartflow-sandbox-deliver-feature/SKILL.md) "
+                     "See ../../../.agents/skills/smartflow-sandbox-tdd/SKILL.md")
+        with self.assertRaisesRegex(ValueError, "smartflow-sandbox-tdd.*reference"):
+            check_agents.check_skills()
+
+    def test_orchestration_missing_role(self):
+        self.replace(".agents/skills/smartflow-sandbox-orchestrate/SKILL.md",
+                     "`workspace-tester`", "`viewport-tester`")
+        with self.assertRaisesRegex(ValueError, "orchestrate.*workspace-tester"):
+            check_agents.check_skills()
+
+    def test_orchestration_missing_tdd_link(self):
+        self.replace(".agents/skills/smartflow-sandbox-orchestrate/SKILL.md",
+                     "[TDD](../smartflow-sandbox-tdd/SKILL.md)", "(../smartflow-sandbox-tdd/SKILL.md)")
+        with self.assertRaisesRegex(ValueError, "orchestrate.*TDD"):
+            check_agents.check_skills()
+
+    def test_role_only_in_example(self):
+        self.move_to_example(".agents/skills/smartflow-sandbox-orchestrate/SKILL.md",
+                             "`workspace-tester`", "`viewport-tester`")
+        with self.assertRaisesRegex(ValueError, "orchestrate.*workspace-tester"):
+            check_agents.check_skills()
+
+    def test_tdd_link_only_in_example(self):
+        self.move_to_example(".agents/skills/smartflow-sandbox-orchestrate/SKILL.md",
+                             "[TDD](../smartflow-sandbox-tdd/SKILL.md)",
+                             "[TDD](../smartflow-sandbox-deliver-feature/SKILL.md)")
+        with self.assertRaisesRegex(ValueError, "orchestrate.*TDD"):
+            check_agents.check_skills()
+
+    def test_wrapper_link_only_in_example(self):
+        target = ".agents/skills/smartflow-sandbox-tdd/SKILL.md"
+        self.move_to_example(".claude/skills/smartflow-sandbox-tdd/SKILL.md",
+                             f"[{target}](../../../{target})", "TDD")
+        with self.assertRaisesRegex(ValueError, "smartflow-sandbox-tdd.*reference"):
+            check_agents.check_skills()
+
+    def test_instructions_differ(self):
+        with (self.root / ".gemini/agents/ui-builder.md").open("a", encoding="utf-8") as file:
+            file.write("\nLocal instruction drift.\n")
+        with self.assertRaisesRegex(ValueError, "ui-builder.md.*instructions"):
+            check_agents.check_roles()
+
+    def test_codex_permissions_override(self):
+        with (self.root / ".codex/agents/change-reviewer.toml").open("a", encoding="utf-8") as file:
+            file.write('\nsandbox_mode = "workspace-write"\n')
+        with self.assertRaisesRegex(ValueError, "change-reviewer.toml"):
+            check_agents.check_roles()
+
+    def test_codex_wrong_instruction_type(self):
+        path = self.root / ".codex/agents/ui-builder.toml"
+        header = path.read_text(encoding="utf-8").split("developer_instructions =")[0]
+        path.write_text(header + "developer_instructions = 7\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "ui-builder.toml.*developer_instructions"):
+            check_agents.check_roles()
+
+    def test_reviewer_extra_tool(self):
+        self.replace(".claude/agents/change-reviewer.md", "Bash", "Bash, NotebookEdit")
+        with self.assertRaisesRegex(ValueError, "change-reviewer.md.*tools"):
+            check_agents.check_roles()
+
+    def test_graph_tester_rejects_write_tool(self):
+        self.replace(".gemini/agents/graph-tester.md", '"read_file"', '"read_file","write_file"')
+        with self.assertRaisesRegex(ValueError, "graph-tester.md.*tools"):
+            check_agents.check_roles()
+
+    def test_workspace_tester_rejects_edit_tool(self):
+        self.replace(".agents/plugins/smartflow-sandbox/agents/workspace-tester.md",
+                     '"read_file"', '"read_file","edit_file"')
+        with self.assertRaisesRegex(ValueError, "workspace-tester.md.*tools"):
+            check_agents.check_roles()
+
+
+if __name__ == "__main__":
+    unittest.main()

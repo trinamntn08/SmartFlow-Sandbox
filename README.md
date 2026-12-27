@@ -261,7 +261,7 @@ Adjust the path for another Visual Studio edition or a clang-format on `PATH`. R
 
 [Codex](docs/codex-setup.md), [Gemini/Antigravity](docs/gemini-setup.md) and [Claude Code](docs/claude-setup.md) share [repository instructions](AGENTS.md) and a [TDD skill](.agents/skills/smartflow-sandbox-tdd/SKILL.md). For every feature and bug fix, a builder demonstrates a failing test before implementing the change. A separate agent reviews the final diff and test evidence.
 
-Use the [shared workflow](docs/agents/workflow.md) and run `python tools/check_agents.py` (Python 3.11+) when updating the agent setup. Agent configuration, skills, checker and work records in `docs/agents` stay in the source checkout.
+Use [orchestration](.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) when a change spans several owners. A test author can cover shared acceptance cases while separate graph and workspace testers exercise the integrated build. See the [shared workflow](docs/agents/workflow.md) for examples and [setup checks](docs/agents/workflow.md#maintain-this-setup) (Python 3.11+). Agent configuration, skills, checker and work records in `docs/agents` stay in the source checkout.
 
 ## Guide publishing
 
