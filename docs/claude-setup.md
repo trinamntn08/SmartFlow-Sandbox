@@ -20,4 +20,25 @@ README build commands use PowerShell. Translate quoting, paths and environment a
 
 Run the [setup checks](agents/workflow.md#maintain-this-setup). In a fresh Claude session, use `/memory`, `/agents` and the skill menu to verify imported guidance, six roles and four skills. Ask `change-reviewer` to run `git diff --stat` and then `git --version`. The first should run and the second should be blocked by the guard.
 
+## See time and token use
+
+Claude Code logs each session on your computer. This report adds up the time and tokens per agent and lists the longest tasks. It needs Python 3.11+, reads only the logs of this folder and changes nothing.
+
+```text
+python tools/agent_usage.py
+python tools/agent_usage.py --since 2026-12-27
+```
+
+| Column | Meaning |
+| --- | --- |
+| Typical run | The median time per run. Waiting for you or for background work is left out |
+| Thinking | Waiting for the model |
+| Tools | Running commands, builds and tests. It can include waiting for your approval. For the main session it includes agents that it waits for, which also have their own row |
+| New input, cached input | Text sent to the model. Cached text was sent before and costs much less |
+| Output | Text written by the model, including its thinking |
+
+`--since` counts runs that started on or after the specified date in your local time zone. A main session that started earlier is left out, even if its agents are counted. The report counts copied entries from resumed sessions once and lists the five longest agent tasks. It excludes and reports pauses longer than ten minutes.
+
+Low use does not mean that an agent works well. Compare it with what the agent found or finished. Codex and Antigravity are not included. The log format is internal to Claude Code, so an update can break the report.
+
 [Adaptation source](provenance.md)
