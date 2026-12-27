@@ -36,14 +36,14 @@ def codex_command(model=None):
     if windows:
         command.extend(["-c", "windows.sandbox=mxc"])
     command.extend(["--sandbox", "read-only", "--ephemeral",
-                    "--ignore-user-config", "--ignore-rules", "--no-subagents"])
+                    "--ignore-user-config", "--ignore-rules"])
     # Host integrations can act outside the local command sandbox.
-    for feature in ("multi_agent_v2", "apps", "plugins", "hooks",
+    for feature in ("multi_agent", "multi_agent_v2", "apps", "plugins", "hooks",
                     "computer_use", "skill_mcp_dependency_install"):
         command.extend(["--disable", feature])
     if model:
         command.extend(["--model", model])
-    return command + ["--web-search", "disabled", "-"]
+    return command + ["-c", 'web_search="disabled"', "-"]
 
 
 def main(argv=None):

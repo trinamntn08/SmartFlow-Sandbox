@@ -49,11 +49,11 @@ class ReadOnlyLaunch(unittest.TestCase):
                     if platform == "win32":
                         expected += ["-c", "windows.sandbox=mxc"]
                     expected += ["--sandbox", "read-only", "--ephemeral",
-                                 "--ignore-user-config", "--ignore-rules", "--no-subagents"]
-                    for feature in ("multi_agent_v2", "apps", "plugins", "hooks",
+                                 "--ignore-user-config", "--ignore-rules"]
+                    for feature in ("multi_agent", "multi_agent_v2", "apps", "plugins", "hooks",
                                     "computer_use", "skill_mcp_dependency_install"):
                         expected += ["--disable", feature]
-                    self.assertEqual(command[1:], expected + ["--web-search", "disabled", "-"])
+                    self.assertEqual(command[1:], expected + ["-c", 'web_search="disabled"', "-"])
 
     def test_model_choice_changes_nothing_else(self):
         self.assertEqual(run_read_only.main(["change-reviewer", "Check"]), 0)

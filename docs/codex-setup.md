@@ -8,6 +8,8 @@ Codex [custom subagents](https://learn.chatgpt.com/docs/agent-configuration/suba
 
 Use Python 3.11+ and a signed-in Codex CLI on PATH outside this checkout. On Windows the launcher requires `codex.exe` and [Windows MXC](https://learn.chatgpt.com/docs/windows/windows-sandbox). The launcher passes the role and assignment as UTF-8 input. It accepts a quoted assignment or piped text. Each invocation uses the CLI account and can consume model usage.
 
+The launcher disables both delegation features (`multi_agent` and `multi_agent_v2`) with `--disable` and sets `web_search="disabled"` through `-c`. If the CLI rejects a restriction, the launcher exits without retrying.
+
 ```powershell
 python -B tools/run_read_only.py graph-tester "Propose two invalid wiring trials for Number scale."
 python -B tools/run_read_only.py workspace-tester "Check the expected undo and recovery sequence for the same graph."
