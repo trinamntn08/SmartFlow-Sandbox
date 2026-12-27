@@ -1,7 +1,7 @@
-"""Show the time and tokens that each Claude Code agent used in this project.
+"""Show time and tokens per agent in this project for Claude Code (default) or Codex.
 
-Reads the session logs that Claude Code keeps on this machine. Writes nothing and sends nothing. The log format is
-internal to Claude Code, so an update can break this report. Requires Python 3.11+.
+Reads local session logs. Writes nothing and sends nothing. Both log formats are internal and can change.
+Requires Python 3.11+.
 """
 
 import argparse
@@ -133,6 +133,210 @@ def load_runs(folder, since=None):
     return runs
 
 
+def codex_identity(meta):
+    source = meta.get("source")
+    child = source.get("subagent") if isinstance(source, dict) else None
+    spawn = child.get("thread_spawn", {}) if isinstance(child, dict) else {}
+    if not isinstance(spawn, dict):
+        raise ValueError("invalid thread_spawn metadata")
+    if not isinstance(meta.get("id"), str) or not meta["id"]:
+        raise ValueError("invalid id in Codex metadata")
+    for field in ("agent_role", "agent_path", "agent_nickname"):
+        for value in (meta.get(field), spawn.get(field)):
+            if value is not None and not isinstance(value, str):
+                raise ValueError(f"invalid {field} in Codex metadata")
+    role = meta.get("agent_role") or spawn.get("agent_role")
+    path = meta.get("agent_path") or spawn.get("agent_path")
+    nickname = meta.get("agent_nickname") or spawn.get("agent_nickname")
+    if not (role or child or meta.get("parent_thread_id") or nickname or (path and path != "/root")):
+        return MAIN, ""
+    # Use agent metadata only. Prompts can include private project or user content.
+    return role or "unnamed agent", path or nickname or meta["id"]
+
+
+def codex_time(events, seconds):
+    """Split one turn into disjoint intervals, even when several tools run together."""
+    pending = {}
+    previous = None
+    pauses = 0
+    for time, kind, call, name in sorted(events, key=lambda event: event[0]):
+        if previous is not None:
+            gap = (time - previous).total_seconds()
+            step = "thinking"
+            if pending:
+                step = "tools" if any(pending.values()) else "waiting"
+            if step != "waiting" and gap > LONGEST_STEP:
+                step = "pause"
+                pauses += 1
+            seconds[step] += gap
+        if kind in ("function_call", "custom_tool_call"):
+            pending[call] = name not in ("request_user_input", "request_user_input_async")
+        elif kind in ("function_call_output", "custom_tool_call_output"):
+            pending.pop(call, None)
+        previous = time
+    return pauses
+
+
+class CodexThread:
+    """Collect just usage and timing markers, merging copies by thread, turn and response ID."""
+
+    def __init__(self, meta, start):
+        self.id = meta["id"]
+        self.start = start
+        self.agent, self.task = codex_identity(meta)
+        self.responses = {}
+        self.snapshots = []
+        self.turns = defaultdict(dict)
+        self.own_turns = set()
+        self.inherited = set()
+
+    def read(self, records, history_start):
+        turn = None
+        for index, entry in enumerate(records, start=1):
+            kind, data = entry["type"], entry["payload"]
+            if kind == "token_usage_record":
+                owner_turn = data.get("turn_id") or turn
+                if data["thread_id"] != self.id:
+                    if owner_turn is not None:
+                        self.inherited.add(owner_turn)
+                    continue
+                self.responses[data["response_id"]] = data["usage"]
+                if owner_turn is not None:
+                    self.own_turns.add(owner_turn)
+            elif kind in ("event_msg", "response_item"):
+                kind = data.get("type")
+            else:
+                continue
+            if kind not in ("task_started", "task_complete", "turn_aborted", "token_usage_record", "token_count",
+                            "function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output"):
+                continue
+            time = datetime.fromisoformat(entry["timestamp"])
+            if kind == "task_started":
+                turn = data.get("turn_id") or time
+                # Some forks copy earlier turns into the new file with new record timestamps.
+                started = data.get("started_at")
+                inherited = index < history_start
+                if started is not None:
+                    inherited = started < int(self.start.timestamp())
+                if inherited:
+                    self.inherited.add(turn)
+            if kind == "token_count" and data.get("info") and not self.responses:
+                inherited = turn in self.inherited if turn is not None else index < history_start
+                self.snapshots.append((time, inherited, data["info"]))
+            if turn is not None:
+                # Preserve insertion order for calls and outputs recorded in the same millisecond.
+                self.turns[turn][time, kind, data.get("call_id"), data.get("name")] = None
+            if kind in ("task_complete", "turn_aborted"):
+                turn = None
+
+    def legacy_usage(self):
+        """Cumulative counters on older forks can continue from the parent's last snapshot or restart."""
+        baseline = first = latest = None
+        for _, inherited, info in sorted(self.snapshots, key=lambda item: item[0]):
+            if inherited:
+                baseline = info["total_token_usage"]
+            elif first is not None or info["total_token_usage"] != baseline:
+                # The child can repeat the inherited count until its first model response.
+                first = first or info
+                latest = info["total_token_usage"]
+        if first is None or baseline is None:
+            return latest
+        initial = first["total_token_usage"]
+        keys = ("input_tokens", "cached_input_tokens", "output_tokens")
+        if initial == first.get("last_token_usage") or any(initial[key] < baseline[key] for key in keys):
+            return latest
+        return {key: latest[key] - baseline[key] for key in keys}
+
+    def measure(self):
+        # Modern rollouts also repeat cumulative token_count events. Those can include parent usage.
+        if self.responses:
+            usage = self.responses.values()
+        else:
+            counts = self.legacy_usage()
+            if counts is None:
+                return None
+            usage = [counts]
+        tokens = Counter()
+        for counts in usage:
+            for key in ("input_tokens", "cached_input_tokens", "output_tokens"):
+                if not isinstance(counts[key], int) or counts[key] < 0:
+                    raise ValueError(f"invalid {key}")
+                tokens[key] += counts[key]
+            if counts["input_tokens"] < counts["cached_input_tokens"]:
+                raise ValueError("cached input exceeds total input")
+        seconds = Counter()
+        # A later aborted turn may have tool calls but no response or usage record.
+        turns = self.turns.keys() - (self.inherited - self.own_turns)
+        pauses = sum(codex_time(self.turns[turn], seconds) for turn in turns)
+        cached = tokens["cached_input_tokens"]
+        return Run(self.agent, self.task, self.start.astimezone().date(), seconds, pauses,
+                   tokens["input_tokens"] - cached, cached, tokens["output_tokens"])
+
+
+def codex_records(file):
+    for line in file:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            if not line.endswith(b"\n"):  # An active log can end mid-record, even on its first line.
+                return
+            raise
+        if not isinstance(entry, dict):
+            raise ValueError("invalid Codex record")
+        if entry.get("type") in ("session_meta", "event_msg", "response_item", "token_usage_record"):
+            if not isinstance(entry.get("payload"), dict):
+                raise ValueError("invalid Codex record payload")
+        yield entry
+
+
+def read_codex_file(file, threads, since):
+    records = codex_records(file)
+    entry = next(records, None)
+    if not entry or entry.get("type") != "session_meta":
+        return
+    meta = entry["payload"]
+    if not isinstance(meta.get("cwd"), str):
+        raise ValueError("invalid session cwd")
+    cwd = meta["cwd"].removeprefix("\\\\?\\")
+    if Path(os.path.normpath(cwd)) != ROOT:
+        return
+    start = datetime.fromisoformat(meta["timestamp"])
+    if since and start.astimezone().date() < since:
+        return
+    thread = threads.setdefault(meta["id"], CodexThread(meta, start))
+    thread.read(records, meta.get("subagent_history_start_ordinal") or 0)
+
+
+def load_codex_runs(home, since=None):
+    try:
+        from compression import zstd
+    except ImportError:
+        try:
+            from backports import zstd
+        except ImportError:
+            zstd = None
+    threads = {}
+    skipped = False
+    for folder in ("sessions", "archived_sessions"):
+        for path in (home / folder).rglob("*.jsonl*"):
+            if path.name.endswith(".jsonl.zst"):
+                if zstd is None:
+                    skipped = True
+                    continue
+                try:
+                    with zstd.open(path, "rb") as file:
+                        read_codex_file(file, threads, since)
+                except (zstd.ZstdError, EOFError) as error:
+                    raise ValueError(f"invalid compressed Codex log {path.name}") from error
+            elif path.suffix == ".jsonl":
+                with path.open("rb") as file:
+                    read_codex_file(file, threads, since)
+    if skipped:
+        print("Skipped compressed Codex logs. Install backports.zstd or use Python 3.14+ to include them.",
+              file=sys.stderr)
+    return [run for thread in threads.values() if (run := thread.measure())]
+
+
 def format_table(header, rows):
     widths = [max(map(len, column)) for column in zip(header, *rows)]
     lines = []
@@ -141,7 +345,7 @@ def format_table(header, rows):
     return "\n".join(lines)
 
 
-def format_report(runs):
+def format_report(runs, client="Claude"):
     agents = defaultdict(list)
     for run in runs:
         agents[run.agent].append(run)
@@ -158,15 +362,19 @@ def format_report(runs):
     header = ["Agent", "Runs", "Typical run", "Thinking", "Tools", "New input", "Cached input", "Output",
               "Output share"]
     first = min(run.start for run in runs)
-    parts = [f"Claude agents in {ROOT.name} since {first}. Time in minutes, tokens in thousands.",
+    parts = [f"{client} agents in {ROOT.name} since {first}. Time in minutes, tokens in thousands.",
              format_table(header, rows)]
     tasks = sorted((run for run in runs if run.agent != MAIN), key=lambda run: -run.worked)[:5]
     if tasks:
         parts.append("Longest tasks\n" + "\n".join(
             f"{run.worked / 60:7,.1f} min {run.output / 1000:5,.0f}k output  {run.start}  {run.agent}: "
             f"{run.task or 'no description'}" for run in tasks))
-    notes = ("Tools can include waiting for your approval. Time spent waiting for your messages and answers, or for "
-             "background work, is left out.")
+    if client == "Codex":
+        notes = ("Times are estimated from events within turns. Idle gaps between turns are excluded. "
+                 "Tools can include waiting for approvals or other agents, so agent times can overlap.")
+    else:
+        notes = ("Tools can include waiting for your approval. Time spent waiting for your messages and answers, or for "
+                 "background work, is left out.")
     pauses = sum(run.pauses for run in runs)
     if pauses:
         hours = sum(run.seconds["pause"] for run in runs) / 3600
@@ -177,21 +385,26 @@ def format_report(runs):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--codex", "--gpt", action="store_true", help="Report local Codex sessions")
     parser.add_argument("--since", type=date.fromisoformat, metavar="YYYY-MM-DD",
                         help="Count only runs that started on or after this date")
     args = parser.parse_args(argv)
-    folder = log_folder()
+    client = "Codex" if args.codex else "Claude"
+    folder = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") if args.codex else log_folder()
     try:
-        runs = load_runs(folder, args.since)
+        runs = load_codex_runs(folder, args.since) if args.codex else load_runs(folder, args.since)
     except KeyError as error:
-        print(f"Claude's log format has changed: {error} is missing.", file=sys.stderr)
+        print(f"{client}'s log format has changed: {error} is missing.", file=sys.stderr)
+        return 1
+    except (OSError, EOFError, ValueError, TypeError) as error:
+        print(f"Cannot read {client} logs: {error}", file=sys.stderr)
         return 1
     if not runs:
-        print(f"No Claude runs found in {folder}" + (f" since {args.since}." if args.since else "."), file=sys.stderr)
+        print(f"No {client} runs found in {folder}" + (f" since {args.since}." if args.since else "."), file=sys.stderr)
         return 1
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")  # Task names can hold characters that the console lacks.
-    print(format_report(runs))
+    print(format_report(runs, client))
     return 0
 
 

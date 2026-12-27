@@ -39,6 +39,6 @@ python tools/agent_usage.py --since 2026-12-27
 
 `--since` counts runs that started on or after the specified date in your local time zone. A main session that started earlier is left out, even if its agents are counted. The report counts copied entries from resumed sessions once and lists the five longest agent tasks. It excludes and reports pauses longer than ten minutes.
 
-Low use does not mean that an agent works well. Compare it with what the agent found or finished. Codex and Antigravity are not included. The log format is internal to Claude Code, so an update can break the report.
+Compare usage with what the agent found or finished. For [Codex usage](codex-setup.md#see-time-and-token-use), add `--codex`. The two reports are separate. Antigravity is not included. The log format is internal to Claude Code, so an update can break the report.
 
 [Adaptation source](provenance.md)

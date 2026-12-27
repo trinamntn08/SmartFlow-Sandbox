@@ -271,6 +271,8 @@ Use [orchestration](.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) for r
 
 Edit [roles.toml](tools/agent_config/roles.toml) and run `python tools/agent_config/generate.py` with Python 3.11+ to update all three clients. See the [shared source](tools/agent_config/README.md), [project notes](docs/agents/project.md) and [setup checks](docs/agents/workflow.md#maintain-this-setup). Generated client files stay in the source checkout.
 
+Run `python tools/agent_usage.py --codex` to see [Codex agent time and token use](docs/codex-setup.md#see-time-and-token-use) for this checkout. Omit `--codex` for the [Claude Code report](docs/claude-setup.md#see-time-and-token-use). Both accept `--since YYYY-MM-DD`.
+
 ## Guide publishing
 
 The interactive guide is included in installs and works offline from [its source folder](docs/guide/). To publish it with GitHub Pages, configure Pages to deploy from `main` and `/docs`. The published guide is available at the site's `/guide/` path after deployment.
