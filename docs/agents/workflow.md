@@ -1,37 +1,28 @@
 # Shared agent workflow
 
-Use the [repository rules](../../AGENTS.md) for ownership and checks. [Codex](../codex-setup.md), [Gemini and Antigravity](../gemini-setup.md) and [Claude Code](../claude-setup.md) share the same role instructions. Keep planning and review requests read-only unless the user also asks for edits.
+Start with the requested outcome, Git baseline and existing edits. Keep planning and review requests read-only unless the user also asks for edits. For [review only](../../.agents/skills/smartflow-sandbox-review-change/SKILL.md), give an independent reviewer the baseline, diff and evidence.
 
-| Request | Start with | Assignments |
+## Choose the workflow
+
+Choose by impact, even for a one-line change. If the scope grows, switch to the appropriate workflow before continuing.
+
+| Work | Example | Who does what |
 | --- | --- | --- |
-| Focused feature or fix | [Delivery](../../.agents/skills/smartflow-sandbox-deliver-feature/SKILL.md) | One builder owns the test and implementation. A separate reviewer checks the final change. |
-| Dependent changes, test campaign or resumed work | [Orchestration](../../.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) | Split by file and dependency. Choose testers for the affected behavior. |
-| Review only | [Review](../../.agents/skills/smartflow-sandbox-review-change/SKILL.md) | Give an independent reviewer the baseline, diff and evidence. |
+| Routine editorial edit | Correct a README typo, repair a documentation link or format a Markdown table without changing its meaning. | The primary agent edits, checks the result and reports it. Skip delegation, a separate review and a task record. |
+| Focused change | Fix a validation message or add a control. | Use [delivery](../../.agents/skills/smartflow-sandbox-deliver-feature/SKILL.md). One owner handles the change and its tests. A separate `change-reviewer` checks the final diff and evidence. |
+| Risky or dependent change | Change how projects are saved, or update graph behavior and the workspace together. | Use [orchestration](../../.agents/skills/smartflow-sandbox-orchestrate/SKILL.md). Split ownership as needed, add [exploratory testing](#exploratory-testing) for affected behavior and obtain independent review. |
 
-For example, “Use `$smartflow-sandbox-orchestrate` to investigate a rejected wire edit. Have both testers compare the retained graph with the workspace canvas after undo and redo. Report reproductions only.”
+Only standalone documentation edits that preserve meaning qualify as routine. This excludes UI text, code, tests, configuration and changes to instructions or public contracts. If unsure, get a review. Every feature and bug fix requires [TDD](../../.agents/skills/smartflow-sandbox-tdd/SKILL.md) and [independent review](#review-a-change).
 
-To resume an implementation, replace the placeholders with the agreed scope and record.
-
-```text
-$smartflow-sandbox-orchestrate Resume <requested change> from <task record>.
-Compare the recorded baseline and test results with the checkout. Continue
-the next ready step, retest open findings and obtain independent review.
-Report the verified behavior, skipped checks and remaining decisions.
-```
+All edits follow the [required checks](../../AGENTS.md#checks) and [Git rules](../../AGENTS.md#git-and-scope). For routine edits, verify affected links, examples and formatting, check the diff and finish here.
 
 ## Implement a change
 
-Start from the user's requested outcome and the current Git baseline. Use the [project instructions](project.md) to identify the entry point, reference material, platform and applicable checks.
+Use the [project instructions](project.md) for ownership and platform checks. Give each worker the baseline, dependencies, exclusive files or read-only scope, acceptance criteria, compatibility constraints and checks. Resolve shared contracts and state first. Give each file one writer and serialize work that shares ports, fixtures or build directories.
 
-For each feature or fix, assign a builder and a different read-only reviewer. Use separate agents or sessions. The primary agent resolves shared contracts, schemas, workspace state and dependencies before dependent edits. Give each file one writer. For example, if `tdd-engineer` owns a shared fixture, route all edits to that file through that owner. Run independent assignments in batches within the client limit. Serialize work using the same ports, fixtures or build directory.
+For a focused change, report the evidence in the response. For dependent changes or a handoff, maintain one [task record](handoff_template.md) in the project location. Use orchestration for test campaigns and handoffs. On resume, compare the recorded revision, local edits and evidence with the checkout.
 
-Follow the [shared TDD skill](../../.agents/skills/smartflow-sandbox-tdd/SKILL.md). A focused change needs no separate test author. For a shared acceptance case, confirm the test owner's expected failure before assigning the dependent implementation. Recheck the same assertion after integration. Verify documentation directly and use TDD for new checker behavior.
-
-For dependent changes or a handoff, the primary agent maintains one task record in the location specified by the [project instructions](project.md). Include the relevant [handoff fields](handoff_template.md). On resume, compare the recorded revision, local edits and evidence with the working tree. A small fix can record the same evidence in the response. For read-only work, return it in the report.
-
-Run the [required checks](../../AGENTS.md#checks) for the affected behavior. Exercise the actual target platform and record the commands, results and unavailable checks for this revision.
-
-Update documentation when behavior, public interfaces, setup or commands change. Obtain [independent review](#review-a-change) of the integrated diff for every feature and fix. After verification and review, the primary agent follows the [Git workflow](../../AGENTS.md#git-and-scope) and reports the resulting behavior and material gaps.
+Verify documentation directly. Use TDD for new checker behavior. When `tdd-engineer` owns a shared case, confirm its expected failure before assigning dependent implementation and repeat the assertion after integration. Exercise the actual target platform, update affected documentation and give the reviewer the commands, results and any unavailable checks.
 
 ## Read-only assignments
 
@@ -60,7 +51,7 @@ For each finding, report the candidate, smallest input and steps, seed when rele
 
 Give `change-reviewer` the base commit, stable diff including new files, authors, acceptance criteria and test results. A contributor to the change, including its tests, must decline the review. The reviewer follows [smartflow-sandbox-review-change](../../.agents/skills/smartflow-sandbox-review-change/SKILL.md), stays read-only and reports defects with locations, triggers and impact.
 
-Send findings back to the builder. Repeat verification and independent review on the corrected diff. Record who reviewed which revision and the outcome. If an independent session is unavailable, leave review pending with a handoff. Do not publish a feature or fix while review is pending.
+Send findings back to the owner. Repeat verification and independent review on the corrected diff. Record who reviewed which revision and the outcome. If an independent session is unavailable, leave review pending with a handoff. Do not publish while required review is pending.
 
 ## Maintain this setup
 

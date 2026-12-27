@@ -259,9 +259,9 @@ Adjust the path for another Visual Studio edition or a clang-format on `PATH`. R
 
 ## Coding agents
 
-[Codex](docs/codex-setup.md), [Gemini/Antigravity](docs/gemini-setup.md) and [Claude Code](docs/claude-setup.md) share [repository instructions](AGENTS.md) and a [TDD skill](.agents/skills/smartflow-sandbox-tdd/SKILL.md). For every feature and bug fix, a builder demonstrates a failing test before implementing the change. A separate agent reviews the final diff and test evidence.
+[Codex](docs/codex-setup.md), [Gemini/Antigravity](docs/gemini-setup.md) and [Claude Code](docs/claude-setup.md) share [repository instructions](AGENTS.md). [Choose the workflow](docs/agents/workflow.md#choose-the-workflow) by impact. One agent can correct a README typo and check the result. Every feature and bug fix still requires a builder to [demonstrate a failing test](.agents/skills/smartflow-sandbox-tdd/SKILL.md) before implementation and a separate reviewer to check the final diff and results.
 
-Use [orchestration](.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) when a change spans several owners. [Read-only testers and reviewers](docs/agents/workflow.md#read-only-assignments) inspect trial results and diffs. The primary agent runs the app and any checks requiring writes.
+Use [orchestration](.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) for risky changes such as project storage or when several owners depend on one another. [Read-only testers and reviewers](docs/agents/workflow.md#read-only-assignments) inspect trial results and diffs. The primary agent runs the app and any checks requiring writes.
 
 Edit [roles.toml](tools/agent_config/roles.toml) and run `python tools/agent_config/generate.py` with Python 3.11+ to update all four clients. See the [shared source](tools/agent_config/README.md), [project notes](docs/agents/project.md) and [setup checks](docs/agents/workflow.md#maintain-this-setup). Generated client files stay in the source checkout.
 
