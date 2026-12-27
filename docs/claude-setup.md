@@ -10,7 +10,7 @@ Both `/smartflow-sandbox-deliver-feature` and `/smartflow-sandbox-review-change`
 
 ## Settings and verification
 
-[.claude/settings.json](../.claude/settings.json) lists specific local checks and read-only Git commands for the Bash tool. Review these settings when trusting the workspace. Other commands use normal session permissions. The testers and reviewer operate read-only by instruction. Bash access can still modify files. See [Claude settings](https://code.claude.com/docs/en/settings).
+[.claude/settings.json](../.claude/settings.json) lists specific local checks and Git commands for roles with Bash access. The [generated tester and reviewer roles](agents/workflow.md#read-only-assignments) allow only `Read`, `Glob` and `Grep`. Supply the diff and test evidence directly. The primary agent runs any commands needed to provide further evidence. See [Claude subagent tools](https://code.claude.com/docs/en/sub-agents#restrict-which-tools-a-subagent-can-use).
 
 Claude's file tools exclude `.env`, PEM and key files, and files inside directories named `secrets`. Shell access uses the session permissions. [Claude file permissions](https://code.claude.com/docs/en/permissions#read-and-edit)
 

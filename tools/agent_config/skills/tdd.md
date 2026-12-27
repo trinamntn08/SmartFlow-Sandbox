@@ -7,7 +7,7 @@ description: "Use test-driven development for every {{project}} feature and bug 
 
 ## Assign each feature or fix
 
-The primary agent records the base commit and observable acceptance criteria. Assign a builder for each feature or bug fix and a separate, read-only `change-reviewer`. Use distinct subagents or separate agent sessions. No author of the tests, implementation or integration may review the change. Switching roles in the same session does not provide independent review.
+The primary agent records the base commit and observable acceptance criteria. Assign a builder for each feature or bug fix and a separate `change-reviewer` using the [read-only assignment procedure](../../../docs/agents/workflow.md#read-only-assignments). No author of the tests, implementation or integration may review the change. Switching roles in the same session does not provide independent review.
 
 Use the [repository ownership map](../../../AGENTS.md#repository-map) to split work between `ui-builder` and `domain-builder`. Each builder owns focused tests by default. For behavior spanning modules, the primary agent can give `tdd-engineer` exclusive ownership of shared test files and fixtures. Agree on a passing control and one observable outcome. Only the primary agent coordinates assignments.
 

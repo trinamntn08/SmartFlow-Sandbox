@@ -32,11 +32,11 @@ CLIENTS = {
     "claude": Path(".claude/agents"),
 }
 AGENT_DOC_DIRS = (*CLIENTS.values(), Path(".agents/skills"), Path(".claude/skills"))
-# Shell access still relies on session permissions and the role's instructions.
+# Keep this policy independent of the renderer so a broadened tool list fails CI.
 READ_ONLY_TOOLS = {
-    "antigravity": {"read_file", "run_command"},
-    "gemini": {"read_file", "list_directory", "glob", "grep_search", "run_shell_command"},
-    "claude": {"Read", "Glob", "Grep", "Bash"},
+    "antigravity": {"read_file", "send_message"},
+    "gemini": {"read_file", "list_directory", "glob", "grep_search"},
+    "claude": {"Read", "Glob", "Grep"},
 }
 LINK = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 SOURCE_NAME = re.compile(r"[\w.*?/-]+\.(?:cpp|css|h|html|json|md|mjs|pdf|py|toml|tsx?|txt|ya?ml)", re.IGNORECASE)
@@ -74,24 +74,52 @@ def link_targets(markdown):
     return [target for _, target in LINK.findall(markdown)]
 
 
+def codex_path(name):
+    directory = "read-only" if name in READ_ONLY_ROLES else "agents"
+    return Path(".codex") / directory / f"{name}.toml"
+
+
 def check_role_links(guide, name):
     # A link to another existing role passes the ordinary file check.
     rows = [line for line in guide.splitlines() if re.match(rf"^\|\s*`{name}`\s*\|", line)]
-    targets = [f".codex/agents/{name}.toml"]
+    targets = [codex_path(name).as_posix()]
     targets.extend(f"{directory.as_posix()}/{name}.md" for directory in CLIENTS.values())
     require(len(rows) == 1 and link_targets(rows[0]) == targets,
             f"AGENTS.md: expected one {name} row with matching links for all clients")
 
 
+def role_names(directory, suffix):
+    return {path.relative_to(directory).with_suffix("").as_posix()
+            for path in directory.rglob("*" + suffix)}
+
+
+def is_restricted_plugin_role(path):
+    """Recognize previous role files even after a plugin or file rename."""
+    if path.stem.casefold() in READ_ONLY_ROLES:
+        return True
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    if not text.startswith("---\n"):
+        return False
+    header = text[4:].partition("\n---\n")[0]
+    names = re.findall(r"""^name[ \t]*:[ \t]*['"]?([\w-]+)['"]?[ \t]*(?:#.*)?$""", header, re.M)
+    return any(name.casefold() in READ_ONLY_ROLES for name in names)
+
+
 def check_roles():
-    codex = ROOT / ".codex/agents"
-    check_names("Codex roles", {path.stem for path in codex.glob("*.toml")}, ROLES)
+    for directory, expected in (("agents", ROLES - READ_ONLY_ROLES), ("read-only", READ_ONLY_ROLES)):
+        names = role_names(ROOT / ".codex" / directory, ".toml")
+        check_names(f"Codex {directory}", names, expected)
     for client, directory in CLIENTS.items():
-        check_names(f"{client} roles", {path.stem for path in (ROOT / directory).glob("*.md")}, ROLES)
+        check_names(f"{client} roles", role_names(ROOT / directory, ".md"), ROLES)
+    for directory in (ROOT / ".agents/plugins").glob("*/agents"):
+        if directory != ROOT / CLIENTS["antigravity"]:
+            for path in directory.rglob("*.md"):
+                if path.is_file() and is_restricted_plugin_role(path):
+                    raise ValueError(f"{path}: duplicate restricted role in another Antigravity plugin")
     guide = markdown_without_examples(ROOT / "AGENTS.md")
     for name in sorted(ROLES):
         check_role_links(guide, name)
-        path = codex / f"{name}.toml"
+        path = ROOT / codex_path(name)
         source = tomllib.loads(path.read_text(encoding="utf-8"))
         require(set(source) == {"name", "description", "developer_instructions"},
                 f"{path}: expected only name, description and developer_instructions")
@@ -120,6 +148,14 @@ def check_roles():
             require(isinstance(tools, list) and tools and all(isinstance(tool, str) for tool in tools),
                     f"{path}: expected tool list")
             if name in READ_ONLY_ROLES:
+                allowed = {"name", "description", "tools"}
+                if client == "antigravity":
+                    allowed.update(("subagent", "mainAgent", "excludeDefaultComponents"))
+                    require(metadata.get("excludeDefaultComponents") is True,
+                            f"{path}: must exclude default components")
+                if client == "gemini":
+                    allowed.add("kind")
+                check_names(f"{path}: read-only metadata", set(metadata), allowed)
                 check_names(f"{path}: read-only tools", set(tools), READ_ONLY_TOOLS[client])
 
 
@@ -228,7 +264,7 @@ def check_instruction_paths():
     documents = [ROOT / name for name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md",
                                            "docs/agents/workflow.md", "docs/agents/project.md")]
     documents.extend((ROOT / "docs").glob("*-setup.md"))
-    documents.extend((ROOT / ".codex/agents").glob("*.toml"))
+    documents.extend(ROOT / codex_path(name) for name in sorted(ROLES))
     for directory in AGENT_DOC_DIRS:
         documents.extend((ROOT / directory).rglob("*.md"))
 

@@ -1,3 +1,3 @@
-# Project roles inherit the active model and session permissions.
+# Only writers inherit this session. Launch testers and reviewers via tools/run_read_only.py.
 [agents]
 max_concurrent_threads_per_session = 3

@@ -16,7 +16,7 @@ class AgentChecks(unittest.TestCase):
         for pattern in ("docs/agents/project.md", "docs/agents/project.toml",
                         "AGENTS.md", "CLAUDE.md", "GEMINI.md", ".codex/config.toml",
                         ".claude/settings.json", ".agents/plugins/*/plugin.json",
-                        ".codex/agents/*.toml", ".agents/plugins/*/agents/*.md",
+                        ".codex/agents/*.toml", ".codex/read-only/*.toml", ".agents/plugins/*/agents/*.md",
                         ".gemini/agents/*.md", ".claude/agents/*.md",
                         ".agents/skills/*/SKILL.md", ".claude/skills/*/SKILL.md"):
             for source in check_agents.ROOT.glob(pattern):
@@ -145,7 +145,7 @@ class AgentChecks(unittest.TestCase):
             check_agents.check_roles()
 
     def test_codex_permissions_override(self):
-        with (self.root / ".codex/agents/change-reviewer.toml").open("a", encoding="utf-8") as file:
+        with (self.root / ".codex/read-only/change-reviewer.toml").open("a", encoding="utf-8") as file:
             file.write('\nsandbox_mode = "workspace-write"\n')
         with self.assertRaisesRegex(ValueError, "change-reviewer.toml"):
             check_agents.check_roles()
@@ -157,9 +157,68 @@ class AgentChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ui-builder.toml.*developer_instructions"):
             check_agents.check_roles()
 
+    def test_codex_readers_are_separate(self):
+        for name in check_agents.READ_ONLY_ROLES:
+            with self.subTest(role=name):
+                self.assertFalse((self.root / f".codex/agents/{name}.toml").exists())
+                self.assertTrue((self.root / f".codex/read-only/{name}.toml").is_file())
+
+    def test_codex_duplicate_reader(self):
+        for name in check_agents.READ_ONLY_ROLES:
+            with self.subTest(role=name):
+                alias = self.root / f".codex/agents/{name}.toml"
+                shutil.copyfile(self.root / f".codex/read-only/{name}.toml", alias)
+                with self.assertRaisesRegex(ValueError, f"Codex.*{name}"):
+                    check_agents.check_roles()
+                alias.unlink()
+
+    def test_nested_alias(self):
+        for folder in (Path(".codex/agents"), *check_agents.CLIENTS.values()):
+            with self.subTest(folder=folder):
+                source = next((self.root / folder).glob("ui-builder.*"))
+                alias = source.parent / "other" / source.name
+                alias.parent.mkdir()
+                shutil.copyfile(source, alias)
+                with self.assertRaisesRegex(ValueError, "other/ui-builder"):
+                    check_agents.check_roles()
+                alias.unlink()
+
+    def test_previous_plugin_cannot_register_a_second_reader(self):
+        plugin = self.root / ".agents/plugins/previous"
+        agents = plugin / "agents"
+        agents.mkdir(parents=True)
+        (plugin / "plugin.json").write_text('{"name":"previous","version":"0.1.0"}', encoding="utf-8")
+        definition = ('---\nname: "change-reviewer"\ndescription: "Review"\n'
+                      'subagent: true\ntools: ["read_file","run_command"]\n---\n\nReview.\n')
+        (agents / "other.md").write_text(definition.replace("change-reviewer", "other"), encoding="utf-8")
+        check_agents.check_roles()
+        for filename in ("change-reviewer.md", "renamed.md"):
+            with self.subTest(filename=filename):
+                old = agents / filename
+                old.write_text(definition, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "previous.*" + filename):
+                    check_agents.check_roles()
+                old.unlink()
+
     def test_reviewer_extra_tool(self):
-        self.replace(".claude/agents/change-reviewer.md", "Bash", "Bash, NotebookEdit")
+        self.replace(".claude/agents/change-reviewer.md", "Grep", "Grep, Bash")
         with self.assertRaisesRegex(ValueError, "change-reviewer.md.*tools"):
+            check_agents.check_roles()
+
+    def test_no_extra_reader_metadata(self):
+        for directory in check_agents.CLIENTS.values():
+            path = directory / "change-reviewer.md"
+            original = (self.root / path).read_bytes()
+            with self.subTest(directory=directory):
+                self.replace(path, "tools:", 'mcpServers: ["extra"]\ntools:')
+                with self.assertRaisesRegex(ValueError, "change-reviewer.md.*metadata"):
+                    check_agents.check_roles()
+            (self.root / path).write_bytes(original)
+
+    def test_no_implicit_antigravity_tools(self):
+        self.replace(".agents/plugins/{{slug}}/agents/graph-tester.md",
+                     "excludeDefaultComponents: true", "excludeDefaultComponents: false")
+        with self.assertRaisesRegex(ValueError, "graph-tester.md.*default"):
             check_agents.check_roles()
 
     def test_graph_tester_rejects_write_tool(self):

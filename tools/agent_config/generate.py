@@ -9,15 +9,19 @@ import tomllib
 
 
 SOURCE = Path(__file__).resolve().parent
-ROLES = {"ui-builder", "domain-builder", "tdd-engineer", "graph-tester", "workspace-tester", "change-reviewer"}
+READ_ONLY_ROLES = {"graph-tester", "workspace-tester", "change-reviewer"}
+ROLES = {"ui-builder", "domain-builder", "tdd-engineer"} | READ_ONLY_ROLES
 SKILLS = {"deliver-feature.md", "orchestrate.md", "review-change.md", "tdd.md"}
 SHARED_FILES = {
     ".codex/config.toml", "CLAUDE.md", "GEMINI.md",
     "docs/agents/workflow.md", "docs/agents/handoff_template.md",
     "tools/check_agents.py", "tools/test_check_agents.py",
+    "tools/run_read_only.py", "tools/test_run_read_only.py",
 }
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 TOKEN = re.compile(r"{{(slug|project|checks|git)}}")
+# Keep role text compatible with both TOML and single-line YAML frontmatter.
+INVALID_TEXT = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\ufffe\uffff]")
 
 
 def check_sources(label, actual, expected):
@@ -35,25 +39,27 @@ def role_files(name, description, body, slug):
         raise ValueError(f"Invalid role name: {name}")
     builder = name in {"ui-builder", "domain-builder"}
     writer = builder or name == "tdd-engineer"
-    claude = ["Read", "Glob", "Grep", "Bash"]
+    claude = ["Read", "Glob", "Grep"]
     gemini = ["read_file", "list_directory", "glob", "grep_search"]
-    antigravity = ["read_file"]
+    antigravity = dict(subagent=True, mainAgent=False)
     if writer:
         claude = ["Read", "Edit", "Write", "Bash", "Glob", "Grep"]
-        gemini.extend(["replace", "write_file"])
-        antigravity.extend(["edit_file", "write_file"])
-    gemini.append("run_shell_command")
-    antigravity.append("run_command")
-    if builder:
-        claude.extend(["WebFetch", "WebSearch"])
-        antigravity.extend(["manage_task", "search_web"])
+        gemini.extend(["replace", "write_file", "run_shell_command"])
+        antigravity["tools"] = ["read_file", "edit_file", "write_file", "run_command"]
+        if builder:
+            claude.extend(["WebFetch", "WebSearch"])
+            antigravity["tools"].extend(["manage_task", "search_web"])
+    else:
+        antigravity.update(excludeDefaultComponents=True, tools=["read_file", "send_message"])
 
+    # Restricted Codex profiles must only be loaded by the read-only launcher.
+    directory = "agents" if writer else "read-only"
     escaped = body.replace("\\", "\\\\").replace('"', '\\"')
-    yield f".codex/agents/{name}.toml", (
+    yield f".codex/{directory}/{name}.toml", (
         f'name = {quote(name)}\ndescription = {quote(description)}\n\n'
         f'developer_instructions = """\n{escaped}\n"""\n')
     clients = {
-        f".agents/plugins/{slug}": dict(subagent=True, mainAgent=False, tools=antigravity),
+        f".agents/plugins/{slug}": antigravity,
         ".gemini": dict(kind="local", tools=gemini),
         ".claude": dict(tools=", ".join(claude)),
     }
@@ -82,7 +88,8 @@ def render(root):
     for key in ("slug", "checks", "git", "project"):
         value = project.get(key)
         pattern = r'[^"\\\r\n]+' if key == "project" else SLUG
-        if not isinstance(value, str) or not re.fullmatch(pattern, value) or not value.strip():
+        if (not isinstance(value, str) or not re.fullmatch(pattern, value)
+                or not value.strip() or INVALID_TEXT.search(value)):
             raise ValueError(f"{settings}: invalid or missing {key}")
     slug = project["slug"]
 
@@ -96,6 +103,11 @@ def render(root):
     roles = tomllib.loads((SOURCE / "roles.toml").read_text(encoding="utf-8"))
     check_sources("roles.toml", set(roles), ROLES)
     for name, role in roles.items():
+        if not isinstance(role, dict) or set(role) != {"description", "instructions"}:
+            raise ValueError(f"roles.toml: expected only description and instructions for {name}")
+        for field, value in role.items():
+            if not isinstance(value, str) or not value.strip() or INVALID_TEXT.search(value):
+                raise ValueError(f"roles.toml: invalid {field} for {name}")
         yield from role_files(name, expand(role["description"]), expand(role["instructions"]).strip(), slug)
 
     skills = sorted((SOURCE / "skills").glob("*.md"))
@@ -121,18 +133,43 @@ def render(root):
         yield relative, template(files / (relative + ".in"))
 
 
+def is_restricted_plugin_role(path):
+    """Recognize previous role files even after a plugin or file rename."""
+    if path.stem.casefold() in READ_ONLY_ROLES:
+        return True
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    if not text.startswith("---\n"):
+        return False
+    header = text[4:].partition("\n---\n")[0]
+    names = re.findall(r"""^name[ \t]*:[ \t]*['"]?([\w-]+)['"]?[ \t]*(?:#.*)?$""", header, re.M)
+    return any(name.casefold() in READ_ONLY_ROLES for name in names)
+
+
 def differences(root):
     destinations = {root / "docs/agents/project.toml"}
+    role_directories = set()
     for relative, expected in render(root):
         path = root / relative
         if path in destinations:
             raise ValueError(f"Conflicting generator targets: {path}")
         destinations.add(path)
-        if path.resolve() != path:
+        if path.stem in ROLES:
+            role_directories.add((path.parent, path.suffix))
+        if path.resolve() != path or (path.exists() and path.stat().st_nlink > 1):
             raise ValueError(f"Refusing redirected output: {path}")
         actual = path.read_bytes().decode("utf-8") if path.exists() else None
         if actual is None or actual.replace("\r\n", "\n") != expected.replace("\r\n", "\n"):
             yield path, expected
+    # Old or renamed files can register a second agent with broader permissions.
+    unexpected = [path for directory, suffix in role_directories
+                  for path in directory.rglob("*" + suffix) if path not in destinations]
+    for directory in (root / ".agents/plugins").glob("*/agents"):
+        if (directory, ".md") not in role_directories:
+            unexpected.extend(path for path in directory.rglob("*.md")
+                              if path.is_file() and is_restricted_plugin_role(path))
+    if unexpected:
+        paths = "\n".join(map(str, sorted(unexpected)))
+        raise ValueError("Review and remove unexpected role files manually:\n" + paths)
 
 
 def main():

@@ -33,11 +33,21 @@ Run the [required checks](../../AGENTS.md#checks) for the affected behavior. Exe
 
 Update documentation when behavior, public interfaces, setup or commands change. Obtain [independent review](#review-a-change) of the integrated diff for every feature and fix. After verification and review, the primary agent follows the [Git workflow](../../AGENTS.md#git-and-scope) and reports the resulting behavior and material gaps.
 
+## Read-only assignments
+
+Use the restricted roles for `graph-tester`, `workspace-tester` and `change-reviewer`. The two builders and `tdd-engineer` keep their editing tools.
+
+- In Codex, run [the launcher](../../tools/run_read_only.py) from the root with Python 3.11+ and a signed-in Codex CLI. For example, `python -B tools/run_read_only.py graph-tester "Check the supplied graph and propose a rejection case."` Use a fresh invocation for each assignment. The launcher checks the installed roles and starts a read-only session with approvals disabled. On Windows it requires MXC. Never load these profiles into a writable subagent.
+- In Claude Code, Gemini CLI and Antigravity, select the named project agent with its restricted tool list. These roles have no shell or file editing tools. Antigravity also allows sending the result to the parent.
+- Provide the baseline, relevant paths, diff and evidence directly when a tool cannot retrieve them. If a restricted session is unavailable, report the gap. Never retry as a writable agent.
+
+Testers design cases and independently assess results. The primary agent runs builds, UI actions and checks requiring writes, then returns the steps, input, observed output and logs to the tester. Reviewers request missing evidence from the primary. Separate supplied evidence from direct observations.
+
 ## Exploratory testing
 
 Use the relevant tester for a risky change and both when an edit crosses the graph and SmartFlow UI boundary. Choose testers who did not author the change. If independent testing is unavailable, run feasible checks directly and label them as self-checks. Independent review is still required for features and fixes.
 
-Give each tester a passing control, an observable expectation, a time or iteration limit and the same stable candidate. Identify the commit, any working diff including new files, build and platform. Give each tester separate scratch space, project copies and output paths. Use the same isolated profile for a restart within a trial.
+Give each [read-only tester](#read-only-assignments) a passing control, an observable expectation, a time or iteration limit and the same stable candidate. Identify the commit, any working diff including new files, build and platform. The primary agent uses separate scratch space, project copies and output paths for each trial. Use the same isolated profile for a restart within a trial.
 
 - Give `graph-tester` the [engine cases](project.md#graph-tester), including expected results, rejection and retained data.
 - Give `workspace-tester` the [interface cases](project.md#workspace-tester) on the same input. Compare the interface, current run and restored state.
@@ -58,7 +68,7 @@ The [shared source](https://github.com/trinamntn08/SmartFlow-Sandbox/tree/main/t
 
 Keep repository instructions outside the shared markers in [AGENTS.md](../../AGENTS.md). Edit [project.md](project.md) for role-specific paths, examples and commands. The [local profile](project.toml) supplies names, links, ignored local paths and credential exclusions. Keep client permissions and plugin metadata local. Changes to ordinary project guidance need no generation.
 
-From SmartFlow-Sandbox, regenerate both checkouts with Python 3.11+ and use `--check` to report differences without writing files. Substitute your actual checkout paths.
+From SmartFlow-Sandbox, run `python tools/agent_config/generate.py` for this repository alone. Add `--check` to report differences without writing files. To update both projects with Python 3.11+, substitute your actual checkout paths.
 
 ```sh
 python tools/agent_config/generate.py . ../SmartSmash
@@ -71,8 +81,8 @@ Run the [source checks](../../.github/workflows/source-checks.yml) for the agent
 
 ```text
 python tools/check_agents.py
-python -B -m unittest discover -s tools -p 'test_check_agents.py'
+python -B -m unittest discover -s tools -p 'test_*.py'
 git diff --check
 ```
 
-The [checker](../../tools/check_agents.py) verifies role parity and links, tool lists for read-only roles, shared TDD and orchestration references, Claude wrappers, local links and paths. Its [tests](../../tools/test_check_agents.py) exercise broken copies in temporary directories. These checks cannot prove client discovery, test order or reviewer independence. Shell access still permits writes within the session's permissions. Use a restricted session when isolation must be enforced.
+The [checker](../../tools/check_agents.py) verifies role parity, Codex role placement, restricted tool lists, skill references, Claude wrappers, links and paths. Its [tests](../../tools/test_check_agents.py) exercise broken copies in temporary directories. The [launcher tests](../../tools/test_run_read_only.py) check both Windows and Linux arguments without starting a model session. Verify actual client discovery and sandbox behavior separately.

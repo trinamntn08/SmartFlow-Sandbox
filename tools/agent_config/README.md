@@ -1,6 +1,6 @@
 # Shared agent configuration
 
-SmartFlow-Sandbox hosts the source for this project and [SmartSmash](https://github.com/trinamntn08/SmartSmash). Both repositories commit the rendered files so a client can start in a clean checkout without Python, network access or a second checkout.
+SmartFlow-Sandbox hosts the source for this project and [SmartSmash](https://github.com/trinamntn08/SmartSmash). Both repositories commit the rendered files so clients can discover their configuration without running the generator.
 
 ## What to edit
 
@@ -10,12 +10,28 @@ SmartFlow-Sandbox hosts the source for this project and [SmartSmash](https://git
 | Role assignments and common rules in the root instructions | [roles.md](roles.md) |
 | Skill text or metadata | [skills/](skills/) |
 | Client tool lists and output formats | [generate.py](generate.py) |
-| Shared workflow, handoff template, client imports, Codex settings or checker | The corresponding `.in` template under [files/](files/) |
+| Shared workflow, handoff template, client imports, Codex settings, read-only launcher or checker | The corresponding `.in` template under [files/](files/) |
 | Local build, testing, paths, compatibility or Git rules | Each repository’s `AGENTS.md` outside the marked section and `docs/agents/project.md` |
 | Local names, heading anchors, ignored local paths and mandatory credential exclusions | Each repository’s `docs/agents/project.toml` |
 | Client permissions and plugin metadata | Each repository’s `.claude/settings.json` and Antigravity `plugin.json` |
 
 The renderer substitutes `{{project}}`, `{{slug}}`, `{{checks}}` and `{{git}}` from the target profile. Role descriptions and instructions come from one entry per role. Client tool lists and Claude skill wrappers are derived automatically. Only the text between the two shared-agents markers in the root instructions is generated. Changes to ordinary project notes require no generation.
+
+## Update this checkout
+
+Edit [roles.toml](roles.toml) once for all four clients. Run these commands at the repository root with Python 3.11+.
+
+```sh
+python tools/agent_config/generate.py
+python tools/agent_config/generate.py --check
+python tools/check_agents.py
+python -B -m unittest discover -s tools -p 'test_*.py'
+git diff --check
+```
+
+Only the builders and test author receive editing tools. The generated checker independently verifies the restricted tool lists. The Codex profiles for testers and reviewers live outside the native subagent directory. Use the [read-only launcher](../../docs/codex-setup.md#read-only-roles) with a signed-in CLI. See the [assignment procedure](../../docs/agents/workflow.md#read-only-assignments) for all clients.
+
+When migrating a target with the previous layout, inspect the three tracked files for `graph-tester`, `workspace-tester` and `change-reviewer` in `.codex/agents/`. Preserve local edits and move those profiles to `.codex/read-only/` before regeneration. Both modes reject unexpected role files to prevent a writable duplicate from remaining discoverable. After renaming an Antigravity plugin, check the old directory for duplicate roles. The generator never removes files.
 
 ## Update both repositories
 
@@ -24,14 +40,13 @@ Run from the root of a reviewed SmartFlow-Sandbox checkout with Python 3.11+. St
 ```sh
 python tools/agent_config/generate.py . ../SmartSmash
 python tools/agent_config/generate.py --check . ../SmartSmash
-python -B -m unittest discover -s tools -p 'test_generate_agents.py'
 ```
 
 With no target the generator updates SmartFlow-Sandbox only. The first command rewrites changed outputs and lists their paths. It never deletes obsolete files. Review any role or skill removals separately. The second command reports drift without writing. Run these checks from each repository root.
 
 ```sh
 python tools/check_agents.py
-python -B -m unittest discover -s tools -p 'test_check_agents.py'
+python -B -m unittest discover -s tools -p 'test_*.py'
 git diff --check
 ```
 

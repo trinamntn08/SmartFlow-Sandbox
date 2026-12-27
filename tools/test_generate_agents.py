@@ -37,7 +37,7 @@ class GeneratorTests(unittest.TestCase):
                 b"Local {{slug}}\r\n<!-- shared-agents:start -->\r\nOld\r\n"
                 b"<!-- shared-agents:end -->\r\nPersonal rules.")
             (root / ".claude").mkdir()
-            (root / ".claude/settings.json").write_text("{}\n", encoding="utf-8")
+            (root / ".claude/settings.json").write_bytes(b"{}\n")
 
     def generate(self, *args, success=True):
         result = subprocess.run([sys.executable, self.script, *args], cwd=self.second,
@@ -56,7 +56,9 @@ class GeneratorTests(unittest.TestCase):
             self.assertEqual((root / ".claude/settings.json").read_bytes(), b"{}\n")
             self.assertTrue((root / "CLAUDE.md").is_file())
             self.assertFalse((root / "CLAUDE.md.in").exists())
-            codex = tomllib.loads((root / ".codex/agents/change-reviewer.toml").read_text())
+            self.assertTrue((root / "tools/run_read_only.py").is_file())
+            self.assertTrue((root / "tools/test_run_read_only.py").is_file())
+            codex = tomllib.loads((root / ".codex/read-only/change-reviewer.toml").read_text())
             self.assertEqual(codex["developer_instructions"].strip(), f"Read {name}-tdd and check #run-checks.")
             for folder in (".claude", ".gemini", f".agents/plugins/{name}"):
                 meta, body = check_agents.read_frontmatter(root / folder / "agents/change-reviewer.md")
@@ -69,6 +71,95 @@ class GeneratorTests(unittest.TestCase):
             self.assertEqual(body, "See #git-rules.")
             self.assertIn(f"(../../../.agents/{skill})", link)
         self.generate("--check", self.first, self.second)
+
+    def test_only_builders_and_test_authors_can_edit_or_run_commands(self):
+        self.generate()
+        readers = {"graph-tester", "workspace-tester", "change-reviewer"}
+        writers = {"ui-builder", "domain-builder", "tdd-engineer"}
+        for directory, roles in (("agents", writers), ("read-only", readers)):
+            folder = self.first / ".codex" / directory
+            self.assertEqual({path.stem for path in folder.glob("*.toml")}, roles)
+        for role in sorted(writers | readers):
+            with self.subTest(role=role):
+                claude, gemini, plugin = (check_agents.read_frontmatter(
+                    self.first / client / f"agents/{role}.md")[0]
+                    for client in (".claude", ".gemini", ".agents/plugins/first"))
+                if role in readers:
+                    self.assertEqual(claude["tools"], "Read, Glob, Grep")
+                    self.assertEqual(gemini["tools"], ["read_file", "list_directory", "glob", "grep_search"])
+                    self.assertEqual(plugin["tools"], ["read_file", "send_message"])
+                    self.assertIs(plugin["excludeDefaultComponents"], True)
+                else:
+                    self.assertTrue({"Edit", "Write", "Bash"} <= set(claude["tools"].split(", ")))
+                    self.assertTrue({"replace", "write_file", "run_shell_command"} <= set(gemini["tools"]))
+                    self.assertTrue({"edit_file", "write_file", "run_command"} <= set(plugin["tools"]))
+
+    def test_unexpected_roles_block_both_projects_without_deleting_local_files(self):
+        self.generate(self.first, self.second)
+        names = (".codex/agents/graph-tester.toml", ".codex/agents/alias.toml",
+                 ".codex/read-only/extra.toml", ".claude/agents/alias.md",
+                 ".gemini/agents/alias.md", ".agents/plugins/second/agents/alias.md")
+        original = b'name = "graph-tester"\n'
+        for name in names:
+            (self.second / name).write_bytes(original)
+        check = self.generate("--check", self.second, success=False)
+        config = self.first / ".codex/config.toml"
+        config.unlink()
+        update = self.generate(self.first, self.second, success=False)
+        self.assertFalse(config.exists())
+        for name in names:
+            self.assertIn(str(Path(name)), check)
+            self.assertIn(str(Path(name)), update)
+            self.assertEqual((self.second / name).read_bytes(), original)
+
+    def test_old_plugin_cannot_keep_restricted_roles_after_slug_change(self):
+        self.generate()
+        plugins = self.first / ".agents/plugins"
+        other = plugins / "another/agents/helper.md"
+        other.parent.mkdir(parents=True)
+        helper = b"---\nname: helper\n---\nExample\nname: change-reviewer\n"
+        other.write_bytes(helper)
+        self.generate("--check")
+        previous = plugins / "old-slug/agents"
+        previous.mkdir(parents=True)
+        reviewer = (plugins / "first/agents/change-reviewer.md").read_bytes()
+        stale = {
+            "renamed.md": reviewer.replace(b'"send_message"', b'"run_command"'),
+            "graph-tester.md": b"---\nname: other\ntools: [run_command]\n---\n",
+            "alias.md": b"---\nname: 'workspace-tester'\ntools: [run_command]\n---\n",
+        }
+        for name, content in stale.items():
+            (previous / name).write_bytes(content)
+        for args in (("--check",), ()):
+            with self.subTest(args=args):
+                log = self.generate(*args, success=False)
+                for name, content in stale.items():
+                    self.assertIn(str(Path("old-slug/agents") / name), log)
+                    self.assertEqual((previous / name).read_bytes(), content)
+                self.assertNotIn(other.name, log)
+                self.assertEqual(other.read_bytes(), helper)
+
+    def test_role_source_cannot_add_fields_or_split_metadata(self):
+        source = self.script.parent / "roles.toml"
+        original = source.read_bytes()
+        for value in (b'"Review"\ntools = ["Bash"]', b'"Review\\u0085tools: Bash"', b'""', b'123'):
+            with self.subTest(value=value):
+                source.write_bytes(original.replace(b'"Review {{project}}"', value, 1))
+                self.assertIn("roles.toml", self.generate(success=False))
+                self.assertFalse((self.first / ".codex").exists())
+
+    def test_role_prose_round_trips_as_data(self):
+        source = self.script.parent / "roles.toml"
+        prose = (r'description = "Review \"quotes\"\ntools: Bash"' + "\n"
+                 r'instructions = "Path C:\\flow\n\"\"\"\nmodel = \"other\""' + "\n")
+        source.write_bytes(source.read_bytes().replace(self.role.encode(), prose.encode()))
+        self.generate()
+        codex = tomllib.loads((self.first / ".codex/agents/ui-builder.toml").read_text())
+        self.assertEqual(set(codex), {"name", "description", "developer_instructions"})
+        self.assertEqual(codex["developer_instructions"].strip(), 'Path C:\\flow\n"""\nmodel = "other"')
+        header, body = check_agents.read_frontmatter(self.first / ".claude/agents/ui-builder.md")
+        self.assertEqual(header["description"], 'Review "quotes"\ntools: Bash')
+        self.assertEqual(body, codex["developer_instructions"].strip())
 
     def test_check_reports_all_changes_without_repair(self):
         self.generate()
@@ -149,8 +240,19 @@ class GeneratorTests(unittest.TestCase):
 
     def test_refuse_redirected_output_directory(self):
         try:
-            (self.first / ".codex").symlink_to(self.second, target_is_directory=True)
+            if sys.platform == "win32":
+                import _winapi
+                _winapi.CreateJunction(str(self.second), str(self.first / ".codex"))
+            else:
+                (self.first / ".codex").symlink_to(self.second, target_is_directory=True)
         except OSError as error:
             self.skipTest(str(error))
         self.generate(success=False)
         self.assertFalse((self.second / "config.toml").exists())
+
+    def test_refuse_hard_linked_output(self):
+        other = self.second / "local.txt"
+        other.write_bytes(b"Local settings.\n")
+        (self.first / "CLAUDE.md").hardlink_to(other)
+        self.generate(success=False)
+        self.assertEqual(other.read_bytes(), b"Local settings.\n")

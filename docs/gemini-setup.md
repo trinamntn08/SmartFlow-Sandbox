@@ -18,6 +18,6 @@ Inspect discovered customizations in a fresh session. Where the CLI is installed
 
 ## Verify the setup
 
-Run the [setup checks](agents/workflow.md#maintain-this-setup). Assign a role its baseline, owned paths, acceptance criteria and [native checks](../AGENTS.md#checks). The testers and reviewer operate read-only by instruction. Shell commands retain session permissions.
+Run the [setup checks](agents/workflow.md#maintain-this-setup). For the two testers and reviewer, [Gemini CLI](https://geminicli.com/docs/core/subagents/) limits tools to `read_file`, `list_directory`, `glob` and `grep_search`. [Antigravity](https://antigravity.google/docs/subagents/) excludes default components and permits `read_file` and `send_message` so findings can reach the parent. Neither tool list contains a shell or editor. Follow the [read-only assignment procedure](agents/workflow.md#read-only-assignments) to supply diffs, paths and trial results.
 
 [Adaptation source](provenance.md)
