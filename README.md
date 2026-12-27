@@ -255,15 +255,21 @@ git ls-files '*.cpp' '*.h' | ForEach-Object { & $clangFormat --dry-run --Werror 
 git ls-files '*.cpp' '*.h' | ForEach-Object { & $clangFormat -i $_; if ($LASTEXITCODE -ne 0) { throw "Formatting failed: $_" } }
 ```
 
-Adjust the path for another Visual Studio edition or a clang-format on `PATH`. Run `python tools/check_cpp_headers.py` to check C++ filenames, matching source headers, first includes, and include-only stubs. The Release CTest suite also runs the include and SDK export boundary check with the configured Qt kit.
+To check only the lines changed since the last commit, use the `git-clang-format` script. It needs the `clang-format` from the same LLVM installation, either on `PATH` or given with `--binary`. It prints the corrections and leaves the files alone. Stage new files first, because it skips untracked ones. Apply the corrections to your own lines and leave the rest of the file as it is. Versions format some code differently, so name the version you used when it is not 16.
+
+```powershell
+python 'C:/Program Files/LLVM/bin/git-clang-format' --diff
+```
+
+On Linux, run `git clang-format --diff`. Adjust the path for another Visual Studio edition or a clang-format on `PATH`. Run `python tools/check_cpp_headers.py` to check C++ filenames, matching source headers, first includes, and include-only stubs. The Release CTest suite also runs the include and SDK export boundary check with the configured Qt kit.
 
 ## Coding agents
 
-[Codex](docs/codex-setup.md), [Gemini/Antigravity](docs/gemini-setup.md) and [Claude Code](docs/claude-setup.md) share [repository instructions](AGENTS.md). [Choose the workflow](docs/agents/workflow.md#choose-the-workflow) by impact. One agent can correct a README typo and check the result. Every feature and bug fix still requires a builder to [demonstrate a failing test](.agents/skills/smartflow-sandbox-tdd/SKILL.md) before implementation and a separate reviewer to check the final diff and results.
+[Codex](docs/codex-setup.md), [Antigravity](docs/antigravity-setup.md) and [Claude Code](docs/claude-setup.md) share [repository instructions](AGENTS.md). [Choose the workflow](docs/agents/workflow.md#choose-the-workflow) by impact. One agent can correct a README typo and check the result. Every feature and bug fix still requires a builder to [demonstrate a failing test](.agents/skills/smartflow-sandbox-tdd/SKILL.md) before implementation. A separate reviewer checks the final diff and results, except for very small fixes.
 
 Use [orchestration](.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) for risky changes such as project storage or when several owners depend on one another. [Read-only testers and reviewers](docs/agents/workflow.md#read-only-assignments) inspect trial results and diffs. The primary agent runs the app and any checks requiring writes.
 
-Edit [roles.toml](tools/agent_config/roles.toml) and run `python tools/agent_config/generate.py` with Python 3.11+ to update all four clients. See the [shared source](tools/agent_config/README.md), [project notes](docs/agents/project.md) and [setup checks](docs/agents/workflow.md#maintain-this-setup). Generated client files stay in the source checkout.
+Edit [roles.toml](tools/agent_config/roles.toml) and run `python tools/agent_config/generate.py` with Python 3.11+ to update all three clients. See the [shared source](tools/agent_config/README.md), [project notes](docs/agents/project.md) and [setup checks](docs/agents/workflow.md#maintain-this-setup). Generated client files stay in the source checkout.
 
 ## Guide publishing
 

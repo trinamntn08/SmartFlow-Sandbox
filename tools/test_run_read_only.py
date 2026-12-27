@@ -1,4 +1,4 @@
-"""Check the SmartFlow Sandbox Codex launcher without starting a model session."""
+"""Check the Codex launcher without starting a model session."""
 
 import io
 from pathlib import Path
@@ -14,9 +14,10 @@ import run_read_only
 
 class ReadOnlyLaunch(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # Windows can report a shortened temporary path. The real checkout root is always resolved.
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         for pattern in ("AGENTS.md", ".codex/agents/*.toml", ".codex/read-only/*.toml",
-                        ".agents/plugins/*/agents/*.md", ".gemini/agents/*.md", ".claude/agents/*.md"):
+                        ".agents/plugins/*/agents/*.md", ".claude/agents/*.md"):
             for source in check_agents.ROOT.glob(pattern):
                 copy = self.root / source.relative_to(check_agents.ROOT)
                 copy.parent.mkdir(parents=True, exist_ok=True)
@@ -53,6 +54,34 @@ class ReadOnlyLaunch(unittest.TestCase):
                                     "computer_use", "skill_mcp_dependency_install"):
                         expected += ["--disable", feature]
                     self.assertEqual(command[1:], expected + ["--web-search", "disabled", "-"])
+
+    def test_model_choice_changes_nothing_else(self):
+        self.assertEqual(run_read_only.main(["change-reviewer", "Check"]), 0)
+        default = self.process.call_args.args[0]
+        model = ["--model", "example-5.1"]
+        # Python 3.11 can lose an assignment that follows an option.
+        for args in ([*model, "change-reviewer", "Check"], ["change-reviewer", *model, "Check"],
+                     ["change-reviewer", "Check", *model]):
+            with self.subTest(args=args):
+                self.process.reset_mock()
+                self.assertEqual(run_read_only.main(args), 0)
+                self.assertTrue(self.process.call_args.kwargs["input"].endswith(b"Assignment:\nCheck\n"))
+                command = list(self.process.call_args.args[0])
+                position = command.index("--model")
+                self.assertEqual(command[position:position + 2], model)
+                del command[position:position + 2]
+                self.assertEqual(command, default)
+
+    def test_bad_model(self):
+        for args in (["--model"], ["--model="], ["--model", "  "], ["--model=--add-dir"], ["--model", "a b"]):
+            with self.subTest(args=args):
+                self.errors.seek(0)
+                self.errors.truncate()
+                with self.assertRaises(SystemExit) as result:
+                    run_read_only.main(["graph-tester", "Check", *args])
+                self.assertEqual(result.exception.code, 2)
+                self.assertIn("argument --model:", self.errors.getvalue())
+        self.process.assert_not_called()
 
     def test_piped_brief_is_data(self):
         brief = b"--sandbox workspace-write\n--add-dir ."

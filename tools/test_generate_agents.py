@@ -18,6 +18,8 @@ class GeneratorTests(unittest.TestCase):
         source = self.first / "tools/agent_config"
         shutil.copytree(Path(__file__).parent / "agent_config", source,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        for script in Path(__file__).parent.glob("*.py"):
+            shutil.copyfile(script, source.parent / script.name)
         self.script = source / "generate.py"
         self.role = ('description = "Review {{project}}"\n'
                      'instructions = "Read {{slug}}-tdd and check #{{checks}}."\n')
@@ -60,16 +62,16 @@ class GeneratorTests(unittest.TestCase):
             self.assertTrue((root / "tools/test_run_read_only.py").is_file())
             codex = tomllib.loads((root / ".codex/read-only/change-reviewer.toml").read_text())
             self.assertEqual(codex["developer_instructions"].strip(), f"Read {name}-tdd and check #run-checks.")
-            for folder in (".claude", ".gemini", f".agents/plugins/{name}"):
+            for folder in (".claude", f".agents/plugins/{name}"):
                 meta, body = check_agents.read_frontmatter(root / folder / "agents/change-reviewer.md")
                 self.assertEqual(meta["description"], f"Review {name.title()}")
                 self.assertEqual(body, codex["developer_instructions"].strip())
             skill = f"skills/{name}-tdd/SKILL.md"
             shared, body = check_agents.read_frontmatter(root / ".agents" / skill)
-            wrapper, link = check_agents.read_frontmatter(root / ".claude" / skill)
-            self.assertEqual(shared, wrapper)
+            self.assertEqual(shared["name"], f"{name}-tdd")
             self.assertEqual(body, "See #git-rules.")
-            self.assertIn(f"(../../../.agents/{skill})", link)
+            # Claude gets the whole skill. Both folders have the same depth, so relative links work in each.
+            self.assertEqual((root / ".claude" / skill).read_bytes(), (root / ".agents" / skill).read_bytes())
         self.generate("--check", self.first, self.second)
 
     def test_only_builders_and_test_authors_can_edit_or_run_commands(self):
@@ -81,24 +83,24 @@ class GeneratorTests(unittest.TestCase):
             self.assertEqual({path.stem for path in folder.glob("*.toml")}, roles)
         for role in sorted(writers | readers):
             with self.subTest(role=role):
-                claude, gemini, plugin = (check_agents.read_frontmatter(
+                claude, plugin = (check_agents.read_frontmatter(
                     self.first / client / f"agents/{role}.md")[0]
-                    for client in (".claude", ".gemini", ".agents/plugins/first"))
+                    for client in (".claude", ".agents/plugins/first"))
                 if role in readers:
-                    self.assertEqual(claude["tools"], "Read, Glob, Grep")
-                    self.assertEqual(gemini["tools"], ["read_file", "list_directory", "glob", "grep_search"])
-                    self.assertEqual(plugin["tools"], ["read_file", "send_message"])
+                    self.assertEqual(claude["tools"], "Read, Glob, Grep, Bash")
+                    self.assertIn("review_git.py", str(claude["hooks"]["PreToolUse"]))
+                    self.assertEqual(plugin["tools"], ["read_file", "grep_search", "find_by_name", "list_dir",
+                                                       "send_message"])
                     self.assertIs(plugin["excludeDefaultComponents"], True)
                 else:
                     self.assertTrue({"Edit", "Write", "Bash"} <= set(claude["tools"].split(", ")))
-                    self.assertTrue({"replace", "write_file", "run_shell_command"} <= set(gemini["tools"]))
                     self.assertTrue({"edit_file", "write_file", "run_command"} <= set(plugin["tools"]))
 
     def test_unexpected_roles_block_both_projects_without_deleting_local_files(self):
         self.generate(self.first, self.second)
         names = (".codex/agents/graph-tester.toml", ".codex/agents/alias.toml",
                  ".codex/read-only/extra.toml", ".claude/agents/alias.md",
-                 ".gemini/agents/alias.md", ".agents/plugins/second/agents/alias.md")
+                 ".agents/plugins/second/agents/alias.md")
         original = b'name = "graph-tester"\n'
         for name in names:
             (self.second / name).write_bytes(original)
@@ -164,7 +166,7 @@ class GeneratorTests(unittest.TestCase):
     def test_check_reports_all_changes_without_repair(self):
         self.generate()
         config = self.first / ".codex/config.toml"
-        role = self.first / ".gemini/agents/change-reviewer.md"
+        role = self.first / ".claude/agents/change-reviewer.md"
         self.assertEqual(config.read_bytes(), b"cap = 3\n")
         config.write_bytes(b"cap = 99\n")
         role.unlink()
@@ -217,7 +219,7 @@ class GeneratorTests(unittest.TestCase):
 
     def test_static_templates_cannot_replace_project_files_or_user_overrides(self):
         for name in ("docs/agents/project.md", ".claude/settings.json", ".agents/plugins/first/plugin.json",
-                     ".claude/settings.local.json", ".gemini/settings.local.json", "CLAUDE.local.md"):
+                     ".claude/settings.local.json", "CLAUDE.local.md"):
             with self.subTest(name=name):
                 local = self.first / name
                 local.parent.mkdir(parents=True, exist_ok=True)

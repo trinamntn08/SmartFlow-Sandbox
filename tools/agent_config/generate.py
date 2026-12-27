@@ -15,9 +15,15 @@ SKILLS = {"deliver-feature.md", "orchestrate.md", "review-change.md", "tdd.md"}
 SHARED_FILES = {
     ".codex/config.toml", "CLAUDE.md", "GEMINI.md",
     "docs/agents/workflow.md", "docs/agents/handoff_template.md",
-    "tools/check_agents.py", "tools/test_check_agents.py",
-    "tools/run_read_only.py", "tools/test_run_read_only.py",
 }
+# These read the project profile at run time, so other projects get exact copies.
+SHARED_SCRIPTS = (
+    "check_agents.py", "test_check_agents.py", "run_read_only.py", "test_run_read_only.py",
+    "review_git.py", "test_review_git.py",
+)
+# Claude ignores a hook that fails with any code except 2, so turn every failure into a refusal.
+COMMAND_GUARD = {"PreToolUse": [{"matcher": "Bash", "hooks": [{
+    "type": "command", "command": 'python "$CLAUDE_PROJECT_DIR/tools/review_git.py" || exit 2'}]}]}
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 TOKEN = re.compile(r"{{(slug|project|checks|git)}}")
 # Keep role text compatible with both TOML and single-line YAML frontmatter.
@@ -39,18 +45,17 @@ def role_files(name, description, body, slug):
         raise ValueError(f"Invalid role name: {name}")
     builder = name in {"ui-builder", "domain-builder"}
     writer = builder or name == "tdd-engineer"
-    claude = ["Read", "Glob", "Grep"]
-    gemini = ["read_file", "list_directory", "glob", "grep_search"]
+    claude = dict(tools="Read, Glob, Grep, Bash", hooks=COMMAND_GUARD)
     antigravity = dict(subagent=True, mainAgent=False)
     if writer:
-        claude = ["Read", "Edit", "Write", "Bash", "Glob", "Grep"]
-        gemini.extend(["replace", "write_file", "run_shell_command"])
+        claude = dict(tools="Read, Edit, Write, Bash, Glob, Grep")
         antigravity["tools"] = ["read_file", "edit_file", "write_file", "run_command"]
         if builder:
-            claude.extend(["WebFetch", "WebSearch"])
+            claude["tools"] += ", WebFetch, WebSearch"
             antigravity["tools"].extend(["manage_task", "search_web"])
     else:
-        antigravity.update(excludeDefaultComponents=True, tools=["read_file", "send_message"])
+        antigravity.update(excludeDefaultComponents=True, tools=[
+            "read_file", "grep_search", "find_by_name", "list_dir", "send_message"])
 
     # Restricted Codex profiles must only be loaded by the read-only launcher.
     directory = "agents" if writer else "read-only"
@@ -60,8 +65,7 @@ def role_files(name, description, body, slug):
         f'developer_instructions = """\n{escaped}\n"""\n')
     clients = {
         f".agents/plugins/{slug}": antigravity,
-        ".gemini": dict(kind="local", tools=gemini),
-        ".claude": dict(tools=", ".join(claude)),
+        ".claude": claude,
     }
     for directory, fields in clients.items():
         metadata = dict(name=name, description=description, **fields)
@@ -118,12 +122,9 @@ def render(root):
         header, separator, _ = skill.partition("\n---\n")
         if not separator or not header.startswith("---\n") or f'name: "{name}"' not in header.splitlines():
             raise ValueError(f"{path}: expected skill named {name}")
-        target = f".agents/skills/{name}/SKILL.md"
-        yield target, skill
-        review = " Keep review read-only." if path.stem == "review-change" else ""
-        yield f".claude/skills/{name}/SKILL.md", (
-            f"{header}\n---\n\nRead and follow the shared [{target}](../../../{target}). "
-            f"Resolve its links relative to that shared file.{review}\n")
+        # Claude reads .claude/skills. Both folders have the same depth, so relative links work in each.
+        for client in (".agents", ".claude"):
+            yield f"{client}/skills/{name}/SKILL.md", skill
 
     files = SOURCE / "files"
     templates = {path.relative_to(files).as_posix() for path in files.rglob("*")
@@ -131,6 +132,8 @@ def render(root):
     check_sources("files", templates, {name + ".in" for name in SHARED_FILES})
     for relative in sorted(SHARED_FILES):
         yield relative, template(files / (relative + ".in"))
+    for name in SHARED_SCRIPTS:
+        yield f"tools/{name}", (SOURCE.parent / name).read_text(encoding="utf-8")
 
 
 def is_restricted_plugin_role(path):

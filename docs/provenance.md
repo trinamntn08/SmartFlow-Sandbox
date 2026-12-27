@@ -6,7 +6,7 @@ The native reference is SmartFlow commit `45dd6fdb523f199e0767ac7dbcdee88d2695b8
 
 ## Coding-agent setup
 
-The coding-agent setup is adapted from SmartSmash at the same `6e4c32fe8407d1876c65324486746b0e28c46ddc` revision: root instructions, `ui-builder`, `domain-builder`, `change-reviewer`, shared delivery/review skills, Claude wrappers, and client setup conventions. The adapted files use this repository's native Qt/C++ and Python paths and checks. Gemini CLI definitions and a setup consistency checker are included here. SmartSmash's MIT notice also covers this adapted material; its repository-specific push/merge authorization is not carried over.
+The coding-agent setup is adapted from SmartSmash at the same `6e4c32fe8407d1876c65324486746b0e28c46ddc` revision: root instructions, `ui-builder`, `domain-builder`, `change-reviewer`, shared delivery/review skills, Claude wrappers, and client setup conventions. The adapted files use this repository's native Qt/C++ and Python paths and checks. Antigravity definitions and a setup consistency checker are included here. SmartSmash's MIT notice also covers this adapted material; its repository-specific push/merge authorization is not carried over.
 
 SmartScene at `92ec3429db71074dcb8fb47ed17a8ea62acfa4af` informed the [coordination workflow](agents/workflow.md), shared test ownership, exploratory testing and regression tests for the agent checker. SmartFlow retains its own graph and native workspace responsibilities, independent review requirement and session model inheritance. See the [integration record](agents/archive/agent-setup.md).
 

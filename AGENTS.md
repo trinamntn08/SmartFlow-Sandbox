@@ -1,10 +1,11 @@
 # SmartFlow Sandbox repository instructions
 
-Codex/GPT, Gemini and Claude Code share these rules. Setup: [Codex](docs/codex-setup.md), [Gemini/Antigravity](docs/gemini-setup.md), [Claude Code](docs/claude-setup.md).
+Codex/GPT, Antigravity and Claude Code share these rules. Setup: [Codex](docs/codex-setup.md), [Antigravity](docs/antigravity-setup.md), [Claude Code](docs/claude-setup.md).
 
 ## Start here
 
-- Check `git status --short --branch` and the intended baseline. Preserve existing edits. Read [README.md](README.md), [host integration](docs/integration.md), and the [verification report](docs/verification.md) for the area being changed.
+- Check `git status --short --branch` and the intended baseline. Preserve existing edits.
+- Open a longer guide only when the task needs it, and search for the relevant section instead of reading it whole. Use the [README](README.md) to build, install or launch, [host integration](docs/integration.md) for public headers, the SDK or packaging, the [architecture guide](docs/architecture.md) for responsibilities and data flow, and the [verification report](docs/verification.md) to repeat or record a check.
 - Work in this checkout. Launch the native `smartflow-sandbox` executable (`smartflow-sandbox.exe` on Windows) with `SMARTFLOW_TEST_DATA_DIR` for isolated experiments.
 - Use the [shared workflow](docs/agents/workflow.md) for implementation and review. For work spanning dependent steps or a session handoff, keep one task record using the [handoff template](docs/agents/handoff_template.md).
 - Keep the [system architecture PDF](docs/SmartFlow-Sandbox-System-Architecture.pdf) in sync with the [architecture guide](docs/architecture.md). Refresh the PDF in the same change when component responsibilities, data flows, storage, host interfaces, or its example workflow change. Record the branch and commit examined, update the affected diagrams and source links, and render every page to check readability before committing.
@@ -47,6 +48,7 @@ On Linux, use `ctest --preset linux-release` with the same `-R` filter as the fo
 | Workspace widget, workspace or interactions | Release build; `ctest --test-dir build -C Release -R '^workspace' --output-on-failure`; observe the affected journey in the native app |
 | Python SDK or process bridge | Release build; `ctest --test-dir build -C Release -R '^python-host$' --output-on-failure`; include `core`/`workspace` when their paths change |
 | Public API, packaging or host integration | Full CTest suite, install, installed Python checks and external Qt host verification from [integration.md](docs/integration.md) |
+| Any C++ file | The [formatting check for changed lines](README.md#c-formatting), in addition to the row for the affected area |
 | Agent instructions, roles, skills or checker | `python tools/agent_config/generate.py --check`, `python tools/check_agents.py`, `python -B -m unittest discover -s tools -p 'test_*.py'`, `git diff --check` |
 | Other documentation | Check referenced paths, examples and commands; `git diff --check` |
 
@@ -57,24 +59,25 @@ Run the full CTest suite before completing an app change. Use `ctest --test-dir 
 <!-- shared-agents:start -->
 [Choose the workflow](docs/agents/workflow.md#choose-the-workflow) by impact. For a standalone documentation edit that preserves meaning, such as a README typo, the primary agent works alone. Run the applicable checks and follow the Git rules. UI copy still belongs to `ui-builder`.
 
-| Role | Assign | Codex | Antigravity | Gemini CLI | Claude Code |
-| --- | --- | --- | --- | --- | --- |
-| `ui-builder` | All UI work, including copy, accessibility and interaction fixes | [.toml](.codex/agents/ui-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/ui-builder.md) | [.md](.gemini/agents/ui-builder.md) | [.md](.claude/agents/ui-builder.md) |
-| `domain-builder` | Domain logic, graph execution, integrations and persistence | [.toml](.codex/agents/domain-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/domain-builder.md) | [.md](.gemini/agents/domain-builder.md) | [.md](.claude/agents/domain-builder.md) |
-| `tdd-engineer` | Shared acceptance tests, reproductions and fixtures | [.toml](.codex/agents/tdd-engineer.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/tdd-engineer.md) | [.md](.gemini/agents/tdd-engineer.md) | [.md](.claude/agents/tdd-engineer.md) |
-| `graph-tester` | Read-only checks of graph execution and host boundaries | [.toml](.codex/read-only/graph-tester.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/graph-tester.md) | [.md](.gemini/agents/graph-tester.md) | [.md](.claude/agents/graph-tester.md) |
-| `workspace-tester` | Read-only checks of editing, feedback and workspace restore | [.toml](.codex/read-only/workspace-tester.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/workspace-tester.md) | [.md](.gemini/agents/workspace-tester.md) | [.md](.claude/agents/workspace-tester.md) |
-| `change-reviewer` | Read-only review of an assigned diff and its evidence | [.toml](.codex/read-only/change-reviewer.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/change-reviewer.md) | [.md](.gemini/agents/change-reviewer.md) | [.md](.claude/agents/change-reviewer.md) |
+| Role | Assign | Codex | Antigravity | Claude Code |
+| --- | --- | --- | --- | --- |
+| `ui-builder` | All UI work, including copy, accessibility and interaction fixes | [.toml](.codex/agents/ui-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/ui-builder.md) | [.md](.claude/agents/ui-builder.md) |
+| `domain-builder` | Domain logic, graph execution, integrations and persistence | [.toml](.codex/agents/domain-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/domain-builder.md) | [.md](.claude/agents/domain-builder.md) |
+| `tdd-engineer` | Shared acceptance tests, reproductions and fixtures | [.toml](.codex/agents/tdd-engineer.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/tdd-engineer.md) | [.md](.claude/agents/tdd-engineer.md) |
+| `graph-tester` | Read-only checks of graph execution and host boundaries | [.toml](.codex/read-only/graph-tester.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/graph-tester.md) | [.md](.claude/agents/graph-tester.md) |
+| `workspace-tester` | Read-only checks of editing, feedback and workspace restore | [.toml](.codex/read-only/workspace-tester.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/workspace-tester.md) | [.md](.claude/agents/workspace-tester.md) |
+| `change-reviewer` | Read-only review of an assigned diff and its evidence | [.toml](.codex/read-only/change-reviewer.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/change-reviewer.md) | [.md](.claude/agents/change-reviewer.md) |
 
-- For every feature or bug fix, assign a builder to follow [TDD](.agents/skills/smartflow-sandbox-tdd/SKILL.md) and demonstrate the expected test failure before implementation. Require independent [review](.agents/skills/smartflow-sandbox-review-change/SKILL.md) of the final diff and test results before publication. No contributor may review their own change.
-- Use [delivery](.agents/skills/smartflow-sandbox-deliver-feature/SKILL.md) for focused work and [orchestration](.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) for risky or dependent work, testing campaigns and handoffs. Follow the [project instructions](docs/agents/project.md) for ownership and checks. Only the primary agent delegates, integrates, runs final validation and performs Git writes.
+- For every feature or bug fix, assign a builder to follow [TDD](.agents/skills/smartflow-sandbox-tdd/SKILL.md) and demonstrate the expected test failure before implementation. Require independent [review](.agents/skills/smartflow-sandbox-review-change/SKILL.md) of the final diff and test results before publication, except for a [very small fix](docs/agents/workflow.md#choose-the-workflow). Do not count a contributor's own check as a review.
+- Use [delivery](.agents/skills/smartflow-sandbox-deliver-feature/SKILL.md) for focused work and [orchestration](.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) for risky or dependent work, testing campaigns and handoffs. Follow the [repository map](#repository-map) for ownership and the [project instructions](docs/agents/project.md) for checks. Only the primary agent delegates, integrates, runs final validation and performs Git writes.
 - Launch testers and reviewers with [read-only access](docs/agents/workflow.md#read-only-assignments). In Codex use `python -B tools/run_read_only.py <role> "<assignment>"` in a separate session. Never substitute a writable agent. The primary agent runs trials requiring writes or UI control.
-- Regenerate all four clients from the [shared source](docs/agents/workflow.md#maintain-this-setup). Keep role names, descriptions and instructions identical. Leave model selection to the client.
+- Regenerate all three clients from the [shared source](docs/agents/workflow.md#maintain-this-setup). Keep role names, descriptions and instructions identical. Leave model selection to the client.
 <!-- shared-agents:end -->
 
 ## Git and scope
 
 - After completing and verifying each task that changes the repository, commit the task's changes, push them promptly to this repository's remote, and merge them into `main`. If already working on `main`, push the completed commit to `main`; no separate merge is needed. This is the user's standing authorization for SmartFlow Sandbox, subject to any newer instructions or repository protections.
 - Keep changes focused and preserve unrelated edits. Verify the destination remote and the commits that will be published before pushing. Do not force-push or overwrite remote work. If the merge or push cannot be completed safely, report the blocker.
+- Commit one topic at a time. Keep a test with the code it covers. Put renames and formatting of code you did not otherwise change in their own commit.
 - The primary agent checks the diff and whitespace before committing. After staging, inspect `git diff --cached` and run `git diff --cached --check`. These checks do not replace independent review.
 - Keep build/install trees, local profiles, credentials and personal client overrides out of Git. Do not copy unrelated integrations, footage, generated output, or app-specific SmartSmash rules.

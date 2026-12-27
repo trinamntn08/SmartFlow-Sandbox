@@ -6,5 +6,6 @@ __pycache__/
 *.user
 CLAUDE.local.md
 .claude/settings.local.json
+.claude/worktrees/
 .gemini/settings.local.json
 

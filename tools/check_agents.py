@@ -1,10 +1,11 @@
-"""Check the project agent setup with Python 3.11+. Generated from SmartFlow-Sandbox/tools/agent_config."""
+"""Check the project agent setup with Python 3.11+. Maintained in SmartFlow-Sandbox/tools."""
 
 from fnmatch import fnmatchcase
 import json
 from os.path import normpath
 from pathlib import Path
 import re
+import subprocess
 import sys
 from urllib.parse import unquote, urlsplit
 
@@ -17,27 +18,29 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 READ_ONLY_ROLES = {"graph-tester", "workspace-tester", "change-reviewer"}
 ROLES = {"ui-builder", "domain-builder", "tdd-engineer"} | READ_ONLY_ROLES
-TDD_SKILL = "smartflow-sandbox-tdd"
+SLUG = tomllib.loads((ROOT / "docs/agents/project.toml").read_text(encoding="utf-8"))["slug"]
+TDD_SKILL = f"{SLUG}-tdd"
 SKILL_LINKS = {
-    "orchestration": "smartflow-sandbox-orchestrate",
-    "delivery": "smartflow-sandbox-deliver-feature",
+    "orchestration": f"{SLUG}-orchestrate",
+    "delivery": f"{SLUG}-deliver-feature",
     "TDD": TDD_SKILL,
-    "review": "smartflow-sandbox-review-change",
+    "review": f"{SLUG}-review-change",
 }
 SKILLS = set(SKILL_LINKS.values())
-PLUGIN = Path(".agents/plugins/smartflow-sandbox")
+PLUGIN = Path(".agents/plugins") / SLUG
 CLIENTS = {
     "antigravity": PLUGIN / "agents",
-    "gemini": Path(".gemini/agents"),
     "claude": Path(".claude/agents"),
 }
 AGENT_DOC_DIRS = (*CLIENTS.values(), Path(".agents/skills"), Path(".claude/skills"))
 # Keep this policy independent of the renderer so a broadened tool list fails CI.
 READ_ONLY_TOOLS = {
-    "antigravity": {"read_file", "send_message"},
-    "gemini": {"read_file", "list_directory", "glob", "grep_search"},
-    "claude": {"Read", "Glob", "Grep"},
+    "antigravity": {"read_file", "grep_search", "find_by_name", "list_dir", "send_message"},
+    "claude": {"Read", "Glob", "Grep", "Bash"},
 }
+# Bash is only read-only behind this hook. Claude lets a call through when a hook fails with any code except 2.
+COMMAND_GUARD = {"PreToolUse": [{"matcher": "Bash", "hooks": [{
+    "type": "command", "command": 'python "$CLAUDE_PROJECT_DIR/tools/review_git.py" || exit 2'}]}]}
 LINK = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 SOURCE_NAME = re.compile(r"[\w.*?/-]+\.(?:cpp|css|h|html|json|md|mjs|pdf|py|toml|tsx?|txt|ya?ml)", re.IGNORECASE)
 FENCED_BLOCK = re.compile(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$",
@@ -139,8 +142,6 @@ def check_roles():
             if client == "antigravity":
                 require(metadata.get("subagent") is True and metadata.get("mainAgent") is False,
                         f"{path}: expected workspace subagent")
-            if client == "gemini":
-                require(metadata.get("kind") == "local", f"{path}: expected local agent")
             tools = metadata.get("tools")
             if client == "claude":
                 require(isinstance(tools, str), f"{path}: expected comma-separated tools")
@@ -153,8 +154,9 @@ def check_roles():
                     allowed.update(("subagent", "mainAgent", "excludeDefaultComponents"))
                     require(metadata.get("excludeDefaultComponents") is True,
                             f"{path}: must exclude default components")
-                if client == "gemini":
-                    allowed.add("kind")
+                if client == "claude":
+                    allowed.add("hooks")
+                    require(metadata.get("hooks") == COMMAND_GUARD, f"{path}: Bash requires the command guard")
                 check_names(f"{path}: read-only metadata", set(metadata), allowed)
                 check_names(f"{path}: read-only tools", set(tools), READ_ONLY_TOOLS[client])
 
@@ -177,12 +179,9 @@ def check_skills():
         if label == "orchestration":
             for role in sorted(ROLES):
                 require(f"`{role}`" in body, f"{shared}: missing role {role}")
-        wrapper = ROOT / ".claude/skills" / name / "SKILL.md"
-        wrapper_metadata, wrapper_body = read_frontmatter(wrapper)
-        wrapper_body = FENCED_BLOCK.sub("", wrapper_body)
-        require(wrapper_metadata == metadata, f"{wrapper}: metadata differs from shared skill")
-        require(f"../../../{target}" in link_targets(wrapper_body),
-                f"{wrapper}: missing shared workflow reference")
+        claude = ROOT / ".claude/skills" / name / "SKILL.md"
+        require(claude.read_text(encoding="utf-8") == shared.read_text(encoding="utf-8"),
+                f"{claude}: differs from {target}")
 
 
 def project_profile():
@@ -191,8 +190,6 @@ def project_profile():
 
 def check_config():
     project = project_profile()
-    require(project["slug"] == PLUGIN.name and project["project"] == "SmartFlow Sandbox",
-            "Project profile changed. Regenerate the shared agent files.")
     guide = markdown_without_examples(ROOT / "AGENTS.md")
     anchors = {heading.strip().lower().replace(" ", "-") for heading in re.findall(r"^## (.+)$", guide, re.M)}
     for key in ("checks", "git"):
@@ -208,6 +205,8 @@ def check_config():
     require(manifest.get("name") == PLUGIN.name and manifest.get("version")
             and manifest.get("description"), "Invalid Antigravity manifest")
     settings = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))
+    require(not settings.get("disableAllHooks"),
+            "Claude settings: disableAllHooks would remove the command guard from read-only roles")
     permissions = settings["permissions"]
     allow = permissions["allow"]
     require(isinstance(allow, list) and all(isinstance(rule, str) for rule in allow),
@@ -218,20 +217,31 @@ def check_config():
     required = project["required_read_denials"]
     require(isinstance(required, list) and required and all(rule in deny for rule in required),
             "Claude settings must deny the project's secret file patterns")
-    for filename, directive in (("CLAUDE.md", "@AGENTS.md"), ("GEMINI.md", "@./AGENTS.md")):
-        require(directive in (ROOT / filename).read_text(encoding="utf-8").splitlines(),
-                f"{filename}: missing shared instructions import")
+    require("@AGENTS.md" in (ROOT / "CLAUDE.md").read_text(encoding="utf-8").splitlines(),
+            "CLAUDE.md: missing shared instructions import")
 
 
 def markdown_without_examples(document):
     return FENCED_BLOCK.sub("", document.read_text(encoding="utf-8"))
 
 
-def check_links():
+def untracked_notes():
+    """Personal notes are not part of the setup. Staging one includes it in the checks."""
+    if not (ROOT / ".git").exists():
+        return set()
+    listing = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--others", "--", ":(glob)*.md", "docs"],
+                             check=True, capture_output=True).stdout.decode("utf-8")
+    return {ROOT / name for name in listing.split("\0") if name.endswith(".md")}
+
+
+def check_links(skipped=None):
+    if skipped is None:
+        skipped = untracked_notes()
     local_paths = [ROOT / path for path in project_profile()["local_paths"]]
     documents = [path for path in ROOT.glob("*.md") if path not in local_paths]
     documents.extend(path for path in (ROOT / "docs").rglob("*.md")
                      if not any(path.is_relative_to(local) for local in local_paths))
+    documents = [path for path in documents if path not in skipped]
     for directory in AGENT_DOC_DIRS:
         documents.extend((ROOT / directory).rglob("*.md"))
     for document in documents:
@@ -259,11 +269,13 @@ def repo_path_exists(base, path):
     return bool(matches)
 
 
-def check_instruction_paths():
+def check_instruction_paths(skipped=None):
+    if skipped is None:
+        skipped = untracked_notes()
     local_paths = project_profile()["local_paths"]
     documents = [ROOT / name for name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md",
                                            "docs/agents/workflow.md", "docs/agents/project.md")]
-    documents.extend((ROOT / "docs").glob("*-setup.md"))
+    documents.extend(path for path in (ROOT / "docs").glob("*-setup.md") if path not in skipped)
     documents.extend(ROOT / codex_path(name) for name in sorted(ROLES))
     for directory in AGENT_DOC_DIRS:
         documents.extend((ROOT / directory).rglob("*.md"))
@@ -294,13 +306,17 @@ def main():
         check_config()
         check_roles()
         check_skills()
-        documents = check_links()
-        check_instruction_paths()
-    except (ValueError, KeyError, OSError) as error:
+        skipped = untracked_notes()
+        documents = check_links(skipped)
+        check_instruction_paths(skipped)
+    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
         print(f"Agent setup check failed: {error}", file=sys.stderr)
         return 1
     print(f"Agent setup OK: {len(ROLES)} roles across {len(CLIENTS) + 1} formats, "
-          f"{len(SKILLS)} shared skills and wrappers, {documents} Markdown files.")
+          f"{len(SKILLS)} shared skills, {documents} Markdown files.")
+    if skipped:
+        names = ", ".join(sorted(path.relative_to(ROOT).as_posix() for path in skipped))
+        print(f"Skipped untracked notes: {names}. Stage a note to check its links.")
     print("Client runtime discovery is a separate check; see docs/*-setup.md.")
     return 0
 

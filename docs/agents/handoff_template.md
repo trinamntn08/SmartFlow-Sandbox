@@ -7,6 +7,7 @@
 - Current candidate (commit plus working diff including new files), build and platform
 - User-visible result and entry point
 - Acceptance criteria
+- Test list with the input and expected result of each case
 - Public interfaces and compatibility constraints
 
 ## Ownership and steps

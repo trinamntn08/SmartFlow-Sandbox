@@ -10,16 +10,17 @@ SmartFlow-Sandbox hosts the source for this project and [SmartSmash](https://git
 | Role assignments and common rules in the root instructions | [roles.md](roles.md) |
 | Skill text or metadata | [skills/](skills/) |
 | Client tool lists and output formats | [generate.py](generate.py) |
-| Shared workflow, handoff template, client imports, Codex settings, read-only launcher or checker | The corresponding `.in` template under [files/](files/) |
+| Shared workflow, handoff template, client imports or Codex settings | The corresponding `.in` template under [files/](files/) |
+| Checker, read-only launcher, Claude command guard or their tests | The script in [tools/](../). Other projects receive an exact copy |
 | Local build, testing, paths, compatibility or Git rules | Each repository’s `AGENTS.md` outside the marked section and `docs/agents/project.md` |
 | Local names, heading anchors, ignored local paths and mandatory credential exclusions | Each repository’s `docs/agents/project.toml` |
 | Client permissions and plugin metadata | Each repository’s `.claude/settings.json` and Antigravity `plugin.json` |
 
-The renderer substitutes `{{project}}`, `{{slug}}`, `{{checks}}` and `{{git}}` from the target profile. Role descriptions and instructions come from one entry per role. Client tool lists and Claude skill wrappers are derived automatically. Only the text between the two shared-agents markers in the root instructions is generated. Changes to ordinary project notes require no generation.
+The renderer substitutes `{{project}}`, `{{slug}}`, `{{checks}}` and `{{git}}` from the target profile. Role descriptions and instructions come from one entry per role. Client tool lists are derived automatically. Each skill is written in full to `.agents/skills/` and to `.claude/skills/`, where Claude looks for it. Only the text between the two shared-agents markers in the root instructions is generated. Changes to ordinary project notes require no generation.
 
 ## Update this checkout
 
-Edit [roles.toml](roles.toml) once for all four clients. Run these commands at the repository root with Python 3.11+.
+Edit [roles.toml](roles.toml) once for all three clients. Run these commands at the repository root with Python 3.11+.
 
 ```sh
 python tools/agent_config/generate.py
@@ -29,9 +30,9 @@ python -B -m unittest discover -s tools -p 'test_*.py'
 git diff --check
 ```
 
-Only the builders and test author receive editing tools. The generated checker independently verifies the restricted tool lists. The Codex profiles for testers and reviewers live outside the native subagent directory. Use the [read-only launcher](../../docs/codex-setup.md#read-only-roles) with a signed-in CLI. See the [assignment procedure](../../docs/agents/workflow.md#read-only-assignments) for all clients.
+Only the builders and test author receive editing tools. The checker independently verifies the restricted tool lists and the hook that limits Bash for Claude's read-only roles. The Codex profiles for testers and reviewers live outside the native subagent directory. Use the [read-only launcher](../../docs/codex-setup.md#read-only-roles) with a signed-in CLI. See the [assignment procedure](../../docs/agents/workflow.md#read-only-assignments) for all clients.
 
-When migrating a target with the previous layout, inspect the three tracked files for `graph-tester`, `workspace-tester` and `change-reviewer` in `.codex/agents/`. Preserve local edits and move those profiles to `.codex/read-only/` before regeneration. Both modes reject unexpected role files to prevent a writable duplicate from remaining discoverable. After renaming an Antigravity plugin, check the old directory for duplicate roles. The generator never removes files.
+When migrating a target with the previous layout, inspect the three tracked files for `graph-tester`, `workspace-tester` and `change-reviewer` in `.codex/agents/`. Preserve local edits and move those profiles to `.codex/read-only/` before regeneration. Both modes reject unexpected role files to prevent a writable duplicate from remaining discoverable. Gemini CLI is no longer generated. When updating an older target, remove its `.gemini/agents/`, rename `docs/gemini-setup.md` to `docs/antigravity-setup.md` and update links to it. After renaming an Antigravity plugin, check the old directory for duplicate roles. The generator never removes files.
 
 ## Update both repositories
 

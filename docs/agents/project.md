@@ -1,14 +1,14 @@
 # SmartFlow Sandbox project instructions
 
-Use the [repository map](../../AGENTS.md#repository-map), [compatibility rules](../../AGENTS.md#compatibility-and-behavior) and [checks](../../AGENTS.md#checks). Read [host integration](../integration.md) and [verification](../verification.md) for public interfaces and evidence. Keep one [task record](handoff_template.md) in `docs/agents/` for dependent changes or a handoff.
+Use the [repository map](../../AGENTS.md#repository-map), [compatibility rules](../../AGENTS.md#compatibility-and-behavior) and [checks](../../AGENTS.md#checks). Open [host integration](../integration.md) for public interfaces and [verification](../verification.md) when repeating or recording a check. Keep one [task record](handoff_template.md) in `docs/agents/` for dependent changes or a handoff. Move it to `docs/agents/archive/` when the work is finished. Archived records are history, not instructions.
 
 ## ui-builder
 
-Own assigned native Qt interface files, normally `src/workspace/`, `src/app/desktop/`, `src/app/demo/desktopDemo.*` and matching tests. Reuse Qt widgets and retained document commands. Coordinate public headers, graph schemas, shared workspace widget state, persistence and runner changes. Build Release and run the [workspace CTest checks](../../AGENTS.md#checks). Observe the native journey using a fresh `SMARTFLOW_TEST_DATA_DIR`. Check undo, redo and recovery. Browser checks cannot verify native behavior.
+Own the assigned files from the `ui-builder` row of the [repository map](../../AGENTS.md#repository-map) and their tests. Reuse Qt widgets and retained document commands. Coordinate public headers, graph schemas, shared workspace widget state, persistence and runner changes. Build Release and run the [workspace CTest checks](../../AGENTS.md#checks). Observe the native journey using a fresh `SMARTFLOW_TEST_DATA_DIR`. Check undo, redo and recovery. Browser checks cannot verify native behavior.
 
 ## domain-builder
 
-Own assigned engine, persistence, SDK and runner files in `include/smartflow/` (except `include/smartflow/workflowWorkspaceWidget.h`), `src/flow/`, `src/runtime/`, `python/smartflow/`, `src/app/runner/`, `src/app/demo/` (except `desktopDemo.*`), `examples/` and tests. Coordinate public headers, graph schemas, widget state and build changes. Preserve schema 2 with `stepType`, unavailable registrations, cache context, cancellation and settled versus provisional output behavior. Build Release and run the core and python-host CTest checks where applicable. Include workspace checks for integration changes. Verify the installed Python package and external Qt host for public SDK or packaging changes.
+Own the assigned files from the `domain-builder` rows of the [repository map](../../AGENTS.md#repository-map) and their tests. Coordinate public headers, graph schemas, widget state and build changes. Preserve schema 2 with `stepType`, unavailable registrations, cache context, cancellation and settled versus provisional output behavior. Build Release and run the core and python-host CTest checks where applicable. Include workspace checks for integration changes. Verify the installed Python package and external Qt host for public SDK or packaging changes.
 
 ## tdd-engineer
 

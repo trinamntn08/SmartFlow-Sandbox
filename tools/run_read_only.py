@@ -1,13 +1,21 @@
-"""Run a SmartFlow Sandbox tester or reviewer in a separate read-only Codex session."""
+"""Run a project tester or reviewer in a separate read-only Codex session."""
 
 import argparse
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tomllib
 
 from check_agents import READ_ONLY_ROLES, ROOT, check_roles, codex_path
+
+
+def model_name(value):
+    # Codex must not read the value as another option.
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]*", value):
+        raise argparse.ArgumentTypeError("expected a model name without spaces or a leading dash")
+    return value
 
 
 def role_instructions(role):
@@ -17,7 +25,7 @@ def role_instructions(role):
     return tomllib.loads(profile)["developer_instructions"]
 
 
-def codex_command():
+def codex_command(model=None):
     windows = sys.platform == "win32"
     found = shutil.which("codex.exe" if windows else "codex")
     executable = Path(found).resolve() if found else None
@@ -33,6 +41,8 @@ def codex_command():
     for feature in ("multi_agent_v2", "apps", "plugins", "hooks",
                     "computer_use", "skill_mcp_dependency_install"):
         command.extend(["--disable", feature])
+    if model:
+        command.extend(["--model", model])
     return command + ["--web-search", "disabled", "-"]
 
 
@@ -40,7 +50,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("role", choices=sorted(READ_ONLY_ROLES))
     parser.add_argument("brief", nargs="?", help="Assignment text (defaults to piped UTF-8 input)")
-    args = parser.parse_args(argv)
+    parser.add_argument("--model", type=model_name,
+                        help="Codex model for this run (config.toml is ignored, so the default is the CLI's own)")
+    # Python 3.11's parse_args rejects --model between the role and the assignment.
+    args = parser.parse_intermixed_args(argv)
     try:
         brief = args.brief
         if brief is None and not sys.stdin.isatty():
@@ -48,7 +61,7 @@ def main(argv=None):
         if not brief or not brief.strip():
             parser.error("Provide a nonempty assignment argument or pipe one through stdin.")
         prompt = f"Role: {args.role}\n{role_instructions(args.role)}\n\nAssignment:\n{brief}\n"
-        return subprocess.run(codex_command(), cwd=ROOT, input=prompt.encode("utf-8")).returncode
+        return subprocess.run(codex_command(args.model), cwd=ROOT, input=prompt.encode("utf-8")).returncode
     except (OSError, ValueError, KeyError) as error:
         print(f"Read-only launch failed: {error}", file=sys.stderr)
         return 1

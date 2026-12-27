@@ -16,7 +16,7 @@ python -B tools/run_read_only.py change-reviewer "Review the staged diff against
 
 Give the reviewer the actual baseline, authors, acceptance criteria, candidate and evidence. The test roles can read fixtures and inspect outputs. The primary agent performs [trials requiring writes](agents/workflow.md#read-only-assignments).
 
-The launcher sets `sandbox=read-only` and `approval_policy=never`. It skips user configuration and local execution rules, disables plugins, apps, hooks, computer use, web search and delegation, and does not request project trust. It uses the CLI default model. Check the startup report for `sandbox: read-only` and `approval: never`. If the CLI or sandbox fails, report the gap. Never retry with writable permissions.
+The launcher sets `sandbox=read-only` and `approval_policy=never`. It skips user configuration and local execution rules, disables plugins, apps, hooks, computer use, web search and delegation, and does not request project trust. A model or reasoning effort from your user configuration does not apply. The CLI default model is used unless you add `--model <name>`. Check the startup report for `sandbox: read-only` and `approval: never`. If the CLI or sandbox fails, report the gap. Never retry with writable permissions.
 
 ## Shared skills
 
