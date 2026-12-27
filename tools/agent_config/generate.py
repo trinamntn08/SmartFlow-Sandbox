@@ -1,6 +1,7 @@
 """Generate client-specific roles and workflows for one or more repositories."""
 
 import argparse
+from itertools import chain
 import json
 from pathlib import Path
 import re
@@ -9,7 +10,7 @@ import tomllib
 
 
 SOURCE = Path(__file__).resolve().parent
-READ_ONLY_ROLES = {"graph-tester", "workspace-tester", "change-reviewer"}
+READ_ONLY_ROLES = {"domain-tester", "ui-tester", "change-reviewer"}
 ROLES = {"ui-builder", "domain-builder", "tdd-engineer"} | READ_ONLY_ROLES
 SKILLS = {"deliver-feature.md", "orchestrate.md", "review-change.md", "tdd.md"}
 SHARED_FILES = {
@@ -148,10 +149,10 @@ def is_restricted_plugin_role(path):
     return any(name.casefold() in READ_ONLY_ROLES for name in names)
 
 
-def differences(root):
+def differences(root, extra=()):
     destinations = {root / "docs/agents/project.toml"}
     role_directories = set()
-    for relative, expected in render(root):
+    for relative, expected in chain(render(root), extra):
         path = root / relative
         if path in destinations:
             raise ValueError(f"Conflicting generator targets: {path}")
@@ -160,6 +161,11 @@ def differences(root):
             role_directories.add((path.parent, path.suffix))
         if path.resolve() != path or (path.exists() and path.stat().st_nlink > 1):
             raise ValueError(f"Refusing redirected output: {path}")
+        for parent in path.parents:
+            if parent == root:
+                break
+            if parent.exists() and not parent.is_dir():
+                raise ValueError(f"Output directory is a file: {parent}")
         actual = path.read_bytes().decode("utf-8") if path.exists() else None
         if actual is None or actual.replace("\r\n", "\n") != expected.replace("\r\n", "\n"):
             yield path, expected

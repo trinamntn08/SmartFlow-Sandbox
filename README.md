@@ -269,7 +269,7 @@ On Linux, run `git clang-format --diff`. Adjust the path for another Visual Stud
 
 Use [orchestration](.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) for risky changes such as project storage or when several owners depend on one another. [Read-only testers and reviewers](docs/agents/workflow.md#read-only-assignments) inspect trial results and diffs. The primary agent runs the app and any checks requiring writes.
 
-Edit [roles.toml](tools/agent_config/roles.toml) and run `python tools/agent_config/generate.py` with Python 3.11+ to update all three clients. See the [shared source](tools/agent_config/README.md), [project notes](docs/agents/project.md) and [setup checks](docs/agents/workflow.md#maintain-this-setup). Generated client files stay in the source checkout.
+The [pinned agent configuration](docs/agents/template.lock.toml) comes from the private `agents-config-template` repository. Edit the [project notes](docs/agents/project.md) for native testing and local rules. Run `python -B tools/agent_config/verify.py` and the [setup checks](docs/agents/workflow.md#maintain-this-setup) with Python 3.11+. Verification works offline. See [updating the shared configuration](tools/agent_config/README.md#compare-and-update-projects) for release changes.
 
 Run `python tools/agent_usage.py --codex` to see [Codex agent time and token use](docs/codex-setup.md#see-time-and-token-use) for this checkout. Omit `--codex` for the [Claude Code report](docs/claude-setup.md#see-time-and-token-use). Both accept `--since YYYY-MM-DD`.
 

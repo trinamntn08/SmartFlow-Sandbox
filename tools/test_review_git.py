@@ -1,4 +1,4 @@
-"""Check which commands the Claude reviewer can run. Maintained in SmartFlow-Sandbox/tools."""
+"""Check which commands the Claude reviewer can run."""
 
 import json
 import os

@@ -62,16 +62,16 @@ Run the full CTest suite before completing an app change. Use `ctest --test-dir 
 | Role | Assign | Codex | Antigravity | Claude Code |
 | --- | --- | --- | --- | --- |
 | `ui-builder` | All UI work, including copy, accessibility and interaction fixes | [.toml](.codex/agents/ui-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/ui-builder.md) | [.md](.claude/agents/ui-builder.md) |
-| `domain-builder` | Domain logic, graph execution, integrations and persistence | [.toml](.codex/agents/domain-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/domain-builder.md) | [.md](.claude/agents/domain-builder.md) |
+| `domain-builder` | Domain logic, APIs, integrations and data storage | [.toml](.codex/agents/domain-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/domain-builder.md) | [.md](.claude/agents/domain-builder.md) |
 | `tdd-engineer` | Shared acceptance tests, reproductions and fixtures | [.toml](.codex/agents/tdd-engineer.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/tdd-engineer.md) | [.md](.claude/agents/tdd-engineer.md) |
-| `graph-tester` | Read-only checks of graph execution and host boundaries | [.toml](.codex/read-only/graph-tester.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/graph-tester.md) | [.md](.claude/agents/graph-tester.md) |
-| `workspace-tester` | Read-only checks of editing, feedback and workspace restore | [.toml](.codex/read-only/workspace-tester.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/workspace-tester.md) | [.md](.claude/agents/workspace-tester.md) |
+| `domain-tester` | Read-only checks of business rules, data integrity and integrations | [.toml](.codex/read-only/domain-tester.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/domain-tester.md) | [.md](.claude/agents/domain-tester.md) |
+| `ui-tester` | Read-only checks of interactions, feedback and accessibility | [.toml](.codex/read-only/ui-tester.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/ui-tester.md) | [.md](.claude/agents/ui-tester.md) |
 | `change-reviewer` | Read-only review of an assigned diff and its evidence | [.toml](.codex/read-only/change-reviewer.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/change-reviewer.md) | [.md](.claude/agents/change-reviewer.md) |
 
 - For every feature or bug fix, assign a builder to follow [TDD](.agents/skills/smartflow-sandbox-tdd/SKILL.md) and demonstrate the expected test failure before implementation. Require independent [review](.agents/skills/smartflow-sandbox-review-change/SKILL.md) of the final diff and test results before publication, except for a [very small fix](docs/agents/workflow.md#choose-the-workflow). Do not count a contributor's own check as a review.
 - Use [delivery](.agents/skills/smartflow-sandbox-deliver-feature/SKILL.md) for focused work and [orchestration](.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) for risky or dependent work, testing campaigns and handoffs. Follow the [repository map](#repository-map) for ownership and the [project instructions](docs/agents/project.md) for checks. Only the primary agent delegates, integrates, runs final validation and performs Git writes.
 - Launch testers and reviewers with [read-only access](docs/agents/workflow.md#read-only-assignments). In Codex use `python -B tools/run_read_only.py <role> "<assignment>"` in a separate session. Never substitute a writable agent. The primary agent runs trials requiring writes or UI control.
-- Regenerate all three clients from the [shared source](docs/agents/workflow.md#maintain-this-setup). Keep role names, descriptions and instructions identical. Leave model selection to the client.
+- Follow the [shared configuration procedure](docs/agents/workflow.md#maintain-this-setup). In projects with a release lock, run `python -B tools/agent_config/verify.py` and make shared changes in the private template. Keep role names, descriptions and instructions identical. Leave model selection to the client.
 <!-- shared-agents:end -->
 
 ## Git and scope

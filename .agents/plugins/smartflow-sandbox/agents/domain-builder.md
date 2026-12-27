@@ -1,6 +1,6 @@
 ---
 name: "domain-builder"
-description: "Implement assigned SmartFlow Sandbox domain logic, graph execution, integrations and persistence outside the UI."
+description: "Implement assigned SmartFlow Sandbox domain logic, APIs, integrations and data storage."
 subagent: true
 mainAgent: false
 tools: ["read_file","edit_file","write_file","run_command","manage_task","search_web"]

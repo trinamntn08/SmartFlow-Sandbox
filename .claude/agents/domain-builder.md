@@ -1,6 +1,6 @@
 ---
 name: "domain-builder"
-description: "Implement assigned SmartFlow Sandbox domain logic, graph execution, integrations and persistence outside the UI."
+description: "Implement assigned SmartFlow Sandbox domain logic, APIs, integrations and data storage."
 tools: "Read, Edit, Write, Bash, Glob, Grep, WebFetch, WebSearch"
 ---
 

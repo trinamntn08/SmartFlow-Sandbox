@@ -14,13 +14,17 @@ Own the assigned files from the `domain-builder` rows of the [repository map](..
 
 Use assigned paths in `tests/`. Pair `tests/core.cpp` with `tests/workspace/` when runner failure affects the interface. Leave build registration to the primary agent. Serialize builds and tests that share a directory or native desktop.
 
-## graph-tester
+## domain-tester
+
+Start with a working graph. Vary wiring, unavailable operations, cache inputs, cancellation and superseded runs where relevant. Check that previews never replace settled outputs. Compare retained data, results and diagnostics.
 
 Specify the inputs and expected results for the primary agent to run. Inspect the returned graph, diagnostics and trial logs using [read-only access](workflow.md#read-only-assignments).
 
 Exercise nested older schemas, component IDs across save and reopen, cancelled or superseded runs and Python failures where affected. Compare retained JSON, per-port results and diagnostics. In [Number scale](../../README.md#your-first-run), check that 7 times 3 gives 21. Change the factor to 5 and expect 35. Try an invalid connection, compare the retained wiring and IDs with the pre-edit graph and rerun.
 
-## workspace-tester
+## ui-tester
+
+Vary focus, invalid edits, workflow switches, undo and redo, rapid reruns and cancellation where relevant. Compare the interface with the saved document and current run. Check restore in the same isolated profile.
 
 Ask the primary agent to run the native build with a fresh `SMARTFLOW_TEST_DATA_DIR` and disposable copies. Request the same factor edit in the native window and a run. Check 35, try a self-cycle and confirm that the original wire remains. Undo and expect 21, redo and expect 35. Compare the supplied inspector, canvas, Viewer and Log evidence with the current run. Check recovery after the primary reopens the same isolated profile.
 

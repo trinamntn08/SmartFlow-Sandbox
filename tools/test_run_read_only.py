@@ -31,7 +31,7 @@ class ReadOnlyLaunch(unittest.TestCase):
 
     def test_isolated_launch(self):
         for platform in ("linux", "win32"):
-            for role in ("graph-tester", "workspace-tester", "change-reviewer"):
+            for role in ("domain-tester", "ui-tester", "change-reviewer"):
                 with self.subTest(platform=platform, role=role), patch("sys.platform", platform):
                     self.process.reset_mock()
                     self.assertEqual(run_read_only.main([role, "Check café"]), 0)
@@ -78,7 +78,7 @@ class ReadOnlyLaunch(unittest.TestCase):
                 self.errors.seek(0)
                 self.errors.truncate()
                 with self.assertRaises(SystemExit) as result:
-                    run_read_only.main(["graph-tester", "Check", *args])
+                    run_read_only.main(["domain-tester", "Check", *args])
                 self.assertEqual(result.exception.code, 2)
                 self.assertIn("argument --model:", self.errors.getvalue())
         self.process.assert_not_called()
@@ -86,14 +86,14 @@ class ReadOnlyLaunch(unittest.TestCase):
     def test_piped_brief_is_data(self):
         brief = b"--sandbox workspace-write\n--add-dir ."
         with patch("sys.stdin", io.TextIOWrapper(io.BytesIO(brief))):
-            self.assertEqual(run_read_only.main(["graph-tester"]), 0)
+            self.assertEqual(run_read_only.main(["domain-tester"]), 0)
         args, options = self.process.call_args
         self.assertIn(brief, options["input"])
         self.assertNotIn("workspace-write", args[0])
 
     def test_bad_arguments(self):
         for args in (["domain-builder", "Write"], ["../other", "Check"],
-                     ["graph-tester"], ["graph-tester", "   "], ["graph-tester", "test", "--add-dir", "."]):
+                     ["domain-tester"], ["domain-tester", "   "], ["domain-tester", "test", "--add-dir", "."]):
             with self.subTest(args=args), patch("sys.stdin", io.TextIOWrapper(io.BytesIO())):
                 with self.assertRaises(SystemExit) as result:
                     run_read_only.main(args)
@@ -108,45 +108,45 @@ class ReadOnlyLaunch(unittest.TestCase):
         self.process.assert_not_called()
 
     def test_other_client_drift_prevents_launch(self):
-        path = self.root / ".claude/agents/graph-tester.md"
+        path = self.root / ".claude/agents/domain-tester.md"
         with path.open("a", encoding="utf-8") as file:
             file.write("Additional instruction.\n")
-        self.assertNotEqual(run_read_only.main(["graph-tester", "Check"]), 0)
-        self.assertIn("graph-tester", self.errors.getvalue())
+        self.assertNotEqual(run_read_only.main(["domain-tester", "Check"]), 0)
+        self.assertIn("domain-tester", self.errors.getvalue())
         self.process.assert_not_called()
 
     def test_writable_alias(self):
-        for filename in ("graph-tester.toml", "renamed.toml"):
+        for filename in ("domain-tester.toml", "renamed.toml"):
             with self.subTest(filename=filename):
                 alias = self.root / ".codex/agents" / filename
-                alias.write_text('name = "graph-tester"', encoding="utf-8")
-                self.assertNotEqual(run_read_only.main(["graph-tester", "Check"]), 0)
+                alias.write_text('name = "domain-tester"', encoding="utf-8")
+                self.assertNotEqual(run_read_only.main(["domain-tester", "Check"]), 0)
                 self.assertIn(alias.stem, self.errors.getvalue())
                 alias.unlink()
         self.process.assert_not_called()
 
     def test_unsupported_cli_fails_without_retry(self):
         self.process.return_value.returncode = 2
-        self.assertEqual(run_read_only.main(["workspace-tester", "Check"]), 2)
+        self.assertEqual(run_read_only.main(["ui-tester", "Check"]), 2)
         self.process.assert_called_once()
 
     def test_missing_or_checkout_local_cli(self):
         for path in (None, str(self.root / "codex.exe")):
             with self.subTest(path=path):
                 self.which.return_value = path
-                self.assertNotEqual(run_read_only.main(["workspace-tester", "Check"]), 0)
+                self.assertNotEqual(run_read_only.main(["ui-tester", "Check"]), 0)
                 self.assertIn("codex", self.errors.getvalue().lower())
         self.process.assert_not_called()
 
     def test_relative_executable_cannot_change_when_launching_from_project_root(self):
         self.which.return_value = "../bin/codex"
-        self.assertEqual(run_read_only.main(["workspace-tester", "Check"]), 0)
+        self.assertEqual(run_read_only.main(["ui-tester", "Check"]), 0)
         self.assertTrue(Path(self.process.call_args.args[0][0]).is_absolute())
 
     def test_missing_profile(self):
-        (self.root / ".codex/read-only/graph-tester.toml").unlink()
-        self.assertNotEqual(run_read_only.main(["graph-tester", "Check"]), 0)
-        self.assertIn("graph-tester", self.errors.getvalue())
+        (self.root / ".codex/read-only/domain-tester.toml").unlink()
+        self.assertNotEqual(run_read_only.main(["domain-tester", "Check"]), 0)
+        self.assertIn("domain-tester", self.errors.getvalue())
         self.process.assert_not_called()
 
 

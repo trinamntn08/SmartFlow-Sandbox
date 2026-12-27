@@ -11,8 +11,8 @@ Use Python 3.11+ and a signed-in Codex CLI on PATH outside this checkout. On Win
 The launcher disables both delegation features (`multi_agent` and `multi_agent_v2`) with `--disable` and sets `web_search="disabled"` through `-c`. If the CLI rejects a restriction, the launcher exits without retrying.
 
 ```powershell
-python -B tools/run_read_only.py graph-tester "Propose two invalid wiring trials for Number scale."
-python -B tools/run_read_only.py workspace-tester "Check the expected undo and recovery sequence for the same graph."
+python -B tools/run_read_only.py domain-tester "Propose two invalid wiring trials for Number scale."
+python -B tools/run_read_only.py ui-tester "Check the expected undo and recovery sequence for the same graph."
 python -B tools/run_read_only.py change-reviewer "Review the staged diff against HEAD. Check the evidence in the task record."
 ```
 

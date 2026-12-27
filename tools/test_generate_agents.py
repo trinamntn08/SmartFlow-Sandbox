@@ -76,7 +76,7 @@ class GeneratorTests(unittest.TestCase):
 
     def test_only_builders_and_test_authors_can_edit_or_run_commands(self):
         self.generate()
-        readers = {"graph-tester", "workspace-tester", "change-reviewer"}
+        readers = {"domain-tester", "ui-tester", "change-reviewer"}
         writers = {"ui-builder", "domain-builder", "tdd-engineer"}
         for directory, roles in (("agents", writers), ("read-only", readers)):
             folder = self.first / ".codex" / directory
@@ -98,10 +98,10 @@ class GeneratorTests(unittest.TestCase):
 
     def test_unexpected_roles_block_both_projects_without_deleting_local_files(self):
         self.generate(self.first, self.second)
-        names = (".codex/agents/graph-tester.toml", ".codex/agents/alias.toml",
+        names = (".codex/agents/domain-tester.toml", ".codex/agents/alias.toml",
                  ".codex/read-only/extra.toml", ".claude/agents/alias.md",
                  ".agents/plugins/second/agents/alias.md")
-        original = b'name = "graph-tester"\n'
+        original = b'name = "domain-tester"\n'
         for name in names:
             (self.second / name).write_bytes(original)
         check = self.generate("--check", self.second, success=False)
@@ -127,8 +127,8 @@ class GeneratorTests(unittest.TestCase):
         reviewer = (plugins / "first/agents/change-reviewer.md").read_bytes()
         stale = {
             "renamed.md": reviewer.replace(b'"send_message"', b'"run_command"'),
-            "graph-tester.md": b"---\nname: other\ntools: [run_command]\n---\n",
-            "alias.md": b"---\nname: 'workspace-tester'\ntools: [run_command]\n---\n",
+            "domain-tester.md": b"---\nname: other\ntools: [run_command]\n---\n",
+            "alias.md": b"---\nname: 'ui-tester'\ntools: [run_command]\n---\n",
         }
         for name, content in stale.items():
             (previous / name).write_bytes(content)

@@ -1,4 +1,4 @@
-"""Test disposable configurations. Maintained in SmartFlow-Sandbox/tools."""
+"""Test disposable configurations."""
 
 import io
 from pathlib import Path
@@ -65,8 +65,8 @@ class AgentChecks(unittest.TestCase):
             check_agents.check_config()
 
     def test_missing_project_instructions(self):
-        self.replace("docs/agents/project.md", "## graph-tester", "## other")
-        with self.assertRaisesRegex(ValueError, "graph-tester"):
+        self.replace("docs/agents/project.md", "## domain-tester", "## other")
+        with self.assertRaisesRegex(ValueError, "domain-tester"):
             check_agents.check_config()
 
     def test_unknown_project_anchor(self):
@@ -168,8 +168,8 @@ class AgentChecks(unittest.TestCase):
 
     def test_orchestration_missing_role(self):
         self.replace(f".agents/skills/{SLUG}-orchestrate/SKILL.md",
-                     "`workspace-tester`", "`viewport-tester`")
-        with self.assertRaisesRegex(ValueError, "orchestrate.*workspace-tester"):
+                     "`ui-tester`", "`viewport-tester`")
+        with self.assertRaisesRegex(ValueError, "orchestrate.*ui-tester"):
             check_agents.check_skills()
 
     def test_orchestration_missing_tdd_link(self):
@@ -180,8 +180,8 @@ class AgentChecks(unittest.TestCase):
 
     def test_role_only_in_example(self):
         self.move_to_example(f".agents/skills/{SLUG}-orchestrate/SKILL.md",
-                             "`workspace-tester`", "`viewport-tester`")
-        with self.assertRaisesRegex(ValueError, "orchestrate.*workspace-tester"):
+                             "`ui-tester`", "`viewport-tester`")
+        with self.assertRaisesRegex(ValueError, "orchestrate.*ui-tester"):
             check_agents.check_skills()
 
     def test_tdd_link_only_in_example(self):
@@ -288,20 +288,20 @@ class AgentChecks(unittest.TestCase):
             (self.root / path).write_bytes(original)
 
     def test_no_implicit_antigravity_tools(self):
-        self.replace(f".agents/plugins/{SLUG}/agents/graph-tester.md",
+        self.replace(f".agents/plugins/{SLUG}/agents/domain-tester.md",
                      "excludeDefaultComponents: true", "excludeDefaultComponents: false")
-        with self.assertRaisesRegex(ValueError, "graph-tester.md.*default"):
+        with self.assertRaisesRegex(ValueError, "domain-tester.md.*default"):
             check_agents.check_roles()
 
-    def test_graph_tester_rejects_write_tool(self):
-        self.replace(f".agents/plugins/{SLUG}/agents/graph-tester.md", '"read_file"', '"read_file","write_file"')
-        with self.assertRaisesRegex(ValueError, "graph-tester.md.*tools"):
+    def test_domain_tester_rejects_write_tool(self):
+        self.replace(f".agents/plugins/{SLUG}/agents/domain-tester.md", '"read_file"', '"read_file","write_file"')
+        with self.assertRaisesRegex(ValueError, "domain-tester.md.*tools"):
             check_agents.check_roles()
 
-    def test_workspace_tester_rejects_edit_tool(self):
-        self.replace(f".agents/plugins/{SLUG}/agents/workspace-tester.md",
+    def test_ui_tester_rejects_edit_tool(self):
+        self.replace(f".agents/plugins/{SLUG}/agents/ui-tester.md",
                      '"read_file"', '"read_file","edit_file"')
-        with self.assertRaisesRegex(ValueError, "workspace-tester.md.*tools"):
+        with self.assertRaisesRegex(ValueError, "ui-tester.md.*tools"):
             check_agents.check_roles()
 
 
