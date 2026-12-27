@@ -241,7 +241,7 @@ C++ hosts can embed `smartflow::WorkflowWorkspaceWidget` or link `SmartFlow::Flo
 
 The architecture guide follows Number scale from Run to Viewer, then covers the workspace, Flow engine, documents, and host boundaries in code. [System architecture](docs/architecture.md) · [PDF](docs/SmartFlow-Sandbox-System-Architecture.pdf) · [Verification](docs/verification.md) · [Source provenance](docs/provenance.md)
 
-The December 13 closeout records the measured decisions to keep synchronous recovery and fresh Python workers with JSON pipes. Later changes cover the workspace widget lifetime, undo and run behavior, and single-definition project storage. [December 13 closeout](docs/roadmap.md#final-architecture-review) · [Workspace follow-up](docs/agents/workspace-follow-up.md) · [Latest verification](docs/verification.md#issue-5-integration)
+The December 13 closeout records the measured decisions to keep synchronous recovery and fresh Python workers with JSON pipes. Later changes cover the workspace widget lifetime, undo and run behavior, and single-definition project storage. [December 13 closeout](docs/roadmap.md#final-architecture-review) · [Workspace follow-up](docs/agents/archive/workspace-follow-up.md) · [Latest verification](docs/verification.md#issue-5-integration)
 
 ## C++ formatting
 

@@ -100,4 +100,4 @@ try {
   returned cancelled report. Qt workspace widget delivery and Python process buffers
   are outside this probe's scope.
 
-The follow-up record reports the measured backlog, timing distribution and cancellation results for the December 16 SDK. [Workspace follow-up measurements](../../docs/agents/workspace-follow-up.md#measurements-and-decisions)
+The follow-up record reports the measured backlog, timing distribution and cancellation results for the December 16 SDK. [Workspace follow-up measurements](../../docs/agents/archive/workspace-follow-up.md#measurements-and-decisions)

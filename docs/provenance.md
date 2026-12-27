@@ -8,7 +8,7 @@ The native reference is SmartFlow commit `45dd6fdb523f199e0767ac7dbcdee88d2695b8
 
 The coding-agent setup is adapted from SmartSmash at the same `6e4c32fe8407d1876c65324486746b0e28c46ddc` revision: root instructions, `ui-builder`, `domain-builder`, `change-reviewer`, shared delivery/review skills, Claude wrappers, and client setup conventions. The adapted files use this repository's native Qt/C++ and Python paths and checks. Gemini CLI definitions and a setup consistency checker are included here. SmartSmash's MIT notice also covers this adapted material; its repository-specific push/merge authorization is not carried over.
 
-SmartScene at `92ec3429db71074dcb8fb47ed17a8ea62acfa4af` informed the [coordination workflow](agents/workflow.md), shared test ownership, exploratory testing and regression tests for the agent checker. SmartFlow retains its own graph and native workspace responsibilities, independent review requirement and session model inheritance. See the [integration record](agents/agent-setup.md).
+SmartScene at `92ec3429db71074dcb8fb47ed17a8ea62acfa4af` informed the [coordination workflow](agents/workflow.md), shared test ownership, exploratory testing and regression tests for the agent checker. SmartFlow retains its own graph and native workspace responsibilities, independent review requirement and session model inheritance. See the [integration record](agents/archive/agent-setup.md).
 
 ## Checkpoints
 
@@ -24,7 +24,7 @@ SmartScene at `92ec3429db71074dcb8fb47ed17a8ea62acfa4af` informed the [coordinat
 
 6. Added components and Use mode: a component definition format of this repository's own, instances that embed their definition, creation from chosen steps, expansion, execution as the instance's steps with per-step caching and reports, a per-project library, graph add and remove, and a Use mode that presents one instance as a tool. Written from the behavior described in the review; no SmartFlow component code or file format is included, and the Sandbox does not read SmartFlow component files.
 
-Checkpoints 4–6 were recovered from the full diffs attached to [GitHub issue 1](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/1), recorded there as `3ad34a7` and `9361e2f` against baseline `0793222`. The [integration record](agents/issue-1-integration.md) identifies all three downloaded attachments, review corrections and verification performed in this checkout.
+Checkpoints 4–6 were recovered from the full diffs attached to [GitHub issue 1](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/1), recorded there as `3ad34a7` and `9361e2f` against baseline `0793222`. The [integration record](agents/archive/issue-1-integration.md) identifies all three downloaded attachments, review corrections and verification performed in this checkout.
 
 7. The refactor review follow-ups landed at `0851bf6`. The schema 2 port of the later Flow and workspace refactor landed at `047d43a`, and its architecture attachment was incorporated at `25a7ca2`. [GitHub issue #2](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/2) · [GitHub issue #3](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/3)
 

@@ -1,6 +1,6 @@
 # Workspace refactor follow-up
 
-The December 16 follow-up started from `a178228`. Its application changes are in `5e67828`. It protects the native workspace widget and embedded Qt host during edits and run transitions, preserves saved version-1 graphs and their extensions, and keeps the Flow library independently consumable. The task IDs below match the implementation cards in the architecture review. [Current architecture](../architecture.md)
+The December 16 follow-up started from `a178228`. Its application changes are in `5e67828`. It protects the native workspace widget and embedded Qt host during edits and run transitions, preserves saved version-1 graphs and their extensions, and keeps the Flow library independently consumable. The task IDs below match the implementation cards in the architecture review. [Current architecture](../../architecture.md)
 
 ## Completed changes
 
@@ -46,11 +46,11 @@ The Windows x64 Release checks use MSVC 19.37, Qt 6.11.1, external CPython 3.13.
 - The report comparator matched 162 stable CLI reports with the retained `a178228` installation.
 - The final Release suite passed 5/5 in 46.04 seconds. A separate targeted run on the Windows Qt platform passed 10/10 cases for scheduling controls, nested invalidation and mixed component outputs.
 
-See the [build instructions](../../README.md#build-and-launch-on-windows), [verification commands](../verification.md#reproduce-the-checks) and [host integration](../integration.md) for reproduction.
+See the [build instructions](../../../README.md#build-and-launch-on-windows), [verification commands](../../verification.md#reproduce-the-checks) and [host integration](../../integration.md) for reproduction.
 
 ## Measurements and decisions
 
-The stress probes ran serially on a Ryzen 5 5500U with six cores and 12 logical processors. Flow ran seven samples for each combination of four workloads, two scheduling modes, and cold or primed caches. The probes checked per-branch preview order, preview withdrawal, terminal delivery, cancellation and propagation of observer exceptions. [Flow probe](../../tools/measure-flow/README.md)
+The stress probes ran serially on a Ryzen 5 5500U with six cores and 12 logical processors. Flow ran seven samples for each combination of four workloads, two scheduling modes, and cold or primed caches. The probes checked per-branch preview order, preview withdrawal, terminal delivery, cancellation and propagation of observer exceptions. [Flow probe](../../../tools/measure-flow/README.md)
 
 | Cold Flow workload | Sequential median and p95 | Parallel median and p95 | Largest outstanding preview count |
 | --- | ---: | ---: | ---: |
@@ -61,7 +61,7 @@ The stress probes ran serially on a Ryzen 5 5500U with six cores and 12 logical 
 
 Outstanding previews include submissions in flight before the downstream callback acknowledges them. The largest sampled process working set was 13,004 KiB. Median cancellation-to-return was 0.028 ms in Sequential and 13.01 ms in Parallel.
 
-The native probe ran five cold and five primed samples per scheduling mode after a checked warm-up pair. It verified the settled output and 64 Gantt rows, and checked keyboard selection, pan and cancellation during a held producer. [Native workspace widget probe](../../tools/measure-workspace/README.md)
+The native probe ran five cold and five primed samples per scheduling mode after a checked warm-up pair. It verified the settled output and 64 Gantt rows, and checked keyboard selection, pan and cancellation during a held producer. [Native workspace widget probe](../../../tools/measure-workspace/README.md)
 
 | Native workload | Median run | Median Gantt rebuild to progress | p95 Gantt rebuild to progress |
 | --- | ---: | ---: | ---: |

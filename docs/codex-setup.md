@@ -24,6 +24,6 @@ The [shared skills](../.agents/skills/) include `$smartflow-sandbox-deliver-feat
 
 ## Verify the setup
 
-Run the [setup checks](agents/workflow.md#maintain-this-setup). Confirm a new trusted session discovers only the three project writers and all four skills. The three commands above exercise the restricted profiles separately. See the [verification record](agents/role-generation.md).
+Run the [setup checks](agents/workflow.md#maintain-this-setup). Confirm a new trusted session discovers only the three project writers and all four skills. The three commands above exercise the restricted profiles separately. See the [verification record](agents/archive/role-generation.md).
 
 [Adaptation source](provenance.md)

@@ -32,7 +32,7 @@ The original checks ran with Visual Studio 2022/MSVC 19.37, Qt 6.11.1, CMake 3.2
 
 ## Issue 1 integration checks (2026-12-04)
 
-The [issue 1 integration record](agents/issue-1-integration.md) identifies the three source attachments and the corrections made during review. This checkout was configured and built in Release with Visual Studio 2022/MSVC 19.37.32825, Qt 6.11.1 and CMake 3.23.0. All three CTest suites covering the core, workspace widget and Python host passed after the corrections. The workspace widget suite includes five new Use mode journeys covering control editing and rejection, undo/redo, layout and recovery, tool/output selection, per-port previews, pending-edit lifetime across graph/document replacement, teardown, failure, cancellation and unavailable registrations.
+The [issue 1 integration record](agents/archive/issue-1-integration.md) identifies the three source attachments and the corrections made during review. This checkout was configured and built in Release with Visual Studio 2022/MSVC 19.37.32825, Qt 6.11.1 and CMake 3.23.0. All three CTest suites covering the core, workspace widget and Python host passed after the corrections. The workspace widget suite includes five new Use mode journeys covering control editing and rejection, undo/redo, layout and recovery, tool/output selection, per-port previews, pending-edit lifetime across graph/document replacement, teardown, failure, cancellation and unavailable registrations.
 
 The core regressions check exposed preview aliases, unsupported instance versions and mismatched identities, missing interface targets including unwired outputs, and effective control overrides against expanded execution. The suite still covers fixtures derived from the reference exports. Component checks also cover collapse/expand, per-step caching, scoped reports, library changes and nested-component rejection.
 
@@ -44,7 +44,7 @@ The scripted `tests/desktop.py` journey and the original comparison screenshots 
 
 ## Compact toolbar and app icon checks (2026-12-04)
 
-The [toolbar task record](agents/compact-toolbar.md) covers the compact Graph menu, Run settings popup and application icon. Release build and all three CTest suites passed after review corrections. The workspace widget regression checks a 40px header with 32px controls at 1000px and 1440px window widths, including an 80-character graph ID, checked graph switching, nested workflow selection and menu closure, Use-mode action visibility, settings keyboard navigation, typed thread edits, dismissal, and Run/Cancel accessibility.
+The [toolbar task record](agents/archive/compact-toolbar.md) covers the compact Graph menu, Run settings popup and application icon. Release build and all three CTest suites passed after review corrections. The workspace widget regression checks a 40px header with 32px controls at 1000px and 1440px window widths, including an 80-character graph ID, checked graph switching, nested workflow selection and menu closure, Use-mode action visibility, settings keyboard navigation, typed thread edits, dismissal, and Run/Cancel accessibility.
 
 The installed six-test Python suite, installed Python host example, and external Qt host verification passed. The icon's SVG source, 512px PNG and nine-size ICO are in `resources/icons/`. The standalone executable embeds its PNG for Qt windows and its ICO for Windows. Read-only Windows resource inspection found all nine icon sizes, and Windows extracted the correct 16px and 32px icons from the rebuilt executable.
 
@@ -52,7 +52,7 @@ Installed native observation confirmed the compact header, long-name elision, ti
 
 ## Workspace refactor checkpoint (2026-12-05)
 
-The Release build and all four CTest suites passed on Windows with MSVC 19.37 and Qt 6.11.1. The source checks passed for the C++ header pairs, agent setup and documentation links. [December 5 walkthrough checkpoint](agents/workspace-refactor-wip.md)
+The Release build and all four CTest suites passed on Windows with MSVC 19.37 and Qt 6.11.1. The source checks passed for the C++ header pairs, agent setup and documentation links. [December 5 walkthrough checkpoint](agents/archive/workspace-refactor-wip.md)
 
 The installed app produced `21` in the Number scale demo. The desktop test verified 53% canvas zoom, divider changes, an inspector panel swap, recovery after reopening, and a successful rerun. The external Qt host built against the installed SDK and passed `--verify`. All nine installed Python host tests passed, and the installed Python example returned `{"offset": 12, "source": 7}`.
 
@@ -82,7 +82,7 @@ These are local Windows checks. They do not establish clean-machine deployment, 
 
 ## Workspace refactor follow-up (2026-12-16)
 
-The follow-up started from `a178228` and its application changes landed at `5e67828`. The Windows x64 Release build passed all five CTest suites with MSVC 19.37 and Qt 6.11.1. The fresh installation passed the native layout and restart journey, 20 installed Python tests under each interpreter, and the external Qt host. Eleven public headers compiled independently, and seven CMake discovery cases passed from the relocated SDK. The direct runner comparison matched 162 stable reports against the retained baseline. The task record maps the 26 cards to their behavior, evidence and stress measurements. [Workspace follow-up](agents/workspace-follow-up.md)
+The follow-up started from `a178228` and its application changes landed at `5e67828`. The Windows x64 Release build passed all five CTest suites with MSVC 19.37 and Qt 6.11.1. The fresh installation passed the native layout and restart journey, 20 installed Python tests under each interpreter, and the external Qt host. Eleven public headers compiled independently, and seven CMake discovery cases passed from the relocated SDK. The direct runner comparison matched 162 stable reports against the retained baseline. The task record maps the 26 cards to their behavior, evidence and stress measurements. [Workspace follow-up](agents/archive/workspace-follow-up.md)
 
 ## Issue #3 schema 2 integration (2026-12-24)
 

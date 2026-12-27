@@ -2,7 +2,7 @@
 
 ## Baseline and acceptance
 
-Work started on a clean `main` at `1b162b8`. All 16 agent checks passed on that baseline. During implementation, `main` advanced to `1bb0500` with a shared generator. This change uses that generator and its [role source](../../tools/agent_config/roles.toml) for all 24 client definitions. Testers and reviewers have read-only access. The builders and test author retain their editing tools. No application, SDK or sibling checkout changes are involved.
+Work started on a clean `main` at `1b162b8`. All 16 agent checks passed on that baseline. During implementation, `main` advanced to `1bb0500` with a shared generator. This change uses that generator and its [role source](../../../tools/agent_config/roles.toml) for all 24 client definitions. Testers and reviewers have read-only access. The builders and test author retain their editing tools. No application, SDK or sibling checkout changes are involved.
 
 ## Assignments
 

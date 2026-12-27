@@ -20,4 +20,4 @@ Selection, factor commit, pan, zoom and divider edits use three warm-ups and ten
 
 Append `--burst` to run a 64-step component with a progress and preview producer in both scheduling modes. The probe checks the settled output and Gantt row count on every run. Each mode has one checked warm-up pair and five measured cold and cache-primed pairs. The Gantt timing starts when its item model begins resetting and ends at the public progress signal after the widgets refresh. Painting may complete afterward. A held producer also verifies keyboard selection and panning during execution and records cancellation through the return of the Run button.
 
-The follow-up record reports the December 16 native burst timings. [Workspace follow-up measurements](../../docs/agents/workspace-follow-up.md#measurements-and-decisions)
+The follow-up record reports the December 16 native burst timings. [Workspace follow-up measurements](../../docs/agents/archive/workspace-follow-up.md#measurements-and-decisions)

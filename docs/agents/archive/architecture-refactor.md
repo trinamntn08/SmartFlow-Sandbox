@@ -1,6 +1,6 @@
 # Task — Refactor SmartFlow Sandbox around its existing responsibilities
 
-This handoff records the initial source split and the checks run at that checkpoint. The later refactoring roadmap records the completed execution, workspace and packaging changes. [Current architecture](../architecture.md) · [Refactoring closeout](../roadmap.md#final-architecture-review)
+This handoff records the initial source split and the checks run at that checkpoint. The later refactoring roadmap records the completed execution, workspace and packaging changes. [Current architecture](../../architecture.md) · [Refactoring closeout](../../roadmap.md#final-architecture-review)
 
 ## Baseline and acceptance
 
@@ -50,5 +50,5 @@ The boundaries can be expressed with private functions and translation units beh
 ## State at this checkpoint
 
 - The workspace widget has one retained state and uses the existing document composition and history. The `SmartFlow::Flow` and `SmartFlow::WorkflowWorkspaceWidget` package exports use the same public headers and dependencies. Python registration, child-process transport and CLI interfaces stay in their existing modules.
-- At this checkpoint, the scheduler state machine and worker join ordering stayed together in the runner. The component report extraction preserved the prior mutable lookup of exposed producer entries, including null entries before some producers settled. The later roadmap tracks the execution split and the report comparisons it passed. [Integrated checkpoints](../roadmap.md#integrated-checkpoints)
+- At this checkpoint, the scheduler state machine and worker join ordering stayed together in the runner. The component report extraction preserved the prior mutable lookup of exposed producer entries, including null entries before some producers settled. The later roadmap tracks the execution split and the report comparisons it passed. [Integrated checkpoints](../../roadmap.md#integrated-checkpoints)
 - Verification covers the MSVC x64 Windows kit and the installed build on this machine. A clean-machine install and other operating systems were outside this check.
