@@ -5,12 +5,10 @@
 #include "widgetHelpers.h"
 #include <smartflow/component.h>
 #include <QHeaderView>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QMap>
 #include <QPointer>
 #include <QPainter>
-#include <QPushButton>
 #include <QResizeEvent>
 #include <QStyledItemDelegate>
 #include <QTextDocument>
@@ -35,10 +33,35 @@ class GanttTree : public QTreeWidget
             addTopLevelItem(new QTreeWidgetItem);
     }
 
-    void setTimelineZoom(double factor)
+    void fitColumns()
     {
-        zoom = factor;
-        fitColumns();
+        // Longer names would push the bars out of the panel.
+        const int letter{fontMetrics().averageCharWidth()};
+        const int longestName{qMax(18 * letter, viewport()->width() / 4)};
+        const std::array<int, 5> wanted{qMin(textWidths[0], longestName), usualWidths[1], 110, usualWidths[3],
+                                        usualWidths[4]};
+        // Only a name can be cut, and its first letters stay.
+        std::array<int, 5> least{textWidths};
+        least[0] = qMin(textWidths[0], 8 * letter);
+        std::array<int, 5> widths{};
+        int missing{-viewport()->width()};
+        for (int column{0}; column < columnCount(); ++column)
+        {
+            least[column] = qMax(least[column], header()->sectionSizeHint(column));
+            widths[column] = qMax(least[column], wanted[column]);
+            missing += widths[column];
+        }
+        // In a narrow panel the bars give way first, then the room that no text needs yet, then a long name.
+        // The state changes most often during a run, so it is the last one to lose that room.
+        for (int column : {2, 3, 4, 1, 0})
+        {
+            const int given{qBound(0, missing, widths[column] - least[column])};
+            widths[column] -= given;
+            missing -= given;
+        }
+        widths[2] += qMax(0, -missing);
+        for (int column{0}; column < columnCount(); ++column)
+            setColumnWidth(column, widths[column]);
     }
 
   protected:
@@ -78,40 +101,8 @@ class GanttTree : public QTreeWidget
     }
 
   private:
-    void fitColumns()
-    {
-        // Longer names would push the bars out of the panel.
-        const int letter{fontMetrics().averageCharWidth()};
-        const int longestName{qMax(18 * letter, viewport()->width() / 4)};
-        const std::array<int, 5> wanted{qMin(textWidths[0], longestName), usualWidths[1], 110, usualWidths[3],
-                                        usualWidths[4]};
-        // Only a name can be cut, and its first letters stay.
-        std::array<int, 5> least{textWidths};
-        least[0] = qMin(textWidths[0], 8 * letter);
-        std::array<int, 5> widths{};
-        int missing{-viewport()->width()};
-        for (int column{0}; column < columnCount(); ++column)
-        {
-            least[column] = qMax(least[column], header()->sectionSizeHint(column));
-            widths[column] = qMax(least[column], wanted[column]);
-            missing += widths[column];
-        }
-        // In a narrow panel the bars give way first, then the room that no text needs yet, then a long name.
-        // The state changes most often during a run, so it is the last one to lose that room.
-        for (int column : {2, 3, 4, 1, 0})
-        {
-            const int given{qBound(0, missing, widths[column] - least[column])};
-            widths[column] -= given;
-            missing -= given;
-        }
-        widths[2] = qRound((widths[2] + qMax(0, -missing)) * zoom);
-        for (int column{0}; column < columnCount(); ++column)
-            setColumnWidth(column, widths[column]);
-    }
-
     std::array<int, 5> textWidths{};  // the widest text so far in each column
     std::array<int, 5> usualWidths{}; // the widest text that a run usually comes to show
-    double zoom{1};
     bool fitQueued{false};
 };
 
@@ -213,25 +204,10 @@ QWidget& WorkspaceGanttPanel::build()
     auto layout{new QVBoxLayout(panel)};
     empty = widget_helpers::emptyState("Run the pipeline to measure queue and execution time.");
     layout->addWidget(empty);
-    tools = new QWidget;
-    tools->setObjectName("timelineTools");
-    auto row{new QHBoxLayout(tools)};
-    row->setContentsMargins(0, 0, 0, 0);
-    auto legend{new QLabel("Ready queue   /   Execution")};
-    legend->setWordWrap(true); // beside the buttons, when the panel is narrow
-    row->addWidget(legend, 1);
-    auto control{[&](QString label, const QString& name, double factor)
-                 {
-                     auto button{new QPushButton(label)};
-                     button->setAccessibleName(name);
-                     button->setToolTip(name);
-                     row->addWidget(button);
-                     connectZoomButton(button, factor);
-                 }};
-    control("−", "Zoom timeline out", .5);
-    control("+", "Zoom timeline in", 2);
-    control("Fit run", {}, 0);
-    layout->addWidget(tools);
+    legend = widget_helpers::plainLabel("Ready queue   /   Execution");
+    legend->setObjectName("ganttLegend");
+    legend->setWordWrap(true);
+    layout->addWidget(legend);
     tree = new HostSafe<GanttTree>;
     tree->setObjectName("ganttRows");
     tree->setAccessibleName("Execution Gantt");
@@ -243,16 +219,6 @@ QWidget& WorkspaceGanttPanel::build()
     layout->addWidget(tree, 1);
     connectRowSelection();
     return *panel;
-}
-
-void WorkspaceGanttPanel::connectZoomButton(QPushButton* button, double factor)
-{
-    QObject::connect(button, &QPushButton::clicked, &workspaceWidget,
-                     [this, factor]
-                     {
-                         timelineZoom = factor == 0 ? 1 : qBound(1., timelineZoom * factor, 8.);
-                         refreshLayout();
-                     });
 }
 
 void WorkspaceGanttPanel::connectRowSelection()
@@ -288,7 +254,7 @@ void WorkspaceGanttPanel::refreshSelection()
 
 void WorkspaceGanttPanel::refreshLayout()
 {
-    tree->setTimelineZoom(timelineZoom);
+    tree->fitColumns();
 }
 
 void WorkspaceGanttPanel::refreshGantt()
@@ -298,7 +264,7 @@ void WorkspaceGanttPanel::refreshGantt()
     const auto scopes{snapshot.value("scopes").toObject()};
     // Show the empty state until a run has produced step reports.
     tree->setVisible(!reports.isEmpty());
-    tools->setVisible(!reports.isEmpty());
+    legend->setVisible(!reports.isEmpty());
     empty->setVisible(reports.isEmpty());
     const QList<GanttRow> rows{reports.isEmpty() ? QList<GanttRow>{} : ganttRows(workspaceState.activeGraph(), scopes)};
     // Update items in place so the current row, scroll position and an in-flight click survive progress updates.

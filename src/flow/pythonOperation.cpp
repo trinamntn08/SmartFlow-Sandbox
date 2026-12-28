@@ -22,19 +22,15 @@ Operation pythonOperation(QString interpreter, QString worker, QString moduleFil
         child.closeWriteChannel();
         QJsonValue terminal{QJsonValue::Undefined};
         QByteArray stderrTail;
+        bool startsMidLine{false};
         const auto drainStderr{[&]
                                {
                                    constexpr qsizetype stderrLimit{4096};
-                                   const QByteArray bytes{child.readAllStandardError()};
-                                   if (bytes.size() >= stderrLimit)
-                                       stderrTail = bytes.last(stderrLimit);
-                                   else
-                                   {
-                                       const qsizetype excess{stderrTail.size() + bytes.size() - stderrLimit};
-                                       if (excess > 0)
-                                           stderrTail.remove(0, excess);
-                                       stderrTail.append(bytes);
-                                   }
+                                   stderrTail += child.readAllStandardError();
+                                   if (stderrTail.size() <= stderrLimit)
+                                       return;
+                                   startsMidLine = stderrTail.at(stderrTail.size() - stderrLimit - 1) != '\n';
+                                   stderrTail = stderrTail.last(stderrLimit);
                                }};
         // Dispatch provisional events as they arrive and retain the final settled value.
         auto receive{[&]
@@ -66,11 +62,15 @@ Operation pythonOperation(QString interpreter, QString worker, QString moduleFil
         drainStderr();
         if (child.exitStatus() != QProcess::NormalExit || child.exitCode() != 0)
         {
-            // A clipped tail may start with continuation bytes from a split UTF-8 character.
-            qsizetype start{0};
-            while (start < stderrTail.size() && (static_cast<unsigned char>(stderrTail.at(start)) & 0xC0) == 0x80)
-                ++start;
-            const QString reason{QString::fromUtf8(stderrTail.sliced(start)).trimmed()};
+            // A partial line can lose a secret's label or half a home path before the log can mask it.
+            if (startsMidLine)
+            {
+                const qsizetype end{stderrTail.indexOf('\n')};
+                if (end < 0 || stderrTail.sliced(end + 1).trimmed().isEmpty())
+                    throw std::runtime_error("Python worker error line omitted (exceeds 4096 bytes).");
+                stderrTail.remove(0, end + 1);
+            }
+            const QString reason{QString::fromUtf8(stderrTail).trimmed()};
             if (!reason.isEmpty())
                 throw std::runtime_error(reason.toStdString());
             const QString status{child.exitStatus() == QProcess::CrashExit ? "crashed" : "exited"};

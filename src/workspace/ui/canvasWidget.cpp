@@ -217,7 +217,7 @@ void CanvasWidget::focusPart(Object part)
 // The canvas paints its cards and ports, so a screen reader only finds the focused one in this description.
 void CanvasWidget::describeFocus()
 {
-    const auto id{focusedPart["node"].toString()};
+    const auto id{focusedPart.value("node").toString()};
     const CanvasScene::Card* card{scene.find(id)};
     QString title{card ? card->title : QString{}};
     const auto sameTitle{[&](const CanvasScene::Card& other) { return other.title == title; }};
@@ -225,7 +225,8 @@ void CanvasWidget::describeFocus()
         title += " (" + id + ")"; // as in the list of tools
     QStringList words;
     if (card && focusedPart.contains("port"))
-        words = {(focusedPart["output"].toBool() ? "Output: " : "Input: ") + focusedPart["port"].toString(), title};
+        words = {(focusedPart.value("output").toBool() ? "Output: " : "Input: ") + focusedPart.value("port").toString(),
+                 title};
     else if (card)
         words = {title, card->subtitle, reports.value(id).toObject().value("status").toString()};
     words.removeAll(QString{});

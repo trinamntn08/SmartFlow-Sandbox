@@ -340,7 +340,7 @@ class RunTests final : public WorkspaceTest
         }
     }
 
-    void ganttToolsFitANarrowPanel_data()
+    void ganttLegendFitsANarrowPanel_data()
     {
         QTest::addColumn<double>("fontFactor");
         QTest::addColumn<QSize>("window");
@@ -348,15 +348,14 @@ class RunTests final : public WorkspaceTest
         QTest::newRow("wide window") << 1. << QSize(1600, 900);
     }
 
-    void ganttToolsFitANarrowPanel()
+    void ganttLegendFitsANarrowPanel()
     {
         QFETCH(double, fontFactor);
         QFETCH(QSize, window);
         const auto restoreFont{enlargeFont(fontFactor)};
         const auto e{finishedRun("scale", window)};
-        const QWidget* tools{e->findChild<QWidget*>("timelineTools")};
-        QVERIFY(tools);
-        const QLabel* legend{tools->findChild<QLabel*>()};
+        QLabel* legend{e->findChild<QLabel*>("ganttLegend")};
+        QVERIFY(legend && legend->isVisible());
         const int flags{int(legend->alignment()) | (legend->wordWrap() ? int(Qt::TextWordWrap) : 0)};
         const QRect needed{legend->fontMetrics().boundingRect(legend->contentsRect(), flags, legend->text())};
         const QRect visible{legend->visibleRegion().boundingRect()};
@@ -366,28 +365,11 @@ class RunTests final : public WorkspaceTest
                                 .arg(visible.height())
                                 .arg(needed.width())
                                 .arg(needed.height())));
-        const auto buttons{tools->findChildren<QPushButton*>()};
-        QCOMPARE(buttons.size(), 3);
-        for (const QPushButton* button : buttons)
-        {
-            QVERIFY(button->width() >= button->sizeHint().width());
-            QCOMPARE(button->visibleRegion().boundingRect(), button->rect());
-        }
         if (window.width() >= 1600)
-            QCOMPARE(tools->height(), buttons.first()->sizeHint().height()); // the legend stays on one line
-    }
-
-    void ganttZoomButtonsHaveNames()
-    {
-        WorkflowWorkspaceWidget e{opts()};
-        QMap<QString, QString> names;
-        for (const QPushButton* button : e.findChild<QWidget*>("timelineTools")->findChildren<QPushButton*>())
-        {
-            names[button->text()] = button->accessibleName();
-            QCOMPARE(button->toolTip(), button->accessibleName());
-        }
-        QCOMPARE(names,
-                 (QMap<QString, QString>{{"−", "Zoom timeline out"}, {"+", "Zoom timeline in"}, {"Fit run", ""}}));
+            QVERIFY(needed.height() <= legend->fontMetrics().lineSpacing());
+        const QAccessibleInterface* accessible{QAccessible::queryAccessibleInterface(legend)};
+        QVERIFY(accessible);
+        QCOMPARE(accessible->text(QAccessible::Name).simplified(), "Ready queue / Execution");
     }
 
     void timelineStaysUsableDuringARun_data()
@@ -505,24 +487,15 @@ class RunTests final : public WorkspaceTest
         QCOMPARE(done.size(), 2);
         QTreeWidget* tree{e.findChild<QTreeWidget*>("ganttRows")};
         QVERIFY(tree->topLevelItemCount() == 2);
-        QWidget* tools{e.findChild<QWidget*>("timelineTools")};
-        QVERIFY(tools);
-        QPushButton* zoomIn{nullptr};
-        QPushButton* fit{nullptr};
-        for (QPushButton* button : tools->findChildren<QPushButton*>())
-        {
-            if (button->text() == "+")
-                zoomIn = button;
-            if (button->text() == "Fit run")
-                fit = button;
-        }
-        QVERIFY(zoomIn && fit);
+        QVERIFY(tree->parentWidget()->findChildren<QPushButton*>().isEmpty());
+        QTRY_COMPARE(tree->header()->length(), tree->viewport()->width());
         const int initialWidth{tree->columnWidth(2)};
-        zoomIn->click();
-        QCOMPARE(tree->columnWidth(2), initialWidth * 2);
-        QCOMPARE(tree->topLevelItemCount(), 2);
-        fit->click();
-        QCOMPARE(tree->columnWidth(2), initialWidth);
+        e.resize(e.width() + 200, e.height());
+        QTRY_VERIFY(tree->columnWidth(2) > initialWidth);
+        QTRY_COMPARE(tree->header()->length(), tree->viewport()->width());
+        e.resize(e.width() - 200, e.height());
+        QTRY_COMPARE(tree->columnWidth(2), initialWidth);
+        QTRY_COMPARE(tree->header()->length(), tree->viewport()->width());
         QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(tree->topLevelItem(0)).center());
         QCOMPARE(e.workspace()["selection"].toString(), "source");
         e.setInputContext({{"fail", true}});
@@ -1060,7 +1033,8 @@ class RunTests final : public WorkspaceTest
             // The previous run has stopped, but the waiting one has not started yet.
             held = false;
             QThreadPool::globalInstance()->waitForDone();
-            QMetaObject::invokeMethod(&e, [&] { e.cancel(); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(
+                &e, [&] { e.cancel(); }, Qt::QueuedConnection);
         }
         else if (ending.startsWith("live"))
             e.setLiveUpdates(true);

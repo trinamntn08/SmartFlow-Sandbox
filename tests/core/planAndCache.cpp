@@ -122,7 +122,8 @@ static void compilePlan()
 
 static void planLifetime()
 {
-    const Object source{{"id", "source"}, {"stepType", ref("item")}, {"algorithm", ref("produce")}, {"params", Object{}}};
+    const Object source{
+        {"id", "source"}, {"stepType", ref("item")}, {"algorithm", ref("produce")}, {"params", Object{}}};
     Object sink{source};
     sink["id"] = "sink";
     const Object graph{{"schemaVersion", 2},
@@ -325,7 +326,8 @@ static void runContextSnapshot()
                   {{"input", "number@1"}},
                   {{"value", "number@1"}},
                   {reentrantMethod("read", revision, preview)}});
-    const Object source{{"id", "source"}, {"stepType", ref("source")}, {"algorithm", ref("read")}, {"params", Object{}}};
+    const Object source{
+        {"id", "source"}, {"stepType", ref("source")}, {"algorithm", ref("read")}, {"params", Object{}}};
     const Object sink{{"id", "sink"}, {"stepType", ref("sink")}, {"algorithm", ref("read")}, {"params", Object{}}};
     const Object graph{
         {"schemaVersion", 2},

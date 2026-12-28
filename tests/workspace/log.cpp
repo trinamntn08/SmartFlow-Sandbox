@@ -21,6 +21,56 @@ class LogTests final : public WorkspaceTest
 
   private slots:
 
+    void embeddedLogLeavesTheHostInCharge()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QByteArray previousDirectory{qgetenv("SMARTFLOW_TEST_DATA_DIR")};
+        const auto restoreDirectory{qScopeGuard(
+            [&]
+            {
+                if (previousDirectory.isNull())
+                    qunsetenv("SMARTFLOW_TEST_DATA_DIR");
+                else
+                    qputenv("SMARTFLOW_TEST_DATA_DIR", previousDirectory);
+            })};
+        QVERIFY(qputenv("SMARTFLOW_TEST_DATA_DIR", directory.path().toUtf8()));
+
+        static QStringList markers;
+        markers.clear();
+        static QtMessageHandler previous;
+        const QtMessageHandler host{[](QtMsgType type, const QMessageLogContext& context, const QString& text)
+                                    {
+                                        if (type == QtWarningMsg && text.startsWith("Host marker "))
+                                            markers.append(text);
+                                        else
+                                            previous(type, context, text);
+                                    }};
+        previous = qInstallMessageHandler(host);
+        const auto restoreHandler{qScopeGuard([] { qInstallMessageHandler(previous); })};
+        qWarning("Host marker before");
+        {
+            WorkflowWorkspaceWidget e{opts()};
+            show(e);
+            QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+            e.start();
+            QTRY_COMPARE(done.size(), 1);
+            QLabel* viewer{e.findChild<QLabel*>("resultValue")};
+            QPushButton* toggle{e.findChild<QPushButton*>("logButton")};
+            QTableView* table{e.findChild<QTableView*>("logRows")};
+            QVERIFY(viewer && toggle && table);
+            QCOMPARE(viewer->text(), "21");
+            toggle->click();
+            QVERIFY(table->isVisible() && table->model()->rowCount() > 0);
+            qWarning("Host marker during");
+            QVERIFY(qInstallMessageHandler(host) == host);
+        }
+        qWarning("Host marker after");
+        QVERIFY(qInstallMessageHandler(host) == host);
+        QCOMPARE(markers, QStringList({"Host marker before", "Host marker during", "Host marker after"}));
+        QVERIFY(QDir{directory.path()}.isEmpty());
+    }
+
     void logPanelBelongsToOneWorkspace()
     {
         WorkflowWorkspaceWidget e{opts()};
@@ -293,6 +343,46 @@ class LogTests final : public WorkspaceTest
         QCOMPARE(bar->value(), 0);
         follow->click();
         QTRY_COMPARE(bar->value(), bar->maximum());
+    }
+
+    void chosenRunLeavesTheHistory()
+    {
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        Array nodes;
+        for (int i{0}; i < 64; ++i)
+            nodes.append(node(QString("source-%1").arg(i), "number.source", "constant", {{"value", i}}));
+        o.initialWorkflowData = graphOf("example", nodes, {});
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        QPushButton* toggle{e.findChild<QPushButton*>("logButton")};
+        QTableView* table{e.findChild<QTableView*>("logRows")};
+        QComboBox* run{e.findChild<QComboBox*>("logRun")};
+        QVERIFY(toggle && table && run);
+        toggle->click();
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        e.start();
+        QTRY_COMPARE(done.size(), 1);
+        const auto first{e.lastRun()["id"].toString()};
+        run->setCurrentIndex(run->findData(first));
+        const int rows{table->model()->rowCount()};
+        QVERIFY(rows > 64);
+        QScrollBar* bar{table->verticalScrollBar()};
+        QTRY_VERIFY(bar->maximum() > 20);
+        bar->setValue(20);
+        for (int i{2}; run->findData(first) > 0 && i < 40; ++i)
+        {
+            QCOMPARE(run->currentData().toString(), first);
+            e.setInputContext({{"attempt", i}}); // steps run again instead of being reused
+            e.start();
+            QTRY_COMPARE(done.size(), i);
+            if (i == 2)
+                QCOMPARE(bar->value(), 20); // Another run is hidden by the filter.
+        }
+        QCOMPARE(run->findData(first), -1);
+        QCOMPARE(run->currentText(), "All runs");
+        QCOMPARE(table->model()->rowCount(), 2000);
+        QCOMPARE(run->itemData(1).toString(), e.lastRun()["id"].toString());
+        QVERIFY(run->count() > 2000 / rows);
     }
 
     void hostCanDeleteWorkspaceDuringLogActivation()

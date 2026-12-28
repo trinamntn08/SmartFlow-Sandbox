@@ -1,5 +1,6 @@
 #include "workspaceLog.h"
 #include "workspaceState.h"
+#include <QLoggingCategory>
 #include <QPointer>
 #include <algorithm>
 #include <limits>
@@ -7,10 +8,17 @@
 
 namespace smartflow
 {
-static constexpr int historyLimit{2000};
+using applog::Event;
+using applog::Level;
+
+namespace
+{
+// A host gets warnings and errors, unless its filter rules ask for more.
+Q_LOGGING_CATEGORY(workspaceMessages, "smartflow.workspace", QtWarningMsg)
+} // namespace
+
 static constexpr int detailLimit{8192};
 static constexpr int messageLimit{256};
-static constexpr const char* headers[]{"Time", "Level", "Category", "Node", "Message"};
 
 // Keep both the start of a traceback and its final exception, without splitting surrogate pairs.
 static QString bounded(const QString& text, int limit)
@@ -26,8 +34,38 @@ static QString bounded(const QString& text, int limit)
     return text.left(first) + " ... " + text.right(last);
 }
 
+// The message with its IDs, and below it the details, such as a traceback. An issue has the same text in both.
+static QString messageText(const Event& event)
+{
+    QStringList ids;
+    for (const QLatin1StringView key :
+         {log_fields::graphKey, log_fields::runKey, log_fields::nodeKey, log_fields::instanceKey})
+    {
+        const auto id{event.fields.value(key).toString()};
+        if (!id.isEmpty())
+            ids << key + ' ' + id;
+    }
+    QString text{event.message};
+    if (!ids.isEmpty())
+        text += " (" + ids.join(", ") + ')';
+    if (!event.details.isEmpty() && event.details != event.message)
+        text += '\n' + event.details;
+    return text;
+}
+
+// These macros build the text only when somebody asked for this level.
+static void sendMessage(const Event& event)
+{
+    if (event.level == Level::Info)
+        qCInfo(workspaceMessages).noquote() << messageText(event);
+    else if (event.level == Level::Warning)
+        qCWarning(workspaceMessages).noquote() << messageText(event);
+    else
+        qCCritical(workspaceMessages).noquote() << messageText(event);
+}
+
 WorkspaceLog::WorkspaceLog(WorkspaceState& state)
-    : QAbstractTableModel{&state}, state{state}, graphId{state.activeGraph().value("id").toString()}
+    : LogModel{&state, "Node", log_fields::nodeKey}, state{state}, graphId{state.activeGraph().value("id").toString()}
 {
     setObjectName("workspaceLog");
     connectState();
@@ -36,6 +74,9 @@ WorkspaceLog::WorkspaceLog(WorkspaceState& state)
 void WorkspaceLog::connectState()
 {
     connect(&state, &WorkspaceState::workspaceAboutToBeReplaced, this, &WorkspaceLog::resetDocument);
+    // A host can report an issue or start a run from documentOpened, before workspaceUpdated.
+    connect(&state, &WorkspaceState::documentOpened, this,
+            [this] { graphId = state.activeGraph().value("id").toString(); });
     connect(&state, &WorkspaceState::workspaceUpdated, this,
             [this](WorkspaceChanges changes)
             {
@@ -44,11 +85,16 @@ void WorkspaceLog::connectState()
                 const auto next{state.activeGraph().value("id").toString()};
                 if (graphId != next)
                 {
-                    graphId = next;
+                    const QPointer<WorkspaceLog> alive{this};
                     resetDocument();
+                    if (!alive)
+                        return;
+                    graphId = next;
                 }
                 else if (run && !state.execution.isRunning())
-                    recordRun(); // an edit invalidated the active run
+                    return recordRun(); // an edit invalidated the active run
+                // Send what waited for this document.
+                record({});
             });
     connect(&state, &WorkspaceState::issuesChanged, this, &WorkspaceLog::recordIssues);
     connect(&state, &WorkspaceState::recoveryIssueChanged, this, &WorkspaceLog::recordRecovery);
@@ -56,109 +102,54 @@ void WorkspaceLog::connectState()
     connect(&state, &WorkspaceState::runProgressChanged, this, &WorkspaceLog::recordRun);
 }
 
-int WorkspaceLog::rowCount(const QModelIndex& parent) const
+LogEntry WorkspaceLog::entry(int row) const
 {
-    return parent.isValid() ? 0 : int(entries.size());
-}
-
-int WorkspaceLog::columnCount(const QModelIndex& parent) const
-{
-    return parent.isValid() ? 0 : int(std::size(headers));
-}
-
-QVariant WorkspaceLog::headerData(int section, Qt::Orientation orientation, int role) const
-{
-    if (orientation == Qt::Horizontal && role == Qt::DisplayRole && section >= 0 && section < columnCount())
-        return QString::fromLatin1(headers[section]);
-    return {};
-}
-
-const LogEntry& WorkspaceLog::entry(int row) const
-{
-    return entries.at(row);
-}
-
-QVariant WorkspaceLog::data(const QModelIndex& index, int role) const
-{
-    if (!index.isValid() || index.row() >= rowCount())
-        return {};
-    const LogEntry& item{entry(index.row())};
-    if (role == Qt::AccessibleDescriptionRole && index.column() == 4)
-        return item.details;
-    if (role != Qt::DisplayRole)
-        return {};
-    switch (index.column())
-    {
-    case 0:
-        return item.timestamp.toLocalTime().toString("HH:mm:ss.zzz");
-    case 1:
-        return item.level;
-    case 2:
-        return item.category;
-    case 3:
-        return item.nodeId;
-    case 4:
-        return item.message;
-    default:
-        return {};
-    }
+    using namespace log_fields;
+    const Event& event{eventAt(row)};
+    const auto id{[&event](QLatin1StringView key) { return event.fields.value(key).toString(); }};
+    return {event, event.time, id(graphKey), id(runKey), id(nodeKey), id(instanceKey)};
 }
 
 void WorkspaceLog::resetDocument()
 {
+    if (run)
+        waiting.append(makeEvent(Level::Warning, "Run", "Run ended because another graph was opened"));
     run.reset();
     activeIssues.clear();
     recoveryIssue.clear();
     clear();
 }
 
-void WorkspaceLog::clear()
+Event WorkspaceLog::makeEvent(Level level, const QString& category, const QString& message,
+                              const QString& details) const
 {
-    // Keep progress and issue cursors so a later snapshot cannot replay cleared entries.
-    if (entries.empty())
-        return;
-    beginResetModel();
-    entries.clear();
-    endResetModel();
+    Event event;
+    event.time = QDateTime::currentDateTimeUtc();
+    event.level = level;
+    event.category = category;
+    event.message = message;
+    event.details = details;
+    event.fields.insert(log_fields::graphKey, graphId);
+    if (run && (category == "Run" || category == "Step"))
+        event.fields.insert(log_fields::runKey, run->id);
+    return event;
 }
 
-LogEntry WorkspaceLog::makeEntry(QString level, QString category, QString message, QString details)
+void WorkspaceLog::record(const QList<Event>& batch)
 {
-    LogEntry item{nextSequence++,
-                  QDateTime::currentDateTimeUtc(),
-                  std::move(level),
-                  std::move(category),
-                  graphId,
-                  {},
-                  {},
-                  {},
-                  bounded(message, messageLimit).simplified(),
-                  bounded(details, detailLimit)};
-    if (run && (item.category == "Run" || item.category == "Step"))
-        item.runId = run->id;
-    return item;
-}
-
-void WorkspaceLog::append(QList<LogEntry> batch)
-{
-    if (batch.isEmpty())
-        return;
-    if (batch.size() > historyLimit)
-        batch.remove(0, batch.size() - historyLimit);
-    const int overflow{rowCount() + int(batch.size()) - historyLimit};
-    if (overflow > 0)
+    const QList<Event> messages{std::exchange(waiting, {}) + batch};
+    QList<Event> rows{batch};
+    for (Event& row : rows)
     {
-        const QPointer<WorkspaceLog> alive{this};
-        beginRemoveRows({}, 0, overflow - 1);
-        entries.erase(entries.begin(), entries.begin() + overflow);
-        endRemoveRows();
-        if (!alive)
-            return;
+        if (row.category == "Step" && !row.details.isEmpty())
+            row.message += ": " + row.details;
+        row.message = bounded(row.message, messageLimit).simplified();
+        row.details = bounded(row.details, detailLimit);
     }
-    beginInsertRows({}, rowCount(), rowCount() + int(batch.size()) - 1);
-    for (LogEntry& item : batch)
-        entries.push_back(std::move(item));
-    endInsertRows();
+    append(std::move(rows));
+    // A message handler can change or delete this workspace, so callers do nothing after this either.
+    for (const Event& message : messages)
+        sendMessage(message);
 }
 
 void WorkspaceLog::recordIssues(const QStringList& issues)
@@ -172,18 +163,18 @@ void WorkspaceLog::recordIssues(const QStringList& issues)
     const auto diagnostics = state.execution.report().value("diagnostics").toArray();
     const QString banner{diagnostics.isEmpty() ? QString{} : diagnostics.first().toString()};
     QSet<QString> current;
-    QList<LogEntry> batch;
-    for (qsizetype i{qMax(qsizetype{0}, issues.size() - historyLimit)}; i < issues.size(); ++i)
+    QList<Event> batch;
+    for (qsizetype i{qMax(qsizetype{0}, issues.size() - rowLimit)}; i < issues.size(); ++i)
     {
         if (issues[i].isEmpty() || issues[i] == banner)
             continue;
         const QString issue{bounded(issues[i], detailLimit)};
         if (!activeIssues.contains(issue) && !current.contains(issue))
-            batch.append(makeEntry("Warning", "Workspace", issue, issue));
+            batch.append(makeEvent(Level::Warning, "Workspace", issues[i], issues[i]));
         current.insert(issue);
     }
     activeIssues = std::move(current);
-    append(std::move(batch));
+    record(batch);
 }
 
 void WorkspaceLog::recordRecovery(const QString& issue)
@@ -193,7 +184,7 @@ void WorkspaceLog::recordRecovery(const QString& issue)
         return;
     recoveryIssue = next;
     if (!next.isEmpty())
-        append({makeEntry("Warning", "Recovery", next, next)});
+        record({makeEvent(Level::Warning, "Recovery", issue, issue)});
 }
 
 void WorkspaceLog::identifyRun(const Object& report)
@@ -214,17 +205,17 @@ void WorkspaceLog::identifyRun(const Object& report)
 
     // The worker allocates its run ID after the UI has already announced the start.
     int first{rowCount()};
-    while (first > 0 && entries[first - 1].sequence >= run->firstSequence)
+    while (first > 0 && eventAt(first - 1).sequence >= run->firstSequence)
     {
-        LogEntry& item{entries[--first]};
-        if (item.category == "Run")
-            item.runId = run->id;
+        Event& event{changeEvent(--first)};
+        if (event.category == "Run")
+            event.fields.insert(log_fields::runKey, run->id);
     }
     if (first < rowCount())
         emit dataChanged(index(first, 0), index(rowCount() - 1, columnCount() - 1));
 }
 
-void WorkspaceLog::recordSteps(const Object& report, QList<LogEntry>& batch)
+void WorkspaceLog::recordSteps(const Object& report, QList<Event>& batch)
 {
     struct Transition
     {
@@ -264,21 +255,18 @@ void WorkspaceLog::recordSteps(const Object& report, QList<LogEntry>& batch)
     const auto scopes{report.value("scopes").toObject()};
     for (const Transition& change : std::as_const(changes))
     {
-        QString level{"Info"};
+        Level level{Level::Info};
         if (change.status == "failed")
         {
-            level = "Error";
+            level = Level::Error;
             ++run->failedSteps;
         }
         else if (change.status == "skipped" || change.status == "cancelled")
-            level = "Warning";
-        QString message{"Step " + change.status};
-        if (!change.reason.isEmpty())
-            message += ": " + bounded(change.reason, messageLimit);
-        LogEntry item{makeEntry(level, "Step", message, change.reason)};
-        item.nodeId = change.id;
-        item.instanceId = scopes.value(change.id).toObject().value("instance").toString();
-        batch.append(std::move(item));
+            level = Level::Warning;
+        Event event{makeEvent(level, "Step", "Step " + change.status, change.reason)};
+        event.fields.insert(log_fields::nodeKey, change.id);
+        event.fields.insert(log_fields::instanceKey, scopes.value(change.id).toObject().value("instance"));
+        batch.append(std::move(event));
     }
 }
 
@@ -289,18 +277,16 @@ void WorkspaceLog::recordRun()
     {
         if (!execution.isRunning())
             return;
-        // A host can start the accepted graph from documentOpened before workspaceUpdated.
-        graphId = state.activeGraph().value("id").toString();
         run.emplace();
-        run->firstSequence = nextSequence;
-        append({makeEntry("Info", "Run", "Run started")});
+        run->firstSequence = nextSequence();
+        record({makeEvent(Level::Info, "Run", "Run started")});
         return;
     }
-    QList<LogEntry> batch;
+    QList<Event> batch;
     if (execution.isCancelling() && !run->cancelling)
     {
         run->cancelling = true;
-        batch.append(makeEntry("Warning", "Run", "Cancellation requested"));
+        batch.append(makeEvent(Level::Warning, "Run", "Cancellation requested"));
     }
     const Object& report{execution.report()};
     if (!report.isEmpty())
@@ -318,26 +304,19 @@ void WorkspaceLog::recordRun()
     {
         const auto phase{report.value("phase").toString()};
         if (report.isEmpty())
-            batch.append(makeEntry("Warning", "Run", "Run cancelled after a workspace change"));
+            batch.append(makeEvent(Level::Warning, "Run", "Run cancelled after a workspace change"));
         else if (phase == "cancelled")
-            batch.append(makeEntry("Warning", "Run", "Run cancelled"));
+            batch.append(makeEvent(Level::Warning, "Run", "Run cancelled"));
         else if (phase == "failed")
         {
             // RunnerReport appends each step failure first, followed by any run-level diagnostics.
-            const auto issues = report.value("diagnostics").toArray();
-            QString details;
-            for (qsizetype i{run->failedSteps}; i < issues.size() && details.size() < detailLimit; ++i)
-            {
-                if (!details.isEmpty())
-                    details += '\n';
-                details += bounded(issues.at(i).toString(), detailLimit);
-            }
-            batch.append(makeEntry("Error", "Run", "Run failed", details));
+            const QStringList issues{report.value("diagnostics").toVariant().toStringList()};
+            batch.append(makeEvent(Level::Error, "Run", "Run failed", issues.mid(run->failedSteps).join('\n')));
         }
         else
-            batch.append(makeEntry("Info", "Run", "Run complete"));
+            batch.append(makeEvent(Level::Info, "Run", "Run complete"));
         run.reset();
     }
-    append(std::move(batch));
+    record(batch);
 }
 } // namespace smartflow

@@ -14,7 +14,8 @@ static void incompleteReferences()
     const auto graphOf = [](const Object& node) {
         return Object{{"schemaVersion", 2}, {"id", "g"}, {"nodes", Array{node}}, {"edges", Array{}}};
     };
-    const auto componentWith = [&](const Object& node) {
+    const auto componentWith = [&](const Object& node)
+    {
         return Object{
             {"componentVersion", 1}, {"id", "tool"}, {"version", 1}, {"title", "Tool"}, {"graph", graphOf(node)}};
     };

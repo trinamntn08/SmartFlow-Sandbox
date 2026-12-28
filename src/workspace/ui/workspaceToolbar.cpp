@@ -12,7 +12,7 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QComboBox>
-#include <QEvent>
+#include <QFrame>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -28,130 +28,146 @@ namespace smartflow
 {
 using widget_helpers::emphasize;
 
-// The active graph stays readable without giving a long saved ID the whole toolbar.
-class GraphMenuButton final : public QPushButton
+/// @brief Paint just the label and menu arrow at rest, even on styles that fill flat buttons.
+class ToolbarButton final : public QPushButton
 {
-    static constexpr int textPadding{36};
+    int textPadding() const
+    {
+        return menu() ? 40 : 24;
+    }
 
   public:
+    using QPushButton::QPushButton;
+
     QSize sizeHint() const override
     {
         QSize hint{QPushButton::sizeHint()};
         const int textWidth{fontMetrics().size(Qt::TextShowMnemonic, text()).width()};
-        hint.setWidth(qBound(144, qMax(hint.width(), textWidth + textPadding), 280));
+        hint.setWidth(textWidth + textPadding());
         return hint;
-    }
-
-    QSize minimumSizeHint() const override
-    {
-        return {144, metrics::controlHeight};
     }
 
     void paintEvent(QPaintEvent*) override
     {
         QStyleOptionButton option;
         initStyleOption(&option);
-        const int availableWidth{qMax(0, width() - textPadding)};
+        const int availableWidth{qMax(0, width() - textPadding())};
         option.text = fontMetrics().elidedText(text(), Qt::ElideMiddle, availableWidth, Qt::TextShowMnemonic);
-        QStylePainter(this).drawControl(QStyle::CE_PushButton, option);
+        QStylePainter painter{this};
+        if (option.state & (QStyle::State_MouseOver | QStyle::State_HasFocus | QStyle::State_Sunken | QStyle::State_On))
+        {
+            painter.drawControl(QStyle::CE_PushButton, option);
+            return;
+        }
+        option.palette.setBrush(QPalette::ButtonText, option.palette.windowText());
+        if (menu())
+        {
+            QStyleOption arrow;
+            arrow.initFrom(this);
+            arrow.rect =
+                QStyle::visualRect(layoutDirection(), rect(), QRect(width() - 18, (height() - 12) / 2, 12, 12));
+            painter.drawPrimitive(QStyle::PE_IndicatorArrowDown, arrow);
+            option.features &= ~QStyleOptionButton::HasMenu;
+            option.rect = QStyle::visualRect(layoutDirection(), rect(), rect().adjusted(0, 0, -16, 0));
+        }
+        painter.drawControl(QStyle::CE_PushButtonLabel, option);
     }
 };
 
-// Shortens a status that does not fit. Its tooltip has the whole text.
-class RunStatusLabel final : public QLabel
+/// @brief Elide long progress messages without changing the accessible text or the toolbar minimum width.
+class PipelineStatus final : public QLabel
 {
   public:
-    // The width of the longest usual status, so that the toolbar does not move with each change.
-    QSize sizeHint() const override
+    PipelineStatus()
     {
-        return {widthOf("Pipeline running… 64/64 steps"), QLabel::sizeHint().height()};
+        setObjectName("status");
+        setTextFormat(Qt::PlainText);
+        setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     }
 
     QSize minimumSizeHint() const override
     {
-        return {widthOf("Pipeline…"), QLabel::minimumSizeHint().height()};
+        return {qMax(64, fontMetrics().horizontalAdvance("Pipeline…")), QLabel::minimumSizeHint().height()};
     }
 
-  protected:
     void paintEvent(QPaintEvent*) override
     {
         QPainter painter{this};
-        painter.drawText(rect(), Qt::AlignVCenter | Qt::AlignLeft,
-                         fontMetrics().elidedText(text(), Qt::ElideRight, width()));
-    }
-
-  private:
-    int widthOf(const QString& text) const
-    {
-        return fontMetrics().horizontalAdvance(text);
+        painter.setPen(palette().windowText().color());
+        painter.drawText(rect(), alignment(), fontMetrics().elidedText(text(), Qt::ElideMiddle, width()));
     }
 };
 
-// The run button keeps its usual width unless its text needs more.
-class RunButton final : public QPushButton
+/// @brief Keeps the run and stop actions in the same place as the pipeline changes state.
+class PipelineButton final : public QPushButton
 {
+    bool running{false};
+
   public:
+    PipelineButton()
+    {
+        setObjectName("run");
+        setAttribute(Qt::WA_Hover);
+        emphasize(*this);
+        refresh(false, false, true);
+    }
+
+    void refresh(bool active, bool cancelling, bool ready)
+    {
+        running = active;
+        setEnabled(!cancelling && (active || ready));
+        setText(cancelling ? "Cancelling…" : active ? "Cancel pipeline" : "Run pipeline");
+        setAccessibleName(text());
+    }
+
     QSize sizeHint() const override
     {
-        return QPushButton::sizeHint().expandedTo({108, metrics::controlHeight});
+        QSize hint{QPushButton::sizeHint()};
+        hint.setWidth(fontMetrics().horizontalAdvance("Cancel pipeline") + 48);
+        return hint;
     }
 
     QSize minimumSizeHint() const override
     {
         return sizeHint();
     }
-};
 
-// The toolbar row. The mark and the name give way when there is no room for them beside the controls.
-class ToolbarRow final : public QWidget
-{
-  public:
-    QHBoxLayout* const row{new QHBoxLayout(this)};
-    QList<QWidget*> brand; // the last one goes first
-    QWidget* status{nullptr};
-
-    QSize minimumSizeHint() const override
+    void paintEvent(QPaintEvent*) override
     {
-        return {QWidget::minimumSizeHint().width() - shownBrandWidth(), QWidget::minimumSizeHint().height()};
-    }
-
-  protected:
-    bool event(QEvent* event) override
-    {
-        if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest)
-            makeRoom();
-        return QWidget::event(event);
-    }
-
-  private:
-    int widthInRow(const QWidget& part) const
-    {
-        return part.sizeHint().width() + row->spacing();
-    }
-
-    int shownBrandWidth() const
-    {
-        int width{0};
-        for (const QWidget* part : brand)
-            if (!part->isHidden())
-                width += widthInRow(*part);
-        return width;
-    }
-
-    void makeRoom()
-    {
-        int spare{width() - row->sizeHint().width() + shownBrandWidth()};
-        for (QWidget* part : brand)
+        const bool dark{palette().window().color().lightness() < 128};
+        QColor background{dark ? QColor("#79dadd") : QColor("#00686e")};
+        QColor foreground{dark ? QColor("#102d32") : QColor(Qt::white)};
+        if (!isEnabled() || running)
         {
-            const bool fits{spare >= widthInRow(*part)};
-            part->setVisible(fits);
-            if (fits)
-                spare -= widthInRow(*part);
+            background = palette().button().color();
+            foreground = palette().buttonText().color();
         }
-        // The status shares the free room with the gap before it, but has what it needs first.
-        // Unlike setStretchFactor(), setStretch() asks for another layout only when the value changes.
-        row->setStretch(row->indexOf(status), spare >= status->sizeHint().width() ? 1 : 0);
-        row->activate();
+        if (isEnabled() && isDown())
+            background = dark ? background.darker(115) : background.darker(125);
+        else if (isEnabled() && underMouse())
+            background = background.lighter(115);
+
+        QPainter painter{this};
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setBrush(background);
+        painter.setPen(Qt::NoPen);
+        painter.drawRoundedRect(rect(), 5, 5);
+        if (hasFocus())
+        {
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(foreground);
+            painter.drawRoundedRect(rect().adjusted(3, 3, -3, -3), 3, 3);
+        }
+        const int left{(width() - fontMetrics().horizontalAdvance(text()) - 18) / 2};
+        painter.setPen(foreground);
+        painter.drawText(rect().adjusted(left + 18, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, text());
+        painter.translate(left, height() / 2);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(foreground);
+        if (running)
+            painter.drawRoundedRect(QRectF(0, -5, 10, 10), 1, 1);
+        else
+            painter.drawPolygon(QPolygonF{{0, -6}, {10, 0}, {0, 6}});
     }
 };
 
@@ -162,62 +178,25 @@ WorkspaceToolbar::WorkspaceToolbar(WorkspaceState& workspaceState, QWidget& work
 {
 }
 
-// The mark and the name of the application. A host with a window icon shows that one.
-static void buildBrand(ToolbarRow& toolbar)
+QPushButton& WorkspaceToolbar::build(QVBoxLayout* root)
 {
-    auto mark{new QLabel};
-    QPixmap tile{32, 32};
-    tile.fill(Qt::transparent);
-    {
-        QPainter p{&tile};
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor("#8be1e6"));
-        p.drawRoundedRect(tile.rect(), 7, 7);
-        p.setPen(QPen(QColor("#173943"), 2));
-        p.drawLine(9, 11, 22, 18);
-        p.drawLine(9, 22, 22, 18);
-        p.setBrush(QColor("#173943"));
-        for (const QPoint& pt : {QPoint(9, 11), QPoint(9, 22), QPoint(22, 18)})
-            p.drawEllipse(pt, 2, 2);
-    }
-    mark->setPixmap(QApplication::windowIcon().isNull()
-                        ? tile.scaled(24, 24, Qt::KeepAspectRatio, Qt::SmoothTransformation)
-                        : QApplication::windowIcon().pixmap(24, 24));
-    toolbar.row->addWidget(mark);
-    auto brand{new QLabel("SmartFlow")};
-    brand->setObjectName("brand");
-    toolbar.row->addWidget(brand);
-    emphasize(*brand);
-    brand->setContentsMargins(0, 0, metrics::sectionSpacing, 0);
-    toolbar.brand = {mark, brand};
-}
-
-void WorkspaceToolbar::build(QVBoxLayout* root, QPushButton& logButton)
-{
-    auto headerWidget{new ToolbarRow};
+    auto headerWidget{new QWidget};
     headerWidget->setObjectName("workspaceWidgetHeader");
-    QHBoxLayout* header{headerWidget->row};
-    header->setContentsMargins(metrics::sectionSpacing, metrics::tightSpacing, metrics::sectionSpacing,
-                               metrics::tightSpacing);
-    header->setSpacing(metrics::tightSpacing);
+    auto header{new QHBoxLayout(headerWidget)};
+    header->setContentsMargins(0, metrics::tightSpacing, 0, metrics::tightSpacing);
+    header->setSpacing(metrics::controlSpacing);
     root->addWidget(headerWidget);
-    buildBrand(*headerWidget);
     buildModeSelector();
-    auto file{new QPushButton("&File")};
+    auto file{new ToolbarButton("&File")};
     file->setObjectName("fileButton");
     file->setAccessibleName("File");
     buildFileMenu(*file);
     header->addWidget(file);
     buildGraphMenu(header);
-    header->addSpacing(metrics::sectionSpacing);
     header->addWidget(modeSelector);
-    header->addSpacerItem(
-        new QSpacerItem(metrics::sectionSpacing, 0, QSizePolicy::MinimumExpanding, QSizePolicy::Minimum));
-    header->setStretch(header->count() - 1, 1);
-    buildRunControls(*headerWidget, logButton);
-    for (QWidget* control : QList<QWidget*>{file, graphButton, modeSelector, &logButton, runButton})
+    for (QWidget* control : QList<QWidget*>{file, graphButton, modeSelector})
         control->setMinimumHeight(metrics::controlHeight);
+    return buildRunControls(header);
 }
 
 void WorkspaceToolbar::buildModeSelector()
@@ -244,7 +223,7 @@ void WorkspaceToolbar::buildFileMenu(QPushButton& fileButton)
 
 void WorkspaceToolbar::buildGraphMenu(QHBoxLayout* header)
 {
-    graphButton = new GraphMenuButton;
+    graphButton = new ToolbarButton;
     graphButton->setObjectName("graphButton");
     graphButton->setAccessibleName("Graph");
     graphButton->setMinimumWidth(144);
@@ -277,26 +256,27 @@ void WorkspaceToolbar::buildGraphMenu(QHBoxLayout* header)
     components.build(*graphMenu);
 }
 
-void WorkspaceToolbar::buildRunControls(ToolbarRow& toolbar, QPushButton& logButton)
+QPushButton& WorkspaceToolbar::buildRunControls(QHBoxLayout* header)
 {
-    QHBoxLayout* header{toolbar.row};
-    status = new RunStatusLabel;
-    status->setObjectName("status");
-    status->setMaximumWidth(qMax(200, status->sizeHint().width()));
+    status = new PipelineStatus;
     header->addWidget(status, 1);
-    toolbar.status = status;
-    header->addSpacing(metrics::sectionSpacing);
-    logButton.setObjectName("logButton");
-    logButton.setText("Log");
-    logButton.setAccessibleName("Log");
-    logButton.setToolTip("Show or hide the workspace log");
-    logButton.setCheckable(true);
-    header->addWidget(&logButton);
-    runButton = new RunButton;
-    runButton->setText("Run pipeline");
-    runButton->setObjectName("run");
-    runButton->setAccessibleName("Run pipeline");
-    emphasize(*runButton);
+    header->addSpacing(metrics::controlSpacing);
+    auto separator{new QFrame};
+    separator->setFrameShape(QFrame::VLine);
+    separator->setFrameShadow(QFrame::Sunken);
+    separator->setFixedHeight(18);
+    header->addWidget(separator);
+    auto logButton{new ToolbarButton("Log")};
+    logButton->setObjectName("logButton");
+    logButton->setAccessibleName("Log");
+    logButton->setToolTip("Show or hide the workspace log");
+    logButton->setCheckable(true);
+    header->addWidget(logButton);
+    auto settings{new ToolbarButton("Run &settings")};
+    header->addWidget(settings);
+    runSettings.build(*settings);
+    runButton = new PipelineButton;
+    header->addWidget(runButton);
     widget_helpers::connectButton(runButton,
                                   [this]
                                   {
@@ -306,8 +286,9 @@ void WorkspaceToolbar::buildRunControls(ToolbarRow& toolbar, QPushButton& logBut
                                           workspaceState.execution.start();
                                   });
     connectFocus();
-    header->addWidget(runButton);
-    runSettings.build(header);
+    for (QWidget* control : QList<QWidget*>{logButton, settings, runButton})
+        control->setMinimumHeight(metrics::controlHeight);
+    return *logButton;
 }
 
 void WorkspaceToolbar::connectFileMenu(QMenu* menu, QAction* diagnostics)
@@ -443,11 +424,7 @@ void WorkspaceToolbar::refreshRunButton(bool ready)
     const bool cancelling{workspaceState.execution.isCancelling()};
     const QWidget* window{workspaceWidget.window()};
     const bool focused{window->focusWidget() == runButton};
-    runButton->setEnabled(!cancelling && (workspaceState.execution.isRunning() || ready));
-    runButton->setText(cancelling                             ? "Cancelling…"
-                       : workspaceState.execution.isRunning() ? "Cancel pipeline"
-                                                              : "Run pipeline");
-    runButton->setAccessibleName(runButton->text());
+    runButton->refresh(workspaceState.execution.isRunning(), cancelling, ready);
     // The user keeps the focus on this button through a cancelled run, unless it was moved meanwhile.
     if (cancelling && focused)
         focusDuringCancel = window->focusWidget();

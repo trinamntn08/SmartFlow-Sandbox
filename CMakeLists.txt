@@ -11,6 +11,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(MSVC)
   add_compile_options(/W4) # Qt adds /utf-8 and /permissive- to every target that uses it
 endif()
+# Without this, Qt leaves the source file, line and function out of Release log messages.
+add_compile_definitions(QT_MESSAGELOGCONTEXT)
 
 # The programs look for python/ and libexec/ one folder above their own. Visual Studio generators add a folder per
 # configuration, such as Release. Other generators get bin.
@@ -32,6 +34,24 @@ else()
   set(build_python_dir "${PROJECT_BINARY_DIR}/libexec/python")
   file(MAKE_DIRECTORY "${build_python_dir}")
   file(CREATE_LINK "${Python3_EXECUTABLE}" "${build_python_dir}/python3" SYMBOLIC)
+endif()
+
+# === Logging ===
+
+# Only opt-in builds fetch the crash handler. Session logging works independently.
+option(SMARTFLOW_CRASH_REPORTS "Save a local crash dump when the desktop app crashes" OFF)
+if(SMARTFLOW_CRASH_REPORTS AND MSVC)
+  # Debug information in Release too. Without it a crash dump shows wrong names for private functions. Only targets
+  # that are added after this line get it.
+  add_compile_options($<$<CONFIG:Release>:/Z7>)
+endif()
+
+# The logging module knows nothing about SmartFlow and is not part of the SDK. Only the desktop app writes a log file.
+# The workspace widget shares the Log table and panel.
+add_subdirectory(src/applog)
+add_subdirectory(src/applog/panel)
+if(SMARTFLOW_CRASH_REPORTS)
+  add_subdirectory(src/applog/crash)
 endif()
 
 # === SDK: the libraries that host projects link to ===
@@ -109,6 +129,8 @@ target_link_libraries(WorkspaceStateObjects PRIVATE Flow Qt6::Core Qt6::Concurre
 
 add_library(WorkflowWorkspaceWidget STATIC
   $<TARGET_OBJECTS:WorkspaceStateObjects>
+  $<TARGET_OBJECTS:AppLogModelObjects>
+  $<TARGET_OBJECTS:AppLogPanelObjects>
   src/workspace/ui/canvasScene.cpp
   src/workspace/ui/componentDialog.cpp
   src/workspace/ui/displayText.cpp
@@ -151,19 +173,25 @@ target_link_libraries(Demo
   PUBLIC Flow Qt6::Gui
   PRIVATE Runtime)
 
-# The desktop app's widgets and options, shared by smartflow-sandbox and the workspace test.
+# The desktop app's startup, widgets, options and log, shared by smartflow-sandbox and the workspace test.
 add_library(DesktopWidgets STATIC
+  src/app/desktop/desktopApplication.cpp
+  src/app/desktop/desktopLogging.cpp
   src/app/desktop/desktopOptions.cpp
   src/app/desktop/imageViewerWidget.cpp
   src/app/desktop/imagePreviewWidget.cpp)
 target_include_directories(DesktopWidgets PUBLIC src/app/desktop)
+target_compile_definitions(DesktopWidgets PRIVATE SMARTFLOW_VERSION="${PROJECT_VERSION}")
 target_link_libraries(DesktopWidgets
-  PUBLIC WorkflowWorkspaceWidget
+  PUBLIC WorkflowWorkspaceWidget AppLog
   PRIVATE Demo Qt6::Concurrent)
+if(SMARTFLOW_CRASH_REPORTS)
+  target_compile_definitions(DesktopWidgets PUBLIC SMARTFLOW_CRASH_REPORTS)
+  target_link_libraries(DesktopWidgets PUBLIC AppLogCrash)
+endif()
 
 qt_add_executable(smartflow-sandbox WIN32
   src/app/desktop/main.cpp
-  src/app/desktop/desktopApplication.cpp
   src/app/demo/desktopDemo.cpp)
 if(WIN32)
   target_sources(smartflow-sandbox PRIVATE resources/smartflow.rc)
@@ -174,6 +202,14 @@ qt_add_resources(smartflow-sandbox app_icons
   BASE resources/icons
   FILES resources/icons/smartflow.png)
 target_link_libraries(smartflow-sandbox PRIVATE DesktopWidgets Demo Runtime)
+if(SMARTFLOW_CRASH_REPORTS)
+  applog_deploy_crash_handler(smartflow-sandbox)
+  if(MSVC)
+    # A symbol file in Release too, to read crash dumps. The build folder keeps it and the install leaves it out.
+    target_link_options(smartflow-sandbox PRIVATE $<$<CONFIG:Release>:/DEBUG> $<$<CONFIG:Release>:/OPT:REF>
+      $<$<CONFIG:Release>:/OPT:ICF>)
+  endif()
+endif()
 
 add_executable(smartflow-run
   src/app/runner/main.cpp
@@ -225,6 +261,10 @@ install(EXPORT SmartFlowWidgetTargets NAMESPACE SmartFlow:: DESTINATION ${packag
 
 # Keep the programs relative to the Python SDK and examples in every install.
 install(TARGETS smartflow-sandbox smartflow-run RUNTIME DESTINATION bin)
+if(SMARTFLOW_CRASH_REPORTS)
+  install(PROGRAMS $<TARGET_FILE:crashpad_handler> DESTINATION bin)
+  install(FILES "${applog_crash_notices}" DESTINATION docs/notices)
+endif()
 if(WIN32)
   set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION bin)
   include(InstallRequiredSystemLibraries)

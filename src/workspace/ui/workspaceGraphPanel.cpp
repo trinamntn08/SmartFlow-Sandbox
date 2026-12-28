@@ -35,8 +35,8 @@ QWidget& WorkspaceGraphPanel::build(std::function<void(const ViewerPort&)> viewP
     for (const Step& step : workspaceState.registry.steps())
         choices->addItem(step.title, ref(step.id, step.version));
     tools->addWidget(choices, 1);
-    QPushButton* addButton{button(tools, "Add node", [this, choices]
-                                  { workspaceState.editing.addNode(choices->currentData().toJsonObject()); })};
+    QPushButton* addButton{button(
+        tools, "Add node", [this, choices] { workspaceState.editing.addNode(choices->currentData().toJsonObject()); })};
     addButton->setEnabled(false);
     connectStepChooser(choices, addButton);
     undoButton = button(tools, "Undo", [this] { workspaceState.editing.travel(WorkspaceHistory::Direction::Undo); });

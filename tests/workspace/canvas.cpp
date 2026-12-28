@@ -888,11 +888,11 @@ class CanvasTests final : public WorkspaceTest
         WorkflowWorkspaceWidget workspaceWidget{options, &host};
         auto* mode{workspaceWidget.findChild<QComboBox*>("modeSelector")};
         auto* run{workspaceWidget.findChild<QPushButton*>("run")};
-        auto* brand{workspaceWidget.findChild<QLabel*>("brand")};
+        auto* graph{workspaceWidget.findChild<QPushButton*>("graphButton")};
         auto* useResult{workspaceWidget.findChild<QLabel*>("useResult")};
-        QVERIFY(mode && run && brand && useResult);
+        QVERIFY(mode && run && graph && useResult);
         QVERIFY(workspaceWidget.isAncestorOf(viewer));
-        const QList<QWidget*> controls{mode, run, viewer, brand, useResult};
+        const QList<QWidget*> controls{mode, run, viewer, graph, useResult};
         for (QWidget* control : controls)
         {
             QCOMPARE(control->style(), QApplication::style());
@@ -991,6 +991,32 @@ class CanvasTests final : public WorkspaceTest
         QTest::keyClick(c, Qt::Key_Tab);
         QTest::keyClick(c, Qt::Key(key), modifiers);
         QCOMPARE(e.activeGraph()["edges"].toArray(), Array{wire("source", "number", "a")});
+    }
+
+    void canvasActivationWithoutFocusedPartKeepsSelection_data()
+    {
+        QTest::addColumn<int>("key");
+        QTest::newRow("space") << int(Qt::Key_Space);
+        QTest::newRow("return") << int(Qt::Key_Return);
+    }
+
+    void canvasActivationWithoutFocusedPartKeepsSelection()
+    {
+        QFETCH(int, key);
+        WorkflowWorkspaceWidget e{opts()};
+        show(e);
+        QVERIFY(e.selectNode("source"));
+        QWidget* c{canvas(e)};
+        c->setFocus();
+        QTest::keyClick(c, Qt::Key_Tab);
+        QVERIFY(!c->accessibleDescription().isEmpty());
+
+        QTest::mouseClick(c, Qt::LeftButton, {}, c->rect().center());
+        QVERIFY(c->hasFocus());
+        QVERIFY(c->accessibleDescription().isEmpty());
+        QCOMPARE(e.workspace()["selection"].toString(), "source");
+        QTest::keyClick(c, Qt::Key(key));
+        QCOMPARE(e.workspace()["selection"].toString(), "source");
     }
 
     void canvasDescribesTheFocusedPart()
@@ -1098,12 +1124,18 @@ class CanvasTests final : public WorkspaceTest
     {
         QTest::addColumn<QString>("input");
         QTest::addColumn<QString>("output");
-        QTest::newRow("short") << "in" << "out";
-        QTest::newRow("two long names") << "reference_image_of_the_left_camera" << "differences_to_the_reference_image";
-        QTest::newRow("long input") << "reference_image_of_the_left_camera" << "out";
-        QTest::newRow("long output") << "in" << "differences_to_the_reference_image";
-        QTest::newRow("only an input") << "reference_image_of_the_left_camera" << "";
-        QTest::newRow("only an output") << "" << "differences_to_the_reference_image";
+        QTest::newRow("short") << "in"
+                               << "out";
+        QTest::newRow("two long names") << "reference_image_of_the_left_camera"
+                                        << "differences_to_the_reference_image";
+        QTest::newRow("long input") << "reference_image_of_the_left_camera"
+                                    << "out";
+        QTest::newRow("long output") << "in"
+                                     << "differences_to_the_reference_image";
+        QTest::newRow("only an input") << "reference_image_of_the_left_camera"
+                                       << "";
+        QTest::newRow("only an output") << ""
+                                        << "differences_to_the_reference_image";
     }
 
     void portNamesShareTheirRow()

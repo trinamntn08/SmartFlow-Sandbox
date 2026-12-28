@@ -733,22 +733,24 @@ class InspectorTests final : public WorkspaceTest
         QTest::addColumn<bool>("useMode");
         QTest::addColumn<QString>("problem"); // what to do wrong
         QTest::addColumn<QString>("text");
-        QTest::newRow("Gantt without a run")
-            << 27. << "a" << false << "" << "Run the pipeline to measure queue and execution time.";
-        QTest::newRow("inspector without a node") << 73. << "" << false << "" << "Select a node to inspect it.";
+        QTest::newRow("Gantt without a run") << 27. << "a" << false << ""
+                                             << "Run the pipeline to measure queue and execution time.";
+        QTest::newRow("inspector without a node") << 73. << "" << false << ""
+                                                  << "Select a node to inspect it.";
         QTest::newRow("refused value") << 73. << "a" << false << "value" << refused();
         QTest::newRow("long title") << 73. << "node_with_a_long_name" << false << "value"
                                     << "Left camera image – Each pixel";
         QTest::newRow("long input name") << 73. << "node_with_a_long_name" << false << "value"
                                          << "Input · left-camera-image";
-        QTest::newRow("long parameter name")
-            << 73. << "node_with_a_long_name" << false << "value" << "Largest difference";
+        QTest::newRow("long parameter name") << 73. << "node_with_a_long_name" << false << "value"
+                                             << "Largest difference";
         QTest::newRow("refused value beside long names")
             << 73. << "node_with_a_long_name" << false << "value" << refused();
         QTest::newRow("refused value in Use mode") << 73. << "tool" << true << "value" << refused();
-        QTest::newRow("failed step in Use mode")
-            << 73. << "tool" << true << "run" << "The camera did not answer in time.";
-        QTest::newRow("graph issues in Use mode") << 73. << "tool" << true << "graph" << "This graph cannot run yet.";
+        QTest::newRow("failed step in Use mode") << 73. << "tool" << true << "run"
+                                                 << "The camera did not answer in time.";
+        QTest::newRow("graph issues in Use mode") << 73. << "tool" << true << "graph"
+                                                  << "This graph cannot run yet.";
     }
 
     void textsWrapInNarrowPanels()

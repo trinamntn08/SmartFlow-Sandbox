@@ -22,6 +22,7 @@ DesktopOptions desktopOptions(const QCommandLineParser& parser)
     if (dataDirectory.isEmpty())
         dataDirectory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     options.autosaveFile = dataDirectory + "/workspace.json";
+    options.logDirectory = dataDirectory + "/logs";
     return options;
 }
 

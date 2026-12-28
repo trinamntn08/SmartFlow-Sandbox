@@ -22,7 +22,7 @@ QT_END_NAMESPACE
 
 namespace smartflow
 {
-class ToolbarRow;
+class PipelineButton;
 class WorkspaceComponentsMenu;
 template <class Control> class HostSafe;
 struct WorkspaceState;
@@ -33,7 +33,7 @@ class WorkspaceToolbar
   public:
     WorkspaceToolbar(WorkspaceState& workspaceState, QWidget& workspaceWidget, WorkspaceComponentsMenu& components);
 
-    void build(QVBoxLayout* root, QPushButton& logButton);
+    QPushButton& build(QVBoxLayout* root);
     void refreshGraphMenu();
     void refreshMenus();
     void refreshMode(bool use);
@@ -46,7 +46,7 @@ class WorkspaceToolbar
     void buildModeSelector();
     void buildFileMenu(QPushButton& fileButton);
     void buildGraphMenu(QHBoxLayout* header);
-    void buildRunControls(ToolbarRow& toolbar, QPushButton& logButton);
+    QPushButton& buildRunControls(QHBoxLayout* header);
     void connectFileMenu(QMenu* menu, QAction* diagnostics);
     void connectModeSelector();
     void connectFocus();
@@ -68,7 +68,7 @@ class WorkspaceToolbar
     QAction* removeGraphAction{nullptr};
     HostSafe<QComboBox>* modeSelector{nullptr};
     QLabel* status{nullptr};
-    QPushButton* runButton{nullptr};
+    PipelineButton* runButton{nullptr};
     QPointer<QWidget> focusDuringCancel; // where Qt has moved the focus of the disabled run button
     QMetaObject::Connection focusWatch;
     QMap<QString, Object> workflowsShown;

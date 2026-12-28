@@ -886,14 +886,24 @@ class DocumentTests final : public WorkspaceTest
         WorkflowWorkspaceWidget e{o};
         show(e);
         QWidget* header{e.findChild<QWidget*>("workspaceWidgetHeader")};
+        QPushButton* file{e.findChild<QPushButton*>("fileButton")};
         QPushButton* graph{e.findChild<QPushButton*>("graphButton")};
+        QComboBox* selector{e.findChild<QComboBox*>("modeSelector")};
+        QLabel* status{e.findChild<QLabel*>("status")};
+        QPushButton* log{e.findChild<QPushButton*>("logButton")};
         QPushButton* settings{e.findChild<QPushButton*>("runSettingsButton")};
         QWidget* popup{e.findChild<QWidget*>("runSettingsPanel")};
         QPushButton* run{e.findChild<QPushButton*>("run")};
         QComboBox* mode{e.findChild<QComboBox*>("executionMode")};
         QSpinBox* threads{e.findChild<QSpinBox*>("threadCount")};
         QCheckBox* live{e.findChild<QCheckBox*>("liveUpdates")};
-        QVERIFY(header && graph && settings && popup && run && mode && threads && live);
+        QVERIFY(header && file && graph && selector && status && log && settings && popup && run && mode && threads &&
+                live);
+        for (QLabel* label : header->findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly))
+        {
+            QVERIFY(label->pixmap().isNull());
+            QVERIFY(label->text() != "SmartFlow");
+        }
         QVERIFY(!e.findChild<QComboBox*>("graphSelector"));
         QVERIFY(!e.findChild<QPushButton*>("componentsButton"));
         QCOMPARE(e.findChildren<QComboBox*>("executionMode").size(), 1);
@@ -903,8 +913,14 @@ class DocumentTests final : public WorkspaceTest
         QCOMPARE(graph->accessibleName(), "Graph");
         QVERIFY(graph->toolTip().contains(longId));
         QCOMPARE(checkedGraph(e), longId);
+        const int minimumWidth{header->minimumSizeHint().width()};
+        const auto padding{[](QPushButton* button) {
+            return button->width() - button->fontMetrics().size(Qt::TextShowMnemonic, button->text()).width();
+        }};
         auto fits{[&]
                   {
+                      header->layout()->activate();
+                      QCOMPARE(header->minimumSizeHint().width(), minimumWidth);
                       QCOMPARE(header->height(), 40);
                       for (QWidget* control : header->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
                       {
@@ -915,8 +931,17 @@ class DocumentTests final : public WorkspaceTest
                               QCOMPARE(control->height(), 32);
                       }
                       QVERIFY(graph->width() <= 280);
-                      QVERIFY(graph->geometry().right() < run->geometry().left());
-                      QVERIFY(run->geometry().right() < settings->geometry().left());
+                      QCOMPARE(file->x(), header->layout()->contentsMargins().left());
+                      QVERIFY(file->geometry().right() < graph->x());
+                      QVERIFY(graph->geometry().right() < selector->x());
+                      QVERIFY(selector->geometry().right() < status->x());
+                      QVERIFY(status->geometry().right() < log->x());
+                      QCOMPARE(status->toolTip(), status->text());
+                      QVERIFY(log->geometry().right() < settings->x());
+                      QCOMPARE(padding(log), padding(settings));
+                      QVERIFY(settings->geometry().right() < run->x());
+                      QCOMPARE(run->geometry().right(),
+                               header->rect().right() - header->layout()->contentsMargins().right());
                   }};
         for (int width : {1000, 1440})
         {
@@ -924,6 +949,12 @@ class DocumentTests final : public WorkspaceTest
             QCoreApplication::processEvents();
             QCOMPARE(e.width(), width);
             fits();
+        }
+        file->setFocus();
+        for (QWidget* next : QList<QWidget*>{graph, selector, log, settings, run})
+        {
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+            QCOMPARE(QApplication::focusWidget(), next);
         }
         // Enter the visible Graph menu and its checked graph list entirely with the keyboard.
         QTimer::singleShot(0, &e,
@@ -1026,8 +1057,7 @@ class DocumentTests final : public WorkspaceTest
         fits();
     }
 
-    // The mark and the name go first in a narrow window, so that the buttons keep their whole text and the
-    // run status stays readable.
+    // The toolbar keeps the button labels and an identifiable run status visible as space runs out.
     void narrowToolbarKeepsButtonsAndStatus_data()
     {
         QTest::addColumn<double>("fontSize"); // times the usual one
@@ -1046,13 +1076,6 @@ class DocumentTests final : public WorkspaceTest
         o.initialWorkflowData = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
         active = 0;
         held = true;
-        {
-            WorkflowWorkspaceWidget wide{o};
-            wide.resize(1800, 720);
-            wide.show();
-            QCoreApplication::processEvents();
-            QVERIFY(wide.findChild<QLabel*>("brand")->isVisible());
-        }
         QFont other{usual};
         other.setPointSizeF(fontSize * usual.pointSizeF());
         QApplication::setFont(other);
@@ -1072,19 +1095,19 @@ class DocumentTests final : public WorkspaceTest
                                 const int narrowest{e.minimumSizeHint().width()};
                                 QVERIFY(narrowest <= 820 || fontSize > 1);
                                 QCOMPARE(e.width(), qMax(width, narrowest));
-                                if (width == 1 || (width == 820 && fontSize > 1))
-                                    QVERIFY(!e.findChild<QLabel*>("brand")->isVisible());
                                 const QWidget* before{e.findChild<QWidget*>("modeSelector")};
                                 int end{0};
                                 for (const char* name : {"fileButton", "graphButton", "modeSelector", "status",
-                                                         "logButton", "run", "runSettingsButton"})
+                                                         "logButton", "runSettingsButton", "run"})
                                 {
                                     const QWidget* control{e.findChild<QWidget*>(name)};
-                                    QVERIFY2(control->x() >= end && header->rect().contains(control->geometry()), name);
+                                    QVERIFY2(control && control->isVisible() && control->x() >= end &&
+                                                 header->rect().contains(control->geometry()),
+                                             name);
                                     end = control->geometry().right() + 1;
                                     const auto* button{qobject_cast<const QPushButton*>(control)};
                                     if (button && qstrcmp(name, "graphButton")) // which shortens its own text
-                                        QVERIFY2(button->width() >= button->QPushButton::sizeHint().width(), name);
+                                        QVERIFY2(button->width() >= button->sizeHint().width(), name);
                                 }
                                 // The status is cut only when no free room is left before it.
                                 const QFontMetrics metrics{status->fontMetrics()};
@@ -1221,9 +1244,9 @@ class DocumentTests final : public WorkspaceTest
         e.setUseMode(false);
         QCOMPARE(places(), closed);
 
-        QPushButton* settings{e.findChild<QPushButton*>("runSettingsButton")};
-        settings->setFocus();
-        QTest::keyClick(settings, Qt::Key_Tab);
+        QPushButton* run{e.findChild<QPushButton*>("run")};
+        run->setFocus();
+        QTest::keyClick(run, Qt::Key_Tab);
         QCOMPARE(QApplication::focusWidget(), combo(e, "Pipeline graph display"));
     }
 
@@ -1289,7 +1312,7 @@ class DocumentTests final : public WorkspaceTest
                         {
                             QStringList panels;
                             QStringList inViewer;
-                            const char* start{key == Qt::Key_Tab ? "runSettingsButton" : "fileButton"};
+                            const char* start{key == Qt::Key_Tab ? "run" : "fileButton"};
                             e->findChild<QWidget*>(start)->setFocus();
                             for (int i{0}; i < 100; ++i)
                             {
@@ -1307,7 +1330,8 @@ class DocumentTests final : public WorkspaceTest
                         }};
         const auto passes{[&](QStringList panels)
                           {
-                              panels << "Resize columns" << "Resize rows";
+                              panels << "Resize columns"
+                                     << "Resize rows";
                               QCOMPARE(walk(Qt::Key_Tab), panels + stops);
                               std::reverse(panels.begin(), panels.end());
                               QStringList back{stops};

@@ -744,7 +744,8 @@ static void observerAbortsWorkers()
     };
     Registry registry;
     registry.add({"worker", "Worker", {}, {{"value", "number@1"}}, {reentrantMethod("parallel", operation)}});
-    const Object first{{"id", "first"}, {"stepType", ref("worker")}, {"algorithm", ref("parallel")}, {"params", Object{}}};
+    const Object first{
+        {"id", "first"}, {"stepType", ref("worker")}, {"algorithm", ref("parallel")}, {"params", Object{}}};
     Object second{first};
     second["id"] = "second";
     const Object graph{{"schemaVersion", 2}, {"id", "shutdown"}, {"nodes", Array{first, second}}, {"edges", Array{}}};

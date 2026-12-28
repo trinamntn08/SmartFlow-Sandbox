@@ -358,10 +358,14 @@ class UseModeTests final : public WorkspaceTest
         QTest::addColumn<QString>("progress");
         const QString noRun{"Run the pipeline to view its output"};
         QTest::newRow("no run") << "" << noRun << "Not run yet";
-        QTest::newRow("cancelled") << "cancelled" << "The run was cancelled before this output was ready."
+        QTest::newRow("cancelled") << "cancelled"
+                                   << "The run was cancelled before this output was ready."
                                    << "1/3 steps · cancelled";
-        QTest::newRow("failed") << "failed" << "The run failed before this output was ready." << "1/3 steps · failed";
-        QTest::newRow("complete") << "complete" << "The run produced no value for this output."
+        QTest::newRow("failed") << "failed"
+                                << "The run failed before this output was ready."
+                                << "1/3 steps · failed";
+        QTest::newRow("complete") << "complete"
+                                  << "The run produced no value for this output."
                                   << "1/3 steps · complete";
         QTest::newRow("running, but no longer here") << "running" << noRun << "1/3 steps · running";
         // The report is public and can gain phases.

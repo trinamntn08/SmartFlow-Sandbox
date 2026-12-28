@@ -26,7 +26,11 @@ cmake --build build-host
 
 Supply a custom Viewer through `WorkflowWorkspaceWidgetOptions::viewer`. When omitted, the workspace widget provides a text Viewer. **Tab** passes through the controls that your Viewer has when you supply it. Qt puts a control that you add later at the end of the Tab order, so move it with `QWidget::setTabOrder()`.
 
-Each embedded widget has its own **Log** panel. It reads workspace issues and execution status on the UI thread, including when a host blocks the widget's public signals. History is session-local and limited to 2,000 entries. The widget leaves the host's Qt message handler untouched. The Log does not collect input context, previews or output values. Diagnostics can include paths and text supplied by an operation. Users can copy or export that text explicitly. Keep using `lastRun()` and the existing signals for programmatic access.
+Each embedded widget has its own **Log** panel. It reads workspace issues and execution status on the UI thread, including when a host blocks the widget's public signals. History is session-local and limited to 2,000 entries. The widget leaves the host's Qt message handler untouched.
+
+It sends the same events, with complete texts, to the Qt logging category `smartflow.workspace`, which lets warnings and errors through by default. Set `QT_LOGGING_RULES="smartflow.workspace=false"` or a category filter to silence it, or `smartflow.workspace.info=true` to get every entry. A host that ends on Qt warnings, for example with `QT_FATAL_WARNINGS`, also ends on a workspace warning unless the category is off. The text has the graph, run and node IDs, and for a failed step the diagnostic, which can contain paths and exception values.
+
+The SDK writes no log file. If your program also uses its own copy of `src/applog`, take it from the same SmartFlow version, because the workspace library contains the panel's classes. The Log does not collect input context, previews or output values. Diagnostics can include paths and text supplied by an operation. Users can copy or export that text explicitly. Keep using `lastRun()` and the existing signals for programmatic access.
 
 In your project, call `find_package(SmartFlow CONFIG REQUIRED)` and link to `SmartFlow::WorkflowWorkspaceWidget`. The default package request loads both libraries. To explicitly request the workspace widget, use `find_package(SmartFlow CONFIG REQUIRED COMPONENTS WorkflowWorkspaceWidget)`. This loads Flow and finds Qt Widgets and Concurrent.
 
@@ -93,9 +97,9 @@ Use `Registry::addOutputValidator(type, callback)` to check a host port type. Th
 
 Validators run on the coordinator thread for each declared port of a settled result, including cache hits. Keep them deterministic and safe to share across concurrent runs. A thrown exception becomes a validation error. Preview values skip these checks.
 
-The compact workspace widget header groups graph switching, workflows and components under **Graph**. Scheduling, thread count and live updates are in **Run settings**. The standalone app embeds its own window and executable icon. Embedded hosts may call `QApplication::setWindowIcon` before constructing the workspace widget to use their icon in the header. The workspace widget uses its drawn mark when the host supplies no icon.
+The workspace header starts with **File**, **Graph** and the **Build / Use** selector. **Graph** groups graph switching, workflows and components. On the right, **Run settings** sits beside **Run pipeline** and controls scheduling, thread count and live updates. The header displays no application name or logo. Hosts manage their own window title and icon. The standalone app keeps its window and executable icons.
 
-Workspace widget controls use the application's Qt widget style and inherit the surrounding font and palette. The graph canvas uses the inherited font and palette to draw its nodes and connections, with dedicated colors for execution states.
+Workspace widget controls inherit the surrounding font and palette. **Run pipeline** uses a teal accent that adapts to light and dark backgrounds. While a run is active or the button is disabled, it uses the host's button colors. The graph canvas uses the inherited font and palette to draw its nodes and connections, with dedicated colors for execution states.
 
 | Public API | Responsibility |
 | --- | --- |

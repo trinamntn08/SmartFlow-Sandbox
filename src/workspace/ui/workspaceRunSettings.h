@@ -4,7 +4,6 @@
 QT_BEGIN_NAMESPACE
 class QCheckBox;
 class QComboBox;
-class QHBoxLayout;
 class QLabel;
 class QPushButton;
 class QSpinBox;
@@ -22,7 +21,7 @@ class WorkspaceRunSettings final
   public:
     WorkspaceRunSettings(WorkspaceExecution& execution, QWidget& workspaceWidget);
 
-    void build(QHBoxLayout* header);
+    void build(QPushButton& button);
     void sync();
     void silence();
 

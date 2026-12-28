@@ -42,8 +42,7 @@ void WorkspaceUi::build(QWidget* viewer)
     workspaceWidget.setAutoFillBackground(true);
     QVBoxLayout* root{widget_helpers::column(&workspaceWidget, metrics::sectionSpacing)};
     root->setSpacing(metrics::sectionSpacing);
-    auto logButton{new QPushButton};
-    toolbar.build(root, *logButton);
+    QPushButton& logButton{toolbar.build(root)};
     root->addWidget(new WorkspaceBannerWidget(workspaceState, &workspaceWidget));
     // Keep the log outside the saved layout of graph, Viewer, inspector and Gantt.
     auto split{new QSplitter(Qt::Vertical)};
@@ -74,7 +73,7 @@ void WorkspaceUi::build(QWidget* viewer)
     QWidget& gantt{ganttPanel.build()};
     QWidget& inspector{inspectorPanel.build()};
     dock.attachPanels({graph, viewerWidget, inspector, gantt});
-    logPanel = new WorkspaceLogWidget(workspaceState, *logButton, *split);
+    logPanel = new WorkspaceLogWidget(workspaceState, logButton, *split);
     split->setStretchFactor(0, 1);
     connectHistoryShortcuts();
 }

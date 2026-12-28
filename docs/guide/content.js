@@ -44,8 +44,6 @@ window.GUIDE_CONTENT = {
         ['remove-node', 'remove-node'],
         ['gantt', 'panel-gantt'],
         ['timeline-legend', 'timeline-legend'],
-        ['timeline-zoom', 'timeline-out', 'timeline-in'],
-        ['timeline-fit', 'timeline-fit'],
         ['gantt-step', 'gantt-step'],
         ['gantt-state', 'gantt-state'],
         ['gantt-timeline', 'gantt-timeline'],
@@ -58,7 +56,7 @@ window.GUIDE_CONTENT = {
     },
     log: {
       title: 'Inspect the Log',
-      alt: 'Number scale after a run. The selected Log entry for scale matches the blue node and Gantt row. Viewer shows 21.',
+      alt: 'Number scale after a run. The selected Log entry for scale matches the selected node and Gantt row. Viewer shows 21.',
       spots: [
         ['log-panel', 'log-button', 'log-panel', 'log-close'],
         ['run', 'run'],
@@ -675,16 +673,6 @@ window.GUIDE_CONTENT = {
       text: 'Each bar can have two parts. The dotted part is time spent waiting to start. The solid part is time spent working.',
       see: ['gantt-queue', 'gantt-run']
     },
-    'timeline-zoom': {
-      group: 'Execution Gantt', title: 'Timeline zoom', kind: 'Buttons',
-      text: 'Stretch or shrink the time column, up to 8 times. This helps when a very short step is next to a long one.',
-      see: ['timeline-fit']
-    },
-    'timeline-fit': {
-      group: 'Execution Gantt', title: 'Fit run', kind: 'Button',
-      text: 'Shows the whole run again, from the first step to the last.',
-      see: ['timeline-zoom']
-    },
     'gantt-step': {
       group: 'Execution Gantt', title: 'Step', kind: 'Column',
       text: 'The ID of each node. For a component, the list shows its inner steps, for example tool / first.',
@@ -698,7 +686,7 @@ window.GUIDE_CONTENT = {
     },
     'gantt-timeline': {
       group: 'Execution Gantt', title: 'Timeline', kind: 'Column',
-      text: 'One bar for each step, from the start of the run on the left to its end on the right. In Parallel mode, bars can overlap.',
+      text: 'The timeline automatically scales to show the full run, from start to finish. Each step has its own bar. In Parallel mode, bars can overlap.',
       see: ['timeline-legend', 'execution-mode']
     },
     'gantt-queue': {

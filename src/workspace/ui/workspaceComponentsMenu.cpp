@@ -23,19 +23,19 @@ void WorkspaceComponentsMenu::build(QMenu& graphMenu)
     menu->addAction("Create component…", &workspaceWidget, [this] { openComponentDialog(); });
     insertMenu = menu->addMenu("Insert");
     insertMenu->setObjectName("componentInsert");
-    expandAction = menu->addAction("Expand selected component", &workspaceWidget,
-                                   [this]
-                                   { workspaceState.componentCommands.expandInstance(workspaceState.selectedNode()); });
-    updateAction = menu->addAction("Update selected from library", &workspaceWidget,
-                                   [this]
-                                   { workspaceState.componentCommands.updateInstance(workspaceState.selectedNode()); });
-    copyAction = menu->addAction(
-        "Edit a copy of selected…", &workspaceWidget,
-        [this]
-        {
-            const QString selection{workspaceState.selectedNode()};
-            workspaceState.componentCommands.editCopy(componentOf(findNode(workspaceState.activeGraph(), selection)));
-        });
+    expandAction =
+        menu->addAction("Expand selected component", &workspaceWidget,
+                        [this] { workspaceState.componentCommands.expandInstance(workspaceState.selectedNode()); });
+    updateAction =
+        menu->addAction("Update selected from library", &workspaceWidget,
+                        [this] { workspaceState.componentCommands.updateInstance(workspaceState.selectedNode()); });
+    copyAction = menu->addAction("Edit a copy of selected…", &workspaceWidget,
+                                 [this]
+                                 {
+                                     const QString selection{workspaceState.selectedNode()};
+                                     workspaceState.componentCommands.editCopy(
+                                         componentOf(findNode(workspaceState.activeGraph(), selection)));
+                                 });
     menu->addSeparator();
     removeMenu = menu->addMenu("Remove from library");
     removeMenu->setObjectName("componentRemove");
@@ -81,13 +81,13 @@ void WorkspaceComponentsMenu::refreshComponents()
                        .replace("&", "&&");
                }};
     const QList<Object> entries{workspaceState.componentCommands.components()};
-    QAction* held{exportMenu->addAction(
-        "Selected instance", &workspaceWidget,
-        [this]
-        {
-            const QString selection{workspaceState.selectedNode()};
-            fileDialogs.exportComponent(componentOf(findNode(workspaceState.activeGraph(), selection)));
-        })};
+    QAction* held{exportMenu->addAction("Selected instance", &workspaceWidget,
+                                        [this]
+                                        {
+                                            const QString selection{workspaceState.selectedNode()};
+                                            fileDialogs.exportComponent(
+                                                componentOf(findNode(workspaceState.activeGraph(), selection)));
+                                        })};
     held->setEnabled(instance);
     for (const Object& component : entries)
     {

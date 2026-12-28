@@ -161,7 +161,7 @@ PYTHONPATH="$PWD/out/python" python3 out/examples/python_host.py
 
 To compare two builds or installations on the same platform that support graph schema version 2, run `python tools/compare_reports.py <baseline-prefix> <candidate-prefix>` from the checkout. The [comparison tool](../tools/compare_reports.py) sends the same 81 graphs to both runners in sequential and parallel modes. It checks all report fields except the generated run ID and elapsed, ready, start and finish times. Cases include a component with a Python step, independent branches, invalid registrations, duplicate nodes and wires, bad interfaces and 60 seeded cyclic graphs.
 
-Run the Release configure, build, CTest and install commands in the [README](../README.md). CTest runs `core`, `workspace-state`, `workspace`, `python-host`, `cpp-headers` and `boundaries`. The Qt suite uses the offscreen platform so it can also run unattended. The following commands exercise the installed package:
+Run the Release configure, build, CTest and install commands in the [README](../README.md). CTest runs `core`, `applog`, `applog-panel`, `workspace-state`, `workspace`, `python-host`, `cpp-headers` and `boundaries`, and with `-DSMARTFLOW_CRASH_REPORTS=ON` also `applog-crash`, which crashes test programs on purpose. The Qt suite uses the offscreen platform so it can also run unattended. Without a console, set `QT_FORCE_STDERR_LOGGING=1` to see the output of a Qt test. The following commands exercise the installed package:
 
 ```powershell
 python tests/test_python_host.py out -v

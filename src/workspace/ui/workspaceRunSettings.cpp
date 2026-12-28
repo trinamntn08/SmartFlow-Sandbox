@@ -72,15 +72,14 @@ WorkspaceRunSettings::WorkspaceRunSettings(WorkspaceExecution& execution, QWidge
 {
 }
 
-void WorkspaceRunSettings::build(QHBoxLayout* header)
+void WorkspaceRunSettings::build(QPushButton& button)
 {
-    settingsButton = new QPushButton("Run &settings");
+    settingsButton = &button;
     settingsButton->setObjectName("runSettingsButton");
     settingsButton->setAccessibleName("Run settings");
     settingsButton->setToolTip("Execution mode, thread budget and live updates");
     settingsButton->setCheckable(true);
     settingsButton->setMinimumHeight(metrics::controlHeight);
-    header->addWidget(settingsButton);
     popup = new RunSettingsPopup(&workspaceWidget, settingsButton);
     auto settings{new QFormLayout(popup)};
     settings->setContentsMargins(metrics::pageMargin, metrics::pageMargin, metrics::pageMargin, metrics::pageMargin);
@@ -156,7 +155,9 @@ void WorkspaceRunSettings::connectControls()
                           execution.setOptions(next);
                       });
     threadBox->onChange(&QSpinBox::valueChanged, workspaceWidget,
-                        [this](int count) { execution.setOptions({execution.options().mode, count}); });
+                        [this](int count) {
+                            execution.setOptions({execution.options().mode, count});
+                        });
     QObject::connect(liveBox, &QCheckBox::toggled, &workspaceWidget, [this](bool on) { execution.setLiveUpdates(on); });
 }
 

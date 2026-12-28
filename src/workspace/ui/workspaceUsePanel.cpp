@@ -373,8 +373,8 @@ void WorkspaceUsePanel::refreshProgress(const Object& snapshot)
                           ? (total > 0 ? count + " · cancelling" : QString("Cancelling…"))
                       : workspaceState.execution.isRunning() ? (total > 0 ? count + " · running" : QString("Starting…"))
                       : workspaceState.execution.isWaiting() ? QString(waitingText)
-                      : phase.isEmpty() ? QString("Not run yet")
-                                        : count + " · " + phase);
+                      : phase.isEmpty()                      ? QString("Not run yet")
+                                                             : count + " · " + phase);
 }
 
 } // namespace smartflow

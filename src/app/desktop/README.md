@@ -9,6 +9,7 @@ After running the number demo, select **Scale number** to see its output, `21`. 
 - [`main.cpp`](main.cpp) creates the Qt application and hands the startup options to `launchDesktop()`.
 - [`desktopApplication.cpp`](desktopApplication.cpp) shows how `launchDesktop()` creates the workspace, loads the requested file, attaches the Viewer, and shows the window.
 - [`desktopOptions.cpp`](desktopOptions.cpp) shows the optional startup file, `--use` and the `SMARTFLOW_TEST_DATA_DIR` profile override.
+- [`desktopLogging.cpp`](desktopLogging.cpp) starts a session log in the app data folder. Builds with crash reports enabled also use `logs/crashes`. The app also starts when it cannot write there.
 - [`imageViewerWidget.cpp`](imageViewerWidget.cpp) shows how `displayNodePort()` renders the selected port and how `attach()` connects the image input controls to the workspace.
 
 [Architecture walkthrough](../../../docs/architecture.md#b7-a-run-end-to-end) · [Demo setup](../demo/README.md) · [Workspace UI](../../workspace/ui/README.md)

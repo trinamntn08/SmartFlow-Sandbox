@@ -5,7 +5,9 @@ build changes and guide are based on the cumulative issue attachment. The docume
 retain the versioning established by the previous integrations.
 Linux support was developed on `linux-support` from `main` at `6228cbd`.
 The workspace Log was integrated on `codex/log-integration` against `main` at `ffaf089`.
-The panel names, the file tree and the layout values were checked on `main` at `672c4a2`.
+The desktop logging changes from [issue #9](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/9) landed on `main` at `607dc0d`.
+The [issue #10](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/10) refactor was integrated on
+`codex/issue-10-refactor-integration` against `main` at `d2f9c8c`, with the reviewed patch imported at `5236259`.
 This Markdown file is the source of the
 [PDF](SmartFlow-Sandbox-System-Architecture.pdf).
 
@@ -111,7 +113,7 @@ The examples below use the Windows executable name. On Linux the executable is `
 | `smartflow-sandbox.exe` | Opens the recovered session, or Number scale the first time |
 | `smartflow-sandbox.exe <file>` | Opens a graph, workspace or project JSON file |
 | `smartflow-sandbox.exe --use <file>` | Same, in Use mode |
-| `SMARTFLOW_TEST_DATA_DIR=<dir>` (environment) | Keeps recovery data in `<dir>` instead of the local app data folder. Use it for experiments and automation |
+| `SMARTFLOW_TEST_DATA_DIR=<dir>` (environment) | Keeps recovery data, log files and crash reports in `<dir>` instead of the local app data folder. Use it for experiments and automation |
 
 VS Code users select the **Windows x64 MSVC (QTDIR)** configure preset and a **Release**,
 **RelWithDebInfo** or **Debug** build preset (see the [README](../README.md#build-and-debug-in-vs-code)).
@@ -121,7 +123,7 @@ The presets use the same `build` folder as the commands above.
 
 ```text
 +--------------------------------------------------------------------------+
-| File  Graph  Build|Use  status...    [Log] [Run pipeline] [Run settings]  |  header
+| File  Graph  Build|Use     status... [Log] [Run settings] [Run pipeline]  |  header
 +-------------------------------------+------------------------------------+
 | Graph (canvas)                      | Viewer                             |
 |   [source] --number--> [scale]      |   21                               |
@@ -145,7 +147,7 @@ The presets use the same `build` folder as the commands above.
 | Canvas | Nodes, ports and wires. Drag to move, drag the background or use arrow keys to pan, wheel to zoom |
 | Viewer | The run's main result. The application can supply its own widget (the desktop app's shows images and lets you pick an output) |
 | Inspector | The selected step: method choice, parameters, input sources, and its result after a run |
-| Gantt | Each step's time waiting in the ready queue and running, with progress percentages and `reused` marks |
+| Gantt | Each step's time waiting in the ready queue and running, with progress percentages and `reused` marks. The timeline fits the run duration automatically |
 | **Log** | Search and filter run events, validation messages and recovery warnings in Build and Use modes |
 
 The dock selectors swap displays. The project saves the dock layout. **Log** opens separately below
@@ -188,6 +190,7 @@ The editor also keeps two files of its own, in `%LOCALAPPDATA%\SmartFlow\SmartFl
 | `workspace.json` | The **recovery file**: the whole project, saved after every accepted change, plus an `autosaveRevision` |
 | `workspace.json.workflows.json` | The **workflow library**: named graphs imported or exported through **Graph → Workflows** |
 | `workspace.json.unreadable` | A copy of a recovery file that could not be restored, kept for you to inspect |
+| `logs/` | One [log file per session](#log-files-and-crash-reports) of the desktop app, plus optional dumps and copies of the latest messages in `logs/crashes/` |
 
 ## A6. Running a workflow
 
@@ -326,7 +329,11 @@ The rule: **a refused edit leaves the document exactly as it was** and says why 
   no `PYTHON*` environment variables), one process per invocation. A crash or a hang affects one
   step; cancellation kills the process.
 - **Only JSON crosses process boundaries**, encoded as UTF-8. Non-finite numbers are refused.
-- **No network.** Nothing listens on a port. The runner talks over its own stdin and stdout.
+- **No network.** Nothing listens on a port. The runner talks over its own stdin and stdout. Log
+  files and crash reports stay on the computer.
+- **Logs hide common secrets.** The home folder, passwords, tokens and similar values are replaced
+  before a line is written when their format is recognized. Review logs before sharing them. A crash dump is a copy of parts of the memory and can contain your data,
+  so look at who gets it before you share one.
 - **The recovery file is local** and written atomically. Another editor window cannot silently
   overwrite a newer save (B10).
 
@@ -335,7 +342,7 @@ The rule: **a refused edit leaves the document exactly as it was** and says why 
 | Symptom | Cause and fix |
 |---|---|
 | **Run pipeline** is disabled, the header shows an issue | The graph does not validate. Read the issue: missing registration, unwired input, invalid parameter |
-| A step shows `failed` with a Python traceback | Choose **Log**, filter to **Error**, select the failed step and open **Details**. The worker supplies the last 4 KiB of stderr |
+| A step shows `failed` with a Python traceback | Choose **Log**, filter to **Error**, select the failed step and open **Details**. The step reports up to the last 4 KiB of stderr, from the start of a line. If no complete line fits, the diagnostic says the line was omitted |
 | A step fails with *"Python worker crashed (exit code …)"* | The process died without writing to stderr. Run the function by hand with the same inputs |
 | *"Python worker returned an invalid response."* | Something other than the protocol reached the worker's stdout, for example a C extension writing directly to file descriptor 1 |
 | A changed Python function still gives the old result | The result was `reused` from the cache. Bump the method version or put a revision in the context |
@@ -343,6 +350,7 @@ The rule: **a refused edit leaves the document exactly as it was** and says why 
 | *"Could not restore the last workspace…"* at startup | The recovery file was unreadable. A copy was kept as `workspace.json.unreadable` |
 | Parallel mode runs steps one at a time | Their methods are not declared `reentrant`, or share an `exclusive` name, or the thread budget is used up |
 | A Python step is slow to start | Each invocation starts a fresh process: about 80 ms with the precompiled bundled runtime |
+| The app closed without a message | Look in the `logs` folder ([A5](#a5-documents-and-where-they-live)). The `.jsonl` file of that session has its events. If the `.tail` file with the same name is still there, it has the last lines. On Windows builds with crash reports enabled, `logs/crashes/reports` may have a dump, which Visual Studio opens together with the symbol file (`smartflow-sandbox.pdb`) of the same build |
 
 ---
 
@@ -426,9 +434,19 @@ src/workspace/                      editor state, Qt Core + Concurrent
    ├─ hostSafe.h                    keeps a control alive when a host closes the editor in its answer
    └─ widgetHelpers.h               small shared pieces: rows, labels, buttons, messages
 
+src/applog/                         log module, knows nothing about SmartFlow (own README)
+├─ session.{h,cpp}                  Session: Qt message handler, structured events, observer
+├─ event.{h,cpp}                    one event and its JSON line
+├─ redaction.{h,cpp}                hides the home folder and secrets, shortens long text
+├─ logWriter.{h,cpp}                bounded queue and the thread that writes the session files
+├─ logTail.{h,cpp}                  the last lines in a memory-mapped file, readable after a crash
+├─ logCleanup.{h,cpp}               file names; removes old sessions, never a running one
+├─ crash/crashCapture.{h,cpp}       crash dumps from a separate program (sentry-native, Crashpad)
+└─ panel/                           logModel: bounded event table (Qt Core); logPanelWidget: Log panel
+
 src/runtime/runtime.{h,cpp}         install paths (python.exe, worker.py); addPython() registrations
 src/app/demo/                       Number scale and Image contours registrations, desktop factory
-src/app/desktop/                    smartflow-sandbox: startup, options, image Viewer
+src/app/desktop/                    smartflow-sandbox: startup, options, log files, image Viewer
 src/app/runner/                     smartflow-run: request → execute → report
 python/smartflow/                   SDK (__init__.py: Registry, Progress, instance) and worker.py
 
@@ -438,8 +456,11 @@ cmake/PythonRuntime.cmake           when and how the private Python runtime is s
 cmake/package_python.py             the staging script
 cmake/SmartFlowConfig.cmake.in      what find_package(SmartFlow) loads in a host
 
-tests/CMakeLists.txt                test programs and the six CTest names
+tests/CMakeLists.txt                test programs and CTest registration
 tests/core/                         core: Flow, headless; one file per area
+tests/applog.cpp                    applog: log files, tail, cleanup, redaction
+tests/applogPanel.cpp               applog-panel: the Log panel without SmartFlow
+tests/applogCrash.cpp               applog-crash: crashes on purpose and reads the dumps (Windows)
 tests/workspaceState.cpp            workspace-state: the state layer alone, without widgets
 tests/workspace/                    workspace: editor and widgets, offscreen Qt;
                                     one file per area, support.{h,cpp} shared by all
@@ -503,12 +524,16 @@ flowchart TB
 |---|---|---|
 | model (`src/flow/*`) | nothing else | Core |
 | persistence, execution, adapter | model | Core |
-| state (`src/workspace/*`) | model, persistence, execution | Core, Concurrent |
-| ui (`src/workspace/ui/*`) | model, persistence, execution, state | Core, Gui, Widgets, Concurrent |
+| state (`src/workspace/*`) | model, persistence, execution, logModel | Core, Concurrent |
+| ui (`src/workspace/ui/*`) | model, persistence, execution, state, logModel, logPanel | Core, Gui, Widgets, Concurrent |
 | runtime | model, adapter | Core |
 | demo | model, adapter, runtime | Core, Gui |
 | runner | model, persistence, execution, runtime, demo | Core, Gui |
-| desktop | model, persistence, execution, ui, runtime, demo | all |
+| desktop | model, persistence, execution, ui, runtime, demo, log, logCrash | all |
+| log (`src/applog/*`) | nothing else | Core |
+| logCrash (`src/applog/crash/*`) | log | Core |
+| logModel (`src/applog/panel/logModel.*`) | log | Core |
+| logPanel (`src/applog/panel/*`) | log, logModel | Core, Gui, Widgets |
 
 State and UI code must reach Flow through its public `smartflow/…` headers (`check_boundaries.py`
 allows four private ones). Production code may not include the aggregate `smartflow/flow.h`. The SDK must export
@@ -516,18 +541,21 @@ exactly two targets, `Flow` and `WorkflowWorkspaceWidget`.
 
 ## B2. Build targets and the SDK layout
 
-The [root build file](../CMakeLists.txt) orders settings, dependencies, the SDK, the application,
+The [root build file](../CMakeLists.txt) orders settings, dependencies, logging, the SDK, the application,
 tests and installation. The [test build file](../tests/CMakeLists.txt) defines the tests. The
 [Python staging module](../cmake/PythonRuntime.cmake) prepares the Windows bundled runtime.
 
 | CMake target | Kind | Contains | Links |
 |---|---|---|---|
 | `Flow` | static, **exported** | `src/flow/**` | Qt6::Core |
+| `AppLog` | static, private | `src/applog/*` | Qt Core |
+| `AppLogCrash` | static, private, optional | `src/applog/crash/*` | Qt Core, sentry-native |
+| `AppLogModelObjects`, `AppLogPanelObjects` | object libraries, private | `src/applog/panel/*` | Qt Core, Qt Widgets |
 | `WorkspaceStateObjects` | object library, private | `src/workspace/*.cpp` | Flow, Qt Core, Concurrent |
-| `WorkflowWorkspaceWidget` | static, **exported** | the state objects + `src/workspace/ui/*` | Flow, Qt Widgets, Concurrent |
+| `WorkflowWorkspaceWidget` | static, **exported** | the state and Log panel objects + `src/workspace/ui/*` | Flow, Qt Widgets, Concurrent |
 | `Runtime` | static, private | install paths, `addPython()` | Flow |
 | `Demo` | static, private | Number and image registrations | Flow, Qt Gui, Runtime |
-| `DesktopWidgets` | static, private | options, image Viewer and preview | WorkflowWorkspaceWidget, Demo, Concurrent |
+| `DesktopWidgets` | static, private | options, log files, image Viewer and preview | WorkflowWorkspaceWidget, AppLog, optional AppLogCrash, Demo, Concurrent |
 | `smartflow-sandbox` | executable | desktop startup | DesktopWidgets, Demo, Runtime |
 | `smartflow-run` | executable | runner | Demo, Runtime |
 | `python-runtime` | Windows custom target | stages the private CPython into `libexec/python` | |
@@ -552,6 +580,14 @@ breaks hosts. In the build tree, alias targets give both libraries the same `Sma
 **The installed runtimes.** On Windows, `windeployqt` copies the Debug or Release Qt DLLs that match the installed
 program, and CMake adds the MSVC runtime. On Linux, Qt's libraries and platform plugins come from the installed Qt kit.
 
+**Crash reports.** The desktop app saves session logs and the latest messages in every build. Crash dumps are off by default. Setting `-DSMARTFLOW_CRASH_REPORTS=ON` downloads
+sentry-native 0.17.8 (9 MB, checked against a fixed hash) and builds `crashpad_handler`, which is installed next to
+the app. For an offline build with crash dumps, unpack the archive and pass its folder with
+`-DFETCHCONTENT_SOURCE_DIR_SENTRY_NATIVE=<folder>`.
+
+**Symbols.** MSVC Release builds with crash reports contain debug information, so that a crash dump shows the right function names. Keep
+`smartflow-sandbox.pdb` from the build folder for every version you give to others. The install leaves it out. This also increases the size of the SDK libraries.
+
 **Warnings.** MSVC builds use `/W4`. Warnings do not stop the build, and hosts do not receive
 the setting.
 
@@ -563,6 +599,7 @@ smartflow-sandbox [--use] [file]
    ├─ QApplication, initializeDesktop()               app name, organisation, icon
    ├─ parseDesktopOptions()                           ◄── file, --use, SMARTFLOW_TEST_DATA_DIR
    │                                                     → autosaveFile = <data dir>/workspace.json
+   ├─ DesktopLogging(<data dir>/logs)                 session and optional crash capture
    └─ launchDesktop(options, demo::createDesktopWorkspace)         desktopApplication.cpp
       ├─ createDesktopWorkspace(autosaveFile)                      src/app/demo/desktopDemo.cpp
       │  ├─ addNumberSteps(registry), addImageSteps(registry)      ◄── the registry is built once
@@ -900,7 +937,7 @@ pythonOperation(interpreter, worker, module, function)    src/flow/pythonOperati
    │     {"progress": f} → Invocation::progress
    │     {"value": v}    → the settled result (last line)
    ├─ poll every 15 ms: cancelled() → kill the process, return
-   └─ non-zero exit → throw the last 4 KiB of stderr, or "Python worker crashed/exited (exit code N)"
+   └─ non-zero exit → throw up to the last 4 KiB of stderr, from the start of a line, or "Python worker crashed/exited (exit code N)"
 ```
 
 | Choice | Why |
@@ -968,12 +1005,65 @@ progress updates do not repeat rows. For components it records the inner steps a
 one to its instance through `scopes`. The report remains the source of execution state.
 
 Each workspace keeps at most 2,000 rows. A sequence number orders events even when timestamps
-coincide. The model stores UTC timestamps and shows local time at receipt on the UI thread.
-Use the Gantt for execution durations. Summaries are limited to 256 UTF-16 code units and
-diagnostic details to 8,192. Long messages keep the start and end of the text.
-History excludes the graph, input context, previews and results. Diagnostic text can still
-contain paths or exception values. The model neither installs a Qt message handler nor writes
-to the runner or Python transport. Projects, recovery files and the SDK contain no Log data.
+coincide. The model stores UTC timestamps and shows local time at receipt on the UI thread. Use the
+Gantt for execution durations. In the table, summaries are limited to 256 UTF-16 code units and
+diagnostic details to 8,192. Long texts keep their start and end. History excludes the graph, input
+context, previews and results. Diagnostic text can still contain paths or exception values. Projects
+and recovery files contain no Log data.
+
+The table and the panel are the generic ones of the [log module](../src/applog/README.md).
+`WorkspaceLog` turns workspace signals into events, and `WorkspaceLogWidget` adds the run list, the
+selected node filter and the way back to a node.
+
+`WorkspaceLog` also sends each entry to the Qt logging category `smartflow.workspace`, with the IDs
+known at that moment and the whole diagnostic. The text is not shortened here, because the log file
+hides secrets first and a cut could separate a secret from its name. The messages go out after the
+table is up to date, because a message handler can change or delete the workspace. A library never
+installs a Qt message handler, so the host decides where that text goes. By default the category
+lets warnings and errors through. The desktop app turns on its info messages too. Opening another
+graph clears the table, and one more message says that the active run ended. Closing the app during
+a run writes no such message, only the end of the session.
+
+### Log files and crash reports
+
+[DesktopLogging](../src/app/desktop/desktopLogging.cpp) starts an `applog::Session` after the desktop app parses its options. The session receives Qt messages from the process. Embedded widgets use the host's Qt message handler.
+
+```mermaid
+flowchart TB
+    Workspace["WorkspaceLog"] --> Model["LogModel"]
+    Model --> Panel["LogPanelWidget"]
+    Panel --> Widget["WorkspaceLogWidget"]
+    Workspace --> Qt["smartflow.workspace"]
+    Qt --> Host["Embedded host handler"]
+    Qt --> Session["Desktop session"]
+    Session --> Writer["Writer thread<br/>JSON Lines files"]
+    Session --> Tail["Mapped tail file"]
+    Tail -. optional copy .-> Crash["Crashpad<br/>Local crash reports"]
+```
+
+```text
+any thread                                             writer thread
+qCWarning() / applog::write()
+  └─ hide secrets, shorten
+     ├─ copy to the tail (mapped memory, 256 KiB)
+     ├─ copy to a bounded queue ───────────────────►   write to <app>-<UTC time>-<process>-<part>.jsonl
+     └─ observer, previous Qt handler                  rotate at 10 MiB
+```
+
+- **Retention.** Keep five parts per session. At startup, clean up inactive sessions older than 30 days or beyond 200 MiB in total. The optional handler keeps up to ten crash reports.
+- **The logging thread never waits for the disk,** except up to 2 seconds for a fatal message, after
+  which the app ends anyway. When the queue is full, debug and info are dropped before warnings, and
+  the file says how many are missing.
+- **The last lines survive a crash.** The system writes the mapped tail to disk even when the process
+  is stopped. A normal exit removes the tail, so one that stays behind usually belongs to a session that
+  ended suddenly.
+- **A failing disk does not stop the app.** The writer tries again after a minute.
+- **Optional crash reports.** `crashpad_handler` writes the dump and copies the
+  tail next to it. It covers memory errors, stack overflow, uncaught exceptions, `abort()`,
+  `qFatal()`, failed `Q_ASSERT` checks, heap corruption and invalid C runtime parameters. Windows ends
+  a process at once for a fast-fail, such as a detected stack overrun, and that leaves no dump.
+- **A crash of a Python step is not a crash of the app.** It ends the step's own process, and the step
+  reports it.
 
 ### Recovery
 
@@ -1083,11 +1173,14 @@ These are promises, enforced by `tests/core/` against the reference fixtures in
 
 ## B14. Tests
 
-`tests/CMakeLists.txt` defines these six tests.
+`tests/CMakeLists.txt` defines eight tests and adds `applog-crash` when crash reports are enabled.
 
 | CTest name | Executable or script | What it covers |
 |---|---|---|
 | `core` | `tests/core/` (links `Flow` only) | Registry, validation, components, persistence, plan reuse, scheduling, previews, cache identity, report shape, fixture compatibility |
+| `applog` | [tests/applog.cpp](../tests/applog.cpp) (Qt Core) | Log files, levels, redaction, full queue, rotation, cleanup, several processes, unavailable folder, sudden end, `qFatal()` |
+| `applog-panel` | [tests/applogPanel.cpp](../tests/applogPanel.cpp) (offscreen) | The generic Log table and panel, without SmartFlow |
+| `applog-crash` | [tests/applogCrash.cpp](../tests/applogCrash.cpp) (Windows, with crash reports on) | Ten kinds of crash on two threads (nine in a Debug build): one dump each that names the function, the last log line, kept reports, nothing sent |
 | `workspace-state` | [tests/workspaceState.cpp](../tests/workspaceState.cpp) (Qt Core) | Startup order, restore issues, validation reports, graph edits, placement of new steps, step IDs, Log retention and isolation |
 | `workspace` | `tests/workspace/` (Qt Test, offscreen) | Edits, undo/redo, recovery, run lifecycle, Live updates, Use mode, canvas, inspector, host reentrancy and [Log interactions](../tests/workspace/log.cpp) |
 | `python-host` | `tests/test_python_host.py` | Bundled interpreter, worker event order and isolation, crashes, runner request envelope, projects, components, image demo, parallel overlap |
@@ -1105,6 +1198,7 @@ check the installed application; see the [verification guide](verification.md#re
 | Step types, validation, runner | Release build; `ctest -C Release -R '^core$'` |
 | Editor, workspace, interactions | Release build; `ctest -C Release -R '^workspace'`; try the journey in the native app |
 | Python SDK or bridge | Release build; `ctest -C Release -R '^python-host$'` |
+| Log module | Release build; `ctest -C Release -R '^applog'`; for the panel also `^workspace` |
 | Public API, packaging, host integration | Full CTest, install, installed Python checks, external Qt host |
 
 ## B15. Adding a step: recipe
@@ -1243,6 +1337,7 @@ if (plan.diagnostics().isEmpty()) {
 | **Cancellation** | Cooperative: long native operations must poll `Invocation::cancelled()` |
 | **Context** | Snapshotted at the start of each run. Anything that changes results (a data revision, a time, a seed) belongs in the context, or the cache will reuse old results |
 | **Versioning** | Bump the method version when a method's results change; the cache cannot see code changes |
+| **Logging** | The widget reports through the Qt logging category `smartflow.workspace`. Warnings and errors are on by default. Choose the destination with your own Qt message handler and the level with category rules |
 | **Observer** | Called on the thread that started the run. If it throws, the run is cancelled and the exception reaches the host after the workers stop |
 | **One cache per coordinator** | Give concurrent runs their own `Cache` and stop flag |
 | **Trust** | Only the host's registry maps documents to code. Do not build registrations from document content |
