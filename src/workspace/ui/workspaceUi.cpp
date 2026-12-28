@@ -1,4 +1,5 @@
 #include "workspaceUi.h"
+#include "../../flow/persistence/projectView.h"
 #include "../workspaceState.h"
 #include "widgetHelpers.h"
 #include "workspaceBannerWidget.h"
@@ -12,6 +13,8 @@
 
 namespace smartflow
 {
+namespace view_keys = detail::project_view;
+
 WorkspaceUi::WorkspaceUi(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget, QString viewerTitle)
     : workspaceState(workspaceState), componentsMenu(workspaceState, workspaceWidget),
       toolbar(workspaceState, workspaceWidget, componentsMenu), pipelineGraphPanel(workspaceState, workspaceWidget),
@@ -22,6 +25,15 @@ WorkspaceUi::WorkspaceUi(WorkspaceState& workspaceState, WorkflowWorkspaceWidget
           [this](Object next) { this->workspaceState.editing.applyView(std::move(next)); },
           [this] { executionGanttPanel.refreshLayout(); })
 {
+}
+
+bool WorkspaceUi::selectFromHost(QString id)
+{
+    // Rebuilding the inspector for another step would discard the focused draft.
+    if (stepInspectorPanel.hasFocusedDraft() &&
+        workspaceState.projectState.workspace().value(view_keys::selectionKey).toString() != id)
+        return false;
+    return workspaceState.editing.selectNode(std::move(id));
 }
 
 void WorkspaceUi::build(QWidget& workspaceWidget, QWidget* viewer)

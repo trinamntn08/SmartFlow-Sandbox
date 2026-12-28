@@ -224,3 +224,25 @@ $report.outputs.scale
 ### Run the image demo headlessly
 
 The standalone app and `smartflow-run` register the built-in image operators. In `smartflow-run`, host registrations take precedence over demo image step types with the same ID and version. `Registry.run` accepts the installed [Image contours graph](../examples/image-contours.graph.json) and returns `values["contours"]["objects"]` for the count and `values["contours"]["image"]` for the overlay. The demo's `image@1` value is an object with `format` set to `"png"`, integer `width` and `height`, and base64 PNG `data`. Each side is limited to 1024 pixels. To supply an image in a headless run, pass that value in `context["image"]`. The sandbox source step generates the sample when no input image is supplied. C++ embedding hosts can register their own operations and Viewer through `WorkflowWorkspaceWidgetOptions`.
+
+## Selection and file origin
+
+Use `bool WorkflowWorkspaceWidget::selectNode(QString id)` on the UI thread
+to select a unique active node and refresh the inspector. An absent or
+ambiguous ID returns false. The current ID succeeds without a second change.
+This preserves run results and both directions of history.
+If an inspector text field has focus and contains a modified draft, switching
+nodes returns false. Keep the current highlight and let the user finish the
+edit before trying again.
+
+Connect to `documentOpened(QString path, quint64 sequence)` to learn the path accepted by the
+built-in Open action, including an identical reopen. Track the origin of
+programmatic loads yourself. Imports, recovery, Save As, failed and cancelled
+opens emit no such notification. A direct receiver may replace the document
+or destroy the widget. Track the highest sequence per widget and ignore older deliveries when a listener can open another file. See the [host supplement](architecture.md#host-supplement--selection-and-file-origin).
+
+When several direct listeners can reenter the widget, connect the origin
+listener first and defer asset resolution to a queued callback. A nested
+selection may publish its own workspaceChanged while Qt is still delivering
+the outer file notification to other listeners. Re-read the active graph,
+origin and sequence in the queued callback before starting work.

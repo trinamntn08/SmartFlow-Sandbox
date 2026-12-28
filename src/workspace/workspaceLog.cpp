@@ -289,6 +289,8 @@ void WorkspaceLog::recordRun()
     {
         if (!execution.isRunning())
             return;
+        // A host can start the accepted graph from documentOpened before workspaceUpdated.
+        graphId = state.activeGraph().value("id").toString();
         run.emplace();
         run->firstSequence = nextSequence;
         append({makeEntry("Info", "Run", "Run started")});

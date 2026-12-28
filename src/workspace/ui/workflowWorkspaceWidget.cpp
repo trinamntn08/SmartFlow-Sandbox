@@ -25,6 +25,8 @@ struct WorkflowWorkspaceWidget::Private
 
 void WorkflowWorkspaceWidget::Private::connectSignals(WorkflowWorkspaceWidget& workspaceWidget)
 {
+    QObject::connect(&state, &WorkspaceState::documentOpened, &workspaceWidget,
+                     &WorkflowWorkspaceWidget::documentOpened);
     QObject::connect(&state, &WorkspaceState::workspaceChanged, &workspaceWidget,
                      &WorkflowWorkspaceWidget::workspaceChanged);
     QObject::connect(&state, &WorkspaceState::projectChanged, &workspaceWidget,
@@ -107,6 +109,11 @@ bool WorkflowWorkspaceWidget::loadDocument(Object workflowData)
 bool WorkflowWorkspaceWidget::setActiveGraph(QString id)
 {
     return impl->state.editing.activate(id);
+}
+
+bool WorkflowWorkspaceWidget::selectNode(QString id)
+{
+    return impl->view->selectFromHost(std::move(id));
 }
 
 bool WorkflowWorkspaceWidget::addGraph(Object graph)

@@ -16,7 +16,188 @@ class HostLifetimeTests final : public WorkspaceTest
 {
     Q_OBJECT
 
+    struct TrackingViewer final : QWidget, NodePortViewer
+    {
+        int refreshes{0};
+
+        void displayNodePort(const ViewerDisplay&) override
+        {
+            ++refreshes;
+        }
+    };
+
   private slots:
+
+    void nestedFileOpenPublishesThePathOfEachAcceptedDocument_data()
+    {
+        QTest::addColumn<bool>("checkRefresh");
+        QTest::addColumn<bool>("identical");
+        QTest::newRow("latest-path") << false << false;
+        QTest::newRow("viewer-refresh") << true << false;
+        QTest::newRow("identical-reopen-refresh") << true << true;
+    }
+
+    void nestedFileOpenPublishesThePathOfEachAcceptedDocument()
+    {
+        QFETCH(bool, checkRefresh);
+        QFETCH(bool, identical);
+
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        auto* viewer{new TrackingViewer};
+        options.viewer = viewer;
+        WorkflowWorkspaceWidget e{std::move(options)};
+        show(e);
+        const Object first{sourceGraph("same", 7)};
+        const Object second{sourceGraph("same", identical ? 7 : 9)};
+        const QString firstPath{tmp.filePath("first/workflow.json")};
+        const QString secondPath{tmp.filePath("second/workflow.json")};
+        QVERIFY(QDir().mkpath(QFileInfo(firstPath).absolutePath()));
+        QVERIFY(QDir().mkpath(QFileInfo(secondPath).absolutePath()));
+        writeFile(firstPath, first);
+        writeFile(secondPath, second);
+        QAction* open{entry(e.findChild<QPushButton*>("fileButton")->menu(), "Open…")};
+        QVERIFY(open);
+
+        QStringList opened;
+        QList<Object> snapshots;
+        connect(&e, &WorkflowWorkspaceWidget::workspaceChanged, &e,
+                [&](const Object& workspace) { snapshots.append(workspace.value("graph").toObject()); });
+        connect(&e, &WorkflowWorkspaceWidget::documentOpened, &e,
+                [&](const QString& path)
+                {
+                    opened.append(path);
+                    if (path == firstPath)
+                    {
+                        QCOMPARE(e.activeGraph(), first);
+                        chooseFile(secondPath);
+                        open->trigger();
+                    }
+                    else
+                    {
+                        QCOMPARE(path, secondPath);
+                        QCOMPARE(e.activeGraph(), second);
+                    }
+                });
+
+        // A later receiver gets the nested delivery while the earlier Open is suspended.
+        QString rememberedPath;
+        quint64 rememberedSequence{0};
+        int notifications{0};
+        connect(&e, &WorkflowWorkspaceWidget::documentOpened, &e,
+                [&](const QString& path, quint64 sequence)
+                {
+                    ++notifications;
+                    if (sequence >= rememberedSequence)
+                    {
+                        rememberedSequence = sequence;
+                        rememberedPath = path;
+                    }
+                });
+
+        viewer->refreshes = 0;
+        chooseFile(firstPath);
+        open->trigger();
+        QCOMPARE(opened, (QStringList{firstPath, secondPath}));
+        QCOMPARE(snapshots, QList<Object>{second});
+        QCOMPARE(e.activeGraph(), second);
+        QCOMPARE(notifications, 2);
+        if (checkRefresh)
+            QCOMPARE(viewer->refreshes, 1);
+        else
+            QCOMPARE(rememberedPath, secondPath);
+
+        // A subsequent programmatic load does not retain either file's origin.
+        QVERIFY(e.loadDocument(first));
+        QCOMPARE(opened, (QStringList{firstPath, secondPath}));
+        QCOMPARE(notifications, 2);
+    }
+
+    void nestedProgrammaticLoadSupersedesFileRefresh_data()
+    {
+        QTest::addColumn<QString>("format");
+        QTest::newRow("graph") << QString{"graph"};
+        QTest::newRow("identical") << QString{"identical"};
+        QTest::newRow("project") << QString{"project"};
+    }
+
+    void nestedProgrammaticLoadSupersedesFileRefresh()
+    {
+        QFETCH(QString, format);
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        auto* viewer{new TrackingViewer};
+        options.viewer = viewer;
+        WorkflowWorkspaceWidget e{std::move(options)};
+        show(e);
+        const Object fromFile{sourceGraph("same", 7)};
+        const Object replacement{sourceGraph("same", format == "identical" ? 7 : 9)};
+        const Object load{format == "project" ? projectForFile(readProject(replacement)) : replacement};
+        const QString path{tmp.filePath("programmatic-replacement.json")};
+        writeFile(path, fromFile);
+        QAction* open{entry(e.findChild<QPushButton*>("fileButton")->menu(), "Open…")};
+        QVERIFY(open);
+        QSignalSpy opened{&e, &WorkflowWorkspaceWidget::documentOpened};
+        connect(&e, &WorkflowWorkspaceWidget::documentOpened, &e,
+                [&](const QString&)
+                {
+                    QCOMPARE(e.activeGraph(), fromFile);
+                    QVERIFY(e.loadDocument(load));
+                });
+
+        viewer->refreshes = 0;
+        chooseFile(path);
+        open->trigger();
+        QCOMPARE(e.activeGraph(), replacement);
+        QCOMPARE(opened.size(), 1);
+        QCOMPARE(opened.first().first().toString(), path);
+        QCOMPARE(viewer->refreshes, 1);
+    }
+
+    void fileOpenRefreshesDocumentAfterNestedSelection()
+    {
+        WorkflowWorkspaceWidget e{opts()};
+        show(e);
+        const Object replacement{
+            graphOf("replacement",
+                    {node("source", "number.source", "constant"), node("chosen", "number.source", "constant")}, {})};
+        const QString path{tmp.filePath("selection-on-open.json")};
+        writeFile(path, replacement);
+        QAction* open{entry(e.findChild<QPushButton*>("fileButton")->menu(), "Open…")};
+        QVERIFY(open);
+        QPushButton* graphButton{e.findChild<QPushButton*>("graphButton")};
+        QVERIFY(graphButton);
+        QVERIFY(!graphButton->text().contains("replacement"));
+        connect(&e, &WorkflowWorkspaceWidget::documentOpened, &e,
+                [&](const QString&) { QVERIFY(e.selectNode("chosen")); });
+        chooseFile(path);
+        open->trigger();
+        QCOMPARE(e.activeGraph(), replacement);
+        QCOMPARE(e.workspace().value("selection").toString(), "chosen");
+        QVERIFY(graphButton->text().contains("replacement"));
+    }
+
+    void hostCanDeleteWorkspaceWidgetOnFileOpen()
+    {
+        auto e{std::make_unique<WorkflowWorkspaceWidget>(opts())};
+        show(*e);
+        const Object replacement{sourceGraph("replacement", 9)};
+        const QString path{tmp.filePath("close-on-open.json")};
+        writeFile(path, replacement);
+        QAction* open{entry(e->findChild<QPushButton*>("fileButton")->menu(), "Open…")};
+        QVERIFY(open);
+
+        QSignalSpy workspaces{e.get(), &WorkflowWorkspaceWidget::workspaceChanged};
+        connect(e.get(), &WorkflowWorkspaceWidget::documentOpened, this,
+                [&](const QString& opened)
+                {
+                    QCOMPARE(opened, path);
+                    QCOMPARE(e->activeGraph(), replacement);
+                    e.reset();
+                });
+        chooseFile(path);
+        open->trigger();
+        QVERIFY(!e);
+        QCOMPARE(workspaces.size(), 0);
+    }
 
     void blockedHostSignalsStillRefreshWorkspaceWidget()
     {

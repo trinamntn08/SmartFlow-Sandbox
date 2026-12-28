@@ -4,6 +4,7 @@
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
 #include <smartflow/validation.h>
+#include <QScopeGuard>
 #include <QtWidgets>
 #include <memory>
 #include <stdexcept>
@@ -16,6 +17,165 @@ class InspectorTests final : public WorkspaceTest
     Q_OBJECT
 
   private slots:
+
+    void hostSelectionPreservesHistoryAndRun()
+    {
+        WorkflowWorkspaceWidgetOptions options{lab()};
+        options.initialWorkflowData = Object{{"workspaceVersion", 1},
+                                             {"graph", graphOf("select",
+                                                               {node("source", "lab.tally", "only", {{"value", 7}}),
+                                                                node("hold", "lab.hold", "only", {{"value", 1}})},
+                                                               {})},
+                                             {"selection", "source"}};
+        WorkflowWorkspaceWidget e{std::move(options)};
+        show(e);
+        setParam(e, "value", "11");
+        e.undo();
+        QVERIFY(!button(e, "Undo")->isEnabled());
+        QVERIFY(button(e, "Redo")->isEnabled());
+        const Object graph{e.activeGraph()};
+        held = true;
+        const auto release{qScopeGuard([&] { held = false; })};
+        e.setLiveUpdates(true);
+        QVERIFY(reaches(e, "hold", "running"));
+        const QJsonValue runId{e.lastRun().value("id")};
+        QSignalSpy invalidations{&e, &WorkflowWorkspaceWidget::lastRunInvalidated};
+        QSignalSpy finished{&e, &WorkflowWorkspaceWidget::finished};
+        QSignalSpy selections{&e, &WorkflowWorkspaceWidget::selectionChanged};
+        QSignalSpy workspaces{&e, &WorkflowWorkspaceWidget::workspaceChanged};
+        QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
+
+        QCOMPARE(e.workspace().value("selection").toString(), "source");
+        QVERIFY(e.selectNode("hold"));
+        QCOMPARE(e.workspace().value("selection").toString(), "hold");
+        QLineEdit* field{e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-value")};
+        QVERIFY(field);
+        QCOMPARE(field->text(), "1");
+        QCOMPARE(e.activeGraph(), graph);
+        QCOMPARE(selections.size(), 1);
+        QCOMPARE(selections.first().first().toString(), "hold");
+        QCOMPARE(workspaces.size(), 1);
+        QCOMPARE(projects.size(), 1);
+
+        QVERIFY(e.selectNode("hold"));
+        QVERIFY(!e.selectNode({}));
+        QVERIFY(!e.selectNode("missing"));
+        QCOMPARE(e.workspace().value("selection").toString(), "hold");
+        QCOMPARE(selections.size(), 1);
+        QCOMPARE(workspaces.size(), 1);
+        QCOMPARE(projects.size(), 1);
+        QVERIFY(!button(e, "Undo")->isEnabled());
+        QVERIFY(button(e, "Redo")->isEnabled());
+        QVERIFY(e.liveUpdates());
+        QCOMPARE(e.lastRun().value("id"), runId);
+        QCOMPARE(e.lastRun().value("phase").toString(), "running");
+        QCOMPARE(invalidations.size(), 0);
+
+        held = false;
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
+        QTest::qWait(150);
+        QCOMPARE(finished.size(), 1);
+        QCOMPARE(e.lastRun().value("id"), runId);
+        QCOMPARE(e.lastRun().value("phase").toString(), "complete");
+        QCOMPARE(e.lastRun().value("outputs").toObject().value("source").toInt(), 7);
+        e.redo();
+        QCOMPARE(findNode(e.activeGraph(), "source").value("params").toObject().value("value").toInt(), 11);
+    }
+
+    void hostSelectionPreservesFocusedParameterDraft_data()
+    {
+        QTest::addColumn<bool>("commit");
+        QTest::newRow("commit") << true;
+        QTest::newRow("cancel") << false;
+    }
+
+    void hostSelectionPreservesFocusedParameterDraft()
+    {
+        QFETCH(bool, commit);
+        WorkflowWorkspaceWidget e{opts()};
+        show(e);
+        setParam(e, "factor", "5");
+        e.undo();
+        QCOMPARE(e.workspace().value("selection").toString(), "scale");
+        QVERIFY(!button(e, "Undo")->isEnabled());
+        QVERIFY(button(e, "Redo")->isEnabled());
+
+        QLineEdit* field{e.findChild<QScrollArea*>()->widget()->findChild<QLineEdit*>("param-factor")};
+        QVERIFY(field);
+        field->setFocus();
+        field->selectAll();
+        QTest::keyClicks(field, "4");
+        QVERIFY(field->hasFocus() && field->isModified());
+        const Object graph{e.activeGraph()};
+        const Object project{e.project()};
+        QSignalSpy selections{&e, &WorkflowWorkspaceWidget::selectionChanged};
+        QSignalSpy workspaces{&e, &WorkflowWorkspaceWidget::workspaceChanged};
+        QSignalSpy projects{&e, &WorkflowWorkspaceWidget::projectChanged};
+        QSignalSpy invalidations{&e, &WorkflowWorkspaceWidget::lastRunInvalidated};
+
+        QVERIFY(e.selectNode("scale"));
+        QVERIFY(!e.selectNode("missing"));
+        QVERIFY(!e.selectNode("source"));
+        QCOMPARE(e.activeGraph(), graph);
+        QCOMPARE(e.project(), project);
+        QVERIFY(field->hasFocus() && field->isModified());
+        QCOMPARE(field->text(), "4");
+        QCOMPARE(selections.size(), 0);
+        QCOMPARE(workspaces.size(), 0);
+        QCOMPARE(projects.size(), 0);
+        QCOMPARE(invalidations.size(), 0);
+        QVERIFY(!button(e, "Undo")->isEnabled());
+        QVERIFY(button(e, "Redo")->isEnabled());
+
+        if (commit)
+        {
+            QTest::keyClick(field, Qt::Key_Return);
+            QCOMPARE(findNode(e.activeGraph(), "scale").value("params").toObject().value("factor").toInt(), 4);
+            QVERIFY(button(e, "Undo")->isEnabled());
+            QVERIFY(!button(e, "Redo")->isEnabled());
+        }
+        else
+        {
+            QTest::keyClick(field, Qt::Key_Z, Qt::ControlModifier);
+            QCOMPARE(field->text(), "3");
+            QVERIFY(!field->isModified());
+            QCOMPARE(e.activeGraph(), graph);
+            QVERIFY(!button(e, "Undo")->isEnabled());
+            QVERIFY(button(e, "Redo")->isEnabled());
+        }
+        QVERIFY(e.selectNode("source"));
+        QCOMPARE(e.workspace().value("selection").toString(), "source");
+        QCOMPARE(selections.size(), 1);
+        if (commit)
+        {
+            e.undo();
+            QCOMPARE(e.activeGraph(), graph);
+            QVERIFY(!button(e, "Undo")->isEnabled());
+        }
+    }
+
+    void hostSelectionRejectsAmbiguousIds()
+    {
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        Object graph{options.initialWorkflowData.value("graph").toObject()};
+        Array nodes{graph.value("nodes").toArray()};
+        nodes.append(nodes.last());
+        graph["nodes"] = nodes;
+        options.initialWorkflowData["graph"] = graph;
+        options.initialWorkflowData["selection"] = "scale";
+        WorkflowWorkspaceWidget e{std::move(options)};
+        QCOMPARE(e.workspace().value("selection").toString(), "scale");
+        QSignalSpy selections{&e, &WorkflowWorkspaceWidget::selectionChanged};
+        const Object before{e.project()};
+
+        QVERIFY(!e.selectNode("scale"));
+        QCOMPARE(e.project(), before);
+        QVERIFY(e.selectNode("source"));
+        QCOMPARE(e.workspace().value("selection").toString(), "source");
+        QVERIFY(!e.selectNode("scale"));
+        QCOMPARE(e.workspace().value("selection").toString(), "source");
+        QCOMPARE(selections.size(), 1);
+    }
 
     void wireAndInspector()
     {

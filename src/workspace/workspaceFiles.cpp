@@ -15,14 +15,17 @@ void WorkspaceFiles::open(const QString& path)
 {
     if (path.isEmpty())
         return;
+    Object document;
     try
     {
-        workspaceState.editing.load(readFile(path));
+        document = readFile(path);
     }
     catch (const std::exception& e)
     {
         workspaceState.showIssue(QString::fromUtf8(e.what()));
+        return;
     }
+    workspaceState.editing.load(std::move(document), path);
 }
 
 void WorkspaceFiles::importWorkflow(const QString& path)

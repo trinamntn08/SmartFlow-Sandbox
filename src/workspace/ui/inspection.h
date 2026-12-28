@@ -34,6 +34,7 @@ class WorkspaceInspection
     void refreshSelectedRun();
     void travelFromKeyboard(bool back);
     void commitFocusedParameter();
+    bool hasFocusedDraft() const;
     void discardDrafts(); // the next refresh builds the inspector again
     void silence();       // the inspector's controls stop committing
 

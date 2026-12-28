@@ -38,6 +38,15 @@ void WorkspaceInspection::commitFocusedParameter()
     ParameterForm::commitFocusedDraft(workspaceWidget);
 }
 
+bool WorkspaceInspection::hasFocusedDraft() const
+{
+    if (!parameterForm || !inspector)
+        return false;
+    const QWidget* body{inspector->widget()};
+    const auto* field{qobject_cast<QLineEdit*>(QApplication::focusWidget())};
+    return body && field && body->isAncestorOf(field) && field->isModified();
+}
+
 void WorkspaceInspection::discardDrafts()
 {
     silence();

@@ -17,6 +17,125 @@ class DocumentTests final : public WorkspaceTest
 
   private slots:
 
+    void hostOpenNotification()
+    {
+        WorkflowWorkspaceWidget editor{opts()};
+        QVERIFY(editor.metaObject()->indexOfSignal("workspaceChanged(QJsonObject)") >= 0);
+        QVERIFY(editor.metaObject()->indexOfSignal("documentOpened(QString,quint64)") >= 0);
+    }
+
+    void fileOpenPublishesPath_data()
+    {
+        QTest::addColumn<QString>("format");
+        QTest::newRow("graph") << QString{"graph"};
+        QTest::newRow("workspace") << QString{"workspace"};
+        QTest::newRow("project") << QString{"project"};
+    }
+
+    void fileOpenPublishesPath()
+    {
+        QFETCH(QString, format);
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        options.initialWorkflowData = sourceGraph("same", 7);
+        WorkflowWorkspaceWidget e{std::move(options)};
+        show(e);
+        const Object graph{sourceGraph("same", 9)};
+        Object fileData{graph};
+        if (format == "workspace")
+            fileData = workspaceFor(graph);
+        else if (format == "project")
+            fileData = projectForFile(readProject(graph));
+        const QString path{tmp.filePath(format + ".json")};
+        writeFile(path, fileData);
+
+        QAction* open{entry(e.findChild<QPushButton*>("fileButton")->menu(), "Open…")};
+        QVERIFY(open);
+        QStringList notifications;
+        QList<Object> openedGraphs;
+        connect(&e, &WorkflowWorkspaceWidget::documentOpened, &e,
+                [&](const QString& file)
+                {
+                    notifications.append(file);
+                    openedGraphs.append(e.activeGraph());
+                });
+        connect(&e, &WorkflowWorkspaceWidget::workspaceChanged, &e, [&] { notifications.append("workspaceChanged"); });
+        chooseFile(path);
+        open->trigger();
+        QCOMPARE(e.activeGraph(), graph);
+        QCOMPARE(notifications, (QStringList{path, "workspaceChanged"}));
+        QCOMPARE(openedGraphs, QList<Object>{graph});
+
+        // Opening the exact same document is still an accepted file Open.
+        notifications.clear();
+        chooseFile(path);
+        open->trigger();
+        QCOMPARE(notifications, QStringList{path});
+        QCOMPARE(openedGraphs, (QList<Object>{graph, graph}));
+    }
+
+    void fileOpenKeepsRunLogStartedByHost_data()
+    {
+        QTest::addColumn<QString>("graphId");
+        QTest::newRow("same-graph-id") << QString{"before"};
+        QTest::newRow("different-graph-id") << QString{"after"};
+    }
+
+    void fileOpenKeepsRunLogStartedByHost()
+    {
+        QFETCH(QString, graphId);
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        options.initialWorkflowData = sourceGraph("before", 7);
+        WorkflowWorkspaceWidget e{std::move(options)};
+        show(e);
+        QVERIFY(e.lastRun().isEmpty());
+        const Object graph{sourceGraph(graphId, 9)};
+        const QString path{tmp.filePath("host-start.json")};
+        writeFile(path, projectForFile(readProject(graph)));
+
+        QPushButton* logButton{e.findChild<QPushButton*>("logButton")};
+        const QTableView* logTable{e.findChild<QTableView*>("logRows")};
+        QVERIFY(logButton && logTable);
+        logButton->click();
+        const QAbstractItemModel* log{logTable->model()};
+        QAction* open{entry(e.findChild<QPushButton*>("fileButton")->menu(), "Open…")};
+        QVERIFY(open);
+        QSignalSpy finished{&e, &WorkflowWorkspaceWidget::finished};
+        QPersistentModelIndex started;
+        connect(&e, &WorkflowWorkspaceWidget::documentOpened, &e,
+                [&]
+                {
+                    e.start();
+                    for (int row{0}; row < log->rowCount(); ++row)
+                    {
+                        const QModelIndex entry{log->index(row, 4)};
+                        if (entry.data() == "Run started")
+                            started = entry;
+                    }
+                    QVERIFY(started.isValid());
+                });
+        chooseFile(path);
+        open->trigger();
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(e.lastRun().value("graph").toObject(), graph);
+        QCOMPARE(output(e, "source"), QJsonValue{9});
+        QVERIFY2(started.isValid(), "Refreshing the opened document reset the host's run log.");
+        QCOMPARE(started.data().toString(), "Run started");
+
+        QStringList messages;
+        bool stepLogged{false};
+        for (int row{0}; row < log->rowCount(); ++row)
+        {
+            const QString message{log->index(row, 4).data().toString()};
+            messages.append(message);
+            if (log->index(row, 2).data() == "Step" && log->index(row, 3).data() == "source")
+                stepLogged = true;
+        }
+        QCOMPARE(messages.count("Run started"), 1);
+        QVERIFY(stepLogged);
+        QCOMPARE(messages.count("Run complete"), 1);
+        QVERIFY(messages.indexOf("Run started") < messages.indexOf("Run complete"));
+    }
+
     void fileAndWorkflowMenus()
     {
         WorkflowWorkspaceWidgetOptions o{opts(tmp.filePath("fresh/profile.json"))};
@@ -80,6 +199,7 @@ class DocumentTests final : public WorkspaceTest
         QAction* open{action("Open…")};
         QAction* saveProject{action("Save project…")};
         QVERIFY(exportWorkspace && open && saveProject && action("Export diagnostics…"));
+        QSignalSpy opened{&e, &WorkflowWorkspaceWidget::documentOpened};
         choose(ws, "number-scale.workspace.json");
         exportWorkspace->trigger();
         QCOMPARE(readFile(ws), e.workspace());
@@ -111,6 +231,7 @@ class DocumentTests final : public WorkspaceTest
         QCOMPARE(e.activeGraph(), imported);
         e.undo();
         QCOMPARE(e.activeGraph(), original);
+        opened.clear();
         // An unreadable choice leaves the project as it was.
         QString broken{tmp.filePath("broken.json")};
         writeFile(broken, Object{{"projectVersion", 1}, {"id", "broken"}, {"graphs", Array{}}});
@@ -118,6 +239,17 @@ class DocumentTests final : public WorkspaceTest
         open->trigger();
         QCOMPARE(e.project(), saved);
         QVERIFY(banner(e).contains("1–64 graphs"));
+        QCOMPARE(opened.size(), 0);
+        QTimer::singleShot(80,
+                           []
+                           {
+                               auto dialog{qobject_cast<QFileDialog*>(QApplication::activeModalWidget())};
+                               QVERIFY(dialog);
+                               dialog->reject();
+                           });
+        open->trigger();
+        QCOMPARE(opened.size(), 0);
+        QCOMPARE(e.project(), saved);
         // Importing a graph whose ID another graph of the project uses changes nothing, the library included.
         QVERIFY(e.loadDocument(twoGraphs(original)));
         Object pair{e.project()};
@@ -195,6 +327,7 @@ class DocumentTests final : public WorkspaceTest
         QCOMPARE(beforeRetryDiagnostics.size(), 1);
 
         QVERIFY(e.loadDocument(saved));
+        QCOMPARE(opened.size(), 0);
         WorkflowWorkspaceWidget reopened{o};
         show(reopened);
         bool named{false};

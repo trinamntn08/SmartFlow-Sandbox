@@ -41,7 +41,7 @@ void WorkspaceEditing::travel(WorkspaceHistory::Direction direction)
     acceptWorkspace(std::move(nextProject), false, false, std::move(notices));
 }
 
-bool WorkspaceEditing::load(Object workflowData)
+bool WorkspaceEditing::load(Object workflowData, const QString& openedPath)
 {
     // A graph or workspace replaces only the active graph; a project replaces all graphs.
     Object nextProject;
@@ -65,10 +65,10 @@ bool WorkspaceEditing::load(Object workflowData)
     if (project)
     {
         workspaceState.history.clear();
-        present(std::move(nextProject), std::move(notices));
+        present(std::move(nextProject), std::move(notices), openedPath);
     }
     else
-        acceptWorkspace(std::move(nextProject), true, true, std::move(notices));
+        acceptWorkspace(std::move(nextProject), true, true, std::move(notices), openedPath);
     return true;
 }
 
@@ -150,13 +150,15 @@ void WorkspaceEditing::restore(Object project)
 }
 
 // Shows a loaded project or another active graph. This is not an undo step.
-void WorkspaceEditing::present(Object nextProject, QStringList notices)
+void WorkspaceEditing::present(Object nextProject, QStringList notices, const QString& openedPath)
 {
     workspaceState.execution.invalidate(true);
     // A replacement workspace can use the same graph/tool IDs. Drafts in its predecessor's controls
     // must not survive the transition or commit when those controls lose focus.
+    const QPointer<WorkspaceState> alive{&workspaceState};
     emit workspaceState.workspaceAboutToBeReplaced();
-    publish(std::move(nextProject), Publication::Replacement, std::move(notices));
+    if (alive)
+        publish(std::move(nextProject), Publication::Replacement, std::move(notices), openedPath);
 }
 
 static bool graphIdChanged(const Object& previous, const Object& next)
@@ -189,7 +191,8 @@ static WorkspaceChanges changedViews(const Object& previous, const Object& next,
     return changes;
 }
 
-void WorkspaceEditing::publish(Object nextProject, Publication publication, QStringList notices)
+void WorkspaceEditing::publish(Object nextProject, Publication publication, QStringList notices,
+                               const QString& openedPath)
 {
     Object& currentProject{workspaceState.projectState.projectData};
     const Object previousWorkspace{workspaceState.projectState.workspace()};
@@ -197,6 +200,7 @@ void WorkspaceEditing::publish(Object nextProject, Publication publication, QStr
     const bool projectChanged{currentProject != nextProject};
     const bool workspaceChanged{previousWorkspace != nextWorkspace};
     const bool replacement{publication == Publication::Replacement};
+    const bool loadingDocument{replacement || publication == Publication::Reload};
     const bool resetNotices{publication != Publication::Edit || !notices.isEmpty() ||
                             previousWorkspace.value(view_keys::positionsKey) !=
                                 nextWorkspace.value(view_keys::positionsKey) ||
@@ -206,45 +210,45 @@ void WorkspaceEditing::publish(Object nextProject, Publication publication, QStr
     const bool noticesChanged{resetNotices && currentNotices != notices};
     if (resetNotices)
         currentNotices = std::move(notices);
-    const WorkspaceChanges changes{replacement || publication == Publication::Reload
+    const WorkspaceChanges changes{loadingDocument
                                        ? WorkspaceChanges{WorkspaceChange::Document}
                                        : changedViews(currentProject, nextProject, previousWorkspace, nextWorkspace)};
     const bool reportIssues{noticesChanged || changes != WorkspaceChanges{WorkspaceChange::GraphList}};
-    // Both refresh and store can report a diagnostic. Any direct receiver can close the workspace widget.
-    const QPointer<WorkspaceState> alive{&workspaceState};
-    if (!projectChanged)
-    {
-        if (publication != Publication::Startup)
-        {
-            const quint64 revision{documentRevision};
-            emit workspaceState.workspaceUpdated(changes);
-            if (alive && revision == documentRevision && reportIssues)
-                alive->reportValidation();
-            if (alive)
-                alive->execution.announceRunInvalidation();
-        }
-        return;
-    }
-    const bool selectionChanged{previousWorkspace.value(view_keys::selectionKey) !=
-                                    nextWorkspace.value(view_keys::selectionKey) ||
-                                (replacement && graphIdChanged(previousWorkspace, nextWorkspace))};
-    currentProject = std::move(nextProject);
+    if (projectChanged)
+        currentProject = std::move(nextProject);
     if (publication == Publication::Startup)
         return;
+
     // A direct callback can publish a newer edit. It takes over the save and only the
     // notifications it changes, e.g. switching Use mode leaves a pending selection intact.
-    const quint64 revision{++documentRevision};
-    if (workspaceChanged)
-        workspaceRevision = revision;
-    if (selectionChanged)
-        selectionRevision = revision;
-    emit workspaceState.workspaceUpdated(changes);
-    if (alive && revision == documentRevision && reportIssues)
+    if (projectChanged)
+    {
+        ++documentRevision;
+        if (workspaceChanged)
+            workspaceRevision = documentRevision;
+        if (previousWorkspace.value(view_keys::selectionKey) != nextWorkspace.value(view_keys::selectionKey) ||
+            (replacement && graphIdChanged(previousWorkspace, nextWorkspace)))
+            selectionRevision = documentRevision;
+    }
+    const quint64 revision{documentRevision};
+    if (loadingDocument)
+        ++documentLoadSequence;
+    const quint64 loadSequence{documentLoadSequence};
+    const QPointer<WorkspaceState> alive{&workspaceState};
+    // Publish the accepted origin before refreshing a custom Viewer that can open another file.
+    if (!openedPath.isEmpty())
+        emit workspaceState.documentOpened(openedPath, loadSequence);
+    // A nested reload or replacement refreshes its own document, even if the contents match.
+    if (alive && loadSequence == documentLoadSequence)
+        emit alive->workspaceUpdated(changes);
+    if (alive && revision == documentRevision && loadSequence == documentLoadSequence && reportIssues)
         alive->reportValidation();
-    if (alive && revision == documentRevision)
+    if (alive && projectChanged && revision == documentRevision)
         alive->storeRecovery();
     if (alive)
         alive->execution.announceRunInvalidation();
+    if (!projectChanged)
+        return;
     if (alive && replacement && revision == documentRevision)
         emit alive->projectChanged(alive->projectState.project());
     if (alive && revision == workspaceRevision)
@@ -292,7 +296,8 @@ Object WorkspaceEditing::prepareWorkspace(const Object& workspace, const Object&
                                         notices);
 }
 
-void WorkspaceEditing::acceptWorkspace(Object nextProject, bool history, bool loading, QStringList notices)
+void WorkspaceEditing::acceptWorkspace(Object nextProject, bool history, bool loading, QStringList notices,
+                                       const QString& openedPath)
 {
     const Object previous{workspaceState.projectState.workspace()};
     const Object nextWorkspace{WorkspaceState::ProjectState::workspaceForProject(nextProject)};
@@ -303,17 +308,35 @@ void WorkspaceEditing::acceptWorkspace(Object nextProject, bool history, bool lo
         workspaceState.history.record(previous, nextWorkspace, scope);
     }
     if (loading)
+    {
+        const QPointer<WorkspaceState> alive{&workspaceState};
         emit workspaceState.workspaceAboutToBeReplaced();
+        if (!alive)
+            return;
+    }
     if (loading || previous.value("graph") != nextWorkspace.value("graph"))
         workspaceState.execution.invalidate(loading || graphIdChanged(previous, nextWorkspace));
-    publish(std::move(nextProject), loading ? Publication::Reload : Publication::Edit, std::move(notices));
+    publish(std::move(nextProject), loading ? Publication::Reload : Publication::Edit, std::move(notices), openedPath);
+}
+
+bool WorkspaceEditing::selectNode(QString id)
+{
+    const Object graph{workspaceState.activeGraph()};
+    if (id.isEmpty() || findNode(graph, id).isEmpty() || !ambiguousNodeIssue(graph, {id}).isEmpty())
+        return false;
+    return setSelection(std::move(id));
 }
 
 void WorkspaceEditing::select(QString id)
 {
+    setSelection(std::move(id));
+}
+
+bool WorkspaceEditing::setSelection(QString id)
+{
     Object next{workspaceState.projectState.workspace()};
     next[view_keys::selectionKey] = id;
-    applyView(std::move(next));
+    return applyView(std::move(next));
 }
 
 void WorkspaceEditing::setView(QPointF offset, double scale)

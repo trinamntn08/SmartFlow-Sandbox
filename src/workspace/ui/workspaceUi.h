@@ -27,6 +27,7 @@ class WorkspaceUi final
     WorkspaceUi(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget, QString viewerTitle);
 
     void build(QWidget& workspaceWidget, QWidget* viewer);
+    bool selectFromHost(QString id);
     void refresh(WorkspaceChanges changes);
     void refreshRunState();
     void refreshProgress();

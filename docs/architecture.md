@@ -1293,3 +1293,29 @@ These made SmartFlow easy to embed and safe to extend; they apply to other stack
 | Live updates | Automatic rerun after each change |
 | Recovery file | The editor's autosave, `workspace.json`, with stale-writer protection |
 | Host | The application that supplies the registry and embeds or calls SmartFlow |
+
+## Host supplement · Selection and file origin
+
+The host interfaces from `3cd9788` are integrated against main at `ea004c3`.
+Both run on the UI thread.
+
+```mermaid
+flowchart LR
+    Pick[Host pick] --> Check[Validate node ID]
+    Check --> Draft[Check focused draft] --> View[Workspace selection] --> Inspector
+    Open[File menu Open] --> Accept[Accept document]
+    Accept --> Signal[documentOpened path and sequence] --> Host[Host asset root]
+```
+
+[WorkflowWorkspaceWidget](../src/workspace/ui/workflowWorkspaceWidget.h)
+accepts `selectNode(id)` for a single active graph node. This view change
+preserves the current report, undo and redo. An invalid or ambiguous ID fails
+without changing selection. Selecting the current node succeeds silently.
+If the inspector has a focused, modified text field, finish the edit before
+switching nodes. A refused switch leaves the draft in place.
+
+[WorkspaceFiles](../src/workspace/workspaceFiles.cpp) supplies the chosen path
+when File Open succeeds, including reopening identical contents.
+`documentOpened(path, sequence)` does not fire for programmatic loads, recovery, imports,
+refused documents or cancellation. The host tracks its own programmatic paths.
+Keep paths out of portable project JSON. Public notifications can be reentrant. Track the highest open sequence per widget and ignore older deliveries.
