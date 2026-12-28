@@ -97,9 +97,9 @@ Use `Registry::addOutputValidator(type, callback)` to check a host port type. Th
 
 Validators run on the coordinator thread for each declared port of a settled result, including cache hits. Keep them deterministic and safe to share across concurrent runs. A thrown exception becomes a validation error. Preview values skip these checks.
 
-The compact workspace widget header groups graph switching, workflows and components under **Graph**. Scheduling, thread count and live updates are in **Run settings**. The standalone app embeds its own window and executable icon. Embedded hosts may call `QApplication::setWindowIcon` before constructing the workspace widget to use their icon in the header. The workspace widget uses its drawn mark when the host supplies no icon.
+The workspace header starts with **File**, **Graph** and the **Build / Use** selector. **Graph** groups graph switching, workflows and components. On the right, **Run settings** sits beside **Run pipeline** and controls scheduling, thread count and live updates. The header displays no application name or logo. Hosts manage their own window title and icon. The standalone app keeps its window and executable icons.
 
-Workspace widget controls use the application's Qt widget style and inherit the surrounding font and palette. The graph canvas uses the inherited font and palette to draw its nodes and connections, with dedicated colors for execution states.
+Workspace widget controls inherit the surrounding font and palette. **Run pipeline** uses a teal accent that adapts to light and dark backgrounds. While a run is active or the button is disabled, it uses the host's button colors. The graph canvas uses the inherited font and palette to draw its nodes and connections, with dedicated colors for execution states.
 
 | Public API | Responsibility |
 | --- | --- |

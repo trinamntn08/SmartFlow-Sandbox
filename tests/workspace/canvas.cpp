@@ -657,11 +657,11 @@ class CanvasTests final : public WorkspaceTest
         WorkflowWorkspaceWidget workspaceWidget{options, &host};
         auto* mode{workspaceWidget.findChild<QComboBox*>("modeSelector")};
         auto* run{workspaceWidget.findChild<QPushButton*>("run")};
-        auto* brand{workspaceWidget.findChild<QLabel*>("brand")};
+        auto* graph{workspaceWidget.findChild<QPushButton*>("graphButton")};
         auto* useResult{workspaceWidget.findChild<QLabel*>("useResult")};
-        QVERIFY(mode && run && brand && useResult);
+        QVERIFY(mode && run && graph && useResult);
         QVERIFY(workspaceWidget.isAncestorOf(viewer));
-        const QList<QWidget*> controls{mode, run, viewer, brand, useResult};
+        const QList<QWidget*> controls{mode, run, viewer, graph, useResult};
         for (QWidget* control : controls)
         {
             QCOMPARE(control->style(), QApplication::style());

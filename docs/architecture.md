@@ -121,7 +121,7 @@ The presets use the same `build` folder as the commands above.
 
 ```text
 +--------------------------------------------------------------------------+
-| File  Graph  Build|Use  status...    [Log] [Run pipeline] [Run settings]  |  header
+| File  Graph  Build|Use     status... [Log] [Run settings] [Run pipeline]  |  header
 +-------------------------------------+------------------------------------+
 | Graph (canvas)                      | Viewer                             |
 |   [source] --number--> [scale]      |   21                               |

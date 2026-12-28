@@ -874,14 +874,24 @@ class DocumentTests final : public WorkspaceTest
         WorkflowWorkspaceWidget e{o};
         show(e);
         QWidget* header{e.findChild<QWidget*>("workspaceWidgetHeader")};
+        QPushButton* file{e.findChild<QPushButton*>("fileButton")};
         QPushButton* graph{e.findChild<QPushButton*>("graphButton")};
+        QComboBox* selector{e.findChild<QComboBox*>("modeSelector")};
+        QLabel* status{e.findChild<QLabel*>("status")};
+        QPushButton* log{e.findChild<QPushButton*>("logButton")};
         QPushButton* settings{e.findChild<QPushButton*>("runSettingsButton")};
         QWidget* popup{e.findChild<QWidget*>("runSettingsPanel")};
         QPushButton* run{e.findChild<QPushButton*>("run")};
         QComboBox* mode{e.findChild<QComboBox*>("executionMode")};
         QSpinBox* threads{e.findChild<QSpinBox*>("threadCount")};
         QCheckBox* live{e.findChild<QCheckBox*>("liveUpdates")};
-        QVERIFY(header && graph && settings && popup && run && mode && threads && live);
+        QVERIFY(header && file && graph && selector && status && log && settings && popup && run && mode && threads &&
+                live);
+        for (QLabel* label : header->findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly))
+        {
+            QVERIFY(label->pixmap().isNull());
+            QVERIFY(label->text() != "SmartFlow");
+        }
         QVERIFY(!e.findChild<QComboBox*>("graphSelector"));
         QVERIFY(!e.findChild<QPushButton*>("componentsButton"));
         QCOMPARE(e.findChildren<QComboBox*>("executionMode").size(), 1);
@@ -891,8 +901,14 @@ class DocumentTests final : public WorkspaceTest
         QCOMPARE(graph->accessibleName(), "Graph");
         QVERIFY(graph->toolTip().contains(longId));
         QCOMPARE(checkedGraph(e), longId);
+        const int minimumWidth{header->minimumSizeHint().width()};
+        const auto padding{[](QPushButton* button) {
+            return button->width() - button->fontMetrics().size(Qt::TextShowMnemonic, button->text()).width();
+        }};
         auto fits{[&]
                   {
+                      header->layout()->activate();
+                      QCOMPARE(header->minimumSizeHint().width(), minimumWidth);
                       QCOMPARE(header->height(), 40);
                       for (QWidget* control : header->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
                       {
@@ -903,8 +919,17 @@ class DocumentTests final : public WorkspaceTest
                               QCOMPARE(control->height(), 32);
                       }
                       QVERIFY(graph->width() <= 280);
-                      QVERIFY(graph->geometry().right() < run->geometry().left());
-                      QVERIFY(run->geometry().right() < settings->geometry().left());
+                      QCOMPARE(file->x(), header->layout()->contentsMargins().left());
+                      QVERIFY(file->geometry().right() < graph->x());
+                      QVERIFY(graph->geometry().right() < selector->x());
+                      QVERIFY(selector->geometry().right() < status->x());
+                      QVERIFY(status->geometry().right() < log->x());
+                      QCOMPARE(status->toolTip(), status->text());
+                      QVERIFY(log->geometry().right() < settings->x());
+                      QCOMPARE(padding(log), padding(settings));
+                      QVERIFY(settings->geometry().right() < run->x());
+                      QCOMPARE(run->geometry().right(),
+                               header->rect().right() - header->layout()->contentsMargins().right());
                   }};
         for (int width : {1000, 1440})
         {
@@ -912,6 +937,12 @@ class DocumentTests final : public WorkspaceTest
             QCoreApplication::processEvents();
             QCOMPARE(e.width(), width);
             fits();
+        }
+        file->setFocus();
+        for (QWidget* next : QList<QWidget*>{graph, selector, log, settings, run})
+        {
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+            QCOMPARE(QApplication::focusWidget(), next);
         }
         // Enter the visible Graph menu and its checked graph list entirely with the keyboard.
         QTimer::singleShot(0, &e,

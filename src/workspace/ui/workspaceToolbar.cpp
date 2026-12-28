@@ -9,7 +9,6 @@
 #include <smartflow/workflowWorkspaceWidget.h>
 #include <smartflow/workspaceData.h>
 #include <QActionGroup>
-#include <QApplication>
 #include <QComboBox>
 #include <QInputDialog>
 #include <QLabel>
@@ -24,35 +23,139 @@
 
 namespace smartflow
 {
-using widget_helpers::button;
 using widget_helpers::emphasize;
 
-// The active graph stays readable without giving a long saved ID the whole toolbar.
-class GraphMenuButton final : public QPushButton
+/// @brief Paint just the label and menu arrow at rest, even on styles that fill flat buttons.
+class ToolbarButton final : public QPushButton
 {
-    static constexpr int textPadding{36};
+    int textPadding() const
+    {
+        return menu() ? 40 : 24;
+    }
 
   public:
+    using QPushButton::QPushButton;
+
     QSize sizeHint() const override
     {
         QSize hint{QPushButton::sizeHint()};
         const int textWidth{fontMetrics().size(Qt::TextShowMnemonic, text()).width()};
-        hint.setWidth(qBound(144, qMax(hint.width(), textWidth + textPadding), 280));
+        hint.setWidth(textWidth + textPadding());
         return hint;
-    }
-
-    QSize minimumSizeHint() const override
-    {
-        return {144, 32};
     }
 
     void paintEvent(QPaintEvent*) override
     {
         QStyleOptionButton option;
         initStyleOption(&option);
-        const int availableWidth{qMax(0, width() - textPadding)};
+        const int availableWidth{qMax(0, width() - textPadding())};
         option.text = fontMetrics().elidedText(text(), Qt::ElideMiddle, availableWidth, Qt::TextShowMnemonic);
-        QStylePainter(this).drawControl(QStyle::CE_PushButton, option);
+        QStylePainter painter{this};
+        if (option.state & (QStyle::State_MouseOver | QStyle::State_HasFocus | QStyle::State_Sunken | QStyle::State_On))
+        {
+            painter.drawControl(QStyle::CE_PushButton, option);
+            return;
+        }
+        option.palette.setBrush(QPalette::ButtonText, option.palette.windowText());
+        if (menu())
+        {
+            QStyleOption arrow;
+            arrow.initFrom(this);
+            arrow.rect =
+                QStyle::visualRect(layoutDirection(), rect(), QRect(width() - 18, (height() - 12) / 2, 12, 12));
+            painter.drawPrimitive(QStyle::PE_IndicatorArrowDown, arrow);
+            option.features &= ~QStyleOptionButton::HasMenu;
+            option.rect = QStyle::visualRect(layoutDirection(), rect(), rect().adjusted(0, 0, -16, 0));
+        }
+        painter.drawControl(QStyle::CE_PushButtonLabel, option);
+    }
+};
+
+/// @brief Elide long progress messages without changing the accessible text or the toolbar minimum width.
+class PipelineStatus final : public QLabel
+{
+  public:
+    PipelineStatus()
+    {
+        setObjectName("status");
+        setTextFormat(Qt::PlainText);
+        setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        setMinimumWidth(64);
+    }
+
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter{this};
+        painter.setPen(palette().windowText().color());
+        painter.drawText(rect(), alignment(), fontMetrics().elidedText(text(), Qt::ElideMiddle, width()));
+    }
+};
+
+/// @brief Keeps the run and stop actions in the same place as the pipeline changes state.
+class PipelineButton final : public QPushButton
+{
+    bool running{false};
+
+  public:
+    PipelineButton()
+    {
+        setObjectName("run");
+        setAttribute(Qt::WA_Hover);
+        emphasize(*this);
+        refresh(false, false, true);
+    }
+
+    void refresh(bool active, bool cancelling, bool ready)
+    {
+        running = active;
+        setEnabled(!cancelling && (active || ready));
+        setText(cancelling ? "Cancelling…" : active ? "Cancel pipeline" : "Run pipeline");
+        setAccessibleName(text());
+    }
+
+    QSize sizeHint() const override
+    {
+        QSize hint{QPushButton::sizeHint()};
+        hint.setWidth(fontMetrics().horizontalAdvance("Cancel pipeline") + 48);
+        return hint;
+    }
+
+    void paintEvent(QPaintEvent*) override
+    {
+        const bool dark{palette().window().color().lightness() < 128};
+        QColor background{dark ? QColor("#79dadd") : QColor("#00686e")};
+        QColor foreground{dark ? QColor("#102d32") : QColor(Qt::white)};
+        if (!isEnabled() || running)
+        {
+            background = palette().button().color();
+            foreground = palette().buttonText().color();
+        }
+        if (isEnabled() && isDown())
+            background = dark ? background.darker(115) : background.darker(125);
+        else if (isEnabled() && underMouse())
+            background = background.lighter(115);
+
+        QPainter painter{this};
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setBrush(background);
+        painter.setPen(Qt::NoPen);
+        painter.drawRoundedRect(rect(), 5, 5);
+        if (hasFocus())
+        {
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(foreground);
+            painter.drawRoundedRect(rect().adjusted(3, 3, -3, -3), 3, 3);
+        }
+        const int left{(width() - fontMetrics().horizontalAdvance(text()) - 18) / 2};
+        painter.setPen(foreground);
+        painter.drawText(rect().adjusted(left + 18, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, text());
+        painter.translate(left, height() / 2);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(foreground);
+        if (running)
+            painter.drawRoundedRect(QRectF(0, -5, 10, 10), 1, 1);
+        else
+            painter.drawPolygon(QPolygonF{{0, -6}, {10, 0}, {0, 6}});
     }
 };
 
@@ -63,51 +166,26 @@ WorkspaceToolbar::WorkspaceToolbar(WorkspaceState& workspaceState, WorkflowWorks
 {
 }
 
-void WorkspaceToolbar::build(QVBoxLayout* root, QPushButton& logButton)
+QPushButton& WorkspaceToolbar::build(QVBoxLayout* root)
 {
     auto headerWidget{new QWidget};
     headerWidget->setObjectName("workspaceWidgetHeader");
     auto header{new QHBoxLayout(headerWidget)};
-    header->setContentsMargins(8, 4, 8, 4);
-    header->setSpacing(4);
+    header->setContentsMargins(0, 4, 0, 4);
+    header->setSpacing(6);
     root->addWidget(headerWidget);
-    auto mark{new QLabel};
-    QPixmap tile{32, 32};
-    tile.fill(Qt::transparent);
-    {
-        QPainter p{&tile};
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor("#8be1e6"));
-        p.drawRoundedRect(tile.rect(), 7, 7);
-        p.setPen(QPen(QColor("#173943"), 2));
-        p.drawLine(9, 11, 22, 18);
-        p.drawLine(9, 22, 22, 18);
-        p.setBrush(QColor("#173943"));
-        for (const QPoint& pt : {QPoint(9, 11), QPoint(9, 22), QPoint(22, 18)})
-            p.drawEllipse(pt, 2, 2);
-    }
-    mark->setPixmap(QApplication::windowIcon().isNull()
-                        ? tile.scaled(24, 24, Qt::KeepAspectRatio, Qt::SmoothTransformation)
-                        : QApplication::windowIcon().pixmap(24, 24));
-    header->addWidget(mark);
-    auto brand{new QLabel("SmartFlow")};
-    brand->setObjectName("brand");
-    header->addWidget(brand);
-    emphasize(*brand);
-    header->addSpacing(8);
     modeSelector = new QComboBox;
     modeSelector->setObjectName("modeSelector");
     modeSelector->setAccessibleName("Mode");
     modeSelector->setToolTip("Build edits the graph. Use shows one component of it as a tool.");
     modeSelector->addItems({"Build", "Use"});
     connectModeSelector();
-    auto file{new QPushButton("&File")};
+    auto file{new ToolbarButton("&File")};
     file->setObjectName("fileButton");
     file->setAccessibleName("File");
     buildFileMenu(*file);
     header->addWidget(file);
-    graphButton = new GraphMenuButton;
+    graphButton = new ToolbarButton;
     graphButton->setObjectName("graphButton");
     graphButton->setAccessibleName("Graph");
     graphButton->setMinimumWidth(144);
@@ -138,37 +216,38 @@ void WorkspaceToolbar::build(QVBoxLayout* root, QPushButton& logButton)
     flows->addAction("Import graph JSON…", &workspaceWidget, [this] { fileDialogs.importGraph(); });
     flows->addAction("Export graph JSON…", &workspaceWidget, [this] { fileDialogs.exportGraph(); });
     components.build(*graphMenu);
-    header->addSpacing(8);
     header->addWidget(modeSelector);
     header->addStretch(1);
-    status = new QLabel;
-    status->setObjectName("status");
-    status->setMaximumWidth(200);
-    status->setMinimumWidth(0);
-    status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    header->addWidget(status, 1);
-    header->addSpacing(8);
-    logButton.setObjectName("logButton");
-    logButton.setText("Log");
-    logButton.setAccessibleName("Log");
-    logButton.setToolTip("Show or hide the workspace log");
-    logButton.setCheckable(true);
-    header->addWidget(&logButton);
-    runButton = button(header, "Run pipeline",
-                       [this]
-                       {
-                           if (workspaceState.execution.isRunning())
-                               workspaceWidget.cancel();
-                           else
-                               workspaceWidget.start();
-                       });
-    runButton->setObjectName("run");
-    runButton->setAccessibleName("Run pipeline");
-    runButton->setMinimumWidth(108);
-    emphasize(*runButton);
-    runSettings.build(header);
-    for (QWidget* control : QList<QWidget*>{file, graphButton, modeSelector, &logButton, runButton})
+    status = new PipelineStatus;
+    header->addWidget(status);
+    header->addSpacing(6);
+    auto separator{new QFrame};
+    separator->setFrameShape(QFrame::VLine);
+    separator->setFrameShadow(QFrame::Sunken);
+    separator->setFixedHeight(18);
+    header->addWidget(separator);
+    auto logButton{new ToolbarButton("Log")};
+    logButton->setObjectName("logButton");
+    logButton->setAccessibleName("Log");
+    logButton->setToolTip("Show or hide the workspace log");
+    logButton->setCheckable(true);
+    header->addWidget(logButton);
+    auto settings{new ToolbarButton("Run &settings")};
+    header->addWidget(settings);
+    runSettings.build(*settings);
+    runButton = new PipelineButton;
+    header->addWidget(runButton);
+    widget_helpers::connectButton(runButton,
+                                  [this]
+                                  {
+                                      if (workspaceState.execution.isRunning())
+                                          workspaceWidget.cancel();
+                                      else
+                                          workspaceWidget.start();
+                                  });
+    for (QWidget* control : QList<QWidget*>{file, graphButton, modeSelector, logButton, settings, runButton})
         control->setMinimumHeight(32);
+    return *logButton;
 }
 
 void WorkspaceToolbar::buildFileMenu(QPushButton& fileButton)
@@ -302,11 +381,7 @@ void WorkspaceToolbar::refreshMenus()
 
 void WorkspaceToolbar::refreshRunButton(bool ready)
 {
-    runButton->setEnabled(!workspaceState.execution.isCancelling() && (workspaceState.execution.isRunning() || ready));
-    runButton->setText(workspaceState.execution.isCancelling() ? "Cancelling…"
-                       : workspaceState.execution.isRunning()  ? "Cancel pipeline"
-                                                               : "Run pipeline");
-    runButton->setAccessibleName(runButton->text());
+    runButton->refresh(workspaceState.execution.isRunning(), workspaceState.execution.isCancelling(), ready);
 }
 
 void WorkspaceToolbar::refreshStatus(const Object& snapshot)

@@ -70,15 +70,13 @@ WorkspaceRunSettings::WorkspaceRunSettings(WorkspaceExecution& execution, QWidge
 {
 }
 
-void WorkspaceRunSettings::build(QHBoxLayout* header)
+void WorkspaceRunSettings::build(QPushButton& button)
 {
-    owner = new QPushButton("Run &settings");
+    owner = &button;
     owner->setObjectName("runSettingsButton");
     owner->setAccessibleName("Run settings");
     owner->setToolTip("Execution mode, thread budget and live updates");
     owner->setCheckable(true);
-    owner->setMinimumHeight(32);
-    header->addWidget(owner);
     popup = new RunSettingsPopup(&workspaceWidget, owner);
     auto settings{new QFormLayout(popup)};
     settings->setContentsMargins(16, 16, 16, 16);

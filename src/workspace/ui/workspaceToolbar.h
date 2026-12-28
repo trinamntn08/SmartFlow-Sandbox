@@ -20,6 +20,7 @@ namespace smartflow
 {
 class WorkflowWorkspaceWidget;
 class WorkspaceComponents;
+class PipelineButton;
 struct WorkspaceState;
 
 /// @brief Builds and updates the workspace toolbar, including file and graph menus and run controls.
@@ -29,7 +30,7 @@ class WorkspaceToolbar
     WorkspaceToolbar(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget,
                      WorkspaceComponents& components);
 
-    void build(QVBoxLayout* root, QPushButton& logButton);
+    QPushButton& build(QVBoxLayout* root);
     void refreshGraphMenu();
     void refreshMenus();
     void refreshMode(bool use);
@@ -60,7 +61,7 @@ class WorkspaceToolbar
     QAction* removeGraphAction{nullptr};
     QComboBox* modeSelector{nullptr};
     QLabel* status{nullptr};
-    QPushButton* runButton{nullptr};
+    PipelineButton* runButton{nullptr};
     QMap<QString, Object> workflowsShown;
 };
 } // namespace smartflow
