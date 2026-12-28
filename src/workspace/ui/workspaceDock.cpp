@@ -1,5 +1,7 @@
 #include "workspaceDock.h"
 #include "../../flow/persistence/projectView.h"
+#include "hostSafe.h"
+#include "layoutMetrics.h"
 #include "widgetHelpers.h"
 #include <QComboBox>
 #include <QFrame>
@@ -72,6 +74,15 @@ class WorkspaceDivider final : public QWidget
     }
 };
 
+// A hidden place in the Tab order. Controls can go behind it, and Tab does not stop at it.
+static QWidget* tabMark(QWidget* parent)
+{
+    auto mark{new QWidget(parent)};
+    mark->setFocusPolicy(Qt::TabFocus);
+    mark->hide();
+    return mark;
+}
+
 class WorkspaceDockArea final : public QWidget
 {
   public:
@@ -88,9 +99,9 @@ class WorkspaceDockArea final : public QWidget
 };
 
 WorkspaceDock::WorkspaceDock(QWidget& workspaceWidget, QString viewerTitle, WorkspaceSnapshot readWorkspace,
-                             WorkspaceEdit applyWorkspace, std::function<void()> refreshTimeline)
+                             WorkspaceEdit applyWorkspace, std::function<void()> refreshGantt)
     : workspaceWidget(workspaceWidget), readWorkspace(std::move(readWorkspace)),
-      applyWorkspace(std::move(applyWorkspace)), refreshTimeline(std::move(refreshTimeline)),
+      applyWorkspace(std::move(applyWorkspace)), refreshGantt(std::move(refreshGantt)),
       titles{{view_keys::graphPanel, "Pipeline graph"},
              {view_keys::viewerPanel, std::move(viewerTitle)},
              {view_keys::inspectorPanel, "Step inspector"},
@@ -110,29 +121,28 @@ void WorkspaceDock::attachPanels(Panels panels)
                                            {view_keys::inspectorPanel, &panels.inspector},
                                            {view_keys::viewerPanel, &panels.viewer},
                                            {view_keys::ganttPanel, &panels.gantt}};
+    beforeViewer = tabMark(area);
+    panels.viewer.setParent(nullptr); // so that its widgets are together in the Tab order, behind this mark
     for (const QString& id : titles.keys())
     {
         auto frame{new QFrame(area)};
         frame->setObjectName("panel");
         frame->setFrameShape(QFrame::StyledPanel);
         QVBoxLayout* layout{column(frame)};
-        auto top{new QWidget(frame)};
-        top->setObjectName("panelHeader");
-        auto row{new QHBoxLayout(top)};
-        row->setContentsMargins(10, 3, 6, 3);
-        QLabel* title{widget_helpers::plainLabel(titles[id], top)};
+        QHBoxLayout* row{widget_helpers::panelHeader(layout)};
+        QLabel* title{widget_helpers::plainLabel(titles[id], row->parentWidget())};
         title->setObjectName("panelTitle");
         title->setWordWrap(true);
         emphasize(*title);
         row->addWidget(title, 1);
-        auto select{new QComboBox};
+        auto select{new HostSafe<QComboBox>};
         select->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         select->setMinimumContentsLength(14);
         select->setMinimumWidth(84);
         select->setAccessibleName(titles[id] + " display");
         row->addWidget(select, 1);
         select->setObjectName("selector");
-        auto close{new QToolButton(top)};
+        auto close{new QToolButton(row->parentWidget())};
         close->setIcon(close->style()->standardIcon(QStyle::SP_TitleBarCloseButton, nullptr, close));
         close->setFocusPolicy(Qt::StrongFocus);
         close->setAccessibleName("Close " + titles[id] + " panel");
@@ -140,10 +150,11 @@ void WorkspaceDock::attachPanels(Panels panels)
         close->setObjectName("close");
         row->addWidget(close);
         connectPanelHeader(id, select, close);
-        layout->addWidget(top);
         layout->addWidget(contents.value(id), 1);
         frames[id] = frame;
+        selectors[id] = select;
     }
+    afterViewer = tabMark(area);
     for (bool vertical : {true, false})
     {
         auto divider{new WorkspaceDivider(area, vertical)};
@@ -162,7 +173,7 @@ void WorkspaceDock::attachPanels(Panels panels)
     area->changed = [this] { layoutDock(); };
 }
 
-void WorkspaceDock::connectPanelHeader(const QString& id, QComboBox* selector, QToolButton* close)
+void WorkspaceDock::connectPanelHeader(const QString& id, HostSafe<QComboBox>* selector, QToolButton* close)
 {
     QObject::connect(close, &QToolButton::clicked, &workspaceWidget,
                      [this, id]
@@ -176,25 +187,25 @@ void WorkspaceDock::connectPanelHeader(const QString& id, QComboBox* selector, Q
                              commitWorkspace(std::move(next));
                          }
                      });
-    QObject::connect(selector, &QComboBox::activated, &workspaceWidget,
-                     [this, id, selector](int index)
-                     {
-                         auto choice{selector->itemData(index).toString()};
-                         Object next{readWorkspace()};
-                         auto panels = next[view_keys::panelsKey].toArray();
-                         int slot{static_cast<int>(panels.toVariantList().indexOf(id))};
-                         if (choice.startsWith("+"))
-                             panels.append(choice.mid(1));
-                         else
-                         {
-                             int other{static_cast<int>(panels.toVariantList().indexOf(choice))};
-                             if (other >= 0)
-                                 panels[other] = id;
-                             panels[slot] = choice;
-                         }
-                         next[view_keys::panelsKey] = panels;
-                         commitWorkspace(std::move(next));
-                     });
+    selector->onChange(&QComboBox::activated, workspaceWidget,
+                       [this, id, selector](int index)
+                       {
+                           auto choice{selector->itemData(index).toString()};
+                           Object next{readWorkspace()};
+                           auto panels = next[view_keys::panelsKey].toArray();
+                           int slot{static_cast<int>(panels.toVariantList().indexOf(id))};
+                           if (choice.startsWith("+"))
+                               panels.append(choice.mid(1));
+                           else
+                           {
+                               int other{static_cast<int>(panels.toVariantList().indexOf(choice))};
+                               if (other >= 0)
+                                   panels[other] = id;
+                               panels[slot] = choice;
+                           }
+                           next[view_keys::panelsKey] = panels;
+                           commitWorkspace(std::move(next));
+                       });
 }
 
 void WorkspaceDock::layoutDock()
@@ -204,7 +215,7 @@ void WorkspaceDock::layoutDock()
         return;
     int w{area->width()};
     int h{area->height()};
-    int gap{7};
+    int gap{metrics::panelGap};
     const Object workspace{readWorkspace()};
     int left{qRound((w - gap) * workspace[view_keys::columnKey].toDouble() / 100)};
     int top{qRound((h - gap) * workspace[view_keys::rowKey].toDouble() / 100)};
@@ -223,7 +234,7 @@ void WorkspaceDock::layoutDock()
     handles[1]->setGeometry(0, top, w, gap);
     if (shown.contains(view_keys::ganttPanel))
     {
-        const std::function<void()> refresh{refreshTimeline};
+        const std::function<void()> refresh{refreshGantt};
         refresh();
     }
 }
@@ -268,6 +279,35 @@ void WorkspaceDock::refresh(bool use)
         area->setVisible(!shown.isEmpty());
     }
     layoutDock();
+}
+
+void WorkspaceDock::orderTabs()
+{
+    QWidget* last{beforeViewer};
+    const auto append{[&last](QWidget* stop)
+                      {
+                          QWidget::setTabOrder(last, stop);
+                          last = stop;
+                      }};
+    // Each panel starts with its selector. The rest keeps its own order.
+    for (const QJsonValue& id : shown)
+    {
+        // A host can put any widget into the Viewer, and moving some of them breaks the order. They stay where they
+        // are, and the other panels go before or after them.
+        const bool viewer{id == view_keys::viewerPanel};
+        QWidget* first{selectors[id.toString()]};
+        const QWidget* part{viewer ? first->parentWidget() : frames[id.toString()]};
+        QList<QWidget*> stops{first};
+        for (QWidget* widget{first->nextInFocusChain()}; widget != first; widget = widget->nextInFocusChain())
+            if (part->isAncestorOf(widget) && widget->focusPolicy() & Qt::TabFocus && !widget->focusProxy())
+                stops << widget;
+        for (QWidget* stop : stops)
+            append(stop);
+        if (viewer)
+            last = afterViewer;
+    }
+    for (WorkspaceDivider* divider : handles)
+        append(divider);
 }
 
 void WorkspaceDock::commitWorkspace(Object next)

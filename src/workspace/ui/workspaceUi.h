@@ -1,13 +1,13 @@
 #pragma once
 #include "../workspaceChanges.h"
-#include "gantt.h"
-#include "inspection.h"
-#include "workspaceComponents.h"
+#include "workspaceComponentsMenu.h"
 #include "workspaceDock.h"
+#include "workspaceGanttPanel.h"
 #include "workspaceGraphPanel.h"
+#include "workspaceInspectorPanel.h"
 #include "workspaceToolbar.h"
-#include "workspaceUse.h"
-#include "workspaceViewer.h"
+#include "workspaceUsePanel.h"
+#include "workspaceViewerPanel.h"
 #include <QString>
 
 QT_BEGIN_NAMESPACE
@@ -16,7 +16,6 @@ QT_END_NAMESPACE
 
 namespace smartflow
 {
-class WorkflowWorkspaceWidget;
 class WorkspaceLogWidget;
 struct WorkspaceState;
 
@@ -24,9 +23,9 @@ struct WorkspaceState;
 class WorkspaceUi final
 {
   public:
-    WorkspaceUi(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget, QString viewerTitle);
+    WorkspaceUi(WorkspaceState& workspaceState, QWidget& workspaceWidget, QString viewerTitle);
 
-    void build(QWidget& workspaceWidget, QWidget* viewer);
+    void build(QWidget* viewer);
     bool selectFromHost(QString id);
     void refresh(WorkspaceChanges changes);
     void refreshRunState();
@@ -38,17 +37,18 @@ class WorkspaceUi final
     void detach();
 
   private:
-    void connectHistoryShortcuts(QWidget& workspaceWidget);
+    void connectHistoryShortcuts();
     void refreshViewer(const Object& snapshot);
 
     WorkspaceState& workspaceState;
-    WorkspaceComponents componentsMenu;
+    QWidget& workspaceWidget;
+    WorkspaceComponentsMenu componentsMenu;
     WorkspaceToolbar toolbar;
-    WorkspaceGraphPanel pipelineGraphPanel;
-    WorkspaceInspection stepInspectorPanel;
-    WorkspaceUse usePanel;
-    WorkspaceGantt executionGanttPanel;
-    WorkspaceViewer viewerPanel;
+    WorkspaceGraphPanel graphPanel;
+    WorkspaceInspectorPanel inspectorPanel;
+    WorkspaceUsePanel usePanel;
+    WorkspaceGanttPanel ganttPanel;
+    WorkspaceViewerPanel viewerPanel;
     WorkspaceDock dock;
     WorkspaceLogWidget* logPanel{nullptr};
 };

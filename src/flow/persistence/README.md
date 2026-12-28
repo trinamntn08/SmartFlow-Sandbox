@@ -10,7 +10,7 @@ This part of Flow reads, checks, and writes the JSON that describes graphs and t
 | [number.workspace.json](../../../examples/number.workspace.json) | One graph and the way it was displayed | `graph` is the same workflow. `positions` places the nodes, `selection` picks `scale`, and `viewport.scale` opens the canvas at 75%. `panels`, `column`, and `row` describe the panel layout. |
 | [number.project.json](../../../examples/number.project.json) | One or more graphs, a component library, and saved views | `graphs` holds the same number graph. `components` is empty in this example. `workspace.active` selects the graph, `workspace.graphs` stores the view for each graph, and the panel layout is shared. |
 
-Changing the factor changes the graph. Moving a box changes its saved position. Import bounds apply to the known coordinate fields. Opaque keys within the viewport and within positions for surviving node IDs remain in the saved view through pan and move operations. Running the graph produces `21` in a run report held by the workspace widget. Choose **File → Export diagnostics…** to save a report separately.
+Changing the factor changes the graph. Moving a box changes its saved position. Import bounds apply to the known coordinate fields. Opaque keys within the viewport and within positions for surviving node IDs remain in the saved view through pan and move operations. Running the graph produces `21` in a run report held by the workspace widget. Choose **File → Export run diagnostics…** to save a report separately.
 
 ## Where recovery fits
 

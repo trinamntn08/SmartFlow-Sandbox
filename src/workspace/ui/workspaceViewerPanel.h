@@ -34,10 +34,10 @@ class NodePortViewer
 };
 
 /// @brief Resolves the selected node port for the default or desktop Viewer.
-class WorkspaceViewer final
+class WorkspaceViewerPanel final
 {
   public:
-    explicit WorkspaceViewer(const Registry& registry);
+    explicit WorkspaceViewerPanel(const Registry& registry);
 
     QWidget& viewerOrDefault(QWidget* viewer);
     bool supportsPorts() const;

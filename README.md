@@ -62,7 +62,7 @@ Pick a step in the list and press **Add node**, or right-click an empty place on
 
 <details><summary><b>7. Node</b>: one step of the pipeline</summary>
 
-Inputs are on the left and outputs on the right. Click a node to see its settings and its result. Drag it to move it. Right-click it to choose which value Viewer shows. After a run, the line at the bottom is green when the step worked, red when it failed and grey when it was skipped.
+Inputs are on the left and outputs on the right. Click a node to see its settings and its result. Drag it to move it. Right-click it to choose which value Viewer shows. After a run, the line at the bottom is green when the step worked, red when it failed and grey when it was skipped or cancelled.
 
 [See a node in the guide](docs/guide/index.html#build/node)
 
@@ -108,7 +108,7 @@ Press **Log** in the toolbar in Build or Use mode. The workspace records events 
 
 - Search the messages or filter by level, category, run or the selected node. In Build mode, press **Enter** on a step row to select its node in the graph and Gantt. A component step selects its instance.
 - Use **Details** to read the diagnostic text, including Python tracebacks when available. **Pause** holds back new rows while execution continues. **Follow** keeps the newest visible row in view.
-- **Copy** takes the selected entry. **Export** writes the filtered rows as UTF-8 text. Check the text for private paths or exception messages before sharing. The File menu's **Export diagnostics** still saves the full last-run report.
+- **Copy** takes the selected entry. **Export** writes the filtered rows as UTF-8 text. Check the text for private paths or exception messages before sharing. The File menu's **Export run diagnostics** still saves the full last-run report.
 - **Clear** empties the Log and leaves the graph and run report intact. Each workspace keeps up to 2,000 entries in memory. Loading another document, switching graphs or closing the workspace discards that history.
 
 [Explore the Log in the interactive guide](docs/guide/index.html#log/log-panel)

@@ -1,7 +1,8 @@
 #include "workspaceBannerWidget.h"
 #include "../workspaceState.h"
 #include "displayText.h"
-#include <QTextDocument>
+#include "layoutMetrics.h"
+#include "widgetHelpers.h"
 
 namespace smartflow
 {
@@ -14,7 +15,7 @@ WorkspaceBannerWidget::WorkspaceBannerWidget(WorkspaceState& state, QWidget* par
     setBackgroundRole(QPalette::ToolTipBase);
     setForegroundRole(QPalette::ToolTipText);
     setAutoFillBackground(true);
-    setMargin(8);
+    setMargin(metrics::sectionSpacing);
     hide();
     connectIssues(state);
 }
@@ -51,9 +52,7 @@ void WorkspaceBannerWidget::refresh()
         summary += recoveryIssue;
         full += recoveryIssue;
     }
-    setText(summary);
-    setToolTip(full.isEmpty() ? QString{} : Qt::convertFromPlainText(full, Qt::WhiteSpaceNormal));
     setAccessibleDescription(full);
-    setVisible(!full.isEmpty());
+    widget_helpers::showSummary(*this, summary, full);
 }
 } // namespace smartflow

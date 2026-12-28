@@ -1,6 +1,7 @@
 #include "workspaceLogWidget.h"
 #include "../workspaceHelpers.h"
 #include "../workspaceState.h"
+#include "layoutMetrics.h"
 #include "widgetHelpers.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
@@ -120,8 +121,8 @@ WorkspaceLogWidget::WorkspaceLogWidget(WorkspaceState& state, QPushButton& toggl
     setAccessibleName("Workspace log");
     setFrameShape(QFrame::StyledPanel);
     QVBoxLayout* layout{widget_helpers::column(this)};
-    QHBoxLayout* actions{widget_helpers::bar(layout)};
-    actions->setContentsMargins(8, 4, 6, 0);
+    QHBoxLayout* actions{widget_helpers::panelHeader(layout)};
+    actions->setSpacing(metrics::controlSpacing);
     auto title{new QLabel("Log")};
     widget_helpers::emphasize(*title);
     actions->addWidget(title);
@@ -132,11 +133,11 @@ WorkspaceLogWidget::WorkspaceLogWidget(WorkspaceState& state, QPushButton& toggl
     follow->setChecked(true);
     pause = logAction(actions, "Pause", "Pause", "Pause the display while recording continues", true);
     details = logAction(actions, "Details", "Details", "Show the selected entry and its full diagnostic", true);
-    actions->addSpacing(6);
+    actions->addSpacing(metrics::controlSpacing);
     copy = logAction(actions, "Copy", "Copy", "Copy the selected entry with its details");
     save = logAction(actions, "Export", "Export…", "Save the displayed entries with details as UTF-8 text");
     clear = logAction(actions, "Clear", "Clear", "Clear all log entries, including those hidden by filters");
-    actions->addSpacing(6);
+    actions->addSpacing(metrics::controlSpacing);
     QToolButton* close{logAction(actions, "Close", "Close log", "Close log")};
     close->setIcon(style()->standardIcon(QStyle::SP_TitleBarCloseButton, nullptr, close));
 
@@ -177,11 +178,10 @@ WorkspaceLogWidget::WorkspaceLogWidget(WorkspaceState& state, QPushButton& toggl
     table->verticalHeader()->hide();
     table->verticalHeader()->setDefaultSectionSize(table->fontMetrics().height() + 6);
     table->horizontalHeader()->setStretchLastSection(true);
-    const QFontMetrics metrics{table->fontMetrics()};
-    table->setColumnWidth(0, metrics.horizontalAdvance("00:00:00.000") + 18);
-    table->setColumnWidth(1, metrics.horizontalAdvance("Warning") + 18);
-    table->setColumnWidth(2, metrics.horizontalAdvance("Workspace") + 18);
-    table->setColumnWidth(3, metrics.horizontalAdvance("component.step") + 18);
+    table->setColumnWidth(0, widget_helpers::columnWidth(*table, "00:00:00.000"));
+    table->setColumnWidth(1, widget_helpers::columnWidth(*table, "Warning"));
+    table->setColumnWidth(2, widget_helpers::columnWidth(*table, "Workspace"));
+    table->setColumnWidth(3, widget_helpers::columnWidth(*table, "component.step"));
     body->addWidget(table);
     text = new QPlainTextEdit;
     text->setObjectName("logText");
@@ -325,7 +325,7 @@ void WorkspaceLogWidget::refreshFilter()
     rows->runId = run->currentData().toString();
     rows->bySelection = selection->isChecked();
     if (rows->bySelection)
-        rows->selected = state.projectState.workspace().value("selection").toString();
+        rows->selected = state.selectedNode();
     rows->refresh();
     refreshRows();
     refreshDetails();
@@ -372,7 +372,7 @@ void WorkspaceLogWidget::activateNode(const QModelIndex& index)
         (!item.instanceId.isEmpty() && !isInstance(node)) || !ambiguousNodeIssue(graph, {target}).isEmpty())
         return;
     // A direct selection receiver can close this workspace.
-    state.editing.select(target);
+    state.editing.requestSelection(target);
 }
 
 void WorkspaceLogWidget::copyEntry()

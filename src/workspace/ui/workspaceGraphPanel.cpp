@@ -1,9 +1,10 @@
 #include "workspaceGraphPanel.h"
+#include "../../flow/persistence/projectView.h"
 #include "../workspaceState.h"
 #include "canvasWidget.h"
+#include "layoutMetrics.h"
 #include "widgetHelpers.h"
 #include <smartflow/stepRegistry.h>
-#include <smartflow/workflowWorkspaceWidget.h>
 #include <QComboBox>
 #include <QFrame>
 #include <QToolButton>
@@ -15,7 +16,7 @@ using widget_helpers::bar;
 using widget_helpers::button;
 using widget_helpers::column;
 
-WorkspaceGraphPanel::WorkspaceGraphPanel(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget)
+WorkspaceGraphPanel::WorkspaceGraphPanel(WorkspaceState& workspaceState, QWidget& workspaceWidget)
     : workspaceState(workspaceState), workspaceWidget(workspaceWidget)
 {
 }
@@ -29,25 +30,26 @@ QWidget& WorkspaceGraphPanel::build(std::function<void(const ViewerPort&)> viewP
     auto choices{new QComboBox};
     choices->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     choices->setMinimumContentsLength(6);
+    choices->setAccessibleName("Step to add");
     choices->addItem("Choose a step");
     for (const Step& step : workspaceState.registry.steps())
         choices->addItem(step.title, ref(step.id, step.version));
     tools->addWidget(choices, 1);
-    QPushButton* addButton{button(
-        tools, "Add node", [this, choices] { workspaceState.editing.add(choices->currentData().toJsonObject()); })};
+    QPushButton* addButton{button(tools, "Add node", [this, choices]
+                                  { workspaceState.editing.addNode(choices->currentData().toJsonObject()); })};
     addButton->setEnabled(false);
     connectStepChooser(choices, addButton);
-    undoButton = button(tools, "Undo", [this] { workspaceWidget.undo(); });
-    redoButton = button(tools, "Redo", [this] { workspaceWidget.redo(); });
+    undoButton = button(tools, "Undo", [this] { workspaceState.editing.travel(WorkspaceHistory::Direction::Undo); });
+    redoButton = button(tools, "Redo", [this] { workspaceState.editing.travel(WorkspaceHistory::Direction::Redo); });
     canvas = new CanvasWidget(workspaceState.registry, workspaceState.projectState.workspace());
     layout->addWidget(canvas, 1);
-    canvas->select = [this](QString id) { workspaceState.editing.select(id); };
+    canvas->select = [this](QString id) { workspaceState.editing.requestSelection(id); };
     canvas->viewPort = std::move(viewPort);
     canvas->isViewingPort = std::move(isViewingPort);
-    canvas->remove = [this](QString id) { workspaceState.editing.erase(id); };
+    canvas->remove = [this](QString id) { workspaceState.editing.removeNode(id); };
     canvas->message = [this](QString message) { workspaceState.showIssue(message); };
     canvas->setView = [this](QPointF offset, double scale) { workspaceState.editing.setView(offset, scale); };
-    canvas->add = [this](Object stepType, QPointF position) { workspaceState.editing.add(stepType, position); };
+    canvas->add = [this](Object stepType, QPointF position) { workspaceState.editing.addNode(stepType, position); };
     canvas->wire = [this](Object from, Object to, Object previous)
     { workspaceState.editing.connectPorts(from, to, previous); };
     canvas->moveNode = [this](QString id, QPointF point) { workspaceState.editing.moveNode(std::move(id), point); };
@@ -55,9 +57,10 @@ QWidget& WorkspaceGraphPanel::build(std::function<void(const ViewerPort&)> viewP
     toolsOverlay->setFrameShape(QFrame::StyledPanel);
     toolsOverlay->setAutoFillBackground(true);
     auto bottom{new QHBoxLayout(toolsOverlay)};
-    bottom->setContentsMargins(4, 4, 4, 4);
-    bottom->setSpacing(4);
-    canvas->viewTools = toolsOverlay;
+    bottom->setContentsMargins(metrics::tightSpacing, metrics::tightSpacing, metrics::tightSpacing,
+                               metrics::tightSpacing);
+    bottom->setSpacing(metrics::tightSpacing);
+    canvas->setViewTools(toolsOverlay);
     auto zoomButton{[this, bottom](const QString& text, const QString& name, double factor)
                     {
                         auto zoom{new QToolButton};
@@ -90,7 +93,8 @@ void WorkspaceGraphPanel::connectZoomButton(QToolButton* zoom, double factor)
 
 void WorkspaceGraphPanel::refreshZoom()
 {
-    const double scale{workspaceState.projectState.workspace()["viewport"].toObject()["scale"].toDouble()};
+    const Object view{workspaceState.projectState.workspace()};
+    const double scale{view.value(detail::project_view::viewportKey).toObject().value("scale").toDouble()};
     zoomLabel->setText(QString::number(qRound(scale * 100)) + "%");
 }
 
@@ -108,8 +112,7 @@ void WorkspaceGraphPanel::refreshHistory(bool canUndo, bool canRedo)
 
 void WorkspaceGraphPanel::refreshProgress(const Object& reports)
 {
-    canvas->reports = reports;
-    canvas->update();
+    canvas->setReports(reports);
 }
 
 void WorkspaceGraphPanel::resetInteraction()

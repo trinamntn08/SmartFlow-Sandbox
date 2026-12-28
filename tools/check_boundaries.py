@@ -24,6 +24,7 @@ ALLOWED = {
 PUBLIC_TYPES = Path("include/smartflow/types.h")
 PUBLIC_AGGREGATE = "smartflow/flow.h"
 PRIVATE_WORKSPACE_INCLUDES = {
+    Path("src/flow/execution/runStatus.h"),
     Path("src/flow/graphTypes.h"),
     Path("src/flow/persistence/jsonFile.h"),
     Path("src/flow/persistence/projectView.h"),

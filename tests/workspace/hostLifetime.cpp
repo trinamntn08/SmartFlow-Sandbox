@@ -1,8 +1,9 @@
 #include "support.h"
-#include "../../src/workspace/ui/workspaceViewer.h"
+#include "../../src/workspace/ui/workspaceViewerPanel.h"
 #include <smartflow/component.h>
 #include <smartflow/project.h>
 #include <smartflow/workspaceData.h>
+#include <QScopeGuard>
 #include <QSignalBlocker>
 #include <QtWidgets>
 #include <chrono>
@@ -19,10 +20,14 @@ class HostLifetimeTests final : public WorkspaceTest
     struct TrackingViewer final : QWidget, NodePortViewer
     {
         int refreshes{0};
+        std::function<void()> refreshed;
 
         void displayNodePort(const ViewerDisplay&) override
         {
             ++refreshes;
+            // The host can delete this Viewer in its callback.
+            if (const std::function<void()> react{refreshed})
+                react();
         }
     };
 
@@ -610,7 +615,7 @@ class HostLifetimeTests final : public WorkspaceTest
             {"open", "", "Open…", "QFileDialog"},
             {"save-project", "", "Save project…", "QFileDialog"},
             {"export-workspace", "", "Export workspace JSON…", "QFileDialog"},
-            {"export-diagnostics", "", "Export diagnostics…", "QFileDialog"},
+            {"export-diagnostics", "", "Export run diagnostics…", "QFileDialog"},
             {"import-graph", "workflowMenu", "Import graph JSON…", "QFileDialog"},
             {"export-preset", "workflowMenu", "Export graph JSON…", "QFileDialog"},
             {"export-unnamed", "workflowMenu", "Export graph JSON…", "QInputDialog"},
@@ -657,6 +662,275 @@ class HostLifetimeTests final : public WorkspaceTest
         action->trigger();
         QVERIFY(!editor);
         QCOMPARE(opened, dialog);
+    }
+
+    void hostCanDeleteWorkspaceWidgetDuringClick_data()
+    {
+        QTest::addColumn<QString>("label");
+        QTest::addColumn<bool>("useMode");
+        QTest::newRow("undo") << QString{"Undo"} << false;
+        QTest::newRow("redo") << QString{"Redo"} << false;
+        QTest::newRow("use-undo") << QString{"Undo"} << true;
+        QTest::newRow("use-redo") << QString{"Redo"} << true;
+        QTest::newRow("run") << QString{"Run pipeline"} << false;
+        QTest::newRow("cancel") << QString{"Cancel pipeline"} << false;
+        QTest::newRow("remove-component") << QString{"Scale twice (scale-twice v1)"} << false;
+    }
+
+    // The host is called before the click has returned: Run and Cancel refresh its Viewer, and the others
+    // change the project.
+    void hostCanDeleteWorkspaceWidgetDuringClick()
+    {
+        QFETCH(QString, label);
+        QFETCH(bool, useMode);
+        const bool removal{label.startsWith("Scale twice")};
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        options.initialWorkflowData = readFile(example("component.project.json"));
+        auto* viewer{new TrackingViewer};
+        options.viewer = viewer;
+        auto workspaceWidget{std::make_unique<WorkflowWorkspaceWidget>(std::move(options))};
+        show(*workspaceWidget);
+        setParam(*workspaceWidget, "first-factor", "4");
+        workspaceWidget->setUseMode(useMode);
+        if (label == "Redo")
+            workspaceWidget->undo();
+        if (label == "Cancel pipeline")
+            workspaceWidget->start();
+        if (removal) // only a component that no graph uses can be removed
+            QVERIFY(workspaceWidget->loadDocument(sourceGraph("plain", 7)));
+
+        const auto closeWorkspaceWidget{[&] { workspaceWidget.reset(); }};
+        if (label.endsWith("pipeline"))
+            viewer->refreshed = closeWorkspaceWidget;
+        else
+            connect(workspaceWidget.get(), &WorkflowWorkspaceWidget::projectChanged, this, closeWorkspaceWidget,
+                    Qt::DirectConnection);
+        if (removal)
+        {
+            QAction* remove{libraryAction(*workspaceWidget, "componentRemove", label)};
+            QVERIFY(remove);
+            answer(QMessageBox::Yes);
+            remove->trigger();
+        }
+        else
+            for (QPushButton* candidate : workspaceWidget->findChildren<QPushButton*>())
+                if (candidate->isVisible() && candidate->text() == label)
+                {
+                    candidate->click();
+                    break;
+                }
+        QVERIFY(!workspaceWidget);
+    }
+
+    void hostCanDeleteOrReloadWorkspaceWidgetDuringChoice_data()
+    {
+        QTest::addColumn<QString>("selector");
+        QTest::addColumn<QString>("way");
+        QTest::addColumn<QString>("answered"); // the notification in which the host acts
+        QTest::addColumn<bool>("reloads");     // the host opens another document instead of deleting the workspace
+        const auto add{[](const char* selector, const char* way, const char* answered, bool reloads = false)
+                       {
+                           QTest::addRow("%s by %s, %s%s", selector, way, answered, reloads ? ", reload" : "")
+                               << QString{selector} << QString{way} << QString{answered} << reloads;
+                       }};
+        for (const char* selector : {"modeSelector", "useTool", "useOutput", "selector"})
+            for (const char* way : {"mouse", "key", "api"})
+                add(selector, way, "project");
+        // Another schedule cancels the run, which refreshes the Viewer.
+        for (const char* way : {"mouse", "key", "api"})
+            add("executionMode", way, "viewer");
+        for (const char* way : {"key", "api"})
+            add("threadCount", way, "viewer");
+        for (const char* way : {"mouse", "key"})
+            for (const char* answered : {"project", "selection"})
+                add("ganttRows", way, answered);
+        // Another document brings new controls to the Use panel and the inspector.
+        for (const bool reloads : {false, true})
+        {
+            for (const char* way : {"mouse", "key", "api"})
+                add("use-on", way, "project", reloads);
+            for (const char* way : {"key", "leave"})
+                add("use-level", way, "project", reloads);
+            // The inspector stays as it is when a choice is refused.
+            for (const char* way : {"mouse", "key"})
+                add("Method", way, "diagnostic", reloads);
+            add("number input", "mouse", "diagnostic", reloads);
+            add("param-factor", "key", "diagnostic", reloads);
+        }
+    }
+
+    // These controls still use themselves after they have announced a choice.
+    void hostCanDeleteOrReloadWorkspaceWidgetDuringChoice()
+    {
+        QFETCH(QString, selector);
+        QFETCH(QString, way);
+        QFETCH(QString, answered);
+        QFETCH(bool, reloads);
+        WorkflowWorkspaceWidgetOptions options{lab()};
+        const auto tune{[](const Invocation& c) { return c.params.value("level"); }};
+        const QList<Parameter> parameters{{"on", {}, Toggle{}}, {"level", {}, Number{1}}};
+        options.registry.add(
+            numberStep("lab.tuned", "Tuned number", {}, {reentrant("only", "Tune", parameters, tune)}));
+        const Array outputs{Object{{"id", "low"}, {"node", "split"}, {"port", "low"}},
+                            Object{{"id", "high"}, {"node", "split"}, {"port", "high"}}};
+        const Object definition{{"componentVersion", 1},
+                                {"id", "pair"},
+                                {"version", 1},
+                                {"title", "Pair"},
+                                {"graph", graphOf("body",
+                                                  {node("source", "lab.tuned", "only", {{"on", false}, {"level", 7}}),
+                                                   node("split", "lab.split", "only")},
+                                                  {wire("source", "number", "split")})},
+                                {"inputs", Array{}},
+                                {"outputs", outputs},
+                                {"controls", Array{Object{{"id", "on"}, {"node", "source"}, {"param", "on"}},
+                                                   Object{{"id", "level"}, {"node", "source"}, {"param", "level"}}}}};
+        options.initialWorkflowData = graphOf(
+            "tools", {instanceNode(definition, "a"), instanceNode(definition, "b"), node("hold", "lab.hold", "only")},
+            {});
+        if (answered == "diagnostic")
+        {
+            const Object scale{node("scale", "number.scale", "multiply-native", {{"factor", 3}})};
+            Array nodes{node("gone", "lab.unknown", "only"), scale};
+            if (selector != "number input")
+                nodes.append(scale); // no edit of a node whose ID occurs twice
+            const Object graph{graphOf("refused", nodes, {wire("gone", "number", "scale")})};
+            options.initialWorkflowData = Object{{"workspaceVersion", 1}, {"graph", graph}, {"selection", "scale"}};
+        }
+        auto* viewer{new TrackingViewer};
+        options.viewer = viewer;
+        options.execution = {ExecutionOptions::Parallel, 4};
+        auto workspaceWidget{std::make_unique<WorkflowWorkspaceWidget>(std::move(options))};
+        show(*workspaceWidget);
+        workspaceWidget->setUseMode(selector.startsWith("use"));
+        QCoreApplication::processEvents(); // shows the controls of the tool
+        const bool scheduling{selector == "executionMode" || selector == "threadCount"};
+        if (scheduling)
+        {
+            openSettings(*workspaceWidget);
+            active = 0;
+            held = true;
+            workspaceWidget->start();
+            QTRY_COMPARE_WITH_TIMEOUT(active.load(), 1, 5000);
+            QCoreApplication::processEvents();
+        }
+        if (selector == "ganttRows")
+        {
+            workspaceWidget->start();
+            QTRY_COMPARE_WITH_TIMEOUT(workspaceWidget->lastRun().value("phase").toString(), "complete", 5000);
+        }
+        const auto release{qScopeGuard([&] { held = false; })};
+        QWidget* named{workspaceWidget->findChild<QWidget*>(selector)};
+        const QPointer<QWidget> control{named ? named : combo(*workspaceWidget, selector)};
+        QVERIFY(control && control->isVisible());
+        auto* box{qobject_cast<QComboBox*>(control)};
+        auto* threads{qobject_cast<QSpinBox*>(control)};
+        auto* tree{qobject_cast<QTreeWidget*>(control)};
+        auto* check{qobject_cast<QCheckBox*>(control)};
+        auto* field{qobject_cast<QLineEdit*>(control)};
+        const bool unavailable{box && box->currentText().startsWith("Unavailable")}; // chosen once more
+        const int choice{unavailable ? box->currentIndex() : box && box->currentIndex() == 0 ? 1 : 0};
+        bool responded{false};
+        bool outlived{false};
+        const auto respond{[&]
+                           {
+                               if (std::exchange(responded, true))
+                                   return; // the other document is announced too
+                               held = false;
+                               if (!reloads)
+                                   workspaceWidget.reset();
+                               QEventLoop message; // such as that of a message box
+                               QTimer::singleShot(0, &message,
+                                                  [&]
+                                                  {
+                                                      if (reloads)
+                                                          workspaceWidget->loadDocument(sourceGraph("other", 5));
+                                                      QTimer::singleShot(0, &message, &QEventLoop::quit);
+                                                  });
+                               message.exec();
+                               outlived = control && !control->isVisible();
+                           }};
+        if (answered == "viewer")
+            viewer->refreshed = respond;
+        else if (answered == "project")
+            connect(workspaceWidget.get(), &WorkflowWorkspaceWidget::projectChanged, this, respond,
+                    Qt::DirectConnection);
+        else if (answered == "selection")
+            connect(workspaceWidget.get(), &WorkflowWorkspaceWidget::selectionChanged, this, respond,
+                    Qt::DirectConnection);
+        else
+            connect(workspaceWidget.get(), &WorkflowWorkspaceWidget::diagnostic, this, respond, Qt::DirectConnection);
+        if (tree)
+        {
+            QTreeWidgetItem* row{tree->topLevelItem(tree->topLevelItemCount() - 1)};
+            if (way == "mouse")
+                QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(row).center());
+            else
+            {
+                tree->setCurrentItem(row, 0, QItemSelectionModel::NoUpdate);
+                QTest::keyClick(tree, Qt::Key_Return);
+            }
+        }
+        else if (check && way == "mouse")
+            QTest::mouseClick(check, Qt::LeftButton, {}, {8, check->height() / 2});
+        else if (check && way == "key")
+            QTest::keyClick(check, Qt::Key_Space);
+        else if (check)
+            check->toggle();
+        else if (field)
+        {
+            field->setText("5");
+            field->setModified(true);
+            QFocusEvent leaving{QEvent::FocusOut, Qt::MouseFocusReason};
+            if (way == "leave")
+                QCoreApplication::sendEvent(field, &leaving);
+            else
+                QTest::keyClick(field, Qt::Key_Return);
+        }
+        else if (way == "mouse")
+        {
+            const bool animated{QApplication::isEffectEnabled(Qt::UI_AnimateCombo)};
+            QApplication::setEffectEnabled(Qt::UI_AnimateCombo, false); // the list has to be there at once
+            const auto restore{
+                qScopeGuard([animated] { QApplication::setEffectEnabled(Qt::UI_AnimateCombo, animated); })};
+            box->showPopup();
+            QAbstractItemView* list{box->view()};
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {},
+                              list->visualRect(box->model()->index(choice, 0)).topLeft() + QPoint(4, 4));
+        }
+        else if (way == "key")
+            QTest::keyClick(control, choice ? Qt::Key_Down : threads ? Qt::Key_Up : Qt::Key_Home);
+        else if (threads)
+            threads->setValue(5);
+        else if (selector == "selector")
+            emit box->activated(choice);
+        else
+            box->setCurrentIndex(choice);
+        QCOMPARE(bool{workspaceWidget}, reloads);
+        QVERIFY(outlived);
+        QTRY_VERIFY(!control);
+        if (reloads)
+            QCOMPARE(workspaceWidget->findChild<QPushButton*>("graphButton")->toolTip(), "Active graph: other");
+    }
+
+    // The settings of a run are a popup. Qt gives the focus back to the host while the popup is deleted, when the
+    // toolbar is already gone. A build that checks for freed memory shows whether the toolbar still follows it.
+    void focusReturnsToTheHostWhenTheWorkspaceWidgetCloses()
+    {
+        QWidget window;
+        auto layout{new QVBoxLayout(&window)};
+        auto field{new QLineEdit};
+        layout->addWidget(field);
+        auto workspaceWidget{std::make_unique<WorkflowWorkspaceWidget>(opts())};
+        layout->addWidget(workspaceWidget.get());
+        window.resize(1440, 940);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        field->setFocus();
+        workspaceWidget->findChild<QPushButton*>("runSettingsButton")->click();
+        QTRY_COMPARE(QApplication::focusWidget(), workspaceWidget->findChild<QWidget*>("executionMode"));
+        workspaceWidget.reset();
+        QTRY_COMPARE(QApplication::focusWidget(), field);
     }
 
     void hostCanDeleteWorkspaceWidgetDuringRunNotification_data()

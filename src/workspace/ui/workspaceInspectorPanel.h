@@ -1,4 +1,5 @@
 #pragma once
+#include "../workspaceHistory.h"
 #include "parameterForm.h"
 #include <smartflow/types.h>
 #include <QString>
@@ -17,22 +18,22 @@ QT_END_NAMESPACE
 
 namespace smartflow
 {
+template <class Control> class HostSafe;
 struct Method;
 struct Port;
 struct Step;
 struct WorkspaceState;
-class WorkflowWorkspaceWidget;
 
 /// @brief Builds parameter fields and displays step and run details.
-class WorkspaceInspection
+class WorkspaceInspectorPanel
 {
   public:
-    WorkspaceInspection(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget);
+    WorkspaceInspectorPanel(WorkspaceState& workspaceState, QWidget& workspaceWidget);
 
     QWidget& build();
     void refreshInspector();
     void refreshSelectedRun();
-    void travelFromKeyboard(bool back);
+    void travelFromKeyboard(WorkspaceHistory::Direction direction);
     void commitFocusedParameter();
     bool hasFocusedDraft() const;
     void discardDrafts(); // the next refresh builds the inspector again
@@ -47,13 +48,13 @@ class WorkspaceInspection
                    const std::shared_ptr<bool>& live);
     void addReportAndRemoval(QVBoxLayout& layout, const Object& graph, const QString& id,
                              const std::shared_ptr<bool>& live);
-    void connectMethodChoice(QComboBox* box, const Step* step, int selectedIndex, const Object& node,
+    void connectMethodChoice(HostSafe<QComboBox>* box, const Step* step, int selectedIndex, const Object& node,
                              const std::shared_ptr<bool>& live);
-    void connectInputChoice(QComboBox* choice, const Object& to, const std::shared_ptr<bool>& live);
+    void connectInputChoice(HostSafe<QComboBox>* choice, const Object& to, const std::shared_ptr<bool>& live);
     void connectNodeRemoval(QPushButton* remove, const QString& id, const std::shared_ptr<bool>& live);
 
     WorkspaceState& workspaceState;
-    WorkflowWorkspaceWidget& workspaceWidget;
+    QWidget& workspaceWidget;
     QScrollArea* inspector{nullptr};
     QLabel* reportLabel{nullptr};
     // What the inspector shows. Its callbacks are turned off when its body or the workspace state goes away.

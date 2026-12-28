@@ -2,7 +2,7 @@
 
 The desktop code opens the SmartFlow Sandbox window. It sets up Qt, reads the command-line options, and asks the demo setup to create a workspace widget and its Viewer. It hands an optional file to the workspace widget and starts the Qt event loop so the window can respond to clicks and run updates.
 
-After running the number demo, select **Scale number** to see its output, `21`. Right-click the node and choose **View port → Inputs → number** to see the value coming from **Number source**, `7`. A component's first exposed output defines its primary output. The workspace selects the port and resolves its value. The desktop Viewer formats text and decodes images on a worker thread. When the workspace invalidates the report, the Viewer clears the value and discards any pending image decode. [Port selection](../../workspace/ui/workspaceViewer.cpp) · [Desktop Viewer](imageViewerWidget.cpp)
+After running the number demo, select **Scale number** to see its output, `21`. Right-click the node and choose **View port → Inputs → number** to see the value coming from **Number source**, `7`. A component's first exposed output defines its primary output. The workspace selects the port and resolves its value. The desktop Viewer formats text and decodes images on a worker thread. When the workspace invalidates the report, the Viewer clears the value and discards any pending image decode. [Port selection](../../workspace/ui/workspaceViewerPanel.cpp) · [Desktop Viewer](imageViewerWidget.cpp)
 
 ## Start reading here
 

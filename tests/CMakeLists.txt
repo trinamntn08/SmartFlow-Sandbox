@@ -3,7 +3,14 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
 
 set(fixtures_dir "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
-add_executable(core-test core.cpp)
+add_executable(core-test
+  core/main.cpp
+  core/components.cpp
+  core/graph.cpp
+  core/planAndCache.cpp
+  core/project.cpp
+  core/registry.cpp
+  core/scheduling.cpp)
 target_link_libraries(core-test PRIVATE Flow)
 target_compile_definitions(core-test PRIVATE FIXTURES="${fixtures_dir}")
 add_test(NAME core COMMAND core-test)

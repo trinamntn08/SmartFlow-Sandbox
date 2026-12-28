@@ -38,7 +38,7 @@ ExecutionOptions WorkspaceExecution::boundedExecution(ExecutionOptions execution
 {
     executionOptions.mode =
         executionOptions.mode == ExecutionOptions::Parallel ? ExecutionOptions::Parallel : ExecutionOptions::Sequential;
-    executionOptions.maxThreads = qBound(1, executionOptions.maxThreads, 64);
+    executionOptions.maxThreads = qBound(1, executionOptions.maxThreads, runThreadLimit);
     return executionOptions;
 }
 
@@ -73,6 +73,11 @@ bool WorkspaceExecution::isRunning() const
 bool WorkspaceExecution::isCancelling() const
 {
     return status == Status::Cancelling;
+}
+
+bool WorkspaceExecution::isWaiting() const
+{
+    return pending.manual && job && !isRunning();
 }
 
 void WorkspaceExecution::startInitialLiveRun()
@@ -131,7 +136,7 @@ void WorkspaceExecution::setInputContext(Object next)
 }
 
 // Changing how steps are scheduled cancels the current run. Live updates then run it again.
-void WorkspaceExecution::setExecution(ExecutionOptions next)
+void WorkspaceExecution::setOptions(ExecutionOptions next)
 {
     next = boundedExecution(next);
     const bool changed{next.mode != settings.mode || next.maxThreads != settings.maxThreads};
@@ -145,7 +150,7 @@ void WorkspaceExecution::setExecution(ExecutionOptions next)
     stopActiveRun();
 }
 
-void WorkspaceExecution::setLive(bool on)
+void WorkspaceExecution::setLiveUpdates(bool on)
 {
     const bool changed{on != liveEnabled};
     liveEnabled = on;
@@ -182,8 +187,12 @@ void WorkspaceExecution::runPending()
     const bool manual{pending.manual};
     const bool automatic{pending.automatic == PendingRequests::Automatic::Ready};
     pending = {};
+    const QPointer<QTimer> alive{&pendingTimer};
     if (manual || automatic)
         begin(manual ? RunMode::Manual : RunMode::Automatic);
+    // The graph may have become one that cannot run while its run was waiting.
+    if (alive && manual && !isRunning())
+        emit workspaceState.runProgressChanged();
 }
 
 void WorkspaceExecution::resumePending()
@@ -201,6 +210,8 @@ void WorkspaceExecution::start()
     if (!isRunning() && runInvalidationInProgress())
     {
         pending.manual = true;
+        if (isWaiting())
+            emit workspaceState.runProgressChanged();
         return;
     }
     begin(RunMode::Manual);
@@ -224,7 +235,10 @@ void WorkspaceExecution::begin(RunMode mode)
         if (mode == RunMode::Automatic)
             pending.automatic = PendingRequests::Automatic::Ready;
         else
+        {
             pending.manual = true;
+            emit workspaceState.runProgressChanged();
+        }
         return;
     }
 
@@ -339,10 +353,14 @@ void WorkspaceExecution::stopActiveRun()
     }
 }
 
-void WorkspaceExecution::cancelRun()
+void WorkspaceExecution::cancel()
 {
+    // Not isWaiting(), which already ends when the previous run has stopped and this one is about to start.
+    const bool waited{pending.manual && !isRunning()};
     pending = {};
     pendingTimer.stop();
     stopActiveRun();
+    if (waited)
+        emit workspaceState.runProgressChanged();
 }
 } // namespace smartflow

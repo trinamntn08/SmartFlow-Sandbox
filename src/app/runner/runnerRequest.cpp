@@ -61,9 +61,10 @@ ExecutionOptions optionsFor(const Object& requested)
     const auto mode{requested["mode"].toString(requested.contains("mode") ? "" : "sequential")};
     const double threads{requested["threads"].toDouble(1)};
     if ((mode != "sequential" && mode != "parallel") ||
-        (requested.contains("threads") && !requested["threads"].isDouble()) || threads < 1 || threads > 64 ||
-        threads != int(threads))
-        throw std::runtime_error("options need mode sequential or parallel and 1 to 64 threads.");
+        (requested.contains("threads") && !requested["threads"].isDouble()) || threads < 1 ||
+        threads > runThreadLimit || threads != int(threads))
+        throw std::runtime_error(
+            QString("options need mode sequential or parallel and 1 to %1 threads.").arg(runThreadLimit).toStdString());
 
     ExecutionOptions options;
     if (mode == "parallel")

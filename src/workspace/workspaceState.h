@@ -80,6 +80,7 @@ struct WorkspaceState final : QObject
     RestoreIssues restore();
     void viewsReady(const RestoreIssues& issues);
     Object activeGraph() const;
+    QString selectedNode() const; // its ID in the active graph
     bool useMode() const;
     void storeRecovery();
     void reportValidation();

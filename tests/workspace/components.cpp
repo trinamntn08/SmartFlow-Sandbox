@@ -2,7 +2,7 @@
 #include "imageDemo.h"
 #include "imagePreviewWidget.h"
 #include "imageViewerWidget.h"
-#include "../../src/workspace/ui/gantt.h"
+#include "../../src/workspace/ui/workspaceGanttPanel.h"
 #include <smartflow/component.h>
 #include <smartflow/componentStorage.h>
 #include <smartflow/graphData.h>
@@ -1078,7 +1078,8 @@ class ComponentTests final : public WorkspaceTest
         QCOMPARE(exportFile(workflows, "Export graph JSON…", "component-graph.json"), portable);
         QCOMPARE(exportFile(fileMenu, "Export workspace JSON…", "component-workspace.json").value("graph").toObject(),
                  portable);
-        QCOMPARE(exportFile(fileMenu, "Export diagnostics…", "component-run.json").value("graph").toObject(), portable);
+        QCOMPARE(exportFile(fileMenu, "Export run diagnostics…", "component-run.json").value("graph").toObject(),
+                 portable);
         const Object disk{exportFile(fileMenu, "Save project…", "component-project.json")};
         QCOMPARE(disk.value("projectVersion").toInt(), 2);
         QCOMPARE(disk.value("components").toArray(), Array{definition});

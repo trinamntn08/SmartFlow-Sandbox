@@ -104,7 +104,9 @@ struct Step
 class Registry
 {
   public:
-    void add(Step step); // throws for a used ID and version, or a duplicate port, method or parameter
+    // Throws for a used ID and version, a step type or method without an ID or with a version below 1, or a
+    // duplicate port, method or parameter.
+    void add(Step step);
     const Step* step(Object ref) const;
     const Method* method(const Step* step, Object ref) const;
 

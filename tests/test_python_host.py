@@ -245,6 +245,7 @@ class PythonHostTests(unittest.TestCase):
     def test_malformed_registrations_are_refused(self):
         port = {"name": "x", "type": "number@1"}
         method = {"id": "python"}
+        invalid_versions = ("2", 1.5, True, None, 2**63, 10**30)
         cases = (
             ({"id": "test.bad", "input": [port]}, method, "Step test.bad has an unknown key input."),
             ({"id": "test.bad", "inputs": {"x": "number@1"}}, method, "Step test.bad needs a list of inputs."),
@@ -252,13 +253,83 @@ class PythonHostTests(unittest.TestCase):
             ({"id": "test.bad", "inputs": [port, port]}, method, "test.bad@1 input x is declared twice."),
             ({"id": "test.bad"}, {"id": "python", "parameters": [{"name": "delta"}]},
              "A parameter of Step test.bad method python needs default."),
+            ({"id": "test.bad"}, dict(method, parameters=[{"name": "delta", "default": 1, "min": "5"}]),
+             "A parameter of Step test.bad method python needs a number for min."),
+            ({"id": "test.bad"}, dict(method, parameters=[{"name": "delta", "default": 1, "max": "5"}]),
+             "A parameter of Step test.bad method python needs a number for max."),
+            ({"id": "test.bad"}, dict(method, execution="reentrant"),
+             "Step test.bad method python needs an object for execution."),
+            ({"id": "test.bad"}, dict(method, execution={"reentrant": "yes"}),
+             "The execution of Step test.bad method python needs true or false for reentrant."),
+            ({"id": "test.bad"}, dict(method, execution={"threadLimit": 2.5}),
+             "The execution of Step test.bad method python needs a whole number for threadLimit."),
+            ({"id": "test.bad"}, dict(method, execution={"threadLimit": "2"}),
+             "The execution of Step test.bad method python needs a whole number for threadLimit."),
+            ({"id": "test.bad"}, dict(method, execution={"reentrant": True, "exclusive": "camera"}),
+             "The execution of Step test.bad method python needs a list of exclusive."),
+            ({"id": "test.bad"}, dict(method, execution={"reentrant": True, "exclusive": ["camera", 1]}),
+             "The execution of Step test.bad method python needs text for each name in exclusive."),
+            ({"id": 5}, method, "A step needs text for id."),
+            ({"id": "test.bad", "title": 5}, method, "Step test.bad needs text for title."),
+            ({"id": "test.bad", "title": None}, method, "Step test.bad needs text for title."),
+            ({"id": "test.bad", "inputs": [dict(port, name=5)]}, method,
+             "A port of Step test.bad needs text for name."),
+            ({"id": "test.bad", "inputs": [dict(port, name="")]}, method, "test.bad@1 input needs a name."),
+            ({"id": "test.bad", "outputs": [dict(port, type=5)]}, method,
+             "A port of Step test.bad needs text for type."),
+            ({"id": "test.bad", "inputs": [dict(port, optional="yes")]}, method,
+             "A port of Step test.bad needs true or false for optional."),
+            ({"id": "test.bad"}, {"id": 5}, "A method of Step test.bad needs text for id."),
+            ({"id": "test.bad"}, dict(method, title=5), "Step test.bad method python needs text for title."),
+            ({"id": "test.bad"}, dict(method, parameters=[{"name": 5, "default": 1}]),
+             "A parameter of Step test.bad method python needs text for name."),
+            ({"id": "test.bad"}, dict(method, parameters=[{"name": "delta", "default": 1, "label": 5}]),
+             "A parameter of Step test.bad method python needs text for label."),
+            *(({"id": "test.bad", "version": version}, method, "Step test.bad needs a whole number for version.")
+              for version in invalid_versions),
+            *(({"id": "test.bad"}, dict(method, version=version),
+               "Step test.bad method python needs a whole number for version.") for version in invalid_versions),
+            ({"id": "test.bad", "version": 0}, method, "Step type test.bad@0 needs a version of 1 or higher."),
         )
         for step, declared, message in cases:
-            with self.subTest(message=message):
+            with self.subTest(message=message, step=step, method=declared):
                 registry = Registry(executable)
                 registry.register(step, [(declared, plus)])
                 with self.assertRaisesRegex(RuntimeError, re.escape(message)):
                     registry.run(self.graph)
+
+    def test_empty_texts_and_any_64_bit_version_are_accepted(self):
+        for version in (2.0, 2**63 - 1):
+            with self.subTest(version=version):
+                registry = Registry(executable)
+                step = {"id": "test.good", "version": version, "title": "", "outputs": [{"name": "sum", "type": ""}]}
+                method = {"id": "python", "version": version, "title": "",
+                          "parameters": [{"name": "delta", "label": "", "default": 1}]}
+                registry.register(step, [(method, optional_plus)])
+                node = {"id": "good", "stepType": {"id": "test.good", "version": version},
+                        "algorithm": {"id": "python", "version": version}, "params": {}}
+                run = registry.run({"schemaVersion": 2, "id": "good", "nodes": [node], "edges": []})
+                self.assertEqual((run["phase"], run["outputs"]), ("complete", {"good": 1}), run)
+
+    def test_methods_need_a_module_and_a_function(self):
+        entry = {"method": {"id": "python"}, "module": __file__, "function": "plus"}
+
+        def register(methods):
+            request = {"graph": self.graph, "steps": [{"step": {"id": "test.bad"}, "methods": methods}]}
+            return subprocess.run([self.registry.executable], input=json.dumps(request).encode(),
+                                  capture_output=True, timeout=20)
+
+        accepted = register([entry])
+        self.assertEqual((accepted.returncode, accepted.stderr), (0, b""), accepted)
+        for key in ("module", "function"):
+            message = f"Step test.bad method python needs text for {key}."
+            absent = {name: value for name, value in entry.items() if name != key}
+            for invalid in (absent, *(dict(entry, **{key: value}) for value in ("", None, 1, [entry[key]]))):
+                with self.subTest(key=key, value=invalid.get(key, "absent")):
+                    # The graph does not use the step, so only its registration can fail.
+                    result = register([dict(entry, method={"id": "other"}), invalid])
+                    self.assertEqual((result.returncode, result.stdout), (2, b""), result)
+                    self.assertEqual(result.stderr.decode().strip(), message)
 
     def test_optional_input_and_versioned_parameter_bounds(self):
         step = {"id": "test.optional-add", "inputs": [{"name": "x", "type": "number@1", "optional": True}],
@@ -353,6 +424,7 @@ class PythonHostTests(unittest.TestCase):
             ({"graph": self.graph, "options": []}, b"options must be an object"),
             ({"graph": self.graph, "steps": {}}, b"steps must be an array"),
             ({"graph": self.graph, "context": True}, b"context must be an object"),
+            ({"graph": self.graph, "options": {"mode": "parallel", "threads": 65}}, b"1 to 64 threads."),
             ({"graph": self.graph, "interpreter": 1}, b"interpreter must be a nonempty string"),
             ({"graph": self.graph, "graphId": "number-scale"}, b"graphId must be"),
             ({"project": project, "graphId": False}, b"graphId must be"),
@@ -529,6 +601,25 @@ class PythonHostTests(unittest.TestCase):
                     node["algorithm"]["version"] = selected["version"]
                 a, b = spans(self.registry.run(graph, parallel=True, threads=2))
                 self.assertTrue(a[1] <= b[0] or b[1] <= a[0], (a, b))
+
+    def test_any_whole_thread_limit_fits_the_budget(self):
+        step = {"id": "test.limited", "outputs": [{"name": "value", "type": "number@1"}]}
+        ref = {"id": "test.limited", "version": 1}
+        nodes = [{"id": name, "stepType": ref, "algorithm": {"id": "python", "version": 1}, "params": {}}
+                 for name in "ab"]
+        graph = {"schemaVersion": 2, "id": "pair", "nodes": nodes, "edges": []}
+        # A step takes at least one thread and at most the whole budget, here two.
+        for limit, overlap in ((-sys.maxsize, True), (0, True), (2**31 - 1, False), (sys.maxsize, False),
+                               (10**30, False)):
+            with self.subTest(threadLimit=limit):
+                method = {"id": "python", "parameters": [{"name": "delta", "default": 1}],
+                          "execution": {"reentrant": True, "threadLimit": limit}}
+                registry = Registry(executable)
+                registry.register(step, [(method, optional_plus)])
+                run = registry.run(graph, parallel=True, threads=2)
+                self.assertEqual((run["phase"], run["outputs"]), ("complete", {"a": 1, "b": 1}), run)
+                a, b = (run["nodes"][name] for name in "ab")
+                self.assertEqual(a["startedMs"] < b["finishedMs"] and b["startedMs"] < a["finishedMs"], overlap, (a, b))
 
     def test_unknown_step_type_blocks_entire_graph(self):
         self.graph["nodes"][1]["stepType"]["version"] = 99

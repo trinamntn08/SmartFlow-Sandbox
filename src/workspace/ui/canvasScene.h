@@ -54,6 +54,7 @@ class CanvasScene final
     void move(const QString& node, QPointF position); // until the next update
 
     const QList<Card>& cards() const; // in drawing order: the last one is on top
+    const Card* find(const QString& node) const; // or nullptr when the graph does not have it
     QList<Wire> wires() const;
     QRectF bounds() const;
     // Where the step is, or the origin when the graph does not have it.
@@ -68,7 +69,6 @@ class CanvasScene final
 
   private:
     void readCards();
-    const Card* find(const QString& node) const;
 
     const Registry& registry;
     Object graph; // the one the cards were read from

@@ -106,7 +106,7 @@ static QString registrationIssue(const NodeView& node, const StepRegistration& r
     if (!registration.step)
         return "missing step type " + referenceKey(node.json()["stepType"].toObject());
     if (!registration.method || !registration.method->run)
-        return "missing algorithm " + referenceKey(node.json()["algorithm"].toObject());
+        return "missing method " + referenceKey(node.json()["algorithm"].toObject());
     return {};
 }
 
@@ -121,7 +121,7 @@ static QString instanceIssue(const NodeView& node, const Object& component)
         return "missing step type " + referenceKey(node.json()["stepType"].toObject());
     const auto method{node.json()["algorithm"].toObject()};
     if (method["id"] != component["id"] || method["version"] != component["version"])
-        return "component algorithm does not match its embedded definition.";
+        return "component method does not match its embedded definition.";
     return {};
 }
 
@@ -129,17 +129,16 @@ static QStringList interfaceIssues(const Object& component, const Registry& regi
 {
     QStringList errors;
     const GraphView body{component["graph"].toObject()};
-    for (QString section : {"inputs", "outputs", "controls"})
-        for (const QJsonValue interfaceValue : component[section].toArray())
+    for (const detail::InterfaceSection& section : detail::interfaceSections)
+        for (const QJsonValue interfaceValue : component[section.name].toArray())
         {
             const auto entry{interfaceValue.toObject()};
             const NodeView* inner{body.findNode(NodeId::fromJson(entry["node"]))};
             if (!inner)
                 continue;
-            const bool control{section == "controls"};
-            const auto member{entry[control ? "param" : "port"].toString()};
+            const auto member{entry[section.member].toString()};
             bool declared{false};
-            if (control)
+            if (section.name == "controls")
             {
                 const std::optional<Method> method{methodOf(registry, inner->json())};
                 if (!method)
@@ -151,10 +150,10 @@ static QStringList interfaceIssues(const Object& component, const Registry& regi
                 const std::optional<Step> step{stepOf(registry, inner->json())};
                 if (!step)
                     continue;
-                declared = findPort(section == "inputs" ? step->inputs : step->outputs, member);
+                declared = findPort(section.name == "inputs" ? step->inputs : step->outputs, member);
             }
             if (!declared)
-                errors << prefix + "component " + section + " " + entry["id"].toString() + " refers to missing " +
+                errors << prefix + "component " + section.name + " " + entry["id"].toString() + " refers to missing " +
                               inner->id().value + "." + member + ".";
         }
     return errors;

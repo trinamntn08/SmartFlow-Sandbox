@@ -1,6 +1,6 @@
 #pragma once
 #include "imagePreviewWidget.h"
-#include "../../workspace/ui/workspaceViewer.h"
+#include "../../workspace/ui/workspaceViewerPanel.h"
 #include <QPointer>
 #include <QWidget>
 

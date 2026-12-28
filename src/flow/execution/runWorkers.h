@@ -22,11 +22,11 @@ struct RunEvent
         Failed
     };
 
-    int node;
+    int step; // index in the plan
     Kind kind;
     QJsonValue value;
     QString reason;
-    double number{0}; // a fraction for Progress, a finish time for Done and Failed
+    double progressOrTime{0}; // a fraction for Progress, a finish time for Done and Failed
 
     bool terminal() const
     {

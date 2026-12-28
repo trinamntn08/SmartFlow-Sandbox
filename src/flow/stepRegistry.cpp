@@ -30,9 +30,19 @@ template <typename Entry> static void requireUniqueNames(const QList<Entry>& ent
     }
 }
 
+// A graph cannot name an ID or version that fails here, so nothing could run the entry.
+static void requireIdentity(const QString& id, qint64 version, const QString& what)
+{
+    if (id.isEmpty())
+        fail(what + " needs an ID.");
+    if (version < 1)
+        fail(what + " needs a version of 1 or higher.");
+}
+
 void Registry::add(Step step)
 {
     const QString key{referenceKey(ref(step.id, step.version))};
+    requireIdentity(step.id, step.version, "Step type " + key);
     if (entries.contains(key))
         fail("Duplicate step type " + key);
     if (step.id == "smartflow.component")
@@ -43,6 +53,7 @@ void Registry::add(Step step)
     for (const Method& method : step.methods)
     {
         const QString methodKey{referenceKey(ref(method.id, method.version))};
+        requireIdentity(method.id, method.version, key + " method " + methodKey);
         if (methods.contains(methodKey))
             fail(key + " method " + methodKey + " is declared twice.");
         methods.insert(methodKey);

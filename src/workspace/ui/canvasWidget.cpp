@@ -1,12 +1,15 @@
 #include "canvasWidget.h"
+#include "../../flow/execution/runStatus.h"
 #include "../../flow/persistence/projectView.h"
 #include "../../flow/graphTypes.h"
 #include "../cardGeometry.h"
-#include "workspaceViewer.h"
+#include "../workspaceView.h"
+#include "layoutMetrics.h"
+#include "workspaceViewerPanel.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
 #include <smartflow/stepRegistry.h>
-#include <smartflow/validation.h>
+#include <QAccessible>
 #include <QFontMetrics>
 #include <QHash>
 #include <QKeyEvent>
@@ -16,6 +19,7 @@
 #include <QPainterPath>
 #include <QPointer>
 #include <QtMath>
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -55,22 +59,64 @@ QPointF CanvasWidget::world(QPointF screenPoint) const
     return (screenPoint - translation()) / scale();
 }
 
-// Pick execution colors for the card surface so they remain visible in light and dark themes.
-static QColor stateColor(const QString& status, bool lightCard)
+/// @brief A status color for almost white and for dark cards, so that it remains visible in both themes.
+struct StatusColor
 {
-    if (status == "failed")
-        return lightCard ? "#641908" : "#f08e78";
-    if (status == "skipped")
-        return lightCard ? "#2b3338" : "#73818b";
-    return lightCard ? "#103a27" : "#85d5ae"; // waiting, ready, running, reused, complete, cancelled
+    const char* light;
+    const char* dark;
+};
+
+static constexpr StatusColor statusFailed{"#641908", "#f08e78"};
+static constexpr StatusColor statusSkipped{"#87929a", "#73818b"};
+static constexpr StatusColor statusDone{"#14804a", "#85d5ae"};
+
+// How bright a color looks, from 0 to 1, as the contrast rules of the web (WCAG) measure it.
+static double luminance(const QColor& color)
+{
+    const auto linear{[](double channel)
+                      { return channel <= .04045 ? channel / 12.92 : std::pow((channel + .055) / 1.055, 2.4); }};
+    return .2126 * linear(color.redF()) + .7152 * linear(color.greenF()) + .0722 * linear(color.blueF());
 }
 
-static QFont fitCardFont(QFont font, const QPaintDevice* device, int rowHeight)
+static StatusColor statusColor(const QString& text)
+{
+    using detail::StepStatus;
+    if (const std::optional<StepStatus> status{detail::statusFromText(text)})
+        switch (*status)
+        {
+        case StepStatus::Waiting:
+        case StepStatus::Ready:
+        case StepStatus::Running:
+        case StepStatus::Reused:
+        case StepStatus::Complete:
+            return statusDone;
+        case StepStatus::Failed:
+            return statusFailed;
+        case StepStatus::Skipped:
+        case StepStatus::Cancelled:
+            return statusSkipped;
+        }
+    return statusDone; // a text this version does not know
+}
+
+static QColor stateColor(const QString& status, const QColor& card)
+{
+    const StatusColor color{statusColor(status)};
+    if (qGray(card.rgb()) < 128)
+        return color.dark;
+    // On a card that is not almost white, the color gets darker until its contrast to the card is 3 to 1.
+    QColor line{color.light};
+    while (luminance(card) + .05 < 3 * (luminance(line) + .05))
+        line = line.darker(105);
+    return line;
+}
+
+static QFont fitCardFont(QFont font, const QPaintDevice* device, double rowHeight)
 {
     const int height{QFontMetrics(font, device).height()};
     if (height <= rowHeight)
         return font;
-    const qreal factor{qreal(rowHeight) / height};
+    const qreal factor{rowHeight / height};
     if (font.pixelSize() > 0)
         font.setPixelSize(qMax(1, qFloor(font.pixelSize() * factor)));
     else
@@ -93,7 +139,8 @@ void CanvasWidget::resizeEvent(QResizeEvent*)
     if (viewTools)
     {
         viewTools->adjustSize();
-        viewTools->move(width() - viewTools->width() - 8, height() - viewTools->height() - 8);
+        viewTools->move(width() - viewTools->width() - metrics::sectionSpacing,
+                        height() - viewTools->height() - metrics::sectionSpacing);
     }
 }
 
@@ -101,9 +148,8 @@ bool CanvasWidget::event(QEvent* event)
 {
     if (event->type() == QEvent::FocusOut)
     {
-        focusedPart = {};
         gesture = {};
-        update();
+        focusPart({});
     }
     // A popup or a window switch during a drag takes the mouse, so its release never arrives here. Cancel
     // the drag as Escape does, so a wire being dragged does not stay armed for a later click.
@@ -121,8 +167,12 @@ bool CanvasWidget::event(QEvent* event)
             const qsizetype next{parts.indexOf(focusedPart) + (key == Qt::Key_Tab ? 1 : -1)};
             if (next >= 0 && next < parts.size())
             {
-                focusedPart = parts[next];
-                update();
+                focusPart(parts[next]);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+                // Qt does not tell a screen reader on Windows that the description changed.
+                QAccessibleAnnouncementEvent announcement{this, accessibleDescription()};
+                QAccessible::updateAccessibility(&announcement);
+#endif
                 return true;
             }
         }
@@ -154,8 +204,34 @@ void CanvasWidget::resetInteraction()
     ++documentRevision;
     wheelDistance = 0;
     gesture = {};
-    focusedPart = {};
+    focusPart({});
+}
+
+void CanvasWidget::focusPart(Object part)
+{
+    focusedPart = std::move(part);
     update();
+    describeFocus();
+}
+
+// The canvas paints its cards and ports, so a screen reader only finds the focused one in this description.
+void CanvasWidget::describeFocus()
+{
+    const auto id{focusedPart["node"].toString()};
+    const CanvasScene::Card* card{scene.find(id)};
+    QString title{card ? card->title : QString{}};
+    const auto sameTitle{[&](const CanvasScene::Card& other) { return other.title == title; }};
+    if (std::count_if(scene.cards().begin(), scene.cards().end(), sameTitle) > 1)
+        title += " (" + id + ")"; // as in the list of tools
+    QStringList words;
+    if (card && focusedPart.contains("port"))
+        words = {(focusedPart["output"].toBool() ? "Output: " : "Input: ") + focusedPart["port"].toString(), title};
+    else if (card)
+        words = {title, card->subtitle, reports.value(id).toObject().value("status").toString()};
+    words.removeAll(QString{});
+    const QString text{words.join(", ")};
+    if (text != accessibleDescription())
+        setAccessibleDescription(text);
 }
 
 void CanvasWidget::setWorkspace(Object nextWorkspace, bool documentChanged)
@@ -169,6 +245,19 @@ void CanvasWidget::setWorkspace(Object nextWorkspace, bool documentChanged)
             focusedPart = {};
     }
     update();
+    describeFocus();
+}
+
+void CanvasWidget::setReports(Object nextReports)
+{
+    reports = std::move(nextReports);
+    update();
+    describeFocus();
+}
+
+void CanvasWidget::setViewTools(QWidget* controls)
+{
+    viewTools = controls;
 }
 
 void CanvasWidget::paintEvent(QPaintEvent*)
@@ -189,8 +278,7 @@ void CanvasWidget::paintEvent(QPaintEvent*)
     paintCards(painter, colors, accent);
     paintFocus(painter, canvasText);
     if (gesture.phase == Phase::Move)
-        scene.move(gesture.moving,
-                   point(workspace.value(view_keys::positionsKey).toObject().value(gesture.moving).toObject()));
+        scene.move(gesture.moving, point(workspace_view::positions(workspace).value(gesture.moving).toObject()));
 }
 
 void CanvasWidget::paintGrid(QPainter& painter, const QColor& text) const
@@ -206,7 +294,7 @@ void CanvasWidget::paintGrid(QPainter& painter, const QColor& text) const
 
 void CanvasWidget::paintWires(QPainter& painter, const QColor& accent, const QColor& text) const
 {
-    const QString selected{workspace.value(view_keys::selectionKey).toString()};
+    const QString selected{workspace_view::selection(workspace)};
     for (const CanvasScene::Wire& sceneWire : scene.wires())
         curve(painter, sceneWire.from, sceneWire.to,
               sceneWire.source == selected || sceneWire.target == selected ? accent : text);
@@ -216,15 +304,18 @@ void CanvasWidget::paintWires(QPainter& painter, const QColor& accent, const QCo
 
 void CanvasWidget::paintCards(QPainter& painter, const QPalette& colors, const QColor& accent) const
 {
-    const QString selected{workspace.value(view_keys::selectionKey).toString()};
-    const QFont cardFont{fitCardFont(font(), this, 18)};
+    const QString selected{workspace_view::selection(workspace)};
+    const QFont cardFont{fitCardFont(font(), this, card::subtitleRowHeight)};
     QFont titleFont{font()};
     titleFont.setWeight(qMax(titleFont.weight(), QFont::DemiBold));
-    titleFont = fitCardFont(titleFont, this, 21);
+    titleFont = fitCardFont(titleFont, this, card::titleRowHeight);
     const QFontMetrics titleMetrics{titleFont, this};
     const QFontMetrics cardMetrics{cardFont, this};
+    const int textWidth{int(card::textWidth)};
+    const QRectF titleRow{card::textInset, 4, card::textWidth, card::titleRowHeight};
+    const QRectF subtitleRow{card::textInset, titleRow.bottom(), card::textWidth, card::subtitleRowHeight};
+    const double headerLine{card::headerHeight - 1};
     const QColor cardText{colors.color(QPalette::Text)};
-    const bool lightCard{qGray(colors.color(QPalette::Base).rgb()) >= 128};
     QColor outline{cardText};
     outline.setAlphaF(.55f);
     for (const CanvasScene::Card& sceneCard : scene.cards())
@@ -237,28 +328,31 @@ void CanvasWidget::paintCards(QPainter& painter, const QPalette& colors, const Q
         painter.setPen(QPen(selectedCard ? accent : outline, selectedCard ? 2 : 1));
         painter.setBrush(colors.brush(QPalette::Base));
         painter.drawRoundedRect(box, 4, 4);
-        painter.fillRect(box.adjusted(1.5, 1.5, -1.5, 47 - box.height()),
+        painter.fillRect(box.adjusted(1.5, 1.5, -1.5, headerLine - box.height()),
                          colors.brush(selectedCard ? QPalette::Highlight : QPalette::Button));
         painter.setPen(colors.color(selectedCard ? QPalette::HighlightedText : QPalette::ButtonText));
         painter.setFont(titleFont);
-        painter.drawText(QRectF(10, 4, 168, 21), Qt::AlignVCenter,
-                         titleMetrics.elidedText(sceneCard.title, Qt::ElideRight, 168));
+        painter.drawText(titleRow, Qt::AlignVCenter,
+                         titleMetrics.elidedText(sceneCard.title, Qt::ElideRight, textWidth));
         painter.setFont(cardFont);
-        painter.drawText(QRectF(10, 25, 168, 18), Qt::AlignVCenter,
-                         cardMetrics.elidedText(sceneCard.subtitle, Qt::ElideRight, 168));
+        painter.drawText(subtitleRow, Qt::AlignVCenter,
+                         cardMetrics.elidedText(sceneCard.subtitle, Qt::ElideRight, textWidth));
         painter.setPen(outline);
-        painter.drawLine(QPointF(0, 47), QPointF(card::width, 47));
+        painter.drawLine(QPointF(0, headerLine), QPointF(card::width, headerLine));
         for (bool out : {false, true})
         {
             const QStringList& names{sceneCard.ports(out)};
+            const QStringList& others{sceneCard.ports(!out)};
             for (int i{0}; i < names.size(); ++i)
             {
                 Object portEndpoint{endpoint(id, names[i])};
                 const QPointF pt{card::portOffset(i, out)};
+                const int otherWidth{i < others.size() ? cardMetrics.horizontalAdvance(others[i]) : 0};
+                const int room{int(card::portNameWidth(otherWidth))};
                 painter.setPen(cardText);
-                painter.drawText(QRectF(10, pt.y() - 10, 168, 20),
+                painter.drawText(QRectF(card::textInset, pt.y() - 10, card::textWidth, 20),
                                  (out ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter,
-                                 cardMetrics.elidedText(names[i], Qt::ElideRight, 168));
+                                 cardMetrics.elidedText(names[i], Qt::ElideRight, room));
                 painter.setBrush(accent);
                 painter.setPen(Qt::NoPen);
                 painter.drawEllipse(pt, 4, 4);
@@ -271,7 +365,8 @@ void CanvasWidget::paintCards(QPainter& painter, const QPalette& colors, const Q
         }
         if (reports.contains(id))
         {
-            painter.setPen(QPen(stateColor(reports[id].toObject()["status"].toString(), lightCard), 3));
+            const QString status{reports[id].toObject()["status"].toString()};
+            painter.setPen(QPen(stateColor(status, colors.color(QPalette::Base)), 3));
             painter.drawLine(box.bottomLeft() + QPointF(3, -1), box.bottomRight() - QPointF(3, 1));
         }
         painter.restore();
@@ -352,7 +447,7 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event)
     // keeps its source and is resolved when its own button is released.
     if (gesture.button != Qt::NoButton && (event->buttons() & ~event->button()))
         return;
-    focusedPart = {};
+    focusPart({});
     const QPointer<CanvasWidget> alive{this};
     const quint64 revision{documentRevision};
     setFocus();
@@ -513,7 +608,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* event)
         if (!event->isAutoRepeat())
         {
             const std::function<void(QString)> erase{remove};
-            erase(workspace.value(view_keys::selectionKey).toString());
+            erase(workspace_view::selection(workspace));
         }
         return;
     default:
@@ -529,25 +624,32 @@ void CanvasWidget::keyPressEvent(QKeyEvent* event)
     commitView(point(retained) + delta, retained["scale"].toDouble());
 }
 
-void CanvasWidget::contextMenuEvent(QContextMenuEvent* event)
+/// @brief The entries of a node's context menu. The menu of a free spot has only steps to add.
+struct CanvasWidget::MenuEntries
 {
-    const bool keyboard{event->reason() == QContextMenuEvent::Keyboard};
-    const QPoint local{keyboard ? rect().center() : event->pos()};
-    const QPointF pt{world(local)};
-    const Object graph{workspace.value("graph").toObject()};
-    QString target{scene.cardAt(pt)};
-    if (keyboard && !workspace.value(view_keys::selectionKey).toString().isEmpty())
-        target = workspace.value(view_keys::selectionKey).toString();
-    const QPointer<QMenu> menu{new QMenu(this)};
-    QHash<QAction*, ViewerPort> portActions;
-    if (viewPort && !target.isEmpty())
+    QHash<QAction*, ViewerPort> ports;
+    QAction* remove{nullptr};
+};
+
+// Fills the menu for the node with this ID, or for a free spot when the ID is empty.
+CanvasWidget::MenuEntries CanvasWidget::fillContextMenu(QMenu& menu, const QString& id) const
+{
+    MenuEntries entries;
+    if (id.isEmpty())
     {
-        const Step step{stepOf(registry, findNode(graph, target)).value_or(Step{})};
+        for (const Step& step : registry.steps())
+            menu.addAction(step.title)->setData(ref(step.id, step.version));
+        return entries;
+    }
+    const Object graph{workspace.value("graph").toObject()};
+    if (viewPort)
+    {
+        const Step step{stepOf(registry, findNode(graph, id)).value_or(Step{})};
         const QStringList outputs{portNames(step.outputs)};
         const QStringList inputs{portNames(step.inputs)};
         if (!outputs.isEmpty() || !inputs.isEmpty())
         {
-            QMenu* portMenu{menu->addMenu("View port")};
+            QMenu* portMenu{menu.addMenu("View port")};
             portMenu->setObjectName("viewPortMenu");
             const auto addPorts{[&](const QStringList& names, bool output)
                                 {
@@ -564,47 +666,44 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* event)
                                         if (isViewingPort)
                                         {
                                             action->setCheckable(true);
-                                            action->setChecked(isViewingPort(target, port));
+                                            action->setChecked(isViewingPort(id, port));
                                         }
-                                        portActions.insert(action, port);
+                                        entries.ports.insert(action, port);
                                     }
                                 }};
             addPorts(outputs, true);
             addPorts(inputs, false);
+            menu.addSeparator();
         }
     }
-    QAction* removeAction{nullptr};
-    if (target.isEmpty())
-    {
-        for (const Step& step : registry.steps())
-            menu->addAction(step.title)->setData(ref(step.id, step.version));
-    }
-    else
-    {
-        if (!portActions.isEmpty())
-            menu->addSeparator();
-        removeAction = menu->addAction("Remove node");
-        removeAction->setEnabled(graph["nodes"].toArray().size() > 1);
-    }
+    entries.remove = menu.addAction("Remove node");
+    entries.remove->setEnabled(graph["nodes"].toArray().size() > 1);
+    return entries;
+}
+
+void CanvasWidget::contextMenuEvent(QContextMenuEvent* event)
+{
+    const bool keyboard{event->reason() == QContextMenuEvent::Keyboard};
+    const QPoint local{keyboard ? rect().center() : event->pos()};
+    const QPointF pt{world(local)};
+    const Object graph{workspace.value("graph").toObject()};
+    QString target{scene.cardAt(pt)};
+    const QString selected{workspace_view::selection(workspace)};
+    if (keyboard && !selected.isEmpty())
+        target = selected;
+    const QPointer<QMenu> menu{new QMenu(this)};
+    const MenuEntries entries{fillContextMenu(*menu, target)};
     const quint64 revision{documentRevision};
     QAction* action{menu->exec(mapToGlobal(local))};
+    // The host can delete the workspace widget or load another document while the menu is open.
     if (!menu)
         return;
     menu->deleteLater();
     if (!action || revision != documentRevision || graph != workspace.value("graph").toObject())
         return;
-    if (const auto viewed{portActions.constFind(action)}; viewed != portActions.constEnd())
-    {
-        const ViewerPort port{viewed.value()};
-        const std::function<void(const ViewerPort&)> show{viewPort};
-        const QPointer<CanvasWidget> alive{this};
-        selectNode(target);
-        if (alive && revision == documentRevision && workspace.value("graph").toObject() == graph &&
-            workspace.value(view_keys::selectionKey).toString() == target)
-            show(port);
-        return;
-    }
-    if (action == removeAction)
+    if (const auto viewed{entries.ports.constFind(action)}; viewed != entries.ports.constEnd())
+        viewNodePort(target, viewed.value());
+    else if (action == entries.remove)
     {
         const std::function<void(QString)> erase{remove};
         erase(target);
@@ -614,5 +713,18 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* event)
         const std::function<void(Object, QPointF)> insert{add};
         insert(action->data().toJsonObject(), pt);
     }
+}
+
+void CanvasWidget::viewNodePort(const QString& id, const ViewerPort& port)
+{
+    // The host can delete the workspace widget or load another document when the selection changes.
+    const std::function<void(const ViewerPort&)> show{viewPort};
+    const QPointer<CanvasWidget> alive{this};
+    const quint64 revision{documentRevision};
+    const Object graph{workspace.value("graph").toObject()};
+    selectNode(id);
+    if (alive && revision == documentRevision && workspace.value("graph").toObject() == graph &&
+        workspace_view::selection(workspace) == id)
+        show(port);
 }
 } // namespace smartflow

@@ -13,7 +13,6 @@ QT_END_NAMESPACE
 namespace smartflow
 {
 class CanvasWidget;
-class WorkflowWorkspaceWidget;
 struct ViewerPort;
 struct WorkspaceState;
 
@@ -21,7 +20,7 @@ struct WorkspaceState;
 class WorkspaceGraphPanel
 {
   public:
-    WorkspaceGraphPanel(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget);
+    WorkspaceGraphPanel(WorkspaceState& workspaceState, QWidget& workspaceWidget);
 
     QWidget& build(std::function<void(const ViewerPort&)> viewPort = {},
                    std::function<bool(const QString&, const ViewerPort&)> isViewingPort = {});
@@ -36,7 +35,7 @@ class WorkspaceGraphPanel
     void connectZoomButton(QToolButton* zoom, double factor);
 
     WorkspaceState& workspaceState;
-    WorkflowWorkspaceWidget& workspaceWidget;
+    QWidget& workspaceWidget;
     CanvasWidget* canvas{nullptr};
     QLabel* zoomLabel{nullptr};
     QPushButton* undoButton{nullptr};

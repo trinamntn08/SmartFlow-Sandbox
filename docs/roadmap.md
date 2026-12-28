@@ -129,10 +129,10 @@ Each row is a group of assignments. Start A and B together once the prerequisite
 
 | Start after | Work A | Work B | Before moving on |
 | --- | --- | --- | --- |
-| 0.1 and 0.2 | **1.1** Save and reopen. Own `workspaceData.cpp` and `tests/core.cpp`. | **1.2a** Check settled numbers. Own `internal.cpp`, `runner.cpp` and `tests/test_python_host.py`. | Once A releases `tests/core.cpp`, assign the cache regression for 1.2a there. Verify both fixes before 1.2b. |
+| 0.1 and 0.2 | **1.1** Save and reopen. Own `workspaceData.cpp` and `tests/core/`. | **1.2a** Check settled numbers. Own `internal.cpp`, `runner.cpp` and `tests/test_python_host.py`. | Once A releases `tests/core/`, assign the cache regression for 1.2a there. Verify both fixes before 1.2b. |
 | 1.1 and 1.2a | **1.2b → 1.3a → 1.3b** Serialize the registry, runner and core test edits. | A `ui-builder` can trace cache merging and cancellation for 1.3c read-only. | Agree on the cache policy and its callable interface before splitting 1.3c. |
-| 1.3b and agreed cache policy | **1.3c** Flow cache policy and `tests/core.cpp` | **1.3c** Workspace cache merge and `tests/workspace.cpp` | Integrate both halves together. Verify the bound and reuse after supersession, then complete **2.1**. |
-| 2.1 and agreed reference types | **2.2** Graph views in `graphData.*` and round trips in `tests/core.cpp` | **2.3** Descriptor resolution in `stepRegistry.*` and host cases in `tests/test_python_host.py` | Integrate the shared types. Complete **2.4 → 3.1 → 3.2 → 3.3** in order. |
+| 1.3b and agreed cache policy | **1.3c** Flow cache policy and `tests/core/` | **1.3c** Workspace cache merge and `tests/workspace.cpp` | Integrate both halves together. Verify the bound and reuse after supersession, then complete **2.1**. |
+| 2.1 and agreed reference types | **2.2** Graph views in `graphData.*` and round trips in `tests/core/` | **2.3** Descriptor resolution in `stepRegistry.*` and host cases in `tests/test_python_host.py` | Integrate the shared types. Complete **2.4 → 3.1 → 3.2 → 3.3** in order. |
 | 3.3 | **4.1 → 4.2** Flow compilation, plan lifetime and core tests | **6.1 → 6.2 → 6.3** Workspace widget transactions, history, file handling and workspace tests | Agree on immutable plan ownership, invalidation and registry lifetime. Give the workspace widget worker exclusive access to `workspaceExecution.cpp` for **4.3**. |
 | 4.2, 6.3 and agreed plan interface | **4.3** Engine reuse and core tests | **4.3** Workspace widget reuse and workspace tests | Verify cancellation, graph switching and context changes together before starting 6.4. |
 | Integrated 4.3 | **5.1 → 5.2 → 5.3 → 5.4 → 5.5 → 5.6** One owner at a time for `runner.cpp` and core tests | **6.4 → 6.5 → 6.6** One owner at a time for workspace state, UI and workspace tests | Verify both tracks together through the public widget, including previews, cancellation and shutdown. |
@@ -169,7 +169,7 @@ Assign Flow and file work to `domain-builder` and workspace changes to `ui-build
 
 #### 1.1 — Guarantee readable saves
 
-- [x] **1.1** Own [workspaceData.cpp](../src/flow/persistence/workspaceData.cpp) and [tests/core.cpp](../tests/core.cpp). Keep the existing file API. Use a temporary directory for the tests.
+- [x] **1.1** Own [workspaceData.cpp](../src/flow/persistence/workspaceData.cpp) and [tests/core/](../tests/core/). Keep the existing file API. Use a temporary directory for the tests.
 
 1. Reproduce the failure with a valid compact project 128 bytes below 16 MiB. Pad an unknown metadata field in memory. In the original probe, saving the same project expanded 16,777,088 bytes to 16,778,534 bytes and reopening failed.
 2. Share one byte limit between reading and writing. Check the actual UTF-8 bytes that will be written. If indentation alone exceeds the limit, try compact JSON. If the compact form is too large, report the error before replacing the destination.
@@ -180,7 +180,7 @@ Assign Flow and file work to `domain-builder` and workspace changes to `ui-build
 
 #### 1.2 — Validate settled output values
 
-- [x] **1.2a** In [test_python_host.py](../tests/test_python_host.py), register a Python producer declaring `number@1` and returning `"seven"`. Connect it to the native multiplier, which originally reported success with `0`. In [internal.cpp](../src/flow/internal.cpp) and [runner.cpp](../src/flow/execution/runner.cpp), validate settled values by port before forwarding or caching them, including cache hits. Identify the producer and port, skip its consumers and let independent branches finish. Once 1.1 releases `tests/core.cpp`, cover invalid cached values there. The Python runner executes without a cache.
+- [x] **1.2a** In [test_python_host.py](../tests/test_python_host.py), register a Python producer declaring `number@1` and returning `"seven"`. Connect it to the native multiplier, which originally reported success with `0`. In [internal.cpp](../src/flow/internal.cpp) and [runner.cpp](../src/flow/execution/runner.cpp), validate settled values by port before forwarding or caching them, including cache hits. Identify the producer and port, skip its consumers and let independent branches finish. Once 1.1 releases `tests/core/`, cover invalid cached values there. The Python runner executes without a cache.
 - [x] **1.2b** Coordinate schema validators with [stepRegistry.h](../src/flow/stepRegistry.h). Cover single and multiple outputs, known numeric and image schemas, host-defined validators and existing opaque schemas. Reuse image checks in the demo layer to keep Flow independent of Qt GUI. Exercise the Python boundary in [test_python_host.py](../tests/test_python_host.py). Preserve partial previews and exposed component aliases.
 
 #### 1.3 — Make cache identity match the invocation

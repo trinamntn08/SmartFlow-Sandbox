@@ -232,7 +232,7 @@ window.GUIDE_CONTENT = {
     },
     status: {
       group: 'Toolbar', title: 'Run status', kind: 'Display',
-      text: 'Tells you where the current run is. It reads Ready before the first run, counts the finished steps during a run, then says whether the pipeline is complete, failed or cancelled.',
+      text: 'Tells you where the current run is. It reads Ready before the first run, counts the finished steps during a run, then says whether the pipeline is complete, failed or cancelled. If you press Run while an earlier run is still stopping, it says that it waits.',
       do: ['If a run fails, select the step marked “failed” to read the reason in Step inspector.'],
       see: ['run', 'step-report', 'gantt-state', 'log-panel']
     },
@@ -276,7 +276,7 @@ window.GUIDE_CONTENT = {
       see: ['export-graph', 'save-project']
     },
     'export-diagnostics': {
-      group: 'File menu', title: 'Export diagnostics…', kind: 'Menu item',
+      group: 'File menu', title: 'Export run diagnostics…', kind: 'Menu item',
       text: 'Saves a report of the last run, with the state, times and results of each step. It helps when you need to show someone why a run failed.',
       do: ['It is available after a run, once the pipeline has stopped.'],
       see: ['gantt', 'step-report', 'log-share']
@@ -499,7 +499,7 @@ window.GUIDE_CONTENT = {
       do: [
         'Click it to see its settings in Step inspector and its result in Viewer.',
         'Drag it to move it. Right-click it for more choices.',
-        'After a run, the line at the bottom shows how the step ended: green when it worked, red when it failed, grey when it was skipped.'
+        'After a run, the line at the bottom shows how the step ended: green when it worked, red when it failed, grey when it was skipped or cancelled.'
       ],
       see: ['node-menu', 'output-port', 'input-port', 'inspector']
     },
@@ -746,7 +746,7 @@ window.GUIDE_CONTENT = {
     'log-share': {
       group: 'Log', title: 'Copy and Export', kind: 'Buttons',
       text: 'Copy takes one entry with its details. Export saves all rows that match the current view as UTF-8 text. Check diagnostics for private paths and exception text before sharing.',
-      do: ['For the complete last-run report, use Export diagnostics in the File menu.'],
+      do: ['For the complete last-run report, use Export run diagnostics in the File menu.'],
       see: ['log-filters', 'export-diagnostics']
     },
     'log-clear': {

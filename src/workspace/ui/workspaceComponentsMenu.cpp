@@ -1,22 +1,21 @@
-#include "workspaceComponents.h"
+#include "workspaceComponentsMenu.h"
 #include "../workspaceState.h"
 #include "componentDialog.h"
 #include "widgetHelpers.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
 #include <smartflow/project.h>
-#include <smartflow/workflowWorkspaceWidget.h>
 #include <QMenu>
 
 namespace smartflow
 {
 // Components live with the graph's other editing actions; their submenus follow the library.
-WorkspaceComponents::WorkspaceComponents(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget)
+WorkspaceComponentsMenu::WorkspaceComponentsMenu(WorkspaceState& workspaceState, QWidget& workspaceWidget)
     : workspaceState(workspaceState), workspaceWidget(workspaceWidget), fileDialogs(workspaceState, workspaceWidget)
 {
 }
 
-void WorkspaceComponents::build(QMenu& graphMenu)
+void WorkspaceComponentsMenu::build(QMenu& graphMenu)
 {
     menu = graphMenu.addMenu("Components");
     menu->setObjectName("componentsMenu");
@@ -26,21 +25,15 @@ void WorkspaceComponents::build(QMenu& graphMenu)
     insertMenu->setObjectName("componentInsert");
     expandAction = menu->addAction("Expand selected component", &workspaceWidget,
                                    [this]
-                                   {
-                                       workspaceState.componentCommands.expandInstance(
-                                           workspaceState.projectState.workspace().value("selection").toString());
-                                   });
+                                   { workspaceState.componentCommands.expandInstance(workspaceState.selectedNode()); });
     updateAction = menu->addAction("Update selected from library", &workspaceWidget,
                                    [this]
-                                   {
-                                       workspaceState.componentCommands.updateInstance(
-                                           workspaceState.projectState.workspace().value("selection").toString());
-                                   });
+                                   { workspaceState.componentCommands.updateInstance(workspaceState.selectedNode()); });
     copyAction = menu->addAction(
         "Edit a copy of selected…", &workspaceWidget,
         [this]
         {
-            const QString selection{workspaceState.projectState.workspace().value("selection").toString()};
+            const QString selection{workspaceState.selectedNode()};
             workspaceState.componentCommands.editCopy(componentOf(findNode(workspaceState.activeGraph(), selection)));
         });
     menu->addSeparator();
@@ -51,20 +44,19 @@ void WorkspaceComponents::build(QMenu& graphMenu)
     exportMenu->setObjectName("componentExport");
 }
 
-void WorkspaceComponents::setVisible(bool visible)
+void WorkspaceComponentsMenu::setVisible(bool visible)
 {
     menu->menuAction()->setVisible(visible);
 }
 
-void WorkspaceComponents::dismissDialog()
+void WorkspaceComponentsMenu::dismissDialog()
 {
     delete componentDialog.data();
 }
 
-void WorkspaceComponents::refreshComponents()
+void WorkspaceComponentsMenu::refreshComponents()
 {
-    const Object selected{
-        findNode(workspaceState.activeGraph(), workspaceState.projectState.workspace().value("selection").toString())};
+    const Object selected{findNode(workspaceState.activeGraph(), workspaceState.selectedNode())};
     const Object state{{"components", workspaceState.projectState.project().value("components")},
                        {"selected", selected}};
     if (state == componentsShown)
@@ -93,7 +85,7 @@ void WorkspaceComponents::refreshComponents()
         "Selected instance", &workspaceWidget,
         [this]
         {
-            const QString selection{workspaceState.projectState.workspace().value("selection").toString()};
+            const QString selection{workspaceState.selectedNode()};
             fileDialogs.exportComponent(componentOf(findNode(workspaceState.activeGraph(), selection)));
         })};
     held->setEnabled(instance);
@@ -110,18 +102,18 @@ void WorkspaceComponents::refreshComponents()
             label(component), &workspaceWidget,
             [this, component]
             {
-                const QPointer<WorkflowWorkspaceWidget> owner{&workspaceWidget};
                 const qint64 version{component["version"].toInteger()};
                 const QString id{component["id"].toString()};
                 if (!graphsUsingComponent(workspaceState.projectState.project(), id, version).isEmpty())
                 {
-                    owner->removeComponentVersion(id, version);
+                    workspaceState.componentCommands.removeComponent(id, version);
                     return;
                 }
+                const QPointer<QWidget> owner{&workspaceWidget};
                 const QString message{QString("Remove %1 version %2 from the library? This cannot be undone.")
                                           .arg(component["title"].toString(), QString::number(version))};
                 if (widget_helpers::confirmRemoval(owner, "Remove from library", message) && owner)
-                    owner->removeComponentVersion(id, version);
+                    workspaceState.componentCommands.removeComponent(id, version);
             });
         exportMenu->addAction(label(component), &workspaceWidget,
                               [this, component] { fileDialogs.exportComponent(component); });
@@ -131,7 +123,7 @@ void WorkspaceComponents::refreshComponents()
             submenu->addAction("No components in this project")->setEnabled(false);
 }
 
-void WorkspaceComponents::openComponentDialog()
+void WorkspaceComponentsMenu::openComponentDialog()
 {
     if (const QPointer<ComponentDialog> existing{componentDialog})
     {

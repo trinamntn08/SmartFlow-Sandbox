@@ -68,6 +68,8 @@ class WorkspaceTest : public QObject
     static QStringList items(QComboBox* box);
     static QComboBox* combo(WorkflowWorkspaceWidget& e, QString label);
     static bool shows(WorkflowWorkspaceWidget& e, QString text);
+    // The visible, enabled controls in the order in which Tab reaches them.
+    static QList<QWidget*> tabStops(WorkflowWorkspaceWidget& e);
     // Whether a pixel within two pixels of the point passes the test.
     static bool painted(QWidget* c, QPoint at, std::function<bool(QColor)> test);
     static void setDarkCanvasPalette(QWidget* canvas);

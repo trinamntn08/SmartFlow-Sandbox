@@ -153,7 +153,7 @@ class WorkspaceStateTests : public QObject
         QTRY_COMPARE(finished.size(), 2);
         QCOMPARE(column(*log, 2).count("Run"), 4);
         QCOMPARE(column(*log, 4).filter("reused", Qt::CaseInsensitive).size(), 2);
-        state.editing.select("tool");
+        state.editing.requestSelection("tool");
         QVERIFY(log->rowCount() > 0);
         QVERIFY(state.editing.load(state.activeGraph()));
         QCOMPARE(log->rowCount(), 0);
@@ -241,7 +241,7 @@ class WorkspaceStateTests : public QObject
         const quint64 sequence{state.log.entry(1).sequence};
         QVERIFY(QMetaObject::invokeMethod(log, "clear"));
         QCOMPARE(log->rowCount(), 0);
-        state.execution.cancelRun();
+        state.execution.cancel();
         QTRY_COMPARE(finished.size(), 1);
         QVERIFY(state.log.entry(0).sequence > sequence);
         QCOMPARE(column(*log, 2).count("Run"), 2);
@@ -274,13 +274,13 @@ class WorkspaceStateTests : public QObject
         QCOMPARE(state.activeGraph()["id"].toString(), QString("recovered"));
         QVERIFY(issues.recovery.isEmpty() && issues.library.isEmpty());
 
-        state.editing.select("scale");
+        state.editing.requestSelection("scale");
         state.storeRecovery();
         QCOMPARE(bytes(file), original);
 
         state.viewsReady(issues);
         QCOMPARE(bytes(file), original); // showing the document is not an edit
-        state.editing.select("source");
+        state.editing.requestSelection("source");
         QVERIFY(bytes(file) != original);
         QCOMPARE(readFile(file)["workspace"].toObject()["active"].toString(), QString("recovered"));
     }
@@ -347,7 +347,7 @@ class WorkspaceStateTests : public QObject
         QCOMPARE(banners.last().first().toStringList(), noticed);
         state.notifyRunState();
         QCOMPARE(banners.last().first().toStringList(), noticed);
-        state.editing.add(ref("number.source"), QPointF{400, 40});
+        state.editing.addNode(ref("number.source"), QPointF{400, 40});
         QVERIFY(banners.last().first().toStringList().isEmpty());
     }
 
@@ -425,9 +425,9 @@ class WorkspaceStateTests : public QObject
         QSignalSpy modes{&state, &WorkspaceState::useModeChanged};
         state.viewsReady(state.restore());
         QVERIFY(state.useMode());
-        state.editing.select("scale");
+        state.editing.requestSelection("scale");
         QCOMPARE(modes.size(), 0);
-        state.editing.setBuildMode();
+        state.editing.setUseMode(false);
         QCOMPARE(modes.size(), 1);
         QCOMPARE(modes.first().first().toBool(), false);
     }
@@ -571,7 +571,7 @@ class WorkspaceStateTests : public QObject
         QSignalSpy diagnostics{&state, &WorkspaceState::diagnostic};
         state.viewsReady(state.restore());
         for (int i{0}; i < 11; ++i)
-            state.editing.add(ref(stepType), QPointF{300. * i, 0});
+            state.editing.addNode(ref(stepType), QPointF{300. * i, 0});
         QVERIFY2(diagnostics.isEmpty(), qPrintable(diagnostics.value(0).value(0).toString()));
         QStringList ids;
         for (const QJsonValue& value : state.activeGraph()["nodes"].toArray())
@@ -596,24 +596,24 @@ class WorkspaceStateTests : public QObject
         auto place{[&](const QString& id)
                    { return workspace_view::position(workspace_view::positions(state.projectState.workspace()), id); }};
 
-        state.editing.add(ref("number.merge"), QPointF{1000, 0});
+        state.editing.addNode(ref("number.merge"), QPointF{1000, 0});
         const double height{48 + 21 * 8 + 10};
-        state.editing.add(ref("number.source"));
+        state.editing.addNode(ref("number.source"));
         const QPointF below{place("number-source")};
         QCOMPARE(below.x(), 1000.);
         QVERIFY2(below.y() > height, qPrintable(QString::number(below.y())));
 
         // A tall card placed above another one clears it too.
-        state.editing.add(ref("number.source"), QPointF{2000, 0});
-        state.editing.add(ref("number.source"), QPointF{2000, 330});
-        state.editing.select("number-source-2");
-        state.editing.add(ref("number.merge"));
+        state.editing.addNode(ref("number.source"), QPointF{2000, 0});
+        state.editing.addNode(ref("number.source"), QPointF{2000, 330});
+        state.editing.requestSelection("number-source-2");
+        state.editing.addNode(ref("number.merge"));
         const QPointF tall{place("number-merge-2")};
         QVERIFY2(tall.y() > 330, qPrintable(QString::number(tall.y())));
 
         // Cards of ordinary height keep the usual distance.
-        state.editing.add(ref("number.source"), QPointF{3000, 0});
-        state.editing.add(ref("number.scale"));
+        state.editing.addNode(ref("number.source"), QPointF{3000, 0});
+        state.editing.addNode(ref("number.scale"));
         QCOMPARE(place("number-scale"), QPointF(3000, 156));
     }
 };

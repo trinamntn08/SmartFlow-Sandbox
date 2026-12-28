@@ -1,5 +1,6 @@
 #include "componentDefinition.h"
 #include "component.h"
+#include "graphData.h"
 #include "internal.h"
 #include <QSet>
 
@@ -25,12 +26,12 @@ QString oldComponentGraphIssue(const Object& definition)
     return {};
 }
 
-static QString target(const Object& entryObject, const char* member)
+QString target(const Object& entry, const QString& member)
 {
-    return entryObject["node"].toString() + "/" + entryObject[member].toString();
+    return entry["node"].toString() + "/" + entry[member].toString();
 }
 
-static QString target(const PortEndpoint& endpoint)
+QString target(const PortEndpoint& endpoint)
 {
     return endpoint.node.value + "/" + endpoint.port;
 }
@@ -46,32 +47,31 @@ static QString componentBodyIssue(const Object& definition, const GraphView& bod
     QSet<QString> fed;
     for (const GraphEdge& edge : body.edges())
         fed.insert(target(edge.to));
-    for (QString section : {"inputs", "outputs", "controls"})
+    for (const InterfaceSection& section : interfaceSections)
     {
-        if ((definition.contains(section) && !definition[section].isArray()) ||
-            definition[section].toArray().size() > 256)
+        if ((definition.contains(section.name) && !definition[section.name].isArray()) ||
+            definition[section.name].toArray().size() > 256)
             return "Invalid component interface.";
-        const char* member{section == "controls" ? "param" : "port"};
         QSet<QString> ids;
         QSet<QString> targets;
-        for (auto itemValue : definition[section].toArray())
+        for (auto itemValue : definition[section.name].toArray())
         {
             auto entryObject{itemValue.toObject()};
             QString id{entryObject["id"].toString()};
-            QString where{target(entryObject, member)};
-            bool named{section == "controls" ? !entryObject[member].toString().isEmpty()
-                                             : identifier(entryObject[member])};
+            QString where{target(entryObject, section.member)};
+            bool named{section.name == "controls" ? !entryObject[section.member].toString().isEmpty()
+                                                  : identifier(entryObject[section.member])};
             if (!identifier(entryObject["id"]))
                 return QString("The %1 name \"%2\" is not valid. Use letters, digits, '.', '_' or '-', "
-                               "starting with a letter or digit, up to 80 characters.")
-                    .arg(section.chopped(1), id);
+                               "starting with a letter or digit, up to %3 characters.")
+                    .arg(section.name.chopped(1), id, QString::number(graphIdLimit));
             if (!body.findNode(NodeId::fromJson(entryObject["node"])) || !named)
                 return "Invalid component interface.";
             if (ids.contains(id))
-                return QString("Duplicate component %1 %2.").arg(section.chopped(1), id);
-            if (section != "outputs" && targets.contains(where))
+                return QString("Duplicate component %1 %2.").arg(section.name.chopped(1), id);
+            if (section.name != "outputs" && targets.contains(where))
                 return "The component exposes " + where + " twice.";
-            if (section == "inputs" && fed.contains(where))
+            if (section.name == "inputs" && fed.contains(where))
                 return "Component input " + id + " is already connected inside the component.";
             ids.insert(id);
             targets.insert(where);

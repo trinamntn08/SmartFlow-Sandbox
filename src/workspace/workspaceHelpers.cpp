@@ -1,4 +1,5 @@
 #include "workspaceHelpers.h"
+#include <smartflow/graphData.h>
 #include <QSet>
 
 namespace smartflow
@@ -17,7 +18,7 @@ QString slug(QString text, QString fallback)
     }
     while (!out.isEmpty() && !out[0].isLetterOrNumber())
         out.remove(0, 1);
-    out = out.left(60); // leaves room for a suffix within the 80 characters of an ID
+    out = out.left(60); // leaves room for a suffix within graphIdLimit
     while (out.endsWith('-'))
         out.chop(1);
     return out.isEmpty() ? fallback : out;
@@ -25,12 +26,11 @@ QString slug(QString text, QString fallback)
 
 QString unusedId(QString base, const std::function<bool(const QString&)>& used)
 {
-    constexpr qsizetype maxIdLength{80};
-    QString id{base.left(maxIdLength)};
+    QString id{base.left(graphIdLimit)};
     for (int i{2}; used(id); ++i)
     {
         const QString suffix{"-" + QString::number(i)};
-        id = base.left(maxIdLength - suffix.size()) + suffix;
+        id = base.left(graphIdLimit - suffix.size()) + suffix;
     }
     return id;
 }
@@ -44,7 +44,7 @@ QString ambiguousNodeIssue(const Object& graph, const QStringList& targets)
         if (!targets.contains(id))
             continue;
         if (seen.contains(id))
-            return QString("Step ID \"%1\" occurs more than once in this graph.").arg(id);
+            return QString("Node ID \"%1\" occurs more than once in this graph.").arg(id);
         seen.insert(id);
     }
     return {};
