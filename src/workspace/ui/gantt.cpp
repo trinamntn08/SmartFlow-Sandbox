@@ -3,12 +3,10 @@
 #include <smartflow/component.h>
 #include <smartflow/workflowWorkspaceWidget.h>
 #include <QHeaderView>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QMap>
 #include <QPointer>
 #include <QPainter>
-#include <QPushButton>
 #include <QResizeEvent>
 #include <QStyledItemDelegate>
 #include <QTextDocument>
@@ -21,10 +19,10 @@ namespace smartflow
 class TimelineTree final : public QTreeWidget
 {
   public:
-    void setTimelineZoom(double factor)
+    void fitTimeline()
     {
-        zoom = factor;
-        fitTimeline();
+        const int otherColumns{columnWidth(0) + columnWidth(1) + columnWidth(3) + columnWidth(4)};
+        setColumnWidth(2, qMax(110, viewport()->width() - otherColumns));
     }
 
   protected:
@@ -50,13 +48,6 @@ class TimelineTree final : public QTreeWidget
     }
 
   private:
-    void fitTimeline()
-    {
-        const int otherColumns{columnWidth(0) + columnWidth(1) + columnWidth(3) + columnWidth(4)};
-        setColumnWidth(2, qRound(qMax(110, viewport()->width() - otherColumns) * zoom));
-    }
-
-    double zoom{1};
     bool fitQueued{false};
 };
 
@@ -156,22 +147,8 @@ QWidget& WorkspaceGantt::build()
     empty = new QLabel("Run the graph to measure queue and execution time.");
     empty->setAlignment(Qt::AlignTop);
     layout->addWidget(empty);
-    tools = new QWidget;
-    tools->setObjectName("timelineTools");
-    auto row{new QHBoxLayout(tools)};
-    row->setContentsMargins(0, 0, 0, 0);
-    row->addWidget(new QLabel("Ready queue   /   Execution"));
-    row->addStretch();
-    auto control{[&](QString label, double factor)
-                 {
-                     auto button{new QPushButton(label)};
-                     row->addWidget(button);
-                     connectZoomButton(button, factor);
-                 }};
-    control("−", .5);
-    control("+", 2);
-    control("Fit run", 0);
-    layout->addWidget(tools);
+    legend = new QLabel("Ready queue   /   Execution");
+    layout->addWidget(legend);
     tree = new TimelineTree;
     tree->setObjectName("ganttRows");
     tree->setRootIsDecorated(false);
@@ -182,16 +159,6 @@ QWidget& WorkspaceGantt::build()
     layout->addWidget(tree, 1);
     connectRowSelection();
     return *panel;
-}
-
-void WorkspaceGantt::connectZoomButton(QPushButton* button, double factor)
-{
-    QObject::connect(button, &QPushButton::clicked, &workspaceWidget,
-                     [this, factor]
-                     {
-                         timelineZoom = factor == 0 ? 1 : qBound(1., timelineZoom * factor, 8.);
-                         refreshLayout();
-                     });
 }
 
 void WorkspaceGantt::connectRowSelection()
@@ -232,7 +199,7 @@ void WorkspaceGantt::refreshLayout()
     tree->setColumnWidth(1, 96);
     tree->setColumnWidth(3, 78);
     tree->setColumnWidth(4, 82);
-    tree->setTimelineZoom(timelineZoom);
+    tree->fitTimeline();
 }
 
 void WorkspaceGantt::refreshGantt()
@@ -242,7 +209,7 @@ void WorkspaceGantt::refreshGantt()
     const auto scopes{snapshot.value("scopes").toObject()};
     // Show the empty state until a run has produced step reports.
     tree->setVisible(!reports.isEmpty());
-    tools->setVisible(!reports.isEmpty());
+    legend->setVisible(!reports.isEmpty());
     empty->setVisible(reports.isEmpty());
     const QList<TimelineRow> rows{reports.isEmpty() ? QList<TimelineRow>{}
                                                     : timelineRows(workspaceState.activeGraph(), scopes)};

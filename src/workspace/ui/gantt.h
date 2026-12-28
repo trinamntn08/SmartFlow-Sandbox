@@ -7,7 +7,6 @@ QT_BEGIN_NAMESPACE
 class QLabel;
 class QTreeWidgetItem;
 class QWidget;
-class QPushButton;
 QT_END_NAMESPACE
 
 namespace smartflow
@@ -45,15 +44,13 @@ class WorkspaceGantt
     void refreshLayout();
 
   private:
-    void connectZoomButton(QPushButton* button, double factor);
     void connectRowSelection();
 
     WorkspaceState& workspaceState;
     WorkflowWorkspaceWidget& workspaceWidget;
-    QWidget* tools{nullptr};
+    QLabel* legend{nullptr};
     TimelineTree* tree{nullptr};
     QLabel* empty{nullptr};
-    double timelineZoom{1};
     QList<TimelineRow> rowsShown;
 };
 } // namespace smartflow

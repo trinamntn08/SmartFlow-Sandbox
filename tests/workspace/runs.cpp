@@ -253,24 +253,15 @@ class RunTests final : public WorkspaceTest
         QCOMPARE(done.size(), 2);
         QTreeWidget* tree{e.findChild<QTreeWidget*>("ganttRows")};
         QVERIFY(tree->topLevelItemCount() == 2);
-        QWidget* tools{e.findChild<QWidget*>("timelineTools")};
-        QVERIFY(tools);
-        QPushButton* zoomIn{nullptr};
-        QPushButton* fit{nullptr};
-        for (QPushButton* button : tools->findChildren<QPushButton*>())
-        {
-            if (button->text() == "+")
-                zoomIn = button;
-            if (button->text() == "Fit run")
-                fit = button;
-        }
-        QVERIFY(zoomIn && fit);
+        QVERIFY(tree->parentWidget()->findChildren<QPushButton*>().isEmpty());
+        QTRY_COMPARE(tree->header()->length(), tree->viewport()->width());
         const int initialWidth{tree->columnWidth(2)};
-        zoomIn->click();
-        QCOMPARE(tree->columnWidth(2), initialWidth * 2);
-        QCOMPARE(tree->topLevelItemCount(), 2);
-        fit->click();
-        QCOMPARE(tree->columnWidth(2), initialWidth);
+        e.resize(e.width() + 200, e.height());
+        QTRY_VERIFY(tree->columnWidth(2) > initialWidth);
+        QTRY_COMPARE(tree->header()->length(), tree->viewport()->width());
+        e.resize(e.width() - 200, e.height());
+        QTRY_COMPARE(tree->columnWidth(2), initialWidth);
+        QTRY_COMPARE(tree->header()->length(), tree->viewport()->width());
         QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(tree->topLevelItem(0)).center());
         QCOMPARE(e.workspace()["selection"].toString(), "source");
         e.setInputContext({{"fail", true}});
