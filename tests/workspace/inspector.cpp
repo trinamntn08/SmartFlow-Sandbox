@@ -158,8 +158,12 @@ class InspectorTests final : public WorkspaceTest
     {
         WorkflowWorkspaceWidgetOptions options{opts()};
         Object graph{options.initialWorkflowData.value("graph").toObject()};
-        Array nodes{graph.value("nodes").toArray()};
-        nodes.append(nodes.last());
+        auto nodes = graph.value("nodes").toArray();
+        QVERIFY(!nodes.isEmpty());
+        const auto duplicate = nodes.last().toObject();
+        QCOMPARE(duplicate.value("id").toString(), "scale");
+        QVERIFY(duplicate.value("stepType").isObject());
+        nodes.append(duplicate);
         graph["nodes"] = nodes;
         options.initialWorkflowData["graph"] = graph;
         options.initialWorkflowData["selection"] = "scale";
