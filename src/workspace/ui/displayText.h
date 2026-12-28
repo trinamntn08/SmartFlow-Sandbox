@@ -17,6 +17,10 @@ QString jsonText(const QJsonValue& value);
 QString valueText(const QJsonValue& value);
 // Progress through a run, for example "3/5 steps".
 QString stepCount(int completed, int total);
+// What a run says that cannot start before the previous one has stopped.
+inline constexpr const char* waitingText{"Waiting for the previous run…"};
+// What an output says that has no run to show.
+inline constexpr const char* noRunText{"Run the pipeline to view its output"};
 // Issues to read where there is little room: the first three, one per line, and how many more there are.
 QString issueSummary(const QStringList& issues);
 } // namespace smartflow

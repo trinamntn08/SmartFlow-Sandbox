@@ -61,7 +61,7 @@ struct ImageViewerWidget::DecodedImage
 ImageViewerWidget::ImageViewerWidget(QWidget* parent) : QWidget(parent)
 {
     auto layout{new QVBoxLayout(this)};
-    layout->setContentsMargins(10, 8, 10, 8);
+    layout->setContentsMargins(8, 8, 8, 8);
     layout->setSpacing(6);
     inputBar = new QWidget(this);
     auto input{new QHBoxLayout(inputBar)};

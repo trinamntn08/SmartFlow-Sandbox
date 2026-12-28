@@ -248,6 +248,15 @@ bool WorkspaceTest::shows(WorkflowWorkspaceWidget& e, QString text)
     return false;
 }
 
+QList<QWidget*> WorkspaceTest::tabStops(WorkflowWorkspaceWidget& e)
+{
+    QList<QWidget*> stops;
+    for (QWidget* widget{e.nextInFocusChain()}; widget != &e; widget = widget->nextInFocusChain())
+        if (widget->isVisible() && widget->isEnabled() && widget->focusPolicy() & Qt::TabFocus)
+            stops << widget;
+    return stops;
+}
+
 // Whether a pixel within two pixels of the point passes the test.
 bool WorkspaceTest::painted(QWidget* c, QPoint at, std::function<bool(QColor)> test)
 {

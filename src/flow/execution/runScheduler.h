@@ -43,11 +43,11 @@ class RunScheduler
     RunnerReport& report;
     const bool concurrent;
     const int budget;
-    std::vector<Slot> states;
+    std::vector<Slot> stepSlots;
     int cursor{0};
     int active{0};
     int reserved{0};
-    int guarded{0};
-    QSet<QString> held;
+    int nonReentrantRunning{0};
+    QSet<QString> heldResources;
 };
 } // namespace smartflow::detail

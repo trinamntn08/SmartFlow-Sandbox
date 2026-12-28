@@ -12,6 +12,12 @@ inline constexpr double headerHeight{48}; // the title and the method, above the
 inline constexpr double portRowHeight{21};
 inline constexpr double footerHeight{10}; // below the last port
 
+inline constexpr double textInset{10};                    // from either side of the card to its text
+inline constexpr double textWidth{width - 2 * textInset}; // longer text is elided
+inline constexpr double titleRowHeight{21};               // a larger font is scaled down to fit these rows
+inline constexpr double subtitleRowHeight{18};
+inline constexpr double portNameGap{6}; // the least space between the names of an input and an output in one row
+
 inline constexpr double columnStep{226};   // from a new card to the next one beside it
 inline constexpr double rowStep{156};      // from a card to a new one below it
 inline constexpr double gap{10};           // the least space between a new card and any other
@@ -27,6 +33,14 @@ inline QSizeF size(qsizetype portRows)
 inline QPointF portOffset(qsizetype row, bool output)
 {
     return {output ? width : 0, headerHeight + portRowHeight * (row + .5)};
+}
+
+// The longest that a port's name may be beside a name of this width at the other end of the row. When both do not
+// fit, each gets half of the row and what the other one leaves of its half.
+inline double portNameWidth(double otherName)
+{
+    const double room{textWidth - portNameGap};
+    return otherName > 0 ? qMax(room / 2, room - otherName) : textWidth;
 }
 
 // The ports a node shows: those its step type declares, or those wired to it when its step is not registered.

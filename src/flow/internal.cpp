@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "graphData.h"
 #include "graphTypes.h"
 #include "stepRegistry.h"
 #include <QRegularExpression>
@@ -14,7 +15,7 @@ void detail::fail(const QString& message)
 bool detail::identifier(const QJsonValue& value)
 {
     // $ would also match in front of a line break at the end of the ID.
-    static QRegularExpression pattern{"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}\\z"};
+    static const QRegularExpression pattern{QString("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,%1}\\z").arg(graphIdLimit - 1)};
     return value.isString() && pattern.match(value.toString()).hasMatch();
 }
 

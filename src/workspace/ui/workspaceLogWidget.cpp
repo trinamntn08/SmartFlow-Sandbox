@@ -1,6 +1,7 @@
 #include "workspaceLogWidget.h"
 #include "../workspaceHelpers.h"
 #include "../workspaceState.h"
+#include "widgetHelpers.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
 #include <QCheckBox>
@@ -33,7 +34,7 @@ WorkspaceLogWidget::WorkspaceLogWidget(WorkspaceState& state, QPushButton& toggl
     selection->setToolTip("Show only entries for the selected node, including steps in a component");
     addFilter(*selection);
     table->setAccessibleDescription("In Build mode, press Enter to select the row's node.");
-    table->setColumnWidth(3, table->fontMetrics().horizontalAdvance("component.step") + 18);
+    table->setColumnWidth(3, widget_helpers::columnWidth(*table, "component.step"));
 
     split.addWidget(this);
     hide();
@@ -107,7 +108,7 @@ void WorkspaceLogWidget::refreshWorkspaceFilter()
 {
     runId = QJsonValue::fromVariant(run->currentData());
     if (selection->isChecked())
-        selected = state.projectState.workspace().value("selection").toString();
+        selected = state.selectedNode();
     refreshFilter();
 }
 
@@ -152,6 +153,6 @@ void WorkspaceLogWidget::activateNode(int row)
         (!item.instanceId.isEmpty() && !isInstance(node)) || !ambiguousNodeIssue(graph, {target}).isEmpty())
         return;
     // A direct selection receiver can close this workspace.
-    state.editing.select(target);
+    state.editing.requestSelection(target);
 }
 } // namespace smartflow

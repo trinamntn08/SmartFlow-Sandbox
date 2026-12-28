@@ -1,5 +1,6 @@
 #include "componentDialog.h"
 #include "../workspaceState.h"
+#include "layoutMetrics.h"
 #include "widgetHelpers.h"
 #include <smartflow/component.h>
 #include <smartflow/stepRegistry.h>
@@ -24,7 +25,7 @@ ComponentDialog::ComponentDialog(WorkspaceState& workspaceState, QWidget* parent
     setAttribute(Qt::WA_WindowPropagation);
     resize(660, 620);
     auto layout{new QVBoxLayout(this)};
-    layout->setSpacing(6);
+    layout->setSpacing(metrics::controlSpacing);
     title = new QLineEdit;
     title->setObjectName("componentTitle");
     title->setAccessibleName("Title");
@@ -85,7 +86,7 @@ void ComponentDialog::addSteps(QVBoxLayout& layout)
     steps->setObjectName("componentNodes");
     steps->setAccessibleName("Steps to package");
     addField(layout, "&Steps to package", *steps, 1);
-    const auto selection{workspaceState.projectState.workspace().value("selection").toString()};
+    const QString selection{workspaceState.selectedNode()};
     for (const QJsonValue& value : graph["nodes"].toArray())
     {
         const auto node{value.toObject()};
@@ -133,12 +134,8 @@ void ComponentDialog::addMessages(QVBoxLayout& layout)
     note->setObjectName("componentNote");
     note->setWordWrap(true);
     layout.addWidget(note);
-    issue = new QLabel;
+    issue = widget_helpers::issueLabel();
     issue->setObjectName("componentIssue");
-    issue->setTextFormat(Qt::PlainText);
-    issue->setWordWrap(true);
-    widget_helpers::emphasize(*issue);
-    issue->hide();
     layout.addWidget(issue);
 }
 

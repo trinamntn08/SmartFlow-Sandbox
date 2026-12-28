@@ -12,31 +12,31 @@ QT_END_NAMESPACE
 namespace smartflow
 {
 struct WorkspaceState;
-class WorkflowWorkspaceWidget;
-class TimelineTree;
+class GanttTree;
+template <class Control> class HostSafe;
 
-/// @brief A step of the run and its label in the timeline.
-struct TimelineRow
+/// @brief A step of the run and its label in the Gantt.
+struct GanttRow
 {
     QString label;
     QString step;
     QString node;
 
-    friend bool operator==(const TimelineRow& a, const TimelineRow& b)
+    friend bool operator==(const GanttRow& a, const GanttRow& b)
     {
         return a.label == b.label && a.step == b.step && a.node == b.node;
     }
 };
 
 // A component's internal steps appear in their definition order.
-QList<TimelineRow> timelineRows(const Object& graph, const Object& scopes);
-void showRow(QTreeWidgetItem& item, const TimelineRow& row, const Object& report, double elapsedMs);
+QList<GanttRow> ganttRows(const Object& graph, const Object& scopes);
+void showRow(QTreeWidgetItem& item, const GanttRow& row, const Object& report, double elapsedMs);
 
-/// @brief Builds and refreshes the execution timeline.
-class WorkspaceGantt
+/// @brief Builds and refreshes the Gantt of the run.
+class WorkspaceGanttPanel
 {
   public:
-    WorkspaceGantt(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget);
+    WorkspaceGanttPanel(WorkspaceState& workspaceState, QWidget& workspaceWidget);
 
     QWidget& build();
     void refreshGantt();
@@ -47,10 +47,10 @@ class WorkspaceGantt
     void connectRowSelection();
 
     WorkspaceState& workspaceState;
-    WorkflowWorkspaceWidget& workspaceWidget;
+    QWidget& workspaceWidget;
     QLabel* legend{nullptr};
-    TimelineTree* tree{nullptr};
+    HostSafe<GanttTree>* tree{nullptr};
     QLabel* empty{nullptr};
-    QList<TimelineRow> rowsShown;
+    QList<GanttRow> rowsShown;
 };
 } // namespace smartflow

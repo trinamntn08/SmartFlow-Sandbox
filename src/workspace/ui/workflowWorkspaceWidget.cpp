@@ -75,7 +75,7 @@ WorkflowWorkspaceWidget::WorkflowWorkspaceWidget(WorkflowWorkspaceWidgetOptions 
     const WorkspaceState::RestoreIssues issues{impl->state.restore()};
     impl->view = std::make_unique<WorkspaceUi>(impl->state, *this, std::move(viewerTitle));
     impl->connectSignals(*this);
-    impl->view->build(*this, viewer);
+    impl->view->build(viewer);
     impl->state.viewsReady(issues);
 }
 
@@ -163,13 +163,7 @@ bool WorkflowWorkspaceWidget::useMode() const
 
 void WorkflowWorkspaceWidget::setUseMode(bool on)
 {
-    if (on != useMode())
-    {
-        if (on)
-            impl->state.editing.setUseMode();
-        else
-            impl->state.editing.setBuildMode();
-    }
+    impl->state.editing.setUseMode(on);
 }
 
 void WorkflowWorkspaceWidget::setInputContext(Object ctx)
@@ -184,7 +178,7 @@ ExecutionOptions WorkflowWorkspaceWidget::executionOptions() const
 
 void WorkflowWorkspaceWidget::setExecutionOptions(ExecutionOptions options)
 {
-    impl->state.execution.setExecution(options);
+    impl->state.execution.setOptions(options);
 }
 
 bool WorkflowWorkspaceWidget::liveUpdates() const
@@ -194,7 +188,7 @@ bool WorkflowWorkspaceWidget::liveUpdates() const
 
 void WorkflowWorkspaceWidget::setLiveUpdates(bool on)
 {
-    impl->state.execution.setLive(on);
+    impl->state.execution.setLiveUpdates(on);
 }
 
 void WorkflowWorkspaceWidget::start()
@@ -204,7 +198,7 @@ void WorkflowWorkspaceWidget::start()
 
 void WorkflowWorkspaceWidget::cancel()
 {
-    impl->state.execution.cancelRun();
+    impl->state.execution.cancel();
 }
 
 void WorkflowWorkspaceWidget::undo()

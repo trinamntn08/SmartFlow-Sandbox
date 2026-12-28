@@ -56,6 +56,6 @@ Object makeComponent(const Object& graph, const Registry&, QStringList nodes, QS
 Object collapsed(const Object& graph, QStringList nodes, const Object& component, QString instanceId);
 Object expanded(const Object& graph, QString instanceId, Object* ids = nullptr);
 // The graph as it runs: {graph, scopes {stepId:{instance,node}}, issues []}. A step of an instance has
-// the ID instance.node, or c.<hash> when that would be longer than 80 characters.
+// the ID instance.node, or c.<hash> when that would be longer than graphIdLimit.
 Object flattened(const Object& graph);
 } // namespace smartflow

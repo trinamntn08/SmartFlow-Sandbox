@@ -4,6 +4,7 @@
 #include <QWidget>
 
 QT_BEGIN_NAMESPACE
+class QMenu;
 class QPainter;
 QT_END_NAMESPACE
 
@@ -11,6 +12,7 @@ namespace smartflow
 {
 struct ViewerPort;
 
+/// @brief Paints the graph of the workspace and turns mouse and keyboard input into the edits below.
 class CanvasWidget final : public QWidget
 {
   public:
@@ -24,12 +26,12 @@ class CanvasWidget final : public QWidget
     std::function<void(Object, QPointF)> add;
     std::function<void(Object, Object, Object)> wire;
     std::function<void(QPointF, double)> setView;
-    Object reports;
     void zoom(double factor, QPointF center);
     void fit();
     void resetInteraction();
     void setWorkspace(Object workspace, bool documentChanged);
-    QWidget* viewTools{nullptr};
+    void setReports(Object nextReports);  // the run's report of each step, by its ID
+    void setViewTools(QWidget* controls); // a child to keep in the lower right corner, from the next resize on
 
   protected:
     void resizeEvent(QResizeEvent*) override;
@@ -47,6 +49,8 @@ class CanvasWidget final : public QWidget
     // Display snapshot supplied by WorkspaceGraphPanel after project edits.
     Object workspace;
     CanvasScene scene;
+    Object reports;
+    QWidget* viewTools{nullptr};
 
     enum class Phase
     {
@@ -71,6 +75,8 @@ class CanvasWidget final : public QWidget
         Object previous;
     } gesture;
 
+    struct MenuEntries;
+
     Object focusedPart;
     quint64 documentRevision{0};
     qint64 wheelDistance{0};
@@ -78,6 +84,8 @@ class CanvasWidget final : public QWidget
     void paintWires(QPainter& painter, const QColor& accent, const QColor& text) const;
     void paintCards(QPainter& painter, const QPalette& colors, const QColor& accent) const;
     void paintFocus(QPainter& painter, const QColor& text) const;
+    void focusPart(Object part); // a stop of the Tab key, or nothing
+    void describeFocus();
     QPointF translation() const;
     double scale() const;
     QPointF world(QPointF p) const;
@@ -85,5 +93,7 @@ class CanvasWidget final : public QWidget
     void selectNode(QString);
     void connectTo(Object target);
     void dispatchWire(Object from, Object target, Object previous);
+    MenuEntries fillContextMenu(QMenu& menu, const QString& id) const;
+    void viewNodePort(const QString& id, const ViewerPort& port);
 };
 } // namespace smartflow

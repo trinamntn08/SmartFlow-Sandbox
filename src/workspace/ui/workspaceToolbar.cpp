@@ -2,14 +2,17 @@
 #include "../workspaceHelpers.h"
 #include "../workspaceState.h"
 #include "displayText.h"
+#include "hostSafe.h"
+#include "layoutMetrics.h"
 #include "widgetHelpers.h"
-#include "workspaceComponents.h"
+#include "workspaceComponentsMenu.h"
 #include <smartflow/graphData.h>
 #include <smartflow/project.h>
-#include <smartflow/workflowWorkspaceWidget.h>
 #include <smartflow/workspaceData.h>
 #include <QActionGroup>
+#include <QApplication>
 #include <QComboBox>
+#include <QFrame>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -80,7 +83,11 @@ class PipelineStatus final : public QLabel
         setObjectName("status");
         setTextFormat(Qt::PlainText);
         setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        setMinimumWidth(64);
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        return {qMax(64, fontMetrics().horizontalAdvance("Pipeline…")), QLabel::minimumSizeHint().height()};
     }
 
     void paintEvent(QPaintEvent*) override
@@ -118,6 +125,11 @@ class PipelineButton final : public QPushButton
         QSize hint{QPushButton::sizeHint()};
         hint.setWidth(fontMetrics().horizontalAdvance("Cancel pipeline") + 48);
         return hint;
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        return sizeHint();
     }
 
     void paintEvent(QPaintEvent*) override
@@ -159,8 +171,8 @@ class PipelineButton final : public QPushButton
     }
 };
 
-WorkspaceToolbar::WorkspaceToolbar(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget,
-                                   WorkspaceComponents& components)
+WorkspaceToolbar::WorkspaceToolbar(WorkspaceState& workspaceState, QWidget& workspaceWidget,
+                                   WorkspaceComponentsMenu& components)
     : workspaceState(workspaceState), workspaceWidget(workspaceWidget), components(components),
       fileDialogs(workspaceState, workspaceWidget), runSettings(workspaceState.execution, workspaceWidget)
 {
@@ -171,20 +183,46 @@ QPushButton& WorkspaceToolbar::build(QVBoxLayout* root)
     auto headerWidget{new QWidget};
     headerWidget->setObjectName("workspaceWidgetHeader");
     auto header{new QHBoxLayout(headerWidget)};
-    header->setContentsMargins(0, 4, 0, 4);
-    header->setSpacing(6);
+    header->setContentsMargins(0, metrics::tightSpacing, 0, metrics::tightSpacing);
+    header->setSpacing(metrics::controlSpacing);
     root->addWidget(headerWidget);
-    modeSelector = new QComboBox;
-    modeSelector->setObjectName("modeSelector");
-    modeSelector->setAccessibleName("Mode");
-    modeSelector->setToolTip("Build edits the graph. Use shows one component of it as a tool.");
-    modeSelector->addItems({"Build", "Use"});
-    connectModeSelector();
+    buildModeSelector();
     auto file{new ToolbarButton("&File")};
     file->setObjectName("fileButton");
     file->setAccessibleName("File");
     buildFileMenu(*file);
     header->addWidget(file);
+    buildGraphMenu(header);
+    header->addWidget(modeSelector);
+    for (QWidget* control : QList<QWidget*>{file, graphButton, modeSelector})
+        control->setMinimumHeight(metrics::controlHeight);
+    return buildRunControls(header);
+}
+
+void WorkspaceToolbar::buildModeSelector()
+{
+    modeSelector = new HostSafe<QComboBox>;
+    modeSelector->setObjectName("modeSelector");
+    modeSelector->setAccessibleName("Mode");
+    modeSelector->setToolTip("Build edits the graph. Use shows one component of it as a tool.");
+    modeSelector->addItems({"Build", "Use"});
+    connectModeSelector();
+}
+
+void WorkspaceToolbar::buildFileMenu(QPushButton& fileButton)
+{
+    auto menu{new QMenu(&fileButton)};
+    fileButton.setMenu(menu);
+    menu->addAction("Open…", &workspaceWidget, [this] { fileDialogs.open(); });
+    menu->addAction("Save project…", &workspaceWidget, [this] { fileDialogs.saveProject(); });
+    menu->addAction("Export workspace JSON…", &workspaceWidget, [this] { fileDialogs.exportWorkspace(); });
+    QAction* diagnostics{
+        menu->addAction("Export run diagnostics…", &workspaceWidget, [this] { fileDialogs.exportDiagnostics(); })};
+    connectFileMenu(menu, diagnostics);
+}
+
+void WorkspaceToolbar::buildGraphMenu(QHBoxLayout* header)
+{
     graphButton = new ToolbarButton;
     graphButton->setObjectName("graphButton");
     graphButton->setAccessibleName("Graph");
@@ -203,24 +241,26 @@ QPushButton& WorkspaceToolbar::build(QVBoxLayout* root)
         "Remove graph", &workspaceWidget,
         [this]
         {
-            const QPointer<WorkflowWorkspaceWidget> owner{&workspaceWidget};
+            const QPointer<QWidget> owner{&workspaceWidget};
             QString id{activeGraph(workspaceState.projectState.project())};
             const QString message{QString("Remove the graph %1 from this project? This cannot be undone.").arg(id)};
             if (widget_helpers::confirmRemoval(owner, "Remove graph", message) && owner)
                 workspaceState.editing.removeGraph(id);
         });
     graphMenu->addSeparator();
-    flows = graphMenu->addMenu("Workflows");
-    flows->setObjectName("workflowMenu");
-    workflowSeparator = flows->addSeparator();
-    flows->addAction("Import graph JSON…", &workspaceWidget, [this] { fileDialogs.importGraph(); });
-    flows->addAction("Export graph JSON…", &workspaceWidget, [this] { fileDialogs.exportGraph(); });
+    workflowMenu = graphMenu->addMenu("Workflows");
+    workflowMenu->setObjectName("workflowMenu");
+    workflowSeparator = workflowMenu->addSeparator();
+    workflowMenu->addAction("Import graph JSON…", &workspaceWidget, [this] { fileDialogs.importGraph(); });
+    workflowMenu->addAction("Export graph JSON…", &workspaceWidget, [this] { fileDialogs.exportGraph(); });
     components.build(*graphMenu);
-    header->addWidget(modeSelector);
-    header->addStretch(1);
+}
+
+QPushButton& WorkspaceToolbar::buildRunControls(QHBoxLayout* header)
+{
     status = new PipelineStatus;
-    header->addWidget(status);
-    header->addSpacing(6);
+    header->addWidget(status, 1);
+    header->addSpacing(metrics::controlSpacing);
     auto separator{new QFrame};
     separator->setFrameShape(QFrame::VLine);
     separator->setFrameShadow(QFrame::Sunken);
@@ -241,25 +281,14 @@ QPushButton& WorkspaceToolbar::build(QVBoxLayout* root)
                                   [this]
                                   {
                                       if (workspaceState.execution.isRunning())
-                                          workspaceWidget.cancel();
+                                          workspaceState.execution.cancel();
                                       else
-                                          workspaceWidget.start();
+                                          workspaceState.execution.start();
                                   });
-    for (QWidget* control : QList<QWidget*>{file, graphButton, modeSelector, logButton, settings, runButton})
-        control->setMinimumHeight(32);
+    connectFocus();
+    for (QWidget* control : QList<QWidget*>{logButton, settings, runButton})
+        control->setMinimumHeight(metrics::controlHeight);
     return *logButton;
-}
-
-void WorkspaceToolbar::buildFileMenu(QPushButton& fileButton)
-{
-    auto menu{new QMenu(&fileButton)};
-    fileButton.setMenu(menu);
-    menu->addAction("Open…", &workspaceWidget, [this] { fileDialogs.open(); });
-    menu->addAction("Save project…", &workspaceWidget, [this] { fileDialogs.saveProject(); });
-    menu->addAction("Export workspace JSON…", &workspaceWidget, [this] { fileDialogs.exportWorkspace(); });
-    QAction* diagnostics{
-        menu->addAction("Export diagnostics…", &workspaceWidget, [this] { fileDialogs.exportDiagnostics(); })};
-    connectFileMenu(menu, diagnostics);
 }
 
 void WorkspaceToolbar::connectFileMenu(QMenu* menu, QAction* diagnostics)
@@ -274,8 +303,19 @@ void WorkspaceToolbar::connectFileMenu(QMenu* menu, QAction* diagnostics)
 void WorkspaceToolbar::connectModeSelector()
 {
     // A choice made through the API or an assistive tool counts like one made by hand.
-    QObject::connect(modeSelector, &QComboBox::currentIndexChanged, &workspaceWidget,
-                     [this](int index) { workspaceWidget.setUseMode(index == 1); });
+    modeSelector->onChange(&QComboBox::currentIndexChanged, workspaceWidget,
+                           [this](int index) { workspaceState.editing.setUseMode(index == 1); });
+}
+
+void WorkspaceToolbar::connectFocus()
+{
+    // Without a new widget the window has only become inactive.
+    focusWatch = QObject::connect(qApp, &QApplication::focusChanged, &workspaceWidget,
+                                  [this](QWidget*, QWidget* now)
+                                  {
+                                      if (now && now != focusDuringCancel)
+                                          focusDuringCancel = nullptr;
+                                  });
 }
 
 void WorkspaceToolbar::refreshMode(bool use)
@@ -292,8 +332,8 @@ void WorkspaceToolbar::syncScheduling()
 void WorkspaceToolbar::silence()
 {
     runSettings.silence();
-    if (modeSelector)
-        modeSelector->blockSignals(true);
+    // The focus can still move while the workspace widget deletes its controls.
+    QObject::disconnect(focusWatch);
 }
 
 void WorkspaceToolbar::connectWorkflowAction(QAction* item, const Object& graph)
@@ -349,7 +389,7 @@ void WorkspaceToolbar::refreshMenus()
     const bool build{!workspaceState.useMode()};
     newGraphAction->setVisible(build);
     removeGraphAction->setVisible(build);
-    flows->menuAction()->setVisible(build);
+    workflowMenu->menuAction()->setVisible(build);
     components.setVisible(build);
     QMap<QString, Object> entries{workspaceState.presets};
     const QMap<QString, Object>& saved{workspaceState.workflowLibrary.entries()};
@@ -360,18 +400,18 @@ void WorkspaceToolbar::refreshMenus()
         workflowsShown = entries;
         for (QAction* action : workflowActions)
         {
-            flows->removeAction(action);
+            workflowMenu->removeAction(action);
             action->deleteLater(); // a saved/imported workflow may be refreshing its own menu
         }
         workflowActions.clear();
         for (const QString& name : entries.keys())
         {
             const Object graph{entries[name]};
-            auto item{new QAction(name, flows)};
+            auto item{new QAction(name, workflowMenu)};
             item->setData(name);
             item->setCheckable(true);
             connectWorkflowAction(item, graph);
-            flows->insertAction(workflowSeparator, item);
+            workflowMenu->insertAction(workflowSeparator, item);
             workflowActions << item;
         }
     }
@@ -381,7 +421,20 @@ void WorkspaceToolbar::refreshMenus()
 
 void WorkspaceToolbar::refreshRunButton(bool ready)
 {
-    runButton->refresh(workspaceState.execution.isRunning(), workspaceState.execution.isCancelling(), ready);
+    const bool cancelling{workspaceState.execution.isCancelling()};
+    const QWidget* window{workspaceWidget.window()};
+    const bool focused{window->focusWidget() == runButton};
+    runButton->refresh(workspaceState.execution.isRunning(), cancelling, ready);
+    // The user keeps the focus on this button through a cancelled run, unless it was moved meanwhile.
+    if (cancelling && focused)
+        focusDuringCancel = window->focusWidget();
+    else if (!cancelling && focusDuringCancel)
+    {
+        const bool unmoved{window->focusWidget() == focusDuringCancel};
+        focusDuringCancel = nullptr;
+        if (unmoved)
+            runButton->setFocus();
+    }
 }
 
 void WorkspaceToolbar::refreshStatus(const Object& snapshot)
@@ -396,6 +449,7 @@ void WorkspaceToolbar::refreshStatus(const Object& snapshot)
     }
     status->setText(workspaceState.execution.isCancelling() ? "Cancelling…"
                     : workspaceState.execution.isRunning()  ? active
+                    : workspaceState.execution.isWaiting()  ? waitingText
                     : phase.isEmpty()                       ? "Ready"
                                                             : QString("Pipeline %1.").arg(phase));
     status->setToolTip(status->text());
@@ -403,7 +457,7 @@ void WorkspaceToolbar::refreshStatus(const Object& snapshot)
 
 void WorkspaceToolbar::newGraph()
 {
-    const QPointer<WorkflowWorkspaceWidget> owner{&workspaceWidget};
+    const QPointer<QWidget> owner{&workspaceWidget};
     QStringList ids{graphIds(workspaceState.projectState.project())};
     bool ok{false};
     QString id{

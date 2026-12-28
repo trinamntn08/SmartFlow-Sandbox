@@ -96,6 +96,7 @@ add_library(Flow STATIC
   src/flow/execution/runPreviews.cpp
   src/flow/execution/runScheduler.cpp
   src/flow/execution/runSession.cpp
+  src/flow/execution/runStatus.cpp
   src/flow/execution/runWorkers.cpp
   src/flow/execution/runner.cpp
   src/flow/execution/runnerReport.cpp
@@ -144,11 +145,11 @@ add_library(WorkflowWorkspaceWidget STATIC
   src/workspace/ui/workspaceToolbar.cpp
   src/workspace/ui/workspaceRunSettings.cpp
   src/workspace/ui/workspaceUi.cpp
-  src/workspace/ui/workspaceComponents.cpp
-  src/workspace/ui/workspaceUse.cpp
-  src/workspace/ui/workspaceViewer.cpp
-  src/workspace/ui/gantt.cpp
-  src/workspace/ui/inspection.cpp
+  src/workspace/ui/workspaceComponentsMenu.cpp
+  src/workspace/ui/workspaceUsePanel.cpp
+  src/workspace/ui/workspaceViewerPanel.cpp
+  src/workspace/ui/workspaceGanttPanel.cpp
+  src/workspace/ui/workspaceInspectorPanel.cpp
   src/workspace/ui/canvasWidget.cpp)
 add_library(SmartFlow::WorkflowWorkspaceWidget ALIAS WorkflowWorkspaceWidget)
 target_link_libraries(WorkflowWorkspaceWidget

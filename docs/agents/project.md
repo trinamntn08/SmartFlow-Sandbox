@@ -12,7 +12,7 @@ Own the assigned files from the `domain-builder` rows of the [repository map](..
 
 ## tdd-engineer
 
-Use assigned paths in `tests/`. Pair `tests/core.cpp` with `tests/workspace/` when runner failure affects the interface. Leave build registration to the primary agent. Serialize builds and tests that share a directory or native desktop.
+Use assigned paths in `tests/`. Pair `tests/core/` with `tests/workspace/` when runner failure affects the interface. Leave build registration to the primary agent. Serialize builds and tests that share a directory or native desktop.
 
 ## domain-tester
 

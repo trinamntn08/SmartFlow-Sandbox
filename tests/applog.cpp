@@ -1665,8 +1665,11 @@ class AppLogTests : public QObject
         QCOMPARE(messagesOf(events), (QStringList{"before the end", "the end"}));
         QCOMPARE(events[1]["level"].toString(), QString{"fatal"});
         QCOMPARE(messagesOf(parsed(applog::readTail(child.tail))), messagesOf(events));
-        QCOMPARE(child.process.readAllStandardError().replace('\r', "").split('\n').first(2),
-                 (QList<QByteArray>{"before the end", "the end"})); // from the handler that was replaced
+        // Qt can print a locale diagnostic before the replaced handler's messages.
+        const QList<QByteArray> stderrLines{child.process.readAllStandardError().replace('\r', "").split('\n')};
+        const qsizetype warning{stderrLines.indexOf("before the end")};
+        QVERIFY(warning >= 0);
+        QCOMPARE(stderrLines.value(warning + 1), QByteArray{"the end"});
     }
 
     void processesShareFolder()

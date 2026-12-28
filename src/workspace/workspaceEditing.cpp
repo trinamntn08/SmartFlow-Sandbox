@@ -8,7 +8,6 @@
 #include <smartflow/workspaceData.h>
 #include <smartflow/graphData.h>
 #include <smartflow/stepRegistry.h>
-#include <smartflow/validation.h>
 #include <smartflow/project.h>
 #include <QPointer>
 #include <algorithm>
@@ -38,7 +37,7 @@ void WorkspaceEditing::travel(WorkspaceHistory::Direction direction)
         return;
     }
     workspaceState.history.advance(current, WorkspaceState::ProjectState::workspaceForProject(nextProject), direction);
-    acceptWorkspace(std::move(nextProject), false, false, std::move(notices));
+    acceptWorkspace(std::move(nextProject), Change::Unrecorded, std::move(notices));
 }
 
 bool WorkspaceEditing::load(Object workflowData, const QString& openedPath)
@@ -68,7 +67,7 @@ bool WorkspaceEditing::load(Object workflowData, const QString& openedPath)
         present(std::move(nextProject), std::move(notices), openedPath);
     }
     else
-        acceptWorkspace(std::move(nextProject), true, true, std::move(notices), openedPath);
+        acceptWorkspace(std::move(nextProject), Change::Load, std::move(notices), openedPath);
     return true;
 }
 
@@ -96,7 +95,7 @@ void WorkspaceEditing::loadWorkflow(Object graph)
         workspaceState.showIssue(QString::fromUtf8(e.what()));
         return;
     }
-    acceptWorkspace(std::move(nextProject), true, true, std::move(notices));
+    acceptWorkspace(std::move(nextProject), Change::Load, std::move(notices));
 }
 
 void WorkspaceEditing::importWorkflow(Object graph, const QString& name)
@@ -114,7 +113,7 @@ void WorkspaceEditing::importWorkflow(Object graph, const QString& name)
         libraryIssue = QString("Workflow opened. Could not update its library entry: ") + QString::fromUtf8(e.what());
     }
     const QPointer<WorkspaceState> alive{&workspaceState};
-    acceptWorkspace(std::move(nextProject), true, true, std::move(notices));
+    acceptWorkspace(std::move(nextProject), Change::Load, std::move(notices));
     if (alive && !libraryIssue.isEmpty())
         workspaceState.showIssue(libraryIssue);
 }
@@ -263,15 +262,15 @@ void WorkspaceEditing::publish(Object nextProject, Publication publication, QStr
 
 bool WorkspaceEditing::applyView(Object next)
 {
-    return apply(std::move(next), false);
+    return apply(std::move(next), Change::Unrecorded);
 }
 
 bool WorkspaceEditing::applyEdit(Object next, Object base, QString* refusal)
 {
-    return apply(std::move(next), true, std::move(base), refusal);
+    return apply(std::move(next), Change::GraphEdit, std::move(base), refusal);
 }
 
-bool WorkspaceEditing::apply(Object next, bool history, Object base, QString* refusal)
+bool WorkspaceEditing::apply(Object next, Change change, Object base, QString* refusal)
 {
     if (next == workspaceState.projectState.workspace() && base.isEmpty())
         return true;
@@ -286,7 +285,7 @@ bool WorkspaceEditing::apply(Object next, bool history, Object base, QString* re
     {
         return workspaceState.refuse(QString::fromUtf8(e.what()), refusal);
     }
-    acceptWorkspace(std::move(nextProject), history, false, std::move(notices));
+    acceptWorkspace(std::move(nextProject), change, std::move(notices));
     return true;
 }
 
@@ -296,12 +295,13 @@ Object WorkspaceEditing::prepareWorkspace(const Object& workspace, const Object&
                                         notices);
 }
 
-void WorkspaceEditing::acceptWorkspace(Object nextProject, bool history, bool loading, QStringList notices,
+void WorkspaceEditing::acceptWorkspace(Object nextProject, Change change, QStringList notices,
                                        const QString& openedPath)
 {
+    const bool loading{change == Change::Load};
     const Object previous{workspaceState.projectState.workspace()};
     const Object nextWorkspace{WorkspaceState::ProjectState::workspaceForProject(nextProject)};
-    if (history)
+    if (change != Change::Unrecorded)
     {
         const WorkspaceHistory::Scope scope{loading ? WorkspaceHistory::Scope::WorkspaceLoad
                                                     : WorkspaceHistory::Scope::GraphEdit};
@@ -327,7 +327,7 @@ bool WorkspaceEditing::selectNode(QString id)
     return setSelection(std::move(id));
 }
 
-void WorkspaceEditing::select(QString id)
+void WorkspaceEditing::requestSelection(QString id)
 {
     setSelection(std::move(id));
 }
@@ -402,12 +402,12 @@ Object WorkspaceEditing::stepNode(const Step& step, const Object& graph) const
             {"params", defaults(method)}};
 }
 
-void WorkspaceEditing::add(Object stepType, std::optional<QPointF> position)
+void WorkspaceEditing::addNode(Object stepType, std::optional<QPointF> position)
 {
     Object graph{workspaceState.activeGraph()};
     if (graph.value("nodes").toArray().size() >= graphNodeLimit)
     {
-        workspaceState.showIssue(QString("The graph already has %1 steps.").arg(graphNodeLimit));
+        workspaceState.showIssue(QString("The graph already has %1 nodes.").arg(graphNodeLimit));
         return;
     }
     const Step* step{workspaceState.registry.step(stepType)};
@@ -429,7 +429,7 @@ void WorkspaceEditing::add(Object stepType, std::optional<QPointF> position)
     editGraph(graph, positions, id);
 }
 
-void WorkspaceEditing::erase(QString id)
+void WorkspaceEditing::removeNode(QString id)
 {
     Object graph{workspaceState.activeGraph()};
     if (graph.value("nodes").toArray().size() <= 1 || findNode(graph, id).isEmpty())
@@ -444,7 +444,7 @@ void WorkspaceEditing::erase(QString id)
     const Array nodes = graph.value("nodes").toArray();
     auto positions{workspaceState.projectState.workspace()[view_keys::positionsKey].toObject()};
     positions.remove(id);
-    auto selected{workspaceState.projectState.workspace()[view_keys::selectionKey].toString()};
+    const QString selected{workspaceState.selectedNode()};
     editGraph(graph, positions, selected == id ? nodes.first().toObject()["id"].toString() : selected);
 }
 
@@ -472,17 +472,14 @@ void WorkspaceEditing::connectPorts(Object from, Object to, Object previous)
 void WorkspaceEditing::setProject(Object next)
 {
     if (next != workspaceState.projectState.project())
-        acceptWorkspace(std::move(next), false);
+        acceptWorkspace(std::move(next), Change::Unrecorded);
 }
 
-void WorkspaceEditing::setBuildMode()
+void WorkspaceEditing::setUseMode(bool on)
 {
-    setUse("mode", "build");
-}
-
-void WorkspaceEditing::setUseMode()
-{
-    setUse("mode", "use");
+    // A graph without a saved mode is in Build mode. Keep it that way instead of saving "build".
+    if (on != workspaceState.useMode())
+        setUse("mode", on ? "use" : "build");
 }
 
 void WorkspaceEditing::setUseTool(const QString& id)

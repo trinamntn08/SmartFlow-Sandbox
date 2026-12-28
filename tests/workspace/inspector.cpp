@@ -16,6 +16,11 @@ class InspectorTests final : public WorkspaceTest
 {
     Q_OBJECT
 
+    static QString refused()
+    {
+        return "Value is outside the allowed range.";
+    }
+
   private slots:
 
     void hostSelectionPreservesHistoryAndRun()
@@ -492,9 +497,12 @@ class InspectorTests final : public WorkspaceTest
         QTest::keyClicks(count, "11");
         QTest::keyClick(count, Qt::Key_Return);
         QVERIFY(commits.isEmpty());
+        QCOMPARE(count->accessibleDescription(), "Value is outside the allowed range.");
+        QCOMPARE(size->accessibleDescription(), "");
         // A refused draft survives a new saved value, and the other fields follow it.
         form->show({{"count", 6}, {"on", true}, {"size", 8}});
         QCOMPARE(count->text(), "11");
+        QCOMPARE(count->accessibleDescription(), "Value is outside the allowed range.");
         QVERIFY(on->isChecked());
         QCOMPARE(size->text(), "8");
         QVERIFY(commits.isEmpty());
@@ -502,6 +510,7 @@ class InspectorTests final : public WorkspaceTest
         QTest::keyClicks(count, "7");
         QTest::keyClick(count, Qt::Key_Return);
         QCOMPARE(commits, (QList<Object>{{{"name", "count"}, {"value", 7}, {"keepFocus", true}}}));
+        QCOMPARE(count->accessibleDescription(), "");
         form->show({{"count", 7}});
         QVERIFY(!on->isChecked());
         QCOMPARE(size->text(), "1");
@@ -517,6 +526,68 @@ class InspectorTests final : public WorkspaceTest
         size->setFocus();
         on->click();
         QCOMPARE(commits.size(), 2);
+    }
+
+    void refusedValueDescribesItsField()
+    {
+        // The message is in a label of its own below the field, so a screen reader gets it from the field.
+        const Parameter amount{"amount", {}, Number{3, 1, 10}};
+        QWidget panel;
+        QVBoxLayout layout{&panel};
+        ParameterForm form{layout, {amount}, {}, "test-", ParameterForm::Undo::FieldOnly, [](auto...) {}};
+        panel.show();
+        auto field{qobject_cast<QLineEdit*>(form.editors().first())};
+        QVERIFY(field);
+        const auto enter{[&](const QString& text)
+                         {
+                             field->selectAll();
+                             QTest::keyClicks(field, text);
+                             QTest::keyClick(field, Qt::Key_Return);
+                             const QAccessibleInterface* seen{QAccessible::queryAccessibleInterface(field)};
+                             return seen->text(QAccessible::Description);
+                         }};
+        QCOMPARE(enter("11"), QString("Value is outside the allowed range."));
+        QCOMPARE(enter("many"), QString("Enter a number."));
+        QCOMPARE(enter("4"), QString());
+        // Undo in the field takes the refused text back, and its message goes too.
+        form.show({{"amount", 5}});
+        for (const bool enterAgain : {true, false})
+        {
+            QCOMPARE(enter("12"), QString("Value is outside the allowed range."));
+            while (field->isModified())
+                field->undo();
+            QCOMPARE(field->text(), "5");
+            if (enterAgain)
+                QTest::keyClick(field, Qt::Key_Return);
+            else
+                form.show({{"amount", 6}});
+            QCOMPARE(field->accessibleDescription(), QString());
+        }
+        QCOMPARE(field->text(), "6");
+    }
+
+    void panelTabStopsHaveNames()
+    {
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        o.initialWorkflowData = sourceGraph("names", 7);
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        e.start(); // the Gantt shows its rows and tools after a run
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
+        QStringList panels;
+        QStringList unnamed;
+        for (QFrame* panel : e.findChildren<QFrame*>("panel"))
+        {
+            panels << panel->findChild<QLabel*>("panelTitle")->text();
+            for (QWidget* control : panel->findChildren<QWidget*>())
+                if (control->isVisible() && control->focusPolicy() & Qt::TabFocus &&
+                    QAccessible::queryAccessibleInterface(control)->text(QAccessible::Name).isEmpty())
+                    unnamed << QString("%1 %2 in %3")
+                                   .arg(control->metaObject()->className(), control->objectName(), panels.last());
+        }
+        QCOMPARE(panels.size(), 4);
+        QCOMPARE(unnamed.join(", "), QString());
     }
 
     void validationFollowsGraphEdits()
@@ -653,6 +724,166 @@ class InspectorTests final : public WorkspaceTest
         QCOMPARE(issueSummary({"a", "b", "c"}), QString("a\nb\nc"));
         QCOMPARE(issueSummary({"a", "b", "c", "d"}), QString("a\nb\nc\n…and 1 more issue"));
         QCOMPARE(issueSummary({"a", "b\nb", "c", "d", "e"}), QString("a\nb\nb\nc\n…and 2 more issues"));
+    }
+
+    void textsWrapInNarrowPanels_data()
+    {
+        QTest::addColumn<double>("column"); // the share of the left panels
+        QTest::addColumn<QString>("selection");
+        QTest::addColumn<bool>("useMode");
+        QTest::addColumn<QString>("problem"); // what to do wrong
+        QTest::addColumn<QString>("text");
+        QTest::newRow("Gantt without a run") << 27. << "a" << false << ""
+                                             << "Run the pipeline to measure queue and execution time.";
+        QTest::newRow("inspector without a node") << 73. << "" << false << ""
+                                                  << "Select a node to inspect it.";
+        QTest::newRow("refused value") << 73. << "a" << false << "value" << refused();
+        QTest::newRow("long title") << 73. << "node_with_a_long_name" << false << "value"
+                                    << "Left camera image – Each pixel";
+        QTest::newRow("long input name") << 73. << "node_with_a_long_name" << false << "value"
+                                         << "Input · left-camera-image";
+        QTest::newRow("long parameter name") << 73. << "node_with_a_long_name" << false << "value"
+                                             << "Largest difference";
+        QTest::newRow("refused value beside long names")
+            << 73. << "node_with_a_long_name" << false << "value" << refused();
+        QTest::newRow("refused value in Use mode") << 73. << "tool" << true << "value" << refused();
+        QTest::newRow("failed step in Use mode") << 73. << "tool" << true << "run"
+                                                 << "The camera did not answer in time.";
+        QTest::newRow("graph issues in Use mode") << 73. << "tool" << true << "graph"
+                                                  << "This graph cannot run yet.";
+    }
+
+    void textsWrapInNarrowPanels()
+    {
+        QFETCH(double, column);
+        QFETCH(QString, selection);
+        QFETCH(bool, useMode);
+        QFETCH(QString, problem);
+        QFETCH(QString, text);
+        const QFont usual{QApplication::font()};
+        const auto restoreFont{qScopeGuard([&] { QApplication::setFont(usual); })};
+        QFont larger{usual};
+        larger.setPointSizeF(2 * usual.pointSizeF());
+        QApplication::setFont(larger);
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        const auto fail{[](const Invocation&) -> QJsonValue
+                        {
+                            throw std::runtime_error("The camera did not answer in time. Check its cable and its power "
+                                                     "supply, then start the camera again and run the pipeline once "
+                                                     "more. The settings of this step are kept until then.");
+                        }};
+        Step level{numberStep("test.level", "A", {}, {{"only", "B", {{"level", {}, Number{1, 0, 9}}}, fail}})};
+        level.outputs = {{"n", "n@1"}};
+        o.registry.add(level);
+        const Object step{node("a", "test.level", "only")};
+        const Object component{{"componentVersion", 1},
+                               {"id", "c"},
+                               {"version", 1},
+                               {"title", "C"},
+                               {"graph", graphOf("body", {step}, {})},
+                               {"inputs", Array{}},
+                               {"outputs", Array{Object{{"id", "n"}, {"node", "a"}, {"port", "n"}}}},
+                               {"controls", Array{Object{{"id", "level"}, {"node", "a"}, {"param", "level"}}}}};
+        Array nodes{instanceNode(component, "tool"), step};
+        if (selection == "node_with_a_long_name")
+        {
+            Step wide{level};
+            wide.id = "test.wide";
+            wide.title = "Left camera image";
+            wide.inputs = {{"left-camera-image", "n@1"}};
+            wide.methods.first().title = "Each pixel";
+            wide.methods.first().parameters.first().label = "Largest difference";
+            wide.outputs = {{"result_with_a_long_name", "n@1"}, {"second", "n@1"}};
+            o.registry.add(wide);
+            nodes.append(node(selection, "test.wide", "only"));
+        }
+        if (problem == "graph")
+            for (const QString& id : {"b", "c", "d"})
+                nodes.append(node(id, "test.not-installed", "only"));
+        o.initialWorkflowData = Object{{"workspaceVersion", 1},
+                                       {"graph", graphOf("narrow", nodes, {})},
+                                       {"selection", selection.isEmpty() ? QJsonValue{} : QJsonValue{selection}},
+                                       {"column", column},
+                                       {"row", 30}};
+        WorkflowWorkspaceWidget e{o};
+        e.resize(e.minimumSizeHint().width() + 150, 940); // narrow, but wide enough for the texts of one line
+        e.show();
+        e.setUseMode(useMode);
+        QCoreApplication::processEvents();
+        QLineEdit* editor{e.findChild<QLineEdit*>(useMode ? "use-level" : "param-level")};
+        if (problem == "value")
+        {
+            QVERIFY(editor);
+            editor->selectAll();
+            QTest::keyClicks(editor, "10");
+            QTest::keyClick(editor, Qt::Key_Return);
+        }
+        else if (problem == "run")
+        {
+            QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+            e.start();
+            QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
+        }
+        QCoreApplication::processEvents();
+        const QWidget* panel{useMode ? e.findChild<QWidget*>("usePanel") : &e};
+        const QLabel* label{nullptr};
+        for (const QLabel* candidate : panel->findChildren<QLabel*>())
+            if (candidate->isVisible() && candidate->text().contains(text))
+                label = candidate;
+        QVERIFY(label);
+        const int flags{int(label->alignment()) | (label->wordWrap() ? int(Qt::TextWordWrap) : 0)};
+        const QRect needed{label->fontMetrics().boundingRect(label->contentsRect(), flags, label->text())};
+        // A panel can scroll down to the end of a text, but it has to show the whole width.
+        const int width{label->visibleRegion().boundingRect().width()};
+        QVERIFY2(width >= needed.width() && label->height() >= needed.height(),
+                 qPrintable(QString("%1x%2 of %3x%4 pixels")
+                                .arg(width)
+                                .arg(label->height())
+                                .arg(needed.width())
+                                .arg(needed.height())));
+        // The names around a refused value leave the field and its message in view.
+        if (problem == "value")
+        {
+            QCOMPARE(editor->visibleRegion().boundingRect().width(), editor->width());
+            const QScrollArea* inspector{e.findChild<QScrollArea*>()};
+            QVERIFY(useMode || inspector->horizontalScrollBar()->maximum() == 0);
+            // A name that is one long word goes on in the next line.
+            for (const QLabel* name : inspector->findChildren<QLabel*>())
+                if (name->text() == selection)
+                {
+                    const int lines{qCeil(double(name->fontMetrics().horizontalAdvance(selection)) / name->width())};
+                    QVERIFY(name->height() >= lines * name->fontMetrics().height());
+                }
+        }
+    }
+
+    void longResultStaysInsideTheInspector()
+    {
+        // A list is one long word. It must not push the message of a refused value out of view.
+        Array list;
+        for (int i{0}; i < 100; ++i)
+            list << i;
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        const auto give{[list](const Invocation&) -> QJsonValue { return list; }};
+        Step step{numberStep("test.list", "List", {}, {{"only", {}, {{"level", {}, Number{1, 0, 9}}}, give}})};
+        step.outputs = {{"numbers", "list@1"}};
+        o.registry.add(step);
+        o.initialWorkflowData = Object{{"workspaceVersion", 1},
+                                       {"graph", graphOf("list", {node("list", "test.list", "only")}, {})},
+                                       {"selection", "list"}};
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
+        QCoreApplication::processEvents();
+        const QScrollArea* inspector{e.findChild<QScrollArea*>()};
+        const QLabel* report{inspector->findChild<QLabel*>("inspectorReport")};
+        QVERIFY(report && report->text().endsWith("98,99]"));
+        QCOMPARE(inspector->horizontalScrollBar()->maximum(), 0);
+        QVERIFY(report->width() <= inspector->viewport()->width());
+        const int lines{qCeil(double(report->fontMetrics().horizontalAdvance(report->text())) / report->width())};
+        QVERIFY(report->height() >= lines * report->fontMetrics().height());
     }
 
     void inspectorFieldEndsWithWorkspaceWidget()

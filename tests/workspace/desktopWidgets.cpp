@@ -5,6 +5,7 @@
 #include "imageDemo.h"
 #include "imagePreviewWidget.h"
 #include "imageViewerWidget.h"
+#include "../../src/workspace/ui/workspaceViewerPanel.h"
 #include <smartflow/graphData.h>
 #include <QtWidgets>
 #include <memory>
@@ -12,7 +13,7 @@
 
 using namespace smartflow;
 
-/// @brief The desktop application's image Viewer, command line and log.
+/// @brief The default workspace Viewer and the desktop application's image Viewer, command line and log.
 class DesktopWidgetTests final : public WorkspaceTest
 {
     Q_OBJECT
@@ -40,6 +41,26 @@ class DesktopWidgetTests final : public WorkspaceTest
     }
 
   private slots:
+
+    void viewerSaysWhyAPortHasNoValue()
+    {
+        const WorkflowWorkspaceWidgetOptions options{opts()};
+        const Object graph{sourceGraph("graph", 7)};
+        WorkspaceViewerPanel viewer{options.registry};
+        const std::unique_ptr<QWidget> panel{&viewer.viewerOrDefault(nullptr)};
+        const auto text{[&](const Object& run)
+                        {
+                            viewer.refresh(graph, "source", run);
+                            return panel->findChild<QLabel*>("resultValue")->text();
+                        }};
+        QCOMPARE(text({}), "Run the pipeline to view its output");
+        QCOMPARE(text({{"graph", graph}, {"phase", "running"}}), "Waiting for value…");
+        // The report can gain texts, and an empty run has none.
+        for (const char* phase : {"complete", "failed", "cancelled", "unknown", ""})
+            QCOMPARE(text({{"graph", graph}, {"phase", phase}}), "No value available for this port.");
+        const Object nodes{{"source", Object{{"reason", "Stopped."}}}};
+        QCOMPARE(text({{"graph", graph}, {"phase", "running"}, {"nodes", nodes}}), "Stopped.");
+    }
 
     // The desktop Viewer shows a pending status, the decoded output, or the reason decoding failed.
     void imageViewerShowsRunImage()
@@ -257,7 +278,8 @@ class DesktopWidgetTests final : public WorkspaceTest
                                message->accept();
                            });
         QTest::ignoreMessage(QtCriticalMsg, error);
-        QCOMPARE(desktop::launchDesktop({}, [](const QString&) -> desktop::DesktopWorkspace
+        QCOMPARE(desktop::launchDesktop({},
+                                        [](const QString&) -> desktop::DesktopWorkspace
                                         { throw std::runtime_error{"The file \xC3\xA9 is broken."}; }),
                  1);
         QCOMPARE(shown, QString::fromUtf8(error));

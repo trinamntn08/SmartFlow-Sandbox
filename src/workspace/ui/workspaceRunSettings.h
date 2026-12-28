@@ -13,6 +13,7 @@ QT_END_NAMESPACE
 namespace smartflow
 {
 class WorkspaceExecution;
+template <class Control> class HostSafe;
 
 /// @brief Presents execution scheduling controls in the workspace's native popup.
 class WorkspaceRunSettings final
@@ -29,10 +30,10 @@ class WorkspaceRunSettings final
 
     WorkspaceExecution& execution;
     QWidget& workspaceWidget;
-    QPushButton* owner{nullptr};
+    QPushButton* settingsButton{nullptr};
     QWidget* popup{nullptr};
-    QComboBox* modeBox{nullptr};
-    QSpinBox* threadBox{nullptr};
+    HostSafe<QComboBox>* modeBox{nullptr};
+    HostSafe<QSpinBox>* threadBox{nullptr};
     QLabel* threadLabel{nullptr};
     QCheckBox* liveBox{nullptr};
 };

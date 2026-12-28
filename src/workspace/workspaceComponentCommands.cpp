@@ -1,4 +1,5 @@
 #include "workspaceComponentCommands.h"
+#include "../flow/persistence/projectView.h"
 #include "cardGeometry.h"
 #include "graphEdits.h"
 #include "workspaceHelpers.h"
@@ -15,6 +16,8 @@
 
 namespace smartflow
 {
+namespace view_keys = detail::project_view;
+
 // Whether a node of the graph has this ID or one that a step of an instance with this ID would take.
 static std::function<bool(const QString&)> nodeTaken(const Object& graph)
 {
@@ -126,7 +129,7 @@ QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString t
         QString nodeId{unusedId(base, nodeTaken(graph))};
         const Object packed{collapsed(graph, nodes, component, nodeId)};
         // The instance stands where the first of the replaced steps stood.
-        auto positions{workspaceState.projectState.workspace().value("positions").toObject()};
+        Object positions{workspace_view::positions(workspaceState.projectState.workspace())};
         QJsonValue first(QJsonValue::Undefined);
         for (const QJsonValue& value : graph["nodes"].toArray())
         {
@@ -140,8 +143,8 @@ QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString t
         positions[nodeId] = first.isObject() ? first : QJsonValue(workspace_view::positionValue({16, 20}));
         Object next{workspaceState.projectState.workspace()};
         next["graph"] = packed;
-        next["positions"] = positions;
-        next["selection"] = nodeId;
+        next[view_keys::positionsKey] = positions;
+        next[view_keys::selectionKey] = nodeId;
         Object updated{withComponent(workspaceState.projectState.project(), component)};
         return workspaceState.editing.applyEdit(std::move(next), std::move(updated), refusal) ? nodeId : QString();
     }
@@ -152,10 +155,9 @@ QString WorkspaceComponentCommands::createComponent(QStringList nodes, QString t
     }
 }
 
-QStringList WorkspaceComponentCommands::insertComponent(Object definition, bool asInstance)
+QStringList WorkspaceComponentCommands::insertComponent(const Object& component, bool asInstance)
 {
     const Object graph{workspaceState.activeGraph()};
-    const Object& component{definition};
     try
     {
         QString issue{componentIssue(component)};
@@ -280,21 +282,14 @@ bool WorkspaceComponentCommands::updateInstance(QString nodeId)
                         .arg(latest["version"].toInteger())
                         .arg(QString(output ? "output" : "input"), port));
         }
-    auto nodes = graph["nodes"].toArray();
-    for (int i{0}; i < nodes.size(); ++i)
-        if (nodes[i].toObject()["id"] == nodeId)
-            nodes[i] = next;
-    Object changed{graph};
-    changed["nodes"] = nodes;
-    return workspaceState.editing.editGraph(changed,
-                                            workspaceState.projectState.workspace().value("positions").toObject(),
-                                            workspaceState.projectState.workspace().value("selection").toString());
+    return workspaceState.editing.editGraph(graph_edits::replaceNode(graph, next),
+                                            workspace_view::positions(workspaceState.projectState.workspace()),
+                                            workspaceState.selectedNode());
 }
 
 // The steps of a component as one more graph of the project, to change them and package them again.
-bool WorkspaceComponentCommands::editCopy(Object definition)
+bool WorkspaceComponentCommands::editCopy(const Object& component)
 {
-    const Object& component{definition};
     QString issue{componentIssue(component)};
     if (!issue.isEmpty())
         return workspaceState.refuse(issue);

@@ -25,17 +25,16 @@ class WorkspaceEditing
     bool applyView(Object next);
     bool applyEdit(Object next, Object base = {}, QString* refusal = nullptr);
     bool selectNode(QString id);
-    void select(QString id);
+    void requestSelection(QString id);
     void setView(QPointF offset, double scale);
     void moveNode(QString id, QPointF point);
     bool editGraph(Object graph, Object positions, QString selection);
     void updateNode(Object);
-    void add(Object stepType, std::optional<QPointF> position = std::nullopt);
-    void erase(QString);
+    void addNode(Object stepType, std::optional<QPointF> position = std::nullopt);
+    void removeNode(QString);
     void connectPorts(Object, Object, Object);
     void setProject(Object next); // a change outside the graphs; not an undo step
-    void setBuildMode();
-    void setUseMode();
+    void setUseMode(bool on);
     void setUseTool(const QString& id);
     void setUseOutput(const QString& port);
     void adoptUseMode();
@@ -44,6 +43,14 @@ class WorkspaceEditing
     bool removeGraph(QString graphId);
 
   private:
+    // What an accepted workspace means for the undo history and the controls.
+    enum class Change
+    {
+        Unrecorded, // not an undo step
+        GraphEdit,
+        Load // an undo step that replaces the whole workspace
+    };
+
     enum class Publication
     {
         Edit,
@@ -56,9 +63,8 @@ class WorkspaceEditing
     Object prepareWorkflow(Object graph, QStringList* notices) const;
     Object stepNode(const Step& step, const Object& graph) const;
     Object makeStarterGraph(QString id) const;
-    bool apply(Object next, bool history, Object base = {}, QString* refusal = nullptr);
-    void acceptWorkspace(Object nextProject, bool history, bool loading = false, QStringList notices = {},
-                         const QString& openedPath = {});
+    bool apply(Object next, Change change, Object base = {}, QString* refusal = nullptr);
+    void acceptWorkspace(Object nextProject, Change change, QStringList notices = {}, const QString& openedPath = {});
     void present(Object nextProject, QStringList notices = {}, const QString& openedPath = {});
     void publish(Object nextProject, Publication publication = Publication::Edit, QStringList notices = {},
                  const QString& openedPath = {});

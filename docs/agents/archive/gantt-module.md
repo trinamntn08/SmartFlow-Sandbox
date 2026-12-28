@@ -3,7 +3,7 @@
 ## Baseline and acceptance
 
 - Baseline: `main` at `41a1ff4`.
-- Give the Gantt panel, timeline painting, and row updates their own module, now [gantt.cpp](../../../src/workspace/ui/gantt.cpp), while preserving selection, zoom, state, timing and component rows.
+- Give the Gantt panel, timeline painting, and row updates their own module, now [workspaceGanttPanel.cpp](../../../src/workspace/ui/workspaceGanttPanel.cpp), while preserving selection, zoom, state, timing and component rows.
 - Keep the Qt UI separate from the Flow core; timing still comes from existing runner reports. Preserve public APIs and document formats.
 
 ## Ownership and steps

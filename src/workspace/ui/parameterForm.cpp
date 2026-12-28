@@ -1,5 +1,6 @@
 #include "parameterForm.h"
 #include "displayText.h"
+#include "hostSafe.h"
 #include "widgetHelpers.h"
 #include <smartflow/stepRegistry.h>
 #include <QApplication>
@@ -17,7 +18,7 @@
 namespace smartflow
 {
 /// @brief Commits parameter drafts and optionally defers to workspace undo.
-class ParameterTextField final : public QLineEdit
+class ParameterTextField : public QLineEdit
 {
   public:
     ParameterTextField(const QString& text, const QWidget* owner, bool workspaceUndo)
@@ -103,7 +104,7 @@ ParameterForm::ParameterForm(QVBoxLayout& layout, const QList<Parameter>& parame
         QString label{labelOf(parameter)};
         if (labelled[label] > 1)
             label += " (" + name + ")";
-        layout.addWidget(widget_helpers::plainLabel(label));
+        layout.addWidget(new widget_helpers::WrappingLabel(label));
         fields << (std::holds_alternative<Toggle>(parameter.kind) ? checkField(layout, parameter, value)
                                                                   : textField(layout, parameter, value, undo));
         fields.last().editor->setAccessibleName(label);
@@ -118,15 +119,15 @@ ParameterForm::~ParameterForm()
 
 ParameterForm::Field ParameterForm::checkField(QVBoxLayout& layout, const Parameter& parameter, const QJsonValue& value)
 {
-    auto check{new QCheckBox};
+    auto check{new HostSafe<QCheckBox>};
     check->setChecked(value.toBool());
     layout.addWidget(check);
-    QObject::connect(check, &QCheckBox::toggled, check,
-                     [live = live, commit = commit, name = parameter.name](bool checked)
-                     {
-                         if (*live)
-                             commit(name, checked, false);
-                     });
+    check->onChange(&QCheckBox::toggled, *check,
+                    [live = live, commit = commit, name = parameter.name](bool checked)
+                    {
+                        if (*live)
+                            commit(name, checked, false);
+                    });
     return {parameter.name, check,
             [check, fallback = defaultValue(parameter)](const QJsonValue& saved)
             {
@@ -138,36 +139,44 @@ ParameterForm::Field ParameterForm::checkField(QVBoxLayout& layout, const Parame
 ParameterForm::Field ParameterForm::textField(QVBoxLayout& layout, const Parameter& parameter, const QJsonValue& value,
                                               Undo undo)
 {
-    auto field{new ParameterTextField(fieldText(value), owner, undo == Undo::ThenWorkspace)};
+    auto field{new HostSafe<ParameterTextField>(fieldText(value), owner, undo == Undo::ThenWorkspace)};
     layout.addWidget(field);
-    auto error{new QLabel};
-    widget_helpers::emphasize(*error);
-    error->hide();
+    QLabel* error{widget_helpers::issueLabel()};
     layout.addWidget(error);
-    const auto commitText{[live = live, commit = commit, parameter, field, error](bool keepFocus)
+    const auto showIssue{[field, error](const QString& issue)
+                         {
+                             error->setText(issue);
+                             error->setVisible(!issue.isEmpty());
+                             field->setAccessibleDescription(issue); // a screen reader does not link the label to it
+                         }};
+    const auto commitText{[live = live, commit = commit, parameter, field, showIssue](bool keepFocus)
                           {
-                              if (!*live || !field->isModified())
+                              if (!*live)
                                   return;
+                              if (!field->isModified())
+                              {
+                                  showIssue({}); // Undo can have taken a refused text back
+                                  return;
+                              }
                               const ParsedParameter parsed{parseParameter(parameter, field->text())};
-                              error->setText(parsed.issue);
-                              error->setVisible(!parsed.issue.isEmpty());
+                              showIssue(parsed.issue);
                               if (!parsed.issue.isEmpty())
                                   return;
                               field->setModified(false);
                               commit(parameter.name, parsed.value, keepFocus && field->hasFocus());
                           }};
     field->commitDraft = commitText;
-    QObject::connect(field, &QLineEdit::returnPressed, field, [commitText] { commitText(true); });
-    QObject::connect(field, &QLineEdit::editingFinished, field, [commitText] { commitText(false); });
+    field->onChange(&QLineEdit::returnPressed, *field, [commitText] { commitText(true); });
+    field->onChange(&QLineEdit::editingFinished, *field, [commitText] { commitText(false); });
     // What the person is typing stays; anything else follows the saved value.
     return {parameter.name, field,
-            [field, error, fallback = defaultValue(parameter)](const QJsonValue& saved)
+            [field, showIssue, fallback = defaultValue(parameter)](const QJsonValue& saved)
             {
                 const QString text{fieldText(saved.isUndefined() ? fallback : saved)};
                 if (field->isModified() || field->text() == text)
                     return;
                 field->setText(text);
-                error->hide();
+                showIssue({});
             }};
 }
 

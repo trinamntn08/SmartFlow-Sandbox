@@ -1,5 +1,7 @@
-#include "workspaceViewer.h"
+#include "workspaceViewerPanel.h"
+#include "../../flow/execution/runStatus.h"
 #include "displayText.h"
+#include "layoutMetrics.h"
 #include "widgetHelpers.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
@@ -34,7 +36,7 @@ ViewerDisplay portDisplay(const Object& graph, const QString& nodeId, const View
     }
     if (report.value("graph").toObject() != graph)
     {
-        view.status = port.output ? "Run the pipeline to view its output" : "Run the pipeline to view this input";
+        view.status = port.output ? noRunText : "Run the pipeline to view this input";
         return view;
     }
     const auto producer{source.value("node").toString()};
@@ -45,7 +47,7 @@ ViewerDisplay portDisplay(const Object& graph, const QString& nodeId, const View
         const auto reason{report.value("nodes").toObject().value(producer).toObject().value("reason").toString()};
         if (!reason.isEmpty())
             view.status = reason;
-        else if (report.value("phase") == "running")
+        else if (detail::phaseFromText(report.value("phase").toString()) == detail::RunPhase::Running)
             view.status = "Waiting for value…";
         else
             view.status = "No value available for this port.";
@@ -54,9 +56,9 @@ ViewerDisplay portDisplay(const Object& graph, const QString& nodeId, const View
 }
 } // namespace
 
-WorkspaceViewer::WorkspaceViewer(const Registry& registry) : registry(registry) {}
+WorkspaceViewerPanel::WorkspaceViewerPanel(const Registry& registry) : registry(registry) {}
 
-QWidget& WorkspaceViewer::viewerOrDefault(QWidget* viewer)
+QWidget& WorkspaceViewerPanel::viewerOrDefault(QWidget* viewer)
 {
     if (viewer)
     {
@@ -65,7 +67,7 @@ QWidget& WorkspaceViewer::viewerOrDefault(QWidget* viewer)
     }
 
     auto panel{new QWidget};
-    QVBoxLayout* layout{widget_helpers::column(panel, 8)};
+    QVBoxLayout* layout{widget_helpers::column(panel, metrics::sectionSpacing)};
     portLabel = widget_helpers::plainLabel({}, panel);
     portLabel->setObjectName("viewedPort");
     portLabel->setWordWrap(true);
@@ -79,17 +81,17 @@ QWidget& WorkspaceViewer::viewerOrDefault(QWidget* viewer)
     return *panel;
 }
 
-bool WorkspaceViewer::supportsPorts() const
+bool WorkspaceViewerPanel::supportsPorts() const
 {
     return defaultViewer || dynamic_cast<NodePortViewer*>(customViewer.data());
 }
 
-bool WorkspaceViewer::isViewingPort(const QString& nodeId, const ViewerPort& port) const
+bool WorkspaceViewerPanel::isViewingPort(const QString& nodeId, const ViewerPort& port) const
 {
     return selectedNode == nodeId && selectedPort.name == port.name && selectedPort.output == port.output;
 }
 
-void WorkspaceViewer::refresh(const Object& graph, const QString& nodeId, const Object& report)
+void WorkspaceViewerPanel::refresh(const Object& graph, const QString& nodeId, const Object& report)
 {
     if (!supportsPorts())
         return;
@@ -129,12 +131,12 @@ void WorkspaceViewer::refresh(const Object& graph, const QString& nodeId, const 
     display(portDisplay(graph, nodeId, selectedPort, port->type, report));
 }
 
-void WorkspaceViewer::choosePort(const ViewerPort& port)
+void WorkspaceViewerPanel::choosePort(const ViewerPort& port)
 {
     selectedPort = port;
 }
 
-void WorkspaceViewer::resetSelection()
+void WorkspaceViewerPanel::resetSelection()
 {
     displayGraph = {};
     displayNode = {};
@@ -143,7 +145,7 @@ void WorkspaceViewer::resetSelection()
     selectedPort = {};
 }
 
-void WorkspaceViewer::display(const ViewerDisplay& view)
+void WorkspaceViewerPanel::display(const ViewerDisplay& view)
 {
     if (defaultViewer)
     {

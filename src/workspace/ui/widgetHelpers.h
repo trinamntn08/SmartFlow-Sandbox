@@ -1,11 +1,17 @@
 #pragma once
+#include "layoutMetrics.h"
 #include <QFont>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
+#include <QPainter>
+#include <QPixmap>
 #include <QPointer>
 #include <QPushButton>
+#include <QTextDocument>
+#include <QTextOption>
 #include <QVBoxLayout>
+#include <QtMath>
 #include <functional>
 
 namespace smartflow::widget_helpers
@@ -17,12 +23,80 @@ inline void emphasize(QWidget& widget)
     widget.setFont(font);
 }
 
+/// @brief A plain text that wraps, inside a word too when the word is wider than the label, as a name or a path can be.
+/// So it never makes its panel wider.
+class WrappingLabel final : public QLabel
+{
+  public:
+    explicit WrappingLabel(const QString& text)
+    {
+        setTextFormat(Qt::PlainText);
+        setWordWrap(true);
+        setText(text);
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        return {0, QLabel::minimumSizeHint().height()};
+    }
+
+    int heightForWidth(int width) const override
+    {
+        QPixmap paper{1, 1}; // only to measure on
+        QPainter painter{&paper};
+        painter.setFont(font());
+        return qCeil(painter.boundingRect(QRectF(0, 0, width, QWIDGETSIZE_MAX), text(), layoutOption()).height());
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter{this};
+        painter.drawText(QRectF{rect()}, text(), layoutOption());
+    }
+
+  private:
+    static QTextOption layoutOption()
+    {
+        QTextOption option{Qt::AlignLeft | Qt::AlignVCenter};
+        option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        return option;
+    }
+};
+
 inline QLabel* plainLabel(const QString& text, QWidget* parent = nullptr)
 {
     auto label{new QLabel(parent)};
     label->setTextFormat(Qt::PlainText);
     label->setText(text);
     return label;
+}
+
+// What a panel says while it has nothing to show.
+inline QLabel* emptyState(const QString& text)
+{
+    QLabel* label{plainLabel(text)};
+    label->setWordWrap(true);
+    label->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    return label;
+}
+
+// Why something was refused or cannot run. It takes no room until there is a reason.
+inline QLabel* issueLabel()
+{
+    QLabel* label{plainLabel({})};
+    label->setWordWrap(true);
+    emphasize(*label);
+    label->hide();
+    return label;
+}
+
+// Shows a short text with the full one as its tooltip, or hides the label when there is none.
+inline void showSummary(QLabel& label, const QString& summary, const QString& full)
+{
+    label.setText(summary);
+    label.setToolTip(full.isEmpty() ? QString{} : Qt::convertFromPlainText(full, Qt::WhiteSpaceNormal));
+    label.setVisible(!full.isEmpty());
 }
 
 inline QVBoxLayout* column(QWidget* widget, int margins = 0)
@@ -37,10 +111,29 @@ inline QVBoxLayout* column(QWidget* widget, int margins = 0)
 inline QHBoxLayout* bar(QVBoxLayout* parent)
 {
     auto row{new QHBoxLayout};
-    row->setContentsMargins(8, 6, 8, 6);
-    row->setSpacing(6);
+    row->setContentsMargins(metrics::sectionSpacing, metrics::controlSpacing, metrics::sectionSpacing,
+                            metrics::controlSpacing);
+    row->setSpacing(metrics::controlSpacing);
     parent->addLayout(row);
     return row;
+}
+
+// The header of a panel, as a row for its title and tools.
+inline QHBoxLayout* panelHeader(QVBoxLayout* panel)
+{
+    auto header{new QWidget};
+    header->setObjectName("panelHeader");
+    auto row{new QHBoxLayout(header)};
+    row->setContentsMargins(metrics::sectionSpacing, metrics::tightSpacing, metrics::sectionSpacing,
+                            metrics::tightSpacing);
+    panel->addWidget(header);
+    return row;
+}
+
+// How wide a column of a table has to be for a text.
+inline int columnWidth(const QWidget& table, const QString& text)
+{
+    return table.fontMetrics().horizontalAdvance(text) + 18;
 }
 
 inline void connectButton(QPushButton* button, const std::function<void()>& action)

@@ -1,4 +1,6 @@
 #include "support.h"
+#include "../../src/workspace/ui/workspaceUsePanel.h"
+#include "../../src/workspace/workspaceState.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
 #include <smartflow/project.h>
@@ -64,6 +66,11 @@ class UseModeTests final : public WorkspaceTest
         tool->setFocus();
         QTest::keyClick(tool, Qt::Key_Tab);
         QCOMPARE(QApplication::focusWidget(), field);
+        // Each tab stop of the panel says what it is.
+        for (const QWidget* stop : tabStops(e))
+            if (panel->isAncestorOf(stop))
+                QVERIFY2(!stop->accessibleName().isEmpty() || !stop->property("text").toString().isEmpty(),
+                         qPrintable(stop->objectName()));
         field->selectAll();
         QTest::keyClicks(field, "invalid");
         QTest::keyClick(field, Qt::Key_Return);
@@ -342,6 +349,45 @@ class UseModeTests final : public WorkspaceTest
         QVERIFY(e.findChild<QLabel*>("useIssue")->isVisible());
         QVERIFY(e.findChild<QLabel*>("useIssue")->text().contains("missing step type"));
         QVERIFY(!e.findChild<QPushButton*>("run")->isEnabled());
+    }
+
+    void aRunWithoutTheOutput_data()
+    {
+        QTest::addColumn<QString>("phase");
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("progress");
+        const QString noRun{"Run the pipeline to view its output"};
+        QTest::newRow("no run") << "" << noRun << "Not run yet";
+        QTest::newRow("cancelled") << "cancelled"
+                                   << "The run was cancelled before this output was ready."
+                                   << "1/3 steps · cancelled";
+        QTest::newRow("failed") << "failed"
+                                << "The run failed before this output was ready."
+                                << "1/3 steps · failed";
+        QTest::newRow("complete") << "complete"
+                                  << "The run produced no value for this output."
+                                  << "1/3 steps · complete";
+        QTest::newRow("running, but no longer here") << "running" << noRun << "1/3 steps · running";
+        // The report is public and can gain phases.
+        QTest::newRow("unknown") << "paused" << noRun << "1/3 steps · paused";
+    }
+
+    void aRunWithoutTheOutput()
+    {
+        QFETCH(QString, phase);
+        QFETCH(QString, text);
+        QFETCH(QString, progress);
+        WorkspaceStartup startup;
+        startup.workflowData = sourceGraph("use", 7);
+        WorkspaceState state{startup};
+        QWidget window;
+        WorkspaceUsePanel panel{state, window};
+        panel.build(new QHBoxLayout(&window));
+        panel.refreshProgress({{"phase", phase}, {"completed", 1}, {"total", 3}});
+        const QLabel* result{window.findChild<QLabel*>("useResult")};
+        QCOMPARE(result->text(), text);
+        QCOMPARE(result->property("problem").toBool(), text != "Run the pipeline to view its output");
+        QCOMPARE(window.findChild<QLabel*>("useProgress")->text(), progress);
     }
 
     void modeSwitchCommitsFocusedDraft_data()
