@@ -10,16 +10,20 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.MULTILINE)
 ALLOWED = {
+    "log": set(),
+    "logCrash": {"log"},
+    "logModel": {"log"},
+    "logPanel": {"log", "logModel"},
     "model": set(),
     "persistence": {"model"},
     "execution": {"model"},
     "adapter": {"model"},
-    "state": {"model", "persistence", "execution"},
-    "ui": {"model", "persistence", "execution", "state"},
+    "state": {"model", "persistence", "execution", "logModel"},
+    "ui": {"model", "persistence", "execution", "state", "logModel", "logPanel"},
     "runtime": {"model", "adapter"},
     "demo": {"model", "adapter", "runtime"},
     "runner": {"model", "persistence", "execution", "runtime", "demo"},
-    "desktop": {"model", "persistence", "execution", "ui", "runtime", "demo"},
+    "desktop": {"model", "persistence", "execution", "ui", "runtime", "demo", "log", "logCrash"},
 }
 PUBLIC_TYPES = Path("include/smartflow/types.h")
 PUBLIC_AGGREGATE = "smartflow/flow.h"
@@ -28,13 +32,17 @@ PRIVATE_WORKSPACE_INCLUDES = {
     Path("src/flow/persistence/jsonFile.h"),
     Path("src/flow/persistence/projectView.h"),
 }
-HEADLESS_QT = {"model", "persistence", "execution", "adapter", "state", "runtime"}
+HEADLESS_QT = {"log", "logCrash", "logModel", "model", "persistence", "execution", "adapter", "state", "runtime"}
 
 
 def layer(path):
     parts = path.parts
     if path == PUBLIC_TYPES:
         return "model"
+    if parts[1] == "applog":
+        if path.stem == "logModel":
+            return "logModel"
+        return {"crash": "logCrash", "panel": "logPanel"}.get(parts[2], "log")
     if parts[1] == "flow":
         if parts[2] in {"persistence", "execution"}:
             return parts[2]
@@ -49,6 +57,8 @@ def layer(path):
 def resolve_header(source, name, headers, public, target_includes):
     if name.startswith("smartflow/"):
         return public.get(Path(name).name)
+    if name.startswith("applog/"):
+        return Path("src") / name
     resolved = (ROOT / source.parent / name).resolve()
     if resolved.is_relative_to(ROOT):
         relative = resolved.relative_to(ROOT)
@@ -91,6 +101,7 @@ def verify_checker():
     core = Path("src/flow/graphData.cpp")
     widget = Path("src/workspace/ui/workflowWorkspaceWidget.h")
     demo = Path("src/app/demo/demo.h")
+    log = Path("src/applog/session.h")
     public = {widget.name: widget}
     checks = [
         (state, "smartflow/workflowWorkspaceWidget.h", widget),
@@ -98,6 +109,9 @@ def verify_checker():
         (state, "../app/demo/demo.h", demo),
         (core, "QtGui/QImage", None),
         (core, "QImage", None),
+        (state, "applog/session.h", log),
+        (state, "applog/panel/logPanelWidget.h", Path("src/applog/panel/logPanelWidget.h")),
+        (log, "smartflow/workflowWorkspaceWidget.h", widget),
     ]
     for source, name, target in checks:
         resolved = resolve_header(source, name, {demo}, public, {})
@@ -142,11 +156,11 @@ def main():
             if issue:
                 line = content.count("\n", 0, match.start()) + 1
                 issues.append(f"{source.as_posix()}:{line}: {issue}")
-    cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+    build_files = [ROOT / "CMakeLists.txt", *sorted((ROOT / "src").rglob("CMakeLists.txt"))]
     expected = {"Flow", "WorkflowWorkspaceWidget"}
-    exports = exported_targets(cmake)
+    exports = set().union(*(exported_targets(path.read_text(encoding="utf-8")) for path in build_files))
     if exports != expected:
-        issues.append(f"CMakeLists.txt exports {sorted(exports)}. Expected {sorted(expected)}.")
+        issues.append(f"The build files export {sorted(exports)}. Expected {sorted(expected)}.")
     if issues:
         print("\n".join(issues), file=sys.stderr)
         return 1

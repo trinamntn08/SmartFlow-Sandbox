@@ -55,6 +55,16 @@ def isolated_step(inputs, params, context):
     return fresh
 
 
+def chained_failure(inputs, params, context):
+    cause = None
+    for _ in range(params["causes"]):
+        try:
+            raise ValueError("step") from cause
+        except ValueError as error:
+            cause = error
+    raise RuntimeError(params["message"]) from cause
+
+
 def stream_labels(inputs, params, context):
     from smartflow import Progress
     yield Progress(0.25)
@@ -109,11 +119,17 @@ class PythonHostTests(unittest.TestCase):
         self.assertEqual(versioned, {f"{tag}.dll", f"{tag}.zip", f"{tag}._pth"})
         self.assertEqual((python.parent / f"{tag}._pth").read_text().splitlines(), [f"{tag}.zip", "DLLs", "."])
 
+    def start_worker(self, module, function, params, context):
+        request = {"inputs": {}, "params": params, "context": context}
+        worker = (prefix / "python/smartflow/worker.py").as_posix()  # as the runner writes it
+        command = [sys.executable, "-I", "-X", "utf8", "-u", worker, module, function]
+        return subprocess.run(command, input=json.dumps(request, ensure_ascii=False).encode(), capture_output=True,
+                              timeout=20)
+
     def run_worker(self, module, function, context):
-        request = {"inputs": {}, "params": {}, "context": context}
-        command = [sys.executable, "-I", "-X", "utf8", "-u", prefix / "python/smartflow/worker.py", module, function]
-        reply = subprocess.check_output(command, input=json.dumps(request, ensure_ascii=False).encode(), timeout=20)
-        return [json.loads(line) for line in reply.splitlines()]
+        process = self.start_worker(module, function, {}, context)
+        self.assertEqual(process.returncode, 0, process.stderr.decode(errors="replace"))
+        return [json.loads(line) for line in process.stdout.splitlines()]
 
     def test_worker_event_order(self):
         label = "Échelle 数値"
@@ -192,6 +208,40 @@ class PythonHostTests(unittest.TestCase):
 
                 result = self.registry.run(graph, parallel=parallel)
                 self.assertEqual(result["outputs"], {"first": True, "second": True}, result)
+
+    def test_long_failure_starts_with_a_complete_line(self):
+        before_message = {}
+        for causes in (1, 40):
+            process = self.start_worker(__file__, "chained_failure", {"causes": causes, "message": "x"}, {})
+            before_message[causes] = process.stderr.decode().rstrip()[:-1]
+        limit = 4096 - len(os.linesep)  # without the last line break, which is not reported
+        longest = "x" * (limit - len(before_message[1].encode()))
+        clipped = {"one-byte-more": (1, longest + "x")}
+        clipped.update({f"message-{length}": (40, "x" * length) for length in (10, 60, 110, 160)})
+        # A partial line can lose the password label before redaction sees it.
+        cases = {"fits": (1, longest), "single-line": (0, "password=" + "\U0001F600" * limit + "private-value"),
+                 **clipped}
+
+        step_type = {"id": "test.failure", "version": 1}
+        method = {"id": "python", "version": 1}
+        step = dict(step_type, outputs=[{"name": "value", "type": "test.flag@1"}])
+        self.registry.register(step, [(dict(method, execution={"reentrant": True}), chained_failure)])
+        nodes = [{"id": name, "stepType": step_type, "algorithm": method,
+                  "params": {"causes": causes, "message": message}} for name, (causes, message) in cases.items()]
+        graph = {"schemaVersion": 2, "id": "failure", "nodes": nodes, "edges": []}
+        report = self.registry.run(graph, parallel=True)["nodes"]
+
+        self.assertEqual(report["fits"]["reason"], before_message[1] + longest)
+        with self.subTest("single-line"):
+            self.assertEqual(report["single-line"]["reason"], "Python worker error line omitted (exceeds 4096 bytes).")
+        # Part of a line could be half a path, in which nobody recognizes the home folder any more.
+        for name, (causes, message) in clipped.items():
+            with self.subTest(name):
+                reported = [line.strip() for line in report[name]["reason"].splitlines()]
+                expected = [line.strip() for line in (before_message[causes] + message).splitlines()]
+                self.assertGreater(len(reported), 1)
+                self.assertEqual(reported, expected[-len(reported):])
+                self.assertLessEqual(len(report[name]["reason"].encode()), limit)
 
     def test_trusted_registration_uses_requested_or_default_interpreter(self):
         step_type = {"id": "test.interpreter", "version": 1}

@@ -4,11 +4,17 @@
 #include <smartflow/workspaceData.h>
 #include <QApplication>
 #include <QIcon>
+#include <QLoggingCategory>
 #include <QMessageBox>
 #include <exception>
 
 namespace smartflow::desktop
 {
+namespace
+{
+Q_LOGGING_CATEGORY(desktopLog, "smartflow.desktop")
+} // namespace
+
 void initializeDesktop()
 {
     QApplication::setApplicationName("SmartFlow Sandbox");
@@ -35,9 +41,11 @@ int launchDesktop(const DesktopOptions& startup, DesktopWorkspace (*createWorksp
     }
     catch (const std::exception& error)
     {
+        const QString text{QString::fromUtf8(error.what())};
+        qCCritical(desktopLog).noquote() << text;
         QMessageBox message{QMessageBox::Critical, QApplication::applicationName(), {}, QMessageBox::Ok};
         message.setTextFormat(Qt::PlainText);
-        message.setText(QString::fromUtf8(error.what()));
+        message.setText(text);
         message.exec();
         return 1;
     }
