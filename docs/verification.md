@@ -2,6 +2,18 @@
 
 See the [workspace Log checks](#workspace-log-verification) and [single component definitions](#single-component-definitions) for recent changes. The comparison screenshots show the earlier builds used for the reference comparison.
 
+## Portable scheduling
+
+At [0b5bd78](https://github.com/trinamntn08/SmartFlow-Sandbox/commit/0b5bd7866b9516ae1f2df082388bfe382f4e66b6), Windows Release passed all ten default CTest suites, including [portable-run](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/tests/core/portableRun.cpp). The installed Qt host passed `--verify`. The installed Python tests passed all 29 cases with each interpreter, and the example passed.
+
+Run these checks from a source checkout. The installed SDK omits the portable test sources and compiler script.
+
+1. After the [Windows build](../README.md#build-and-launch-on-windows), run `ctest --test-dir build -C Release -R '^portable-run$' --output-on-failure`. The native test checks early delivery, stop, stale events, typed ports, failure propagation and graph limits.
+2. [Build the module and run the Node test](../README.md#build-the-webassembly-coordinator). For this revision Zig 0.14.1 produced 25,614 bytes with SHA-256 `ac29b7acd267bf71197a94e88f47a3f2f2bbdef03f17777a81b93ab0263e6c39`.
+3. In a browser module, import `proof` from [tests/portable.mjs](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/tests/portable.mjs) and call `await proof(bytes)` with the module bytes. For offline WebView verification, package the script and bytes as local assets and disable networking before launch.
+
+Node, Chrome and an offline Android 35 emulator produced the same traces. Double emitted `[2,4,6]` while Count ran. Stopping after the first value yielded only `[2]` and a fresh run yielded `[2,4,6]`. The failure case returned `[3,2,5,2]` in node order. The source failed, the optional consumer succeeded, the required consumer was blocked and the independent operation succeeded. The Android trial covered an emulator only. See [ABI state codes](integration.md#external-event-loop-and-webassembly) and the [integration record](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/docs/agents/portable-scheduling.md).
+
 ## Visual comparison
 
 The SmartFlow Sandbox window opens with a 1080 × 720 client area, and [tests/desktop.py](../tests/desktop.py) captures native screenshots at that size. The SmartSmash references use a 1440 × 940 client area. The native screenshots below were captured at 1440 × 940 before the default size changed; run `tests/desktop.py` to regenerate them at 1080 × 720. The reference shows its bundled near-side players workflow. The native application shows a number source and scale operation. The default layouts use the same 56/63 divider settings and 75% zoom. Both edited layouts show the inspector in the upper-right, the viewer in the lower-right, 59/60 dividers and 53% zoom.
@@ -32,7 +44,7 @@ The original checks ran with Visual Studio 2022/MSVC 19.37, Qt 6.11.1, CMake 3.2
 
 ## Issue 1 integration checks (2026-12-04)
 
-The [issue 1 integration record](agents/archive/issue-1-integration.md) identifies the three source attachments and the corrections made during review. This checkout was configured and built in Release with Visual Studio 2022/MSVC 19.37.32825, Qt 6.11.1 and CMake 3.23.0. All three CTest suites covering the core, workspace widget and Python host passed after the corrections. The workspace widget suite includes five new Use mode journeys covering control editing and rejection, undo/redo, layout and recovery, tool/output selection, per-port previews, pending-edit lifetime across graph/document replacement, teardown, failure, cancellation and unavailable registrations.
+The [issue 1 integration record](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/docs/agents/archive/issue-1-integration.md) identifies the three source attachments and the corrections made during review. This checkout was configured and built in Release with Visual Studio 2022/MSVC 19.37.32825, Qt 6.11.1 and CMake 3.23.0. All three CTest suites covering the core, workspace widget and Python host passed after the corrections. The workspace widget suite includes five new Use mode journeys covering control editing and rejection, undo/redo, layout and recovery, tool/output selection, per-port previews, pending-edit lifetime across graph/document replacement, teardown, failure, cancellation and unavailable registrations.
 
 The core regressions check exposed preview aliases, unsupported instance versions and mismatched identities, missing interface targets including unwired outputs, and effective control overrides against expanded execution. The suite still covers fixtures derived from the reference exports. Component checks also cover collapse/expand, per-step caching, scoped reports, library changes and nested-component rejection.
 
@@ -44,7 +56,7 @@ The scripted `tests/desktop.py` journey and the original comparison screenshots 
 
 ## Compact toolbar and app icon checks (2026-12-04)
 
-The [toolbar task record](agents/archive/compact-toolbar.md) covers the compact Graph menu, Run settings popup and application icon. Release build and all three CTest suites passed after review corrections. The workspace widget regression checks a 40px header with 32px controls at 1000px and 1440px window widths, including an 80-character graph ID, checked graph switching, nested workflow selection and menu closure, Use-mode action visibility, settings keyboard navigation, typed thread edits, dismissal, and Run/Cancel accessibility.
+The [toolbar task record](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/docs/agents/archive/compact-toolbar.md) covers the compact Graph menu, Run settings popup and application icon. Release build and all three CTest suites passed after review corrections. The workspace widget regression checks a 40px header with 32px controls at 1000px and 1440px window widths, including an 80-character graph ID, checked graph switching, nested workflow selection and menu closure, Use-mode action visibility, settings keyboard navigation, typed thread edits, dismissal, and Run/Cancel accessibility.
 
 The installed six-test Python suite, installed Python host example, and external Qt host verification passed. The icon's SVG source, 512px PNG and nine-size ICO are in `resources/icons/`. The standalone executable embeds its PNG for Qt windows and its ICO for Windows. Read-only Windows resource inspection found all nine icon sizes, and Windows extracted the correct 16px and 32px icons from the rebuilt executable.
 
@@ -52,7 +64,7 @@ Installed native observation confirmed the compact header, long-name elision, ti
 
 ## Workspace refactor checkpoint (2026-12-05)
 
-The Release build and all four CTest suites passed on Windows with MSVC 19.37 and Qt 6.11.1. The source checks passed for the C++ header pairs, agent setup and documentation links. [December 5 walkthrough checkpoint](agents/archive/workspace-refactor-wip.md)
+The Release build and all four CTest suites passed on Windows with MSVC 19.37 and Qt 6.11.1. The source checks passed for the C++ header pairs, agent setup and documentation links. [December 5 walkthrough checkpoint](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/docs/agents/archive/workspace-refactor-wip.md)
 
 The installed app produced `21` in the Number scale demo. The desktop test verified 53% canvas zoom, divider changes, an inspector panel swap, recovery after reopening, and a successful rerun. The external Qt host built against the installed SDK and passed `--verify`. All nine installed Python host tests passed, and the installed Python example returned `{"offset": 12, "source": 7}`.
 
@@ -82,7 +94,7 @@ These are local Windows checks. They do not establish clean-machine deployment, 
 
 ## Workspace refactor follow-up (2026-12-16)
 
-The follow-up started from `a178228` and its application changes landed at `5e67828`. The Windows x64 Release build passed all five CTest suites with MSVC 19.37 and Qt 6.11.1. The fresh installation passed the native layout and restart journey, 20 installed Python tests under each interpreter, and the external Qt host. Eleven public headers compiled independently, and seven CMake discovery cases passed from the relocated SDK. The direct runner comparison matched 162 stable reports against the retained baseline. The task record maps the 26 cards to their behavior, evidence and stress measurements. [Workspace follow-up](agents/archive/workspace-follow-up.md)
+The follow-up started from `a178228` and its application changes landed at `5e67828`. The Windows x64 Release build passed all five CTest suites with MSVC 19.37 and Qt 6.11.1. The fresh installation passed the native layout and restart journey, 20 installed Python tests under each interpreter, and the external Qt host. Eleven public headers compiled independently, and seven CMake discovery cases passed from the relocated SDK. The direct runner comparison matched 162 stable reports against the retained baseline. The task record maps the 26 cards to their behavior, evidence and stress measurements. [Workspace follow-up](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/docs/agents/archive/workspace-follow-up.md)
 
 ## Issue #3 schema 2 integration (2026-12-24)
 
@@ -134,7 +146,7 @@ The native CI workflow runs Debian and Windows builds, CTest, and installed SDK 
 
 ## Workspace Log verification
 
-The Log was tested on `codex/log-integration` from `ffaf089` with Debian 13, Qt 6.8.2 and a Linux Release build. The new [state tests](../tests/workspaceState.cpp) and [widget tests](../tests/workspace/log.cpp) first reproduced the missing history and controls. Additional failing cases exposed a downstream skip appearing before its cause and a missing pause indicator. An independent reviewer found that returning to a hidden host tab left the run filter and Follow position stale. The regression test now checks both after a second run while hidden. All five state and seven widget Log tests passed after the fixes.
+The Log was tested on `codex/log-integration` from `ffaf089` with Debian 13, Qt 6.8.2 and a Linux Release build. The new [state tests](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/tests/workspaceState.cpp) and [widget tests](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/tests/workspace/log.cpp) first reproduced the missing history and controls. Additional failing cases exposed a downstream skip appearing before its cause and a missing pause indicator. An independent reviewer found that returning to a hidden host tab left the run filter and Follow position stale. The regression test now checks both after a second run while hidden. All five state and seven widget Log tests passed after the fixes.
 
 A separate Qt host ran two workspaces concurrently with 32 steps each, parallel execution and public widget signals blocked. Each retained its own latest 2,000 entries. After a hidden workspace lost the selected run to eviction, showing it again restored the full list and scrolled to the latest entry. Closing the workspaces during execution preserved the host's Qt message handler.
 
@@ -159,9 +171,9 @@ python3 out/tests/test_python_host.py out -v
 PYTHONPATH="$PWD/out/python" python3 out/examples/python_host.py
 ```
 
-To compare two builds or installations on the same platform that support graph schema version 2, run `python tools/compare_reports.py <baseline-prefix> <candidate-prefix>` from the checkout. The [comparison tool](../tools/compare_reports.py) sends the same 81 graphs to both runners in sequential and parallel modes. It checks all report fields except the generated run ID and elapsed, ready, start and finish times. Cases include a component with a Python step, independent branches, invalid registrations, duplicate nodes and wires, bad interfaces and 60 seeded cyclic graphs.
+To compare two builds or installations on the same platform that support graph schema version 2, run `python tools/compare_reports.py <baseline-prefix> <candidate-prefix>` from the checkout. The [comparison tool](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/tools/compare_reports.py) sends the same 81 graphs to both runners in sequential and parallel modes. It checks all report fields except the generated run ID and elapsed, ready, start and finish times. Cases include a component with a Python step, independent branches, invalid registrations, duplicate nodes and wires, bad interfaces and 60 seeded cyclic graphs.
 
-Run the Release configure, build, CTest and install commands in the [README](../README.md). CTest runs `core`, `applog`, `applog-panel`, `workspace-state`, `workspace`, `python-host`, `cpp-headers` and `boundaries`. On Windows, `hidden-desktop` also verifies the launcher. With `-DSMARTFLOW_CRASH_REPORTS=ON`, `applog-crash` crashes test programs on purpose. The Qt suite uses the offscreen platform so it can also run unattended. Without a console, set `QT_FORCE_STDERR_LOGGING=1` to see the output of a Qt test. These commands exercise the installed package on hidden Windows desktops.
+Run the Release configure, build, CTest and install commands in the [README](../README.md). CTest runs `core`, `portable-run`, `applog`, `applog-panel`, `workspace-state`, `workspace`, `python-host`, `cpp-headers` and `boundaries`. On Windows, `hidden-desktop` also verifies the launcher. With `-DSMARTFLOW_CRASH_REPORTS=ON`, `applog-crash` crashes test programs on purpose. The Qt suite uses the offscreen platform so it can also run unattended. Without a console, set `QT_FORCE_STDERR_LOGGING=1` to see the output of a Qt test. These commands exercise the installed package on hidden Windows desktops.
 
 ```powershell
 $runner = '.\build\Release\windows-hidden-desktop.exe'

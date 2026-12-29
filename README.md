@@ -2,6 +2,8 @@
 
 SmartFlow Sandbox is a desktop app for Windows and Linux that builds data pipelines by connecting steps on a canvas. Each step can run C++ or Python. You see the result of every step and how long it took. The workspace also works as a Qt widget inside your own application.
 
+For a browser or another host that runs its own operations, use the [portable C++ coordinator](#build-the-webassembly-coordinator). The native SDK and WebAssembly module share scheduling code. The host keeps its data and workers.
+
 ### Interactive guide
 
 Open `docs/guide/index.html` in a browser from a checkout or an install. Click a button, menu or panel in the app screenshot to see how it works, or start with the guided tour.
@@ -113,7 +115,7 @@ Press **Log** in the toolbar in Build or Use mode. The workspace records events 
 
 The desktop app saves a JSON Lines file for each session in `logs` beside the recovery data (`%LOCALAPPDATA%\SmartFlow\SmartFlow Sandbox\logs` on Windows). A sudden exit leaves the last messages in a separate `.tail` file. A normal exit removes that file. The app removes old sessions automatically.
 
-Logs mask common password and token formats and the home directory. Check files before sharing them. Optional crash dumps can contain unfiltered memory. All files stay local. [Log files and crash reports](docs/architecture.md#log-files-and-crash-reports) · [Reuse the module](src/applog/README.md)
+Logs mask common password and token formats and the home directory. Check files before sharing them. Optional crash dumps can contain unfiltered memory. All files stay local. [Log files and crash reports](docs/architecture.md#log-files-and-crash-reports) · [Reuse the module](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/applog/README.md)
 
 [Explore the Log in the interactive guide](docs/guide/index.html#log/log-panel)
 
@@ -249,7 +251,18 @@ C++ hosts can embed `smartflow::WorkflowWorkspaceWidget` or link `SmartFlow::Flo
 
 The architecture guide follows Number scale from Run to Viewer, then covers the workspace, Flow engine, documents, and host boundaries in code. [System architecture](docs/architecture.md) · [PDF](docs/SmartFlow-Sandbox-System-Architecture.pdf) · [Verification](docs/verification.md) · [Source provenance](docs/provenance.md)
 
-The December 13 closeout records the measured decisions to keep synchronous recovery and fresh Python workers with JSON pipes. Later changes cover the workspace widget lifetime, undo and run behavior, and single-definition project storage. [December 13 closeout](docs/roadmap.md#final-architecture-review) · [Workspace follow-up](docs/agents/archive/workspace-follow-up.md) · [Latest verification](docs/verification.md#issue-5-integration)
+The December 13 closeout records the measured decisions to keep synchronous recovery and fresh Python workers with JSON pipes. Later changes cover the workspace widget lifetime, undo and run behavior, and single-definition project storage. [December 13 closeout](docs/roadmap.md#final-architecture-review) · [Workspace follow-up](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/docs/agents/archive/workspace-follow-up.md) · [Issue 5 verification](docs/verification.md#issue-5-integration)
+
+## Build the WebAssembly coordinator
+
+From a source checkout, put Zig 0.14.1 on `PATH` and use Python 3 and Node.js (tested with Node 24). This build needs no Qt installation. On Linux use `python3` if needed.
+
+```sh
+python tools/build_wasm.py build/smartflow.wasm
+node tests/portable.mjs build/smartflow.wasm
+```
+
+The build prints the SHA-256 digest. The test doubles three values as they arrive, cancels after the first result on a second run and completes a fresh run. Expect `[[2,4,6],[2],[2,4,6]]` and failure-case states `[3,2,5,2]`. Build the native SDK and the module at the same commit when comparing hosts. See [ABI 1 and host responsibilities](docs/integration.md#external-event-loop-and-webassembly) and [verified results](docs/verification.md#portable-scheduling).
 
 ## C++ formatting
 
@@ -273,11 +286,11 @@ On Linux, run `git clang-format --diff`. Adjust the path for another Visual Stud
 
 ## Coding agents
 
-[Codex](docs/codex-setup.md), [Antigravity](docs/antigravity-setup.md) and [Claude Code](docs/claude-setup.md) share [repository instructions](AGENTS.md). [Choose the workflow](docs/agents/workflow.md#choose-the-workflow) by impact. One agent can correct a README typo and check the result. Every feature and bug fix still requires a builder to [demonstrate a failing test](.agents/skills/smartflow-sandbox-tdd/SKILL.md) before implementation. A separate reviewer checks the final diff and results, except for very small fixes.
+[Codex](docs/codex-setup.md), [Antigravity](docs/antigravity-setup.md) and [Claude Code](docs/claude-setup.md) share [repository instructions](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/main/AGENTS.md). [Choose the workflow](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/docs/agents/workflow.md#choose-the-workflow) by impact. One agent can correct a README typo and check the result. Every feature and bug fix still requires a builder to [demonstrate a failing test](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/.agents/skills/smartflow-sandbox-tdd/SKILL.md) before implementation. A separate reviewer checks the final diff and results, except for very small fixes.
 
-Use [orchestration](.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) for risky changes such as project storage or when several owners depend on one another. [Read-only testers and reviewers](docs/agents/workflow.md#read-only-assignments) inspect trial results and diffs. The primary agent runs the app and any checks requiring writes.
+Use [orchestration](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) for risky changes such as project storage or when several owners depend on one another. [Read-only testers and reviewers](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/docs/agents/workflow.md#read-only-assignments) inspect trial results and diffs. The primary agent runs the app and any checks requiring writes.
 
-The [pinned agent configuration](docs/agents/template.lock.toml) comes from the private `agents-config-template` repository. Edit the [project notes](docs/agents/project.md) for native testing and local rules. Run `python -B tools/agent_config/verify.py` and the [setup checks](docs/agents/workflow.md#maintain-this-setup) with Python 3.11+. Verification works offline. See [updating the shared configuration](tools/agent_config/README.md#compare-and-update-projects) for release changes.
+The [pinned agent configuration](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/docs/agents/template.lock.toml) comes from the private `agents-config-template` repository. Edit the [project notes](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/main/docs/agents/project.md) for native testing and local rules. Run `python -B tools/agent_config/verify.py` and the [setup checks](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/docs/agents/workflow.md#maintain-this-setup) with Python 3.11+. Verification works offline. See [updating the shared configuration](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/tools/agent_config/README.md#compare-and-update-projects) for release changes.
 
 Run `python tools/agent_usage.py --codex` to see [Codex agent time and token use](docs/codex-setup.md#see-time-and-token-use) for this checkout. Omit `--codex` for the [Claude Code report](docs/claude-setup.md#see-time-and-token-use). Both accept `--since YYYY-MM-DD`.
 

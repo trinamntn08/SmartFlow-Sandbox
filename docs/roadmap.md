@@ -1,8 +1,12 @@
 # SmartFlow Sandbox refactoring roadmap
 
+## Portable scheduling follow-up
+
+Completed in [0b5bd78](https://github.com/trinamntn08/SmartFlow-Sandbox/commit/0b5bd7866b9516ae1f2df082388bfe382f4e66b6) after the original milestones. The installed C++ library and the freestanding WebAssembly module expose a single-use coordinator for hosts that run operations themselves. It shares readiness and capacity accounting with the native scheduler. The Qt runner retains its execution plans, resource policies and result cache. [Build and integrate](integration.md#external-event-loop-and-webassembly) · [Platform results](verification.md#portable-scheduling)
+
 ## Baseline and acceptance
 
-This roadmap records the December 13 milestones. The work started on `codex/refactorization` at `5f0755b` and used `b388e9d` as its verified application baseline. All 38 tasks across Phases 0–8 are complete. The December 16 follow-up has its own 26-card implementation and verification record. [Integrated checkpoints](#integrated-checkpoints) · [Workspace follow-up](agents/archive/workspace-follow-up.md)
+This roadmap records the December 13 milestones. The work started on `codex/refactorization` at `5f0755b` and used `b388e9d` as its verified application baseline. All 38 tasks across Phases 0–8 are complete. The December 16 follow-up has its own 26-card implementation and verification record. [Integrated checkpoints](#integrated-checkpoints) · [Workspace follow-up](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/docs/agents/archive/workspace-follow-up.md)
 
 The goal is a single workflow engine that the desktop workspace widget, embedded Qt hosts and headless C++ and Python hosts can use independently. Keep each step releasable. See the [current architecture](architecture.md), [host integration](integration.md) and [verification guide](verification.md).
 
@@ -53,7 +57,7 @@ flowchart LR
 
 ## Ownership and steps
 
-Read [AGENTS.md](../AGENTS.md), the [shared workflow](agents/workflow.md) and [C++ style guide](coding-style.md) before editing. Give **each worker one bounded assignment at a time**. Use the phase's paths and test suite unless the item narrows them. Start from the named modules and reuse existing classes. Proposed names describe responsibilities and can be adapted to fit the code.
+Read [AGENTS.md](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/main/AGENTS.md), the [shared workflow](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/docs/agents/workflow.md) and [C++ style guide](coding-style.md) before editing. Give **each worker one bounded assignment at a time**. Use the phase's paths and test suite unless the item narrows them. Start from the named modules and reuse existing classes. Proposed names describe responsibilities and can be adapted to fit the code.
 
 ### Model and reasoning by role
 
@@ -169,7 +173,7 @@ Assign Flow and file work to `domain-builder` and workspace changes to `ui-build
 
 #### 1.1 — Guarantee readable saves
 
-- [x] **1.1** Own [workspaceData.cpp](../src/flow/persistence/workspaceData.cpp) and [tests/core/](../tests/core/). Keep the existing file API. Use a temporary directory for the tests.
+- [x] **1.1** Own [workspaceData.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/flow/persistence/workspaceData.cpp) and [tests/core/](https://github.com/trinamntn08/SmartFlow-Sandbox/tree/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/tests/core). Keep the existing file API. Use a temporary directory for the tests.
 
 1. Reproduce the failure with a valid compact project 128 bytes below 16 MiB. Pad an unknown metadata field in memory. In the original probe, saving the same project expanded 16,777,088 bytes to 16,778,534 bytes and reopening failed.
 2. Share one byte limit between reading and writing. Check the actual UTF-8 bytes that will be written. If indentation alone exceeds the limit, try compact JSON. If the compact form is too large, report the error before replacing the destination.
@@ -180,18 +184,18 @@ Assign Flow and file work to `domain-builder` and workspace changes to `ui-build
 
 #### 1.2 — Validate settled output values
 
-- [x] **1.2a** In [test_python_host.py](../tests/test_python_host.py), register a Python producer declaring `number@1` and returning `"seven"`. Connect it to the native multiplier, which originally reported success with `0`. In [internal.cpp](../src/flow/internal.cpp) and [runner.cpp](../src/flow/execution/runner.cpp), validate settled values by port before forwarding or caching them, including cache hits. Identify the producer and port, skip its consumers and let independent branches finish. Once 1.1 releases `tests/core/`, cover invalid cached values there. The Python runner executes without a cache.
-- [x] **1.2b** Coordinate schema validators with [stepRegistry.h](../src/flow/stepRegistry.h). Cover single and multiple outputs, known numeric and image schemas, host-defined validators and existing opaque schemas. Reuse image checks in the demo layer to keep Flow independent of Qt GUI. Exercise the Python boundary in [test_python_host.py](../tests/test_python_host.py). Preserve partial previews and exposed component aliases.
+- [x] **1.2a** In [test_python_host.py](../tests/test_python_host.py), register a Python producer declaring `number@1` and returning `"seven"`. Connect it to the native multiplier, which originally reported success with `0`. In [internal.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/flow/internal.cpp) and [runner.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/flow/execution/runner.cpp), validate settled values by port before forwarding or caching them, including cache hits. Identify the producer and port, skip its consumers and let independent branches finish. Once 1.1 releases `tests/core/`, cover invalid cached values there. The Python runner executes without a cache.
+- [x] **1.2b** Coordinate schema validators with [stepRegistry.h](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/flow/stepRegistry.h). Cover single and multiple outputs, known numeric and image schemas, host-defined validators and existing opaque schemas. Reuse image checks in the demo layer to keep Flow independent of Qt GUI. Exercise the Python boundary in [test_python_host.py](../tests/test_python_host.py). Preserve partial previews and exposed component aliases.
 
 #### 1.3 — Make cache identity match the invocation
 
-- [x] **1.3a** In [runner.cpp](../src/flow/execution/runner.cpp), share one cache between two registries with the same IDs and versions, an omitted parameter and defaults of 7 then 9. The second run previously reused 7. Compute effective parameters before lookup. Test that the second result is 9 and an equivalent repeat reuses it.
+- [x] **1.3a** In [runner.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/flow/execution/runner.cpp), share one cache between two registries with the same IDs and versions, an omitted parameter and defaults of 7 then 9. The second run previously reused 7. Compute effective parameters before lookup. Test that the second result is 9 and an equivalent repeat reuses it.
 - [x] **1.3b** Define how a host identifies a changed implementation. Cover version changes, context changes, explicit overrides, per-step component reuse and outputs whose declarations change. Only settled successes enter the cache. Record the identity rules in [integration.md](integration.md).
-- [x] **1.3c** Centralize the 256-entry capacity and eviction policy used by Flow and [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). The primary coordinates the two owners. Verify reuse of completed steps after cancellation or supersession and the bound after merging caches.
+- [x] **1.3c** Centralize the 256-entry capacity and eviction policy used by Flow and [workspaceExecution.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/workspace/workspaceExecution.cpp). The primary coordinates the two owners. Verify reuse of completed steps after cancellation or supersession and the bound after merging caches.
 
 ### Phase 2 — Introduce typed domain models incrementally
 
-Assign this phase to `domain-builder`. Start in [graphData](../src/flow/graphData.h), [stepRegistry](../src/flow/stepRegistry.h) and [component](../src/flow/component.h). Run `core` and the installed host checks for any public surface changes.
+Assign this phase to `domain-builder`. Start in [graphData](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/flow/graphData.h), [stepRegistry](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/flow/stepRegistry.h) and [component](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/flow/component.h). Run `core` and the installed host checks for any public surface changes.
 
 - [x] **2.1** Introduce private representations for node IDs, port endpoints, edges and versioned step type and algorithm references. Migrate one lookup or traversal and compare results with the existing helpers.
 - [x] **2.2** Build typed node and graph views. Keep the original JSON available for lossless serialization. Round-trip both fixtures, unavailable steps, embedded definitions and unknown keys in a multi-graph project.
@@ -202,13 +206,13 @@ Assign this phase to `domain-builder`. Start in [graphData](../src/flow/graphDat
 
 Assign 3.1–3.2 to `domain-builder` and 3.3 to `ui-builder`. Use `core` and `workspace`.
 
-- [x] **3.1** Index nodes, incoming and outgoing edges, producers, consumers and connected ports once per graph. In [validation.cpp](../src/flow/validation.cpp), use a graph-wide cycle pass for full validation. Keep `wireIssue()` for proposed connections, including replacement wires.
+- [x] **3.1** Index nodes, incoming and outgoing edges, producers, consumers and connected ports once per graph. In [validation.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/flow/validation.cpp), use a graph-wide cycle pass for full validation. Keep `wireIssue()` for proposed connections, including replacement wires.
 - [x] **3.2** Separate structural, registration, connection, parameter and component checks. Preserve diagnostic text and scopes at the public boundary. Cover duplicates, cycles through instances, missing ports, invalid controls and unavailable implementations.
-- [x] **3.3** Reuse validation by graph and registry revision in [the workspace UI](../src/workspace/ui/workspaceUi.cpp) and [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). Verify selection, zoom, pan and panel changes skip validation, and semantic edits invalidate it. Remeasure 0.3. The proposed goal is under 10 ms for the 64-node chain.
+- [x] **3.3** Reuse validation by graph and registry revision in [the workspace UI](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/workspace/ui/workspaceUi.cpp) and [workspaceExecution.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/workspace/workspaceExecution.cpp). Verify selection, zoom, pan and panel changes skip validation, and semantic edits invalidate it. Remeasure 0.3. The proposed goal is under 10 ms for the 64-node chain.
 
 ### Phase 4 — Compile a reusable execution plan
 
-Assign the engine to `domain-builder` and workspace widget reuse to `ui-builder`. Begin in [runner.cpp](../src/flow/execution/runner.cpp), [validation.cpp](../src/flow/validation.cpp) and [component.cpp](../src/flow/component.cpp).
+Assign the engine to `domain-builder` and workspace widget reuse to `ui-builder`. Begin in [runner.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/flow/execution/runner.cpp), [validation.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/flow/validation.cpp) and [component.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/flow/component.cpp).
 
 - [x] **4.1** Compile a graph into immutable step descriptions. Validate, apply component controls, flatten once, resolve operations and defaults, then map dependencies, ports, resource policies and scopes. Invalid graphs return diagnostics before invoking any callback.
 - [x] **4.2** Separate plan lifetime from run state. Retain a valid registry snapshot or owned callables throughout execution. Keep the graph-based `execute()` entry point as an adapter. Compare results and diagnostics, excluding variable IDs and timings. Verify sequential order and the dependency constraints on parallel runs.
@@ -216,7 +220,7 @@ Assign the engine to `domain-builder` and workspace widget reuse to `ui-builder`
 
 ### Phase 5 — Decompose execution one responsibility at a time
 
-Assign this phase to `domain-builder`. Work from [runner.cpp](../src/flow/execution/runner.cpp) and [runnerReport.cpp](../src/flow/execution/runnerReport.cpp). Run `core` after each extraction and verify progress and cancellation through `workspace` and `python-host`.
+Assign this phase to `domain-builder`. Work from [runner.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/flow/execution/runner.cpp) and [runnerReport.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/flow/execution/runnerReport.cpp). Run `core` after each extraction and verify progress and cancellation through `workspace` and `python-host`.
 
 - [x] **5.1** Extract lookup, insertion and eviction using the policy from 1.3. Verify identical reuse and failure behavior.
 - [x] **5.2** Extend the existing report builder to own snapshots, timings, diagnostics and component projection. Compare intermediate and terminal reports, including unsettled component outputs.
@@ -227,27 +231,27 @@ Assign this phase to `domain-builder`. Work from [runner.cpp](../src/flow/execut
 
 ### Phase 6 — Clarify workspace ownership
 
-Assign this phase to `ui-builder`. Start from [WorkspaceState](../src/workspace/workspaceState.h) and [the widget's signal connections](../src/workspace/ui/workflowWorkspaceWidget.cpp). Verify each change through `workspace` and the affected native journey.
+Assign this phase to `ui-builder`. Start from [WorkspaceState](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/workspace/workspaceState.h) and [the widget's signal connections](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/workspace/ui/workflowWorkspaceWidget.cpp). Verify each change through `workspace` and the affected native journey.
 
-- [x] **6.1** In [workspaceEditing.cpp](../src/workspace/workspaceEditing.cpp), encapsulate project, active graph and view mutations. Prepare and validate the replacement before publishing a single accepted edit. Verify a refused edit emits no document change.
+- [x] **6.1** In [workspaceEditing.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/workspace/workspaceEditing.cpp), encapsulate project, active graph and view mutations. Prepare and validate the replacement before publishing a single accepted edit. Verify a refused edit emits no document change.
 - [x] **6.2** Encapsulate per-graph history. Test switching, document replacement, component collapse and expansion, Use mode controls and discarded drafts.
-- [x] **6.3** Separate explicit project I/O, named workflows and recovery in [workspaceFiles.cpp](../src/workspace/workspaceFiles.cpp). Preserve startup order, legacy migration, atomic writes, stale-window refusal and memory-only hosts.
-- [x] **6.4** Encapsulate run generations, timers, pending requests and cache merging in [workspaceExecution.cpp](../src/workspace/workspaceExecution.cpp). Test live edits, queued manual runs, cancellation and widget destruction.
+- [x] **6.3** Separate explicit project I/O, named workflows and recovery in [workspaceFiles.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/workspace/workspaceFiles.cpp). Preserve startup order, legacy migration, atomic writes, stale-window refusal and memory-only hosts.
+- [x] **6.4** Encapsulate run generations, timers, pending requests and cache merging in [workspaceExecution.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/workspace/workspaceExecution.cpp). Test live edits, queued manual runs, cancellation and widget destruction.
 - [x] **6.5** Route selection, viewport, document and progress changes to the affected panels through the view interface. Verify focus, undo, menus, Viewer and Gantt updates in the native app.
 - [x] **6.6** Evaluate background recovery writes using 0.3. If warranted, specify ordering, revision checks, failure reporting and close-time flushing before implementing them.
 
 ### Phase 7 — Separate runtime, SDK and demo dependencies
 
-Assign runtime code to `domain-builder`. The primary owns [CMake](../CMakeLists.txt), packaging and integration. Run the full installed checks.
+Assign runtime code to `domain-builder`. The primary owns [CMake](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/CMakeLists.txt), packaging and integration. Run the full installed checks.
 
-- [x] **7.1** Extract trusted Python registration and runtime discovery from [demo.cpp](../src/app/demo/demo.cpp). Exercise [runner requests](../src/app/runner/runnerRequest.cpp) with bundled and external interpreters.
+- [x] **7.1** Extract trusted Python registration and runtime discovery from [demo.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/app/demo/demo.cpp). Exercise [runner requests](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/app/runner/runnerRequest.cpp) with bundled and external interpreters.
 - [x] **7.2** Choose built-in operations at application startup. Preserve the desktop examples, CLI defaults and host precedence for image step types. Verify a headless C++ host can register its own operation with Flow alone.
 - [x] **7.3** Enforce dependency direction in build targets. Keep `SmartFlow::Flow` and `SmartFlow::WorkflowWorkspaceWidget` consumable from a fresh install. Check public headers, both host examples and the native app.
 - [x] **7.4** Move files only where the established boundaries justify it. The proposed source groups are domain, execution, runtime, persistence, workspace and application entry points. Update header mappings, ownership guidance and navigation links together.
 
 ### Phase 8 — Measure Python scalability before selecting an optimization
 
-Assign this phase to `domain-builder`. Start with [pythonOperation.cpp](../src/flow/pythonOperation.cpp), [worker.py](../python/smartflow/worker.py) and the [Python SDK](../python/smartflow/__init__.py).
+Assign this phase to `domain-builder`. Start with [pythonOperation.cpp](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/flow/pythonOperation.cpp), [worker.py](../python/smartflow/worker.py) and the [Python SDK](../python/smartflow/__init__.py).
 
 - [x] **8.1** Separate process startup, imports, serialization, payload transfer and operation time. Measure repeated short steps, the image demo and parallel workers against phase 0.
 - [x] **8.2** Compare the existing process per invocation with persistent workers or a worker pool if startup dominates. Evaluate shared memory if payload transfer dominates. Record throughput, latency, memory, complexity and the chosen approach. Retaining the existing worker is a valid outcome.
@@ -269,7 +273,7 @@ All measurements use Windows x64 Release, MSVC 19.37 and Qt 6.11.1. The baseline
 
 The initial selection and factor probes checked saved values. The first pan and zoom probes timed message delivery but a rerun showed that delivery did not reliably change the viewport. Those samples have been withdrawn. The baseline refresh path calls `validate` once per accepted edit by inspection. These measurements do not isolate disk or paint time.
 
-The [native Qt host](../tools/measure-workspace/README.md) replaces the Windows input timings for comparisons. It checks the resulting field, signal count and recovery revision on every file-backed edit. The baseline used a visible 1080 × 720 workspace widget and the number project with a native multiplier. Small edits used three warm-ups and ten samples. Large edits used 64 independent sources, a 36,432-byte file, one warm-up and five samples.
+The [native Qt host](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/tools/measure-workspace/README.md) replaces the Windows input timings for comparisons. It checks the resulting field, signal count and recovery revision on every file-backed edit. The baseline used a visible 1080 × 720 workspace widget and the number project with a native multiplier. Small edits used three warm-ups and ten samples. Large edits used 64 independent sources, a 36,432-byte file, one warm-up and five samples.
 
 | Median ms | Initial probe | Committed probe on baseline | Phase 3 | Final |
 | --- | ---: | ---: | ---: | ---: |
@@ -278,7 +282,7 @@ The [native Qt host](../tools/measure-workspace/README.md) replaces the Windows 
 | Large pan with recovery / memory only | 12.224 / 3.618 | 10.014 / 2.262 | 9.008 / 1.167 | 8.197 / 1.326 |
 | Standalone write / in-process restore to exposed canvas | 3.133 / 93.075 | 2.538 / 66.350 | 2.830 / 64.541 | 2.444 / 64.626 |
 
-The [headless probe](../tools/measure-flow/README.md) ran on a Ryzen 5 5500U. Each chain had a native constant and native multipliers. After one warm-up, the three means of 20 validations each were 0.130 / 0.152 / 0.142 ms for two nodes, 17.074 / 16.064 / 16.152 ms for 32, and 89.982 / 79.324 / 76.027 ms for 64.
+The [headless probe](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/tools/measure-flow/README.md) ran on a Ryzen 5 5500U. Each chain had a native constant and native multipliers. After one warm-up, the three means of 20 validations each were 0.130 / 0.152 / 0.142 ms for two nodes, 17.074 / 16.064 / 16.152 ms for 32, and 89.982 / 79.324 / 76.027 ms for 64.
 
 Execution medians use five samples after one warm-up per variant. Planning includes the first observer snapshot. Dispatch measures the gap to the first callback. Parallel execution used four threads. Both component multipliers used native callbacks. Each empty run invoked all steps and each primed run reused all steps. The groups ran in order, so timing drift limits comparisons.
 
@@ -296,7 +300,7 @@ Final verification repeated the same headless workloads. On the same kit, the th
 | Four chains of eight, parallel | 4.191 | 1.987 | 33.026 | 5.054 | 6.345 | 32 |
 | Scale twice component | 1.120 | 0.063 | 1.485 | 0.671 | 0.821 | 3 |
 
-The [Windows Python probe](../tools/measure-python/README.md) used CPython 3.13.14 with bundled 3.10.5 workers, two warm-ups and nine measured rounds. Medians use independent samples, so stage times need not sum to end-to-end times. Entry took 57.68 ms, standard imports 388.74 ms, SDK import 57.71 ms, worker load 1.86 ms, registered module load 2.23 ms and a short addition 0.0033 ms. Harness JSON encode/decode took 0.005 / 0.005 ms for 71 bytes and 0.208 / 0.061 ms for a 45,269-byte sample image request (100 per sample). Raw pipe echoes took 0.064 and 0.219 ms.
+The [Windows Python probe](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/tools/measure-python/README.md) used CPython 3.13.14 with bundled 3.10.5 workers, two warm-ups and nine measured rounds. Medians use independent samples, so stage times need not sum to end-to-end times. Entry took 57.68 ms, standard imports 388.74 ms, SDK import 57.71 ms, worker load 1.86 ms, registered module load 2.23 ms and a short addition 0.0033 ms. Harness JSON encode/decode took 0.005 / 0.005 ms for 71 bytes and 0.208 / 0.061 ms for a 45,269-byte sample image request (100 per sample). Raw pipe echoes took 0.064 and 0.219 ms.
 
 | Baseline case | Wall ms | Median node ms | Peak working set MiB |
 | --- | ---: | ---: | ---: |
@@ -310,7 +314,7 @@ Peak memory covers the directly measured process only. The CLI rows exclude chil
 
 ### Compiling once and running repeatedly
 
-The final installed [Flow probe](../tools/measure-flow/README.md) alternated the graph adapter and a retained plan for each workload. Both used the same observer, with one warm-up and five samples per series. The first pair measures time to the first report with an empty result cache. The next pairs measure total time. Each pair shows **compile each run / reuse plan** in ms. The primed variants reused all 32 or 3 step results.
+The final installed [Flow probe](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/tools/measure-flow/README.md) alternated the graph adapter and a retained plan for each workload. Both used the same observer, with one warm-up and five samples per series. The first pair measures time to the first report with an empty result cache. The next pairs measure total time. Each pair shows **compile each run / reuse plan** in ms. The primed variants reused all 32 or 3 step results.
 
 | Workload | First report | Empty cache | Primed cache |
 | --- | ---: | ---: | ---: |
@@ -334,7 +338,7 @@ Keep synchronous recovery. The file-backed pan cost about 8.4 ms more at the med
 
 ### Python worker decision
 
-The [same harness](../tools/measure-python/README.md) measured the installed Phase 7 build (`f64a229`) and final reviewed worker (`badf4a7`) on the baseline kit, one case at a time. All runs used CPython 3.13.14 for the harness and 3.10.5 for the worker. Values are medians in milliseconds unless noted, with two warm-ups and nine measured rounds. Wall times include process exit. The separate stage medians do not add up to a single run.
+The [same harness](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/tools/measure-python/README.md) measured the installed Phase 7 build (`f64a229`) and final reviewed worker (`badf4a7`) on the baseline kit, one case at a time. All runs used CPython 3.13.14 for the harness and 3.10.5 for the worker. Values are medians in milliseconds unless noted, with two warm-ups and nine measured rounds. Wall times include process exit. The separate stage medians do not add up to a single run.
 
 | Windows worker benchmark | Baseline | Phase 7 | Final |
 | --- | ---: | ---: | ---: |
@@ -410,6 +414,7 @@ The branch started clean at `5f0755b`. Only this roadmap differed from the appli
 | 8.1, 8.2 | `b25166b` | Compared the same nine-sample Python workloads with baseline. Independent review recalculated medians and checked archive contents. Prototype precompilation reduced the median eight-call batch from 2741 to 658 ms. Retain per-operation workers and JSON, precompile only packaged standard-library sources. |
 | 6.3, 6.5 final review | `60e04b9` | Reproduced missing restore warning on simultaneous library failure and after a context refresh. Workspace passed in 24.03 s and full CTest passed 4/4 in 38.43 s. Installed workspace widget kept the warning through result 21. Next edit saved recovery, cleared the warning and retained the original unreadable bytes. |
 | 8.3 | `badf4a7` | Precompiled the private standard library and retained source. Reproduced stale timestamp bytecode and preloaded path collisions. Verified UTF-8 event order, source updates, isolation, crashes, cancellation and shutdown. CTest 4/4 in 40.56 s, both installed suites 18/18, host example, external Qt host, 162 reports and 100 snapshots passed. Installed number, image and running-job journeys passed. Timings above. |
+| Portable scheduling follow-up | `0b5bd78` | [Windows SDK, WebAssembly and offline WebView verification](verification.md#portable-scheduling) |
 
 ### Final architecture review
 
@@ -417,6 +422,6 @@ Independent reviews covered the cumulative changes from `5f0755b`, the worker pa
 
 ## Resume
 
-M1 through M6 closed on 2026-12-13. `badf4a7` is the implementation checkpoint for those milestones and `31d7b0a` records their closeout. The December 16 implementation is at `5e67828`, with measurements and verification recorded at `8e54bf6`. [Current architecture](architecture.md) · [December 13 verification](verification.md#refactoring-verification-2026-12-13) · [December 16 follow-up](agents/archive/workspace-follow-up.md)
+M1 through M6 closed on 2026-12-13. `badf4a7` is the implementation checkpoint for those milestones and `31d7b0a` records their closeout. The December 16 implementation is at `5e67828`, with measurements and verification recorded at `8e54bf6`. [Current architecture](architecture.md) · [December 13 verification](verification.md#refactoring-verification-2026-12-13) · [December 16 follow-up](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/docs/agents/archive/workspace-follow-up.md)
 
 The December 13 Python run used `build/road/release8/install`. The Flow and native workspace widget measurements for that review used `build/road/final/install` with byte-identical C++ binaries. These are local, ignored outputs. The measured choices retain synchronous recovery, fresh Python processes and JSON pipes.

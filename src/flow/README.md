@@ -8,6 +8,8 @@ In [component.project.json](../../examples/component.project.json), the graph sh
 
 Component collapse refuses a cycle involving the new instance. Expansion preserves mapped wires and their annotations and refuses the edit if it cannot map an exposed connection. Edges identify their endpoints by node ID and port name. Method and component identities use exact versions. [Component transforms](component.cpp) · [Typed graph references](graphTypes.h)
 
+For a host with its own event loop, [PortableRun](execution/portableRun.h) accepts an indexed graph. The host resolves document versions, named steps, methods and settings. The coordinator checks declared input and output schemas, competing producers, required inputs and cycles. The same source builds into the native library and [WebAssembly module](../../README.md#build-the-webassembly-coordinator). The host supplies the operations and keeps their data.
+
 ## Start reading here
 
 - [`stepRegistry.cpp`](stepRegistry.cpp) shows how `Registry::add()` stores a step type with its implementations.

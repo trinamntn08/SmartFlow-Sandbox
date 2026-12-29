@@ -8,6 +8,12 @@ The engine reports step status, timing, and results. A step that supplies an int
 
 The workspace also keeps a cache of settled outputs. Run Number scale twice with the same settings and you can see `reused` in the Gantt. Changing just the factor lets `source` reuse `7` while `scale` computes a new result. The cache matches the step, operation versions, effective parameters, input values, output declarations, and host context. The runner snapshots context before the first observer notification. Operations, previews and cache lookups see that same context throughout the run. [Run entry point](runner.cpp)
 
+## When the host runs operations
+
+The Qt scheduler and [PortableRun](portableRun.cpp) share [RunSlot and RunDispatch](portableRun.h) for readiness and capacity. The Qt scheduler also enforces thread limits, reentrancy and exclusive resources. PortableRun exposes dispatch to an external event loop in C++ or WebAssembly. A host serializes events and keeps the worker handles and values.
+
+In [Count → Double](../../../tests/core/portableRun.cpp), a streaming connection lets Double start on Count’s first partial value. An ordinary connection waits for settlement. The host checks `progress(index)` before invoking a claimed step. If a required input failed, the host reports the blocked step without calling its operation. On cancellation, stop host workers and keep late callbacks tied to their original run. [WebAssembly example](../../../tests/portable.mjs) · [Interface and state codes](../../../docs/integration.md#external-event-loop-and-webassembly)
+
 ## Start reading here
 
 - [`executionPlan.cpp`](executionPlan.cpp) shows how the plan matches the saved graph to implementations and records dependencies.

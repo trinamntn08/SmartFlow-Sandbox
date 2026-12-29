@@ -11,10 +11,12 @@ cmake -S "$prefix/examples/qt-host" -B build-host -G "Visual Studio 17 2022" -A 
 cmake --build build-host --config Release
 $env:PATH = "$prefix/bin;$env:PATH"
 $env:QT_PLUGIN_PATH = "$prefix/bin"
+$env:QT_QPA_PLATFORM_PLUGIN_PATH = "$prefix/bin/platforms"
+$env:QT_QPA_PLATFORM = 'windows'
 & .\build-host\Release\embedded-flow.exe --verify
 ```
 
-Omit `--verify` to interact with the host. A deployed host must provide a matching Qt runtime and platform plugin. The two environment variables above point this example at the sandbox install. Use the same architecture, compiler ABI, and Qt kit throughout.
+Omit `--verify` to interact with the host. A deployed host must provide a matching Qt runtime and platform plugin. The PowerShell session above selects the installed `bin/platforms/qwindows.dll`. If Qt lists only `windows` and fails to start, check for an inherited `QT_QPA_PLATFORM=offscreen` or plugin paths pointing to a different kit. The installed Windows example can use the Windows plugin even for `--verify`. Use the same architecture, compiler ABI, and Qt kit throughout.
 
 On Linux, build against the installed package with the same Qt kit and compiler. In a desktop session, run:
 
@@ -38,7 +40,7 @@ To require a version, add it to the call. `find_package(SmartFlow 1.0 CONFIG REQ
 
 If your app can run without the workspace widget, request `COMPONENTS Flow OPTIONAL_COMPONENTS WorkflowWorkspaceWidget` and check for the `SmartFlow::WorkflowWorkspaceWidget` target before linking it. Flow is available with Qt Core alone.
 
-Headless hosts can consume the installed Flow library with Qt Core alone. Register operations in your application and call `validate` and `execute`, or prepare an `ExecutionPlan` for repeated runs of the same graph. The headless probe builds a registry and runs native callbacks against a fresh installation. [Headless probe](../tools/measure-flow/README.md) · [Compiled graph reuse](#reuse-a-compiled-graph)
+Headless hosts can consume the installed Flow library with Qt Core alone. Register operations in your application and call `validate` and `execute`, or prepare an `ExecutionPlan` for repeated runs of the same graph. The headless probe builds a registry and runs native callbacks against a fresh installation. [Headless probe](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/tools/measure-flow/README.md) · [Compiled graph reuse](#reuse-a-compiled-graph)
 
 ```cmake
 find_package(SmartFlow CONFIG REQUIRED COMPONENTS Flow)
@@ -194,7 +196,7 @@ A graph may contain component instances. `smartflow.instance(component, node_id,
 
 A graph sent to the runner can also provide definitions in its `components` list. A project can provide them in its shared library.
 
-Each invocation starts a new process with the selected interpreter. The private Windows CPython installation ships with a standard library ZIP containing source and matching bytecode. A Python host using its own interpreter uses that environment's standard library. The SDK, worker and registered operations are installed or supplied separately from the ZIP. [Packager](../cmake/package_python.py) · [Worker measurements](roadmap.md#python-worker-decision)
+Each invocation starts a new process with the selected interpreter. The private Windows CPython installation ships with a standard library ZIP containing source and matching bytecode. A Python host using its own interpreter uses that environment's standard library. The SDK, worker and registered operations are installed or supplied separately from the ZIP. [Packager](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/cmake/package_python.py) · [Worker measurements](roadmap.md#python-worker-decision)
 
 When importing a registered `.py` step, the worker reads its source directly, including same-size edits made within one filesystem timestamp interval. Package-relative imports work in the child. If the worker already imported that module from the registered path, it keeps the existing module and its class identities. A conflicting package path raises an import error. Dependencies follow normal Python import caching. A settled cache hit skips the invocation entirely. Change the method version or supply a context revision when external code changes the result.
 
@@ -259,14 +261,18 @@ Use a fresh object per run. A WebAssembly instance exposes the same operations w
 and diagnostics in the host. A host must check saved document versions, resolve registrations
 and validate parameters before compiling. The portable interface does not parse Qt projects.
 
-```sh
-python -m pip install ziglang==0.14.1
-python tools/build_wasm.py build/smartflow.wasm --zig /path/to/zig
+Follow the [build and test commands](../README.md#build-the-webassembly-coordinator) with Zig on `PATH`. Alternatively, install Zig in a local directory and pass the executable explicitly. From a Windows source checkout with Python, pip and Node available, run
+
+```powershell
+python -m pip install --only-binary=:all: --no-deps --target build/zig ziglang==0.14.1
+python tools/build_wasm.py build/smartflow.wasm --zig build/zig/ziglang/zig.exe
 node tests/portable.mjs build/smartflow.wasm
 ```
 
+On Linux the wheel provides `build/zig/ziglang/zig`. The [native test](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/tests/core/portableRun.cpp) shows how a C++ host uses the corresponding methods on `PortableRun`.
+
 Compile once with `WebAssembly.compile(bytes)`, then obtain a fresh
-`new WebAssembly.Instance(module).exports` for every run. See the [proof](../tests/portable.mjs).
+`new WebAssembly.Instance(module).exports` for every run. See the [proof](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/tests/portable.mjs).
 Use the same Git commit to build the SDK and the module. Record the module digest printed by the tool.
 
 1. Check `sf_version() === 1`. Call `sf_init(count, concurrency)` with both in 1–64. Node indices
