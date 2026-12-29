@@ -82,7 +82,9 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${view_defaults}
 file(READ "${view_defaults}" view_json)
 set(view_header "#pragma once\nnamespace smartflow::detail::project_view {\n")
 foreach(key IN ITEMS minColumn maxColumn minRow maxRow minZoom maxZoom defaultColumn defaultRow defaultZoom
-                     viewX viewY positionLimit viewportLimit gridX gridY columns spacingX spacingY)
+                     viewX viewY positionLimit viewportLimit gridX gridY columns spacingX spacingY
+                     cardWidth headerHeight portRowHeight footerHeight rowStep cardGap rowClearance
+                     fitPadding fitMaxZoom wheelZoom buttonZoom historyLimit)
   string(JSON value GET "${view_json}" "${key}")
   if(key MATCHES "(Column|Row|Zoom)$")
     set(view_type double)

@@ -1,6 +1,7 @@
 #include "stepRegistry.h"
-#include "graphTypes.h"
+#include "graphView.h"
 #include "internal.h"
+#include "stepRegistration.h"
 #include <QtCore/QSet>
 #include <cmath>
 #include <exception>
@@ -102,6 +103,32 @@ const Method* Registry::method(const Step* step, Object reference) const
             if (method.id == requested.id && method.version == requested.version)
                 return &method;
     return nullptr;
+}
+
+QString draftParameterIssue(const QList<Parameter>& parameters, const Object& saved, DraftFields fields)
+{
+    return detail::parameterIssues(parameters, saved, {}, fields).value(0);
+}
+
+QString Registry::draftParameterIssue(const Object& graph, DraftFields fields) const
+{
+    const QString shape{detail::GraphView::shapeIssue(graph)};
+    if (!shape.isEmpty())
+        return shape;
+    const detail::GraphView view{graph};
+    const QString structure{view.structureIssue()};
+    if (!structure.isEmpty())
+        return structure;
+    for (const detail::NodeView& node : view.nodes())
+    {
+        const Method* method{detail::resolveRegistration(*this, node.stepType(), node.method()).method};
+        if (!method)
+            continue;
+        const QString issue{smartflow::draftParameterIssue(method->parameters, node.params(), fields)};
+        if (!issue.isEmpty())
+            return node.id().value + " " + issue;
+    }
+    return {};
 }
 
 QList<Step> Registry::steps() const

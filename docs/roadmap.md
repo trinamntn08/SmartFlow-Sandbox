@@ -2,6 +2,8 @@
 
 ## Shared host SDK
 
+The [editing and operation APIs](../sdk/typescript/README.md#edit-and-restore) support browser graph changes, automatic card placement, history and single-step hosts. The native SDK exposes draft checks and a common process response handler.
+
 The [shared SDK](integration.md#typescript-and-portable-diagnostics) adds reusable TypeScript bindings, portable diagnostics, common workspace defaults, integer constraints and a native JSON process helper. The host interfaces and data flow are in the [architecture guide](architecture.md#shared-sdk-and-worker-transport).
 
 ## Portable scheduling follow-up

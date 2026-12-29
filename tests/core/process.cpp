@@ -4,8 +4,44 @@
 
 using namespace smartflow;
 
+static void responseLifecycle()
+{
+    Invocation call;
+    QList<QJsonValue> previews;
+    QList<double> fractions;
+    call.publish = [&](QJsonValue value) { previews.append(value); };
+    call.progress = [&](double value) { fractions.append(value); };
+    const auto run = [&](const QString& replies)
+    { return pythonOperation(PYTHON, "-c", "import sys; sys.stdin.read(); " + replies, "test")(call); };
+    check(run(R"(print('{"preview":{},"progress":0.4,"value":null}'))").isNull());
+    check(previews == QList<QJsonValue>{Object{}} && fractions == QList<double>{0.4});
+    check(run(R"(print('{"value":{}}'))") == Object{});
+    check(run(R"(print('{"value":[]}'))") == Array{});
+    const auto failure = [&](const QString& replies)
+    {
+        try
+        {
+            run(replies);
+        }
+        catch (const std::runtime_error& error)
+        {
+            return QString::fromUtf8(error.what());
+        }
+        return QString{};
+    };
+    const QString late{"Unexpected data after the final Python result."};
+    const QString invalid{"Python worker returned an invalid response."};
+    check(failure(R"(print('{"value":1}'); print('{"value":2}'))") == late);
+    check(failure(R"(print('{"value":1}'); print('{"preview":3}'))") == late);
+    check(failure(R"(print('not JSON'); print('{"value":1}'))") == invalid);
+    check(failure(R"(print('{"progress":"half"}'); print('{"value":1}'))") == invalid);
+    check(failure(R"(print('{"value":1}'); sys.exit(7))") == "Python worker exited (exit code 7).");
+    check(previews.size() == 1 && fractions.size() == 1);
+}
+
 void processTests()
 {
+    responseLifecycle();
     Invocation call;
     call.params.insert("seed", 7);
     QList<QJsonValue> previews;

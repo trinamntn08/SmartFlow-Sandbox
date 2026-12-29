@@ -435,8 +435,10 @@ void CanvasWidget::fit()
     const QRectF bounds{scene.bounds()};
     if (bounds.isEmpty())
         return;
-    double zoomLevel{
-        qBound(view_keys::minZoom, qMin((width() - 42) / bounds.width(), (height() - 42) / bounds.height()), 1.25)};
+    double zoomLevel{qBound(
+        view_keys::minZoom,
+        qMin((width() - view_keys::fitPadding) / bounds.width(), (height() - view_keys::fitPadding) / bounds.height()),
+        view_keys::fitMaxZoom)};
     commitView(QPointF(width() / 2., height() / 2.) - bounds.center() * zoomLevel, zoomLevel);
 }
 
@@ -580,7 +582,7 @@ void CanvasWidget::wheelEvent(QWheelEvent* event)
     if (qAbs(wheelDistance) >= 30)
     {
         const qint64 distance{std::exchange(wheelDistance, 0)};
-        zoom(std::pow(1.12, distance / 120.0), event->position());
+        zoom(std::pow(view_keys::wheelZoom, distance / 120.0), event->position());
     }
 }
 

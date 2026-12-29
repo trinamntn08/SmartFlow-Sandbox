@@ -45,7 +45,7 @@ void WorkspaceHistory::record(const Object& previous, const Object& next, Scope 
     if (change.fields.isEmpty())
         return;
     active.undo.append(std::move(change));
-    if (active.undo.size() > 100)
+    if (active.undo.size() > view_keys::historyLimit)
         active.undo.removeFirst();
     active.redo.clear();
 }

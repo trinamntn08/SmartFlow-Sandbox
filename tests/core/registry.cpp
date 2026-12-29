@@ -149,9 +149,41 @@ static void integerSettings()
     check(execute(graph({{"count", 5}}), registry, {}, stop)["outputs"].toObject()["one"] == 5 && calls == 1);
 }
 
+static void draftSettings()
+{
+    Registry registry;
+    Method sample{plainMethod("sample", [](const Invocation&) { return 1; })};
+    sample.parameters = {{"count", "Count", Number{2, 0, 5, true}}, {"weight", "Weight", Number{0.25, 0, 1}}};
+    registry.add({"source", "Source", {{"input", "number"}}, {{"n", "number"}}, {sample}});
+    const auto graph = [](const Object& params)
+    {
+        const Object unknown{
+            {"id", "future"}, {"stepType", ref("unknown")}, {"algorithm", ref("read")}, {"params", params}};
+        const Object missing{
+            {"id", "unavailable"}, {"stepType", ref("source")}, {"algorithm", ref("sample", 2)}, {"params", params}};
+        const Object known{
+            {"id", "one"}, {"stepType", ref("source")}, {"algorithm", ref("sample")}, {"params", params}};
+        return Object{{"schemaVersion", 2}, {"id", "p"}, {"nodes", Array{unknown, missing, known}}, {"edges", Array{}}};
+    };
+    const Object draft{graph({{"count", 6}, {"extension", "new"}})};
+    check(!validate(draft, registry).isEmpty());
+    check(registry.draftParameterIssue(draft).isEmpty());
+    check(registry.draftParameterIssue(graph({})).isEmpty());
+    check(registry.draftParameterIssue(graph({{"count", 3.5}}), DraftFields::Integers) ==
+          "one count must be an integer.");
+    check(registry.draftParameterIssue(graph({{"weight", "string"}}), DraftFields::Integers).isEmpty());
+    check(registry.draftParameterIssue(graph({{"weight", "string"}})) == "one invalid weight.");
+    check(draftParameterIssue(sample.parameters, {{"count", "3"}}, DraftFields::Integers) ==
+          "count must be an integer.");
+    Object legacy{draft};
+    legacy["schemaVersion"] = 1;
+    check(!registry.draftParameterIssue(legacy).isEmpty());
+}
+
 void registryTests()
 {
     incompleteReferences();
     stepDeclarations();
     integerSettings();
+    draftSettings();
 }

@@ -41,3 +41,35 @@ assert.equal(runnerGraph.schemaVersion, 1);
 assert.deepEqual(toSandboxGraph(runnerGraph), input.graph);
 assert.throws(() => fromSandboxGraph(runnerGraph), /schema version 2/i);
 assert.throws(() => fromSandboxGraph({ ...input.graph, components: [{}] }), /components/i);
+
+// Workspace operations are usable without a browser, widget or application registry.
+const { freeSpot, cardHeight, portOffset, zoomViewport, fitViewport, workspaceHistory, historyLimit, canvasMetrics }
+  = await import(pathToFileURL(process.argv[2]));
+assert.equal(typeof freeSpot, 'function', 'SDK must own card placement');
+assert.equal(cardHeight(10), 268);
+assert.equal(cardHeight(0), 79);
+assert.deepEqual(portOffset(1, true), { x: 188, y: 79.5 });
+const origin = { x: 16, y: 20 };
+const tall = { ...origin, height: cardHeight(10) };
+assert.deepEqual(freeSpot([tall], origin, cardHeight(1)), { x: 16, y: 332 });
+assert.deepEqual(freeSpot([{ ...tall, x: 214 }], origin, cardHeight(1)), { x: 16, y: 176 });
+assert.deepEqual(freeSpot([{ ...tall, y: 400 }], origin, cardHeight(10)), { x: 16, y: 800 });
+assert.deepEqual(zoomViewport({ x: 10, y: 5, scale: 1 }, { x: 20, y: 15 }, 3), { x: 0, y: -5, scale: 2 });
+assert.deepEqual(fitViewport({ x: 10, y: 15, width: 100, height: 50 }, { width: 142, height: 92 }),
+  { x: 11, y: 6, scale: 1 });
+assert.equal(canvasMetrics.minZoom, .25);
+const { openHistory, changeWorkspace } = workspaceHistory();
+const start = openHistory(local);
+let history = start;
+for (let i = 0; i <= historyLimit; i++) {
+  history = changeWorkspace(history, { type: 'edit', layout: { graph: { ...graph, id: String(i) }, positions: local.positions } });
+}
+assert.equal(history.past.length, 100);
+assert.equal(history.past[0].graph.id, '0');
+assert.equal(start.past.length, 0);
+history = changeWorkspace(history, { type: 'update', update: w => ({ ...w, column: 32 }) });
+const previous = changeWorkspace(history, { type: 'undo' });
+assert.equal(previous.workspace.graph.id, '99');
+assert.equal(previous.workspace.column, 32);
+assert.deepEqual(changeWorkspace(previous, { type: 'redo' }), history);
+assert.equal(changeWorkspace(previous, { type: 'load', workspace: local, keepPanels: true }).future.length, 0);

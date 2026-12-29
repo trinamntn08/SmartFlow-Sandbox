@@ -1,13 +1,6 @@
 #pragma once
 #include "graphTypes.h"
-#include <QtCore/QStringList>
-
-namespace smartflow
-{
-class Registry;
-struct Step;
-struct Method;
-} // namespace smartflow
+#include "stepRegistry.h"
 
 namespace smartflow::detail
 {
@@ -23,5 +16,11 @@ StepRegistration resolveRegistration(const Registry& registry, const VersionedRe
 
 // The method's defaults, replaced by the saved values.
 Object effectiveParameters(const Method& method, const Object& saved);
-QStringList parameterIssues(const Method& method, const Object& saved, const QString& prefix);
+QStringList parameterIssues(const QList<Parameter>& parameters, const Object& saved, const QString& prefix,
+                            std::optional<DraftFields> draft);
+
+inline QStringList parameterIssues(const Method& method, const Object& saved, const QString& prefix)
+{
+    return parameterIssues(method.parameters, saved, prefix, std::nullopt);
+}
 } // namespace smartflow::detail
