@@ -250,3 +250,41 @@ listener first and defer asset resolution to a queued callback. A nested
 selection may publish its own workspaceChanged while Qt is still delivering
 the outer file notification to other listeners. Re-read the active graph,
 origin and sequence in the queued callback before starting work.
+
+## External event loop and WebAssembly
+
+`<smartflow/portableRun.h>` provides `smartflow::PortableRun` in the installed Flow library.
+Use a fresh object per run. A WebAssembly instance exposes the same operations with the
+`sf_` prefix and ABI version 1. It has no imports. Keep values, registered functions, string IDs
+and diagnostics in the host. A host must check saved document versions, resolve registrations
+and validate parameters before compiling. The portable interface does not parse Qt projects.
+
+```sh
+python -m pip install ziglang==0.14.1
+python tools/build_wasm.py build/smartflow.wasm --zig /path/to/zig
+node tests/portable.mjs build/smartflow.wasm
+```
+
+Compile once with `WebAssembly.compile(bytes)`, then obtain a fresh
+`new WebAssembly.Instance(module).exports` for every run. See the [proof](../tests/portable.mjs).
+Use the same Git commit to build the SDK and the module. Record the module digest printed by the tool.
+
+1. Check `sf_version() === 1`. Call `sf_init(count, concurrency)` with both in 1–64. Node indices
+   start at zero. Use `sf_node(index, 1)` for work that consumes no concurrency slot.
+2. Declare one `sf_output(index, schema)` per node and `sf_input(index, port, schema, optional)`
+   for each input. Schemas are positive integers shared across this run. Ports are numbered 0–1023,
+   with at most 1024 declarations in total. Use `sf_connect(from, to, port, stream)` for each of up to
+   256 wires. Flags are 0 or 1. A single required input per consumer may stream. Alternatively,
+   prevalidated hosts may use only `sf_edge(from, to, optional, stream)`, without port declarations.
+3. `sf_compile()` checks required inputs and cycles. `sf_order(rank)` returns a node in topological
+   order or −1. `sf_ready(index)` checks dependencies. Repeatedly call `sf_next()` to claim work,
+   until it returns −1. Wait for a host event if there are active jobs. A partial can release a
+   consumer before its producer finishes. A blocked request is dispatched for diagnostics only.
+4. Serialize events. Check `sf_progress(index)` before forwarding updates or starting actual work.
+   `sf_partial(index)` accepts a preview. Call `sf_finish(index, outcome)` after the streaming
+   producer settles. Use 0 for success, 1 for failure, 2 for unavailable evidence or 3 for blocked
+   by a required input. Withdraw provisional descendants after failure. Optional inputs may be absent.
+5. `sf_state(index)` returns waiting (0), running (1), success (2), failed (3), unavailable (4),
+   blocked (5), cancelled (6) or −1 for invalid queries. `sf_cancel()` preserves settled results.
+   Abort the host workers too. Discard old callbacks with their original instance. Except for
+   version, state, order and dispatch, calls return 1 for acceptance or 0 for rejection.

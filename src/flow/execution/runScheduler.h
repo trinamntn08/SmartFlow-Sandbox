@@ -1,5 +1,6 @@
 #pragma once
 #include "executionPlan.h"
+#include "portableRun.h"
 #include <QSet>
 
 namespace smartflow::detail
@@ -22,31 +23,13 @@ class RunScheduler
     bool cancelRemaining();
 
   private:
-    enum State
-    {
-        Waiting,
-        Ready,
-        Running,
-        Finished
-    };
-
-    struct Slot
-    {
-        int pending;
-        int demand;
-        State state{Waiting};
-    };
-
-    void makeReady(int index);
     bool allowed(int index) const;
     const std::vector<CompiledStep>& steps;
     RunnerReport& report;
     const bool concurrent;
     const int budget;
-    std::vector<Slot> stepSlots;
-    int cursor{0};
-    int active{0};
-    int reserved{0};
+    std::vector<RunSlot> stepSlots;
+    RunDispatch dispatch;
     int nonReentrantRunning{0};
     QSet<QString> heldResources;
 };

@@ -39,6 +39,10 @@ target_link_libraries(core-test PRIVATE Flow)
 target_compile_definitions(core-test PRIVATE FIXTURES="${fixtures_dir}")
 smartflow_add_test(core core-test)
 
+add_executable(portable-run-test core/portableRun.cpp)
+target_link_libraries(portable-run-test PRIVATE Flow)
+add_test(NAME portable-run COMMAND portable-run-test)
+
 add_executable(applog-test applog.cpp)
 target_link_libraries(applog-test PRIVATE AppLog Qt6::Test)
 smartflow_add_test(applog applog-test -o -,txt)

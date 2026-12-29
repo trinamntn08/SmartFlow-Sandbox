@@ -1433,3 +1433,26 @@ when File Open succeeds, including reopening identical contents.
 `documentOpened(path, sequence)` does not fire for programmatic loads, recovery, imports,
 refused documents or cancellation. The host tracks its own programmatic paths.
 Keep paths out of portable project JSON. Public notifications can be reentrant. Track the highest open sequence per widget and ignore older deliveries.
+
+## Host supplement · Portable scheduling
+
+On `feat/portable-scheduling` from `612243f`, the native scheduler and the portable coordinator
+share [RunSlot and RunDispatch](../src/flow/execution/portableRun.h). Both track waiting,
+running and finished work, choose a ready step and release capacity. The native
+[RunScheduler](../src/flow/execution/runScheduler.cpp) retains Qt resource policies and the full
+execution plan. Its workers, cache, Python integration and desktop reporting stay native.
+
+```text
+Qt execution plan → RunScheduler → shared dispatch → native workers
+External registry → PortableRun  → shared dispatch → host operations
+                         ↑                            │
+                         └─ progress, preview, result ┘
+```
+
+[PortableRun](../src/flow/execution/portableRun.cpp) compiles typed dependencies, checks required
+inputs and cycles, and accepts progress, partial results, settlement and cancellation. Build the
+same source into Flow or a freestanding WebAssembly module. Create a fresh coordinator for each
+run and keep payloads in the host. A streaming consumer can start on a partial while its producer
+runs. Only settled results can satisfy ordinary inputs. A failure blocks required consumers while
+independent branches may finish. The host stops its own workers on cancellation.
+See [ABI version 1](integration.md#external-event-loop-and-webassembly) for limits and return codes.

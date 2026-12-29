@@ -71,6 +71,7 @@ foreach(flow_header IN ITEMS component componentStorage graphData pythonOperatio
   smartflow_public_header(src/flow/${flow_header}.h)
 endforeach()
 smartflow_public_header(src/flow/execution/runner.h)
+smartflow_public_header(src/flow/execution/portableRun.h)
 smartflow_public_header(src/flow/persistence/workspaceData.h)
 smartflow_public_header(src/flow/persistence/project.h)
 smartflow_public_header(src/workspace/ui/workflowWorkspaceWidget.h)
@@ -92,6 +93,7 @@ add_library(Flow STATIC
   src/flow/persistence/project.cpp
   src/flow/validation.cpp
   src/flow/execution/executionPlan.cpp
+  src/flow/execution/portableRun.cpp
   src/flow/execution/resultCache.cpp
   src/flow/execution/runPreviews.cpp
   src/flow/execution/runScheduler.cpp

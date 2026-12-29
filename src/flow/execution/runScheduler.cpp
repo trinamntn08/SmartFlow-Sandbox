@@ -15,7 +15,7 @@ RunScheduler::RunScheduler(const std::vector<CompiledStep>& steps, RunnerReport&
         if (stepSlots.back().pending)
             report.waiting(step.id);
         else
-            makeReady(index);
+            report.ready(step.id);
     }
 }
 
@@ -26,18 +26,12 @@ bool RunScheduler::parallel() const
 
 bool RunScheduler::busy() const
 {
-    return active > 0;
+    return dispatch.active > 0;
 }
 
 bool RunScheduler::running(int index) const
 {
-    return stepSlots[index].state == Running;
-}
-
-void RunScheduler::makeReady(int index)
-{
-    stepSlots[index].state = Ready;
-    report.ready(steps[index].id);
+    return stepSlots[index].phase == RunSlot::Running;
 }
 
 bool RunScheduler::allowed(int index) const
@@ -53,8 +47,7 @@ bool RunScheduler::allowed(int index) const
 
 bool RunScheduler::awaiting(int index) const
 {
-    const State state{stepSlots[index].state};
-    return state == Waiting || state == Ready;
+    return stepSlots[index].phase == RunSlot::Waiting;
 }
 
 bool RunScheduler::canPreview(int index) const
@@ -64,27 +57,20 @@ bool RunScheduler::canPreview(int index) const
 
 int RunScheduler::nextReady()
 {
-    while (cursor < int(stepSlots.size()))
-    {
-        const int index{cursor++};
-        const Slot& slot{stepSlots[index]};
-        if (slot.state != Ready)
-            continue;
-        if (!concurrent)
-            return busy() ? -1 : index;
-        if (reserved + slot.demand <= budget && allowed(index))
-            return index;
-    }
-    return -1;
+    return dispatch.next(stepSlots.data(), int(stepSlots.size()), nullptr,
+                         [this](int index, int demand)
+                         {
+                             if (!concurrent)
+                                 return !busy();
+                             return demand <= budget && allowed(index);
+                         });
 }
 
 int RunScheduler::start(int index)
 {
-    Slot& slot{stepSlots[index]};
+    RunSlot& slot{stepSlots[index]};
     const CompiledStep& step{steps[index]};
-    slot.state = Running;
-    ++active;
-    reserved += slot.demand;
+    dispatch.start(slot);
     const Execution& policy{step.registration.method->execution};
     nonReentrantRunning += !policy.reentrant;
     for (const QString& name : policy.exclusive)
@@ -95,30 +81,22 @@ int RunScheduler::start(int index)
 
 void RunScheduler::release(int index)
 {
-    // Completion, including a cache hit, can make an earlier step runnable.
-    cursor = 0;
-    Slot& slot{stepSlots[index]};
-    if (slot.state == Running)
+    if (running(index))
     {
         const Execution& policy{steps[index].registration.method->execution};
-        --active;
-        reserved -= slot.demand;
         nonReentrantRunning -= !policy.reentrant;
         for (const QString& name : policy.exclusive)
             heldResources.remove(name);
     }
-    slot.state = Finished;
+    dispatch.release(stepSlots[index]);
 }
 
 void RunScheduler::settle(int index)
 {
     release(index);
     for (int consumer : steps[index].consumers)
-    {
-        Slot& slot{stepSlots[consumer]};
-        if (slot.state == Waiting && --slot.pending == 0)
-            makeReady(consumer);
-    }
+        if (stepSlots[consumer].arrive())
+            report.ready(steps[consumer].id);
 }
 
 std::vector<int> RunScheduler::fail(int index)
@@ -130,10 +108,9 @@ std::vector<int> RunScheduler::fail(int index)
     {
         const int consumer{pending.back()};
         pending.pop_back();
-        Slot& slot{stepSlots[consumer]};
-        if (slot.state != Waiting && slot.state != Ready)
+        if (!awaiting(consumer))
             continue;
-        slot.state = Finished;
+        dispatch.release(stepSlots[consumer]);
         skipped.push_back(consumer);
         const std::vector<int>& downstream{steps[consumer].consumers};
         pending.insert(pending.end(), downstream.begin(), downstream.end());
@@ -146,11 +123,10 @@ bool RunScheduler::cancelRemaining()
     bool stalled{false};
     for (int index{0}; index < int(stepSlots.size()); ++index)
     {
-        Slot& slot{stepSlots[index]};
         if (awaiting(index))
         {
             stalled = true;
-            slot.state = Finished;
+            dispatch.release(stepSlots[index]);
             report.cancel(steps[index].id);
         }
     }
