@@ -7,7 +7,7 @@ Linux support was developed on `linux-support` from `main` at `6228cbd`.
 The workspace Log was integrated on `codex/log-integration` against `main` at `ffaf089`.
 The desktop logging changes from [issue #9](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/9) landed on `main` at `607dc0d`.
 The [issue #10](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/10) refactor was integrated on
-`codex/issue-10-refactor-integration` against `main` at `d2f9c8c`, with the reviewed patch imported at `5236259`.
+`codex/issue-10-refactor-integration` against `main` at `d2f9c8c`, with the reviewed patch imported at `5236259`. [Issue #12](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/12) was integrated on `codex/issue-12-review-fixes` from `7463a7a`.
 This Markdown file is the source of the
 [PDF](SmartFlow-Sandbox-System-Architecture.pdf).
 
@@ -342,7 +342,7 @@ The rule: **a refused edit leaves the document exactly as it was** and says why 
 | Symptom | Cause and fix |
 |---|---|
 | **Run pipeline** is disabled, the header shows an issue | The graph does not validate. Read the issue: missing registration, unwired input, invalid parameter |
-| A step shows `failed` with a Python traceback | Choose **Log**, filter to **Error**, select the failed step and open **Details**. The step reports up to the last 4 KiB of stderr, from the start of a line. If no complete line fits, the diagnostic says the line was omitted |
+| A step shows `failed` with a Python traceback | Choose **Log**, filter to **Error**, select the failed step and open **Details**. The step reports up to the last 4 KiB of stderr, from the start of a line. If the last line of an exception is longer than that, the step reports the exception type and the file and line where it was raised, without the message. For other output without a complete line that fits, the diagnostic says the line was omitted |
 | A step fails with *"Python worker crashed (exit code …)"* | The process died without writing to stderr. Run the function by hand with the same inputs |
 | *"Python worker returned an invalid response."* | Something other than the protocol reached the worker's stdout, for example a C extension writing directly to file descriptor 1 |
 | A changed Python function still gives the old result | The result was `reused` from the cache. Bump the method version or put a revision in the context |
@@ -414,6 +414,7 @@ src/workspace/                      editor state, Qt Core + Concurrent
    ├─ workflowWorkspaceWidget.{h,cpp} the public widget; owns WorkspaceState and WorkspaceUi
    ├─ workspaceUi.{h,cpp}           WorkspaceUi: assembles the parts, tells each one what changed
    ├─ workspaceToolbar.{h,cpp}      File and Graph menus, mode, run button and status
+   ├─ toolbarControls.h             the toolbar buttons and the status text that paint themselves
    ├─ workspaceBannerWidget.{h,cpp} validation issues and recovery warnings below the header
    ├─ workspaceLogWidget.{h,cpp}    Log filters, details, navigation, copy and export
    ├─ workspaceFileDialogs.{h,cpp}  asks for the paths of files to open, import, export and save
@@ -1331,7 +1332,7 @@ if (plan.diagnostics().isEmpty()) {
 | Contract | Detail |
 |---|---|
 | **Widget ownership** | The editor takes Qt parent ownership of the Viewer you pass. Omit `autosaveFile` for a memory-only session. Create and destroy the editor on the UI thread |
-| **Signals on the UI thread** | Every widget signal is emitted on the UI thread. A slot may call back into the editor, or delete it: the editor checks for that. Prefer `deleteLater()`: Qt still uses the control that gets the focus from a text field, and the Log after a double-click |
+| **Signals on the UI thread** | Every widget signal is emitted on the UI thread. A slot may call back into the editor, or delete it: the editor checks for that. Prefer `deleteLater()`: Qt still uses the control that gets the focus from a text field |
 | **Callable lifetime** | A plan keeps the registry's callables alive, but objects they capture by reference belong to the host and must outlive every invocation, including background jobs |
 | **Thread safety of operations** | An operation may run on a worker thread. Declare `reentrant: true` only if concurrent calls are safe; use `exclusive` names for shared resources. Limits apply within one run, not across runs |
 | **Cancellation** | Cooperative: long native operations must poll `Invocation::cancelled()` |

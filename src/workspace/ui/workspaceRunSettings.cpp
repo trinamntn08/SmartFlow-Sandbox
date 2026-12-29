@@ -79,7 +79,6 @@ void WorkspaceRunSettings::build(QPushButton& button)
     settingsButton->setAccessibleName("Run settings");
     settingsButton->setToolTip("Execution mode, thread budget and live updates");
     settingsButton->setCheckable(true);
-    settingsButton->setMinimumHeight(metrics::controlHeight);
     popup = new RunSettingsPopup(&workspaceWidget, settingsButton);
     auto settings{new QFormLayout(popup)};
     settings->setContentsMargins(metrics::pageMargin, metrics::pageMargin, metrics::pageMargin, metrics::pageMargin);

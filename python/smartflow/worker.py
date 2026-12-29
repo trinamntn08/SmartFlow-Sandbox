@@ -4,8 +4,11 @@ import importlib.machinery
 import importlib.util
 import inspect
 import json
+import os
 from pathlib import Path
 import sys
+
+STDERR_LIMIT = 4096  # bytes, as in pythonOperation.cpp, which leaves out a line that does not fit
 
 
 class RegisteredSource(importlib.machinery.SourceFileLoader):
@@ -86,6 +89,45 @@ def main():
     send("value", value)
 
 
+class _FailureStderr:
+    """Forward the default exception hook's writes and keep the end of its UTF-8 output."""
+
+    def __init__(self, stream):
+        self._stream = stream
+        self._tail = b""
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+    def write(self, text):
+        written = self._stream.write(text)
+        # The preceding byte tells whether the native worker's retained tail starts mid-line.
+        limit = STDERR_LIMIT + 1
+        encoded = text[-limit:].replace("\n", os.linesep).encode("utf-8", "backslashreplace")
+        self._tail = (self._tail + encoded)[-limit:]
+        return written
+
+    def ends_with_omitted_line(self):
+        if len(self._tail) <= STDERR_LIMIT or self._tail.startswith(b"\n"):
+            return False
+        return not self._tail.partition(b"\n")[2].strip()
+
+
+def report_failure(kind, error, trace):
+    """Print the traceback and add the origin if the native caller would omit the message."""
+    stderr = _FailureStderr(sys.stderr)
+    with contextlib.redirect_stderr(stderr):
+        sys.__excepthook__(kind, error, trace)
+
+    if trace is None or not stderr.ends_with_omitted_line():
+        return
+    while trace.tb_next is not None:
+        trace = trace.tb_next
+    sys.stderr.write(f"{kind.__name__} raised in {trace.tb_frame.f_code.co_filename}, line {trace.tb_lineno}. "
+                     "Its message was left out because it is too long.\n")
+
+
 if __name__ == "__main__":
+    sys.excepthook = report_failure
     main()
 

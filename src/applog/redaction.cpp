@@ -153,6 +153,31 @@ bool endsWithSecretName(QStringView text, bool canEndSentence)
            endsWithHeaderName(text) || endsWithShortName(text, canEndSentence);
 }
 
+QStringView nameBeforeSeparator(QStringView text, qsizetype separator)
+{
+    qsizetype end{separator};
+    while (isHorizontalSpace(charAt(text, end - 1)) || charAt(text, end - 1) == u'\\' || isQuote(charAt(text, end - 1)))
+        --end;
+    return text.left(end);
+}
+
+bool startsUrl(QStringView text, qsizetype colon)
+{
+    return charAt(text, colon + 1) == u'/' && charAt(text, colon + 2) == u'/';
+}
+
+bool isNameValueSeparator(QStringView text, qsizetype at)
+{
+    const QChar c{text[at]};
+    return c == u'=' ||
+           (c == u':' && charAt(text, at - 1) != u':' && charAt(text, at + 1) != u':' && !startsUrl(text, at));
+}
+
+bool isSecretAssignment(QStringView text, qsizetype at)
+{
+    return isNameValueSeparator(text, at) && endsWithSecretName(nameBeforeSeparator(text, at), text[at] != u'=');
+}
+
 // Whether another name=value starts here, as after the comma in "token=a, run=5".
 bool isNextName(QStringView text, qsizetype at)
 {
@@ -241,22 +266,24 @@ bool startsWithBracket(QStringView text, qsizetype at)
     return isOpeningBracket(charAt(text, at));
 }
 
-// The value after a ":", "=", "," or horizontal space that follows a secret name.
-Range valueAfter(QStringView text, qsizetype separator)
+qsizetype valueStartAfterSeparator(QStringView text, qsizetype separator)
 {
-    const bool isListItem{text[separator] == u','};
-    qsizetype nameEnd{separator};
-    while (isHorizontalSpace(charAt(text, nameEnd - 1)) || charAt(text, nameEnd - 1) == u'\\' ||
-           isQuote(charAt(text, nameEnd - 1)))
-        --nameEnd;
-    const QStringView name{text.left(nameEnd)};
-    if (!endsWithSecretName(name, text[separator] != u'='))
-        return {};
-
     qsizetype start{separator + 1};
     while (isHorizontalSpace(charAt(text, start)) || charAt(text, start) == u'=' ||
            charAt(text, start) == u'>') // "==" and "=>"
         ++start;
+    return start;
+}
+
+// The value after a ":", "=", "," or horizontal space that follows a secret name.
+Range valueAfter(QStringView text, qsizetype separator)
+{
+    const bool isListItem{text[separator] == u','};
+    const QStringView name{nameBeforeSeparator(text, separator)};
+    if (!endsWithSecretName(name, text[separator] != u'='))
+        return {};
+
+    const qsizetype start{valueStartAfterSeparator(text, separator)};
     qsizetype quote{start};
     while (charAt(text, quote) == u'\\')
         ++quote;
@@ -324,17 +351,196 @@ Range elementText(QStringView text, qsizetype startEnd)
     return {startEnd + 1, end};
 }
 
+// A host list can contain bracketed addresses and empty ports. A port can have leading zeroes.
+bool couldBeHosts(QStringView text)
+{
+    for (const QStringView host : text.tokenize(u','))
+    {
+        const qsizetype colon{host.indexOf(u':')};
+        if (colon < 0 || host.startsWith(u'['))
+            continue;
+        QStringView port{host.sliced(colon + 1)};
+        while (port.startsWith(u'0'))
+            port = port.sliced(1);
+        if (port.size() > 5 || !std::all_of(port.begin(), port.end(), [](QChar c) { return c.isDigit(); }))
+            return false;
+    }
+    return true;
+}
+
+bool isSqlServerScheme(QStringView text)
+{
+    constexpr QStringView scheme{u"jdbc:sqlserver"};
+    const qsizetype start{text.size() - scheme.size()};
+    return start >= 0 && !isNamePart(charAt(text, start - 1)) &&
+           text.sliced(start).compare(scheme, Qt::CaseInsensitive) == 0;
+}
+
+struct PropertyAssignment
+{
+    qsizetype secretSeparator{-1};
+    bool ordinary{false};
+};
+
+// Bare query fields can contain @. A fresh query or fragment after @ can also follow a host with userinfo.
+PropertyAssignment propertyAssignment(QStringView text, qsizetype start)
+{
+    PropertyAssignment assignment{-1, isNextName(text, start)};
+    bool sawAtSign{false};
+    for (qsizetype at{start}; at < text.size(); ++at)
+    {
+        const QChar c{text[at]};
+        if (c.isSpace() || isSlash(c) || isQuote(c) || (sawAtSign && (c == u'?' || c == u'#')))
+            break;
+        if (c == u'@')
+            sawAtSign = true;
+        if (isSecretAssignment(text, at))
+        {
+            assignment.secretSeparator = at;
+            break;
+        }
+        if (!assignment.ordinary && (c == u'&' || c == u';' || c == u',' || c == u'?' || c == u'#') &&
+            isNextName(text, at + 1))
+            assignment.ordinary = true;
+    }
+    return assignment;
+}
+
+qsizetype sqlServerWrapperEnd(QStringView text, qsizetype start)
+{
+    if (charAt(text, start) == u'{')
+    {
+        for (qsizetype at{start + 1}; at < text.size(); ++at)
+        {
+            if (text[at] != u'}')
+                continue;
+            if (charAt(text, at + 1) != u'}')
+                return at + 1;
+            ++at; // A doubled closing brace represents a literal brace in a JDBC property value.
+        }
+        return text.size();
+    }
+
+    qsizetype quote{start};
+    while (charAt(text, quote) == u'\\')
+        ++quote;
+    if (!isQuote(charAt(text, quote)))
+        return start;
+    const qsizetype backslashes{quote - start};
+    return std::min(quotedValueEnd(text, quote + 1, text[quote], backslashes) + backslashes + 1, text.size());
+}
+
+qsizetype sqlServerFieldEnd(QStringView text, qsizetype start)
+{
+    qsizetype end{start};
+    while (end < text.size() && text[end] != u';' && !text[end].isSpace() && !isQuote(text[end]))
+        ++end;
+    return end;
+}
+
+// SQL Server uses semicolon-delimited properties. Scan the chain so an earlier secret cannot hide a later @.
+Range sqlServerUserAfter(QStringView text, qsizetype firstProperty, Range user, bool hostList)
+{
+    qsizetype genericSecretEnd{0};
+    qsizetype extendedSecretEnd{0};
+    qsizetype atInField{-1};
+    bool foundSecret{false};
+    bool fieldHasAssignment{false};
+    bool fieldIsSecret{false};
+    qsizetype at{firstProperty + 1};
+    for (; at < text.size(); ++at)
+    {
+        const QChar c{text[at]};
+        if (c.isSpace() || isQuote(c))
+            break;
+        if (isSlash(c))
+        {
+            const qsizetype end{sqlServerFieldEnd(text, at)};
+            // In a chain with a named secret, @host/path is ambiguous. Mask both the userinfo and property value.
+            if (foundSecret && atInField >= 0 && atInField + 1 < at)
+                return {user.start, end};
+            if (fieldIsSecret && end > genericSecretEnd)
+                return {user.start, end};
+            break;
+        }
+        if (c == u'@')
+        {
+            atInField = at;
+            if (!fieldIsSecret)
+                user.end = at;
+            continue;
+        }
+        if (c == u';')
+        {
+            if (fieldIsSecret && at > genericSecretEnd)
+                extendedSecretEnd = at;
+            fieldHasAssignment = false;
+            fieldIsSecret = false;
+            atInField = -1;
+        }
+        else if (c == u'=' && !fieldHasAssignment)
+        {
+            fieldHasAssignment = true;
+            fieldIsSecret = isSecretAssignment(text, at);
+            if (fieldIsSecret)
+            {
+                genericSecretEnd = valueAfter(text, at).end;
+                foundSecret = true;
+            }
+            const qsizetype start{valueStartAfterSeparator(text, at)};
+            const qsizetype end{sqlServerWrapperEnd(text, start)};
+            if (end > start)
+            {
+                if (fieldIsSecret && text[start] == u'{' && end > genericSecretEnd)
+                    extendedSecretEnd = end;
+                at = end - 1;
+                fieldIsSecret = false;
+            }
+        }
+    }
+    if (fieldIsSecret && at > genericSecretEnd)
+        extendedSecretEnd = at;
+    if (extendedSecretEnd > 0)
+        return {user.start, std::max(user.end, extendedSecretEnd)};
+    if (!hostList && foundSecret && user.isEmpty())
+        return {user.start, firstProperty};
+    return user;
+}
+
 // The part before "@" in "https://user:password@host".
 Range userAfter(QStringView text, qsizetype start)
 {
     Range user{start, start};
+    qsizetype hostStart{start}; // as far as known, because a user and a password can contain "@" too
     for (qsizetype at{start}; at < text.size(); ++at)
     {
         const QChar c{text[at]};
-        if (c.isSpace() || isSlash(c) || isQuote(c) || c == u'?' || c == u'#')
+        if (c.isSpace() || isSlash(c) || isQuote(c))
             break;
+        if (c == u';' && isSqlServerScheme(text.left(start - 3)))
+            return sqlServerUserAfter(text, at, user, couldBeHosts(text.sliced(hostStart, at - hostStart)));
+        if (c == u'?' || c == u'#')
+        {
+            const QStringView hosts{text.sliced(hostStart, at - hostStart)};
+            const bool hostList{couldBeHosts(hosts)};
+            if (hostList && !hosts.endsWith(u':'))
+                break;
+            const PropertyAssignment assignment{propertyAssignment(text, at + 1)};
+            // Let the named-value scanner mask the secret even if the authority could also be userinfo.
+            if (assignment.secretSeparator >= 0)
+            {
+                if (!hostList)
+                    return {start, at};
+                break;
+            }
+            if (hostList && assignment.ordinary)
+                break;
+        }
         if (c == u'@')
+        {
             user.end = at;
+            hostStart = at + 1;
+        }
     }
     return user;
 }
@@ -344,13 +550,11 @@ Range secretAt(QStringView text, qsizetype at)
     switch (text[at].unicode())
     {
     case u':':
-        if (charAt(text, at + 1) == u'/' && charAt(text, at + 2) == u'/')
+        if (startsUrl(text, at))
             return userAfter(text, at + 3);
-        if (charAt(text, at + 1) == u':' || charAt(text, at - 1) == u':') // a C++ name
-            return {};
-        return valueAfter(text, at);
+        [[fallthrough]];
     case u'=':
-        return valueAfter(text, at);
+        return isNameValueSeparator(text, at) ? valueAfter(text, at) : Range{};
     case u',': // Qt prints a map as ("name", value)("name", value)
         return isQuote(charAt(text, at - 1)) ? valueAfter(text, at) : Range{};
     case u'-':
