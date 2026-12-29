@@ -7,6 +7,8 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLineEdit>
+#include <QMetaObject>
+#include <QPointer>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSplitter>
@@ -141,18 +143,36 @@ void WorkspaceLogWidget::showExportError(const QString& message)
     state.showIssue(message);
 }
 
-void WorkspaceLogWidget::activateNode(int row)
+QString WorkspaceLogWidget::selectableNode(const LogEntry& item) const
 {
     if (state.useMode())
-        return;
-    const LogEntry item{state.log.entry(row)};
+        return {};
     const QString target{item.instanceId.isEmpty() ? item.nodeId : item.instanceId};
     const Object graph{state.activeGraph()};
     const Object node{findNode(graph, target)};
     if (item.graphId != graph.value("id").toString() || target.isEmpty() || node.isEmpty() ||
         (!item.instanceId.isEmpty() && !isInstance(node)) || !ambiguousNodeIssue(graph, {target}).isEmpty())
+        return {};
+    return target;
+}
+
+void WorkspaceLogWidget::activateNode(int row)
+{
+    const LogEntry item{state.log.entry(row)};
+    if (selectableNode(item).isEmpty())
         return;
-    // A direct selection receiver can close this workspace.
-    state.editing.requestSelection(target);
+    // A direct selection receiver can close this workspace, and Qt still uses the table after a double-click.
+    // The state goes away before this widget does.
+    QMetaObject::invokeMethod(
+        this,
+        [this, item, alive = QPointer<WorkspaceState>{&state}]
+        {
+            if (!alive)
+                return;
+            const QString target{selectableNode(item)};
+            if (!target.isEmpty())
+                state.editing.requestSelection(target);
+        },
+        Qt::QueuedConnection);
 }
 } // namespace smartflow

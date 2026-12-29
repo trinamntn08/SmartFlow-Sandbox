@@ -9,7 +9,7 @@ In **Use** mode, open the [component project](../../../examples/component.projec
 ## Start reading here
 
 - [`workspaceUi.cpp`](workspaceUi.cpp) assembles the workspace widget and routes document and run updates to the controls that display them.
-- [`workspaceToolbar.cpp`](workspaceToolbar.cpp) creates the top toolbar and its File, Graph and Workflows menus. Search for `Run pipeline` to see where the button sends the click.
+- [`workspaceToolbar.cpp`](workspaceToolbar.cpp) creates the top toolbar and its File, Graph and Workflows menus. Search for `runButton` to see where the button sends the click. [`toolbarControls.h`](toolbarControls.h) holds the buttons and the status text that paint themselves.
 - [`workspaceFileDialogs.cpp`](workspaceFileDialogs.cpp) chooses document and component paths before dispatching file commands.
 - [`workspaceGraphPanel.cpp`](workspaceGraphPanel.cpp) builds the canvas panel, node picker, zoom and history controls. [`canvasScene.cpp`](canvasScene.cpp) indexes card bounds, ports and wires for painting and hit testing.
 - [`canvasScene.cpp`](canvasScene.cpp) retains card layout and port names for the current graph. The canvas draws that scene and handles pointer and keyboard gestures.

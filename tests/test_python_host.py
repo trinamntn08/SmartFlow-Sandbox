@@ -46,6 +46,9 @@ def isolated_step(inputs, params, context):
         os._exit(23)
     if context.get("exit_without_value"):
         os._exit(0)
+    if context.get("long_line_exit"):
+        print("password=" + "x" * 8192 + "private-value", file=sys.stderr)
+        os._exit(1)
     if context.get("noisy_failure"):
         print("discarded prefix", file=sys.stderr)
         print("数" * 32768, file=sys.stderr)
@@ -63,6 +66,30 @@ def chained_failure(inputs, params, context):
         except ValueError as error:
             cause = error
     raise RuntimeError(params["message"]) from cause
+
+
+class UnprintableError(Exception):
+    def __str__(self):
+        raise ValueError("no text")
+
+
+class StatefulError(Exception):
+    def __str__(self):
+        if getattr(self, "rendered", False):
+            print("exception formatted twice", file=sys.stderr)
+            return "second message"
+        self.rendered = True
+        return super().__str__()
+
+
+def failure(inputs, params, context):
+    if context.get("default_hook"):
+        sys.excepthook = sys.__excepthook__
+    message = params["message"].replace("<surrogate>", "\ud800")  # which UTF-8 input cannot hold
+    if params["error"] == "source":
+        compile("value = = " + message, "source.py", "exec")
+    errors = (RuntimeError, SyntaxError, SystemExit, KeyboardInterrupt, UnprintableError, StatefulError)
+    raise {error.__name__: error for error in errors}[params["error"]](message)
 
 
 def stream_labels(inputs, params, context):
@@ -194,6 +221,10 @@ class PythonHostTests(unittest.TestCase):
                 self.assertIn("exit code 23", reason)
                 self.assertIn(f"first: {reason}", failed["diagnostics"])
 
+                long_line = self.registry.run(graph, {"long_line_exit": True}, parallel=parallel)
+                self.assertEqual(long_line["nodes"]["first"]["reason"],
+                                 "Python worker error line omitted (exceeds 4096 bytes).")
+
                 incomplete = self.registry.run(graph, {"exit_without_value": True}, parallel=parallel)
                 self.assertEqual(incomplete["nodes"]["first"]["reason"],
                                  "Python worker returned an invalid response.")
@@ -208,6 +239,52 @@ class PythonHostTests(unittest.TestCase):
 
                 result = self.registry.run(graph, parallel=parallel)
                 self.assertEqual(result["outputs"], {"first": True, "second": True}, result)
+
+    def test_failure_that_fits_keeps_its_traceback(self):
+        def run(error, message, **context):
+            process = self.start_worker(__file__, "failure", {"error": error, "message": message}, context)
+            return process.returncode, process.stdout, process.stderr
+
+        fits = 4096 - len("RuntimeError: ") - len(os.linesep)
+        cases = {"longest": ("RuntimeError", "é" * (fits // 2)), "surrogate": ("RuntimeError", "<surrogate>"),
+                 "short-last-line": ("RuntimeError", "x" * 5000 + "\nend"),
+                 "unprintable": ("UnprintableError", "x" * 5000), "source": ("source", "x" * 5000),
+                 "exit": ("SystemExit", "x" * 5000)}
+        cases.update({error: (error, "short") for error in ("RuntimeError", "SyntaxError", "KeyboardInterrupt")})
+        for name, (error, message) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(run(error, message), run(error, message, default_hook=True))
+        with self.subTest("chained"):
+            stderr = self.start_worker(__file__, "chained_failure", {"causes": 3, "message": "end"}, {}).stderr
+            self.assertTrue(stderr.endswith(b"RuntimeError: end" + os.linesep.encode()), stderr)
+
+    def test_long_message_is_replaced_by_its_origin(self):
+        fits = 4096 - len("RuntimeError: ") - len(os.linesep)
+        cases = {"one-byte-more": "x" * (fits + 1), "two-byte-characters": "é" * (fits // 2 + 1),
+                 "escaped": "<surrogate>" * 1000, "last-of-several": "start\n" + "x" * 5000,
+                 "blank-lines-after": "x" * 5000 + "\n \n", "line-breaks-after": "x" * (fits - 10) + "\n" * 20}
+        for name, message in cases.items():
+            with self.subTest(name):
+                params = {"error": "RuntimeError", "message": message}
+                default = self.start_worker(__file__, "failure", params, {"default_hook": True})
+                process = self.start_worker(__file__, "failure", params, {})
+                self.assertEqual((process.returncode, process.stdout), (1, b""))
+                self.assertTrue(process.stderr.startswith(default.stderr))
+                file, line = re.findall(r'File "(.+)", line (\d+), in failure', default.stderr.decode())[-1]
+                self.assertEqual(process.stderr[len(default.stderr):].decode(),
+                                 f"RuntimeError raised in {file}, line {line}. "
+                                 f"Its message was left out because it is too long.{os.linesep}")
+
+    def test_long_stateful_error_uses_the_emitted_message(self):
+        params = {"error": "StatefulError", "message": "x" * 5000}
+        default = self.start_worker(__file__, "failure", params, {"default_hook": True})
+        process = self.start_worker(__file__, "failure", params, {})
+        self.assertEqual((process.returncode, process.stdout), (1, b""))
+        self.assertTrue(process.stderr.startswith(default.stderr))
+        file, line = re.findall(r'File "(.+)", line (\d+), in failure', default.stderr.decode())[-1]
+        self.assertEqual(process.stderr[len(default.stderr):].decode(),
+                         f"StatefulError raised in {file}, line {line}. "
+                         f"Its message was left out because it is too long.{os.linesep}")
 
     def test_long_failure_starts_with_a_complete_line(self):
         before_message = {}
@@ -233,7 +310,11 @@ class PythonHostTests(unittest.TestCase):
 
         self.assertEqual(report["fits"]["reason"], before_message[1] + longest)
         with self.subTest("single-line"):
-            self.assertEqual(report["single-line"]["reason"], "Python worker error line omitted (exceeds 4096 bytes).")
+            reason = report["single-line"]["reason"]
+            self.assertRegex(reason, r"^RuntimeError raised in .*test_python_host\.py, line \d+\. "
+                                     r"Its message was left out because it is too long\.$")
+            self.assertNotIn("password=", reason)
+            self.assertNotIn("private-value", reason)
         # Part of a line could be half a path, in which nobody recognizes the home folder any more.
         for name, (causes, message) in clipped.items():
             with self.subTest(name):

@@ -9,6 +9,7 @@ QT_END_NAMESPACE
 
 namespace smartflow
 {
+struct LogEntry;
 struct WorkspaceState;
 
 /// @brief A session-only view over the active workspace's bounded history.
@@ -25,6 +26,8 @@ class WorkspaceLogWidget final : public applog::LogPanelWidget
     void refreshChoices(const applog::LogModel& log) override;
     QString fieldsText(const applog::Event& event) const override;
     void showExportError(const QString& message) override;
+    // The node of the active graph that the entry is about, or nothing when it cannot be selected now.
+    QString selectableNode(const LogEntry& item) const;
     void activateNode(int row);
 
     WorkspaceState& state;

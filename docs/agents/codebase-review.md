@@ -5,8 +5,7 @@ Status: everything is done except the points below. The text describes the code 
 Still open, on purpose:
 
 - **C5, B5 and the ID limit in `componentStorage.cpp`:** the owner decided to leave the storage code as it is. The renames `detail::identifier` and `ComponentLibrary::fromGraph` in group 5 belong to that code too.
-- **`workspaceHelpers.*` to `documentIds.*` in group 5, `state` in group 4, and C8 in `workspaceLog.cpp`:** they touch the Log, which `607dc0d` changed at the same time.
-- **The table of the Log is not a `HostSafe` control:** a host that deletes the workspace in answer to a double-click on a Log row can crash the app. Use `deleteLater()` until the other branch is merged.
+- **`workspaceHelpers.*` to `documentIds.*` in group 5, and `state` in group 4:** they touch the Log. They waited for the log module, which is now merged, and remain optional renames.
 - **Breaking renames:** not recommended, see group 5.
 
 I read `src/`, `include/smartflow/`, `python/smartflow/`, `examples/` and the build files in full. I read the tests for structure and `tools/` briefly. Nothing was built, run or measured, so anything about the running app is marked "not verified".

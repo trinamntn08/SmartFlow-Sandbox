@@ -1,4 +1,5 @@
 #include "workspaceLog.h"
+#include "../flow/execution/runStatus.h"
 #include "workspaceState.h"
 #include <QLoggingCategory>
 #include <QPointer>
@@ -217,11 +218,13 @@ void WorkspaceLog::identifyRun(const Object& report)
 
 void WorkspaceLog::recordSteps(const Object& report, QList<Event>& batch)
 {
+    using detail::StepStatus;
     struct Transition
     {
         double at;
         QString id;
-        QString status;
+        QString statusText;
+        std::optional<StepStatus> status; // none for a text this version does not know
         QString reason;
     };
 
@@ -230,16 +233,17 @@ void WorkspaceLog::recordSteps(const Object& report, QList<Event>& batch)
     for (auto step{run->started.begin()}; step != run->started.end();)
     {
         const auto fields{nodes.value(step.key()).toObject()};
-        const auto status{fields.value("status").toString()};
-        const bool running{status == "running"};
-        if (status == "waiting" || status == "ready" || (running && step.value()))
+        const auto statusText{fields.value("status").toString()};
+        const std::optional<StepStatus> status{detail::statusFromText(statusText)};
+        const bool running{status == StepStatus::Running};
+        if (status == StepStatus::Waiting || status == StepStatus::Ready || (running && step.value()))
         {
             ++step;
             continue;
         }
         const double at{
             fields.value(running ? "startedMs" : "finishedMs").toDouble(std::numeric_limits<double>::max())};
-        changes.append({at, step.key(), status, fields.value("reason").toString()});
+        changes.append({at, step.key(), statusText, status, fields.value("reason").toString()});
         if (running)
         {
             step.value() = true;
@@ -256,14 +260,14 @@ void WorkspaceLog::recordSteps(const Object& report, QList<Event>& batch)
     for (const Transition& change : std::as_const(changes))
     {
         Level level{Level::Info};
-        if (change.status == "failed")
+        if (change.status == StepStatus::Failed)
         {
             level = Level::Error;
             ++run->failedSteps;
         }
-        else if (change.status == "skipped" || change.status == "cancelled")
+        else if (change.status == StepStatus::Skipped || change.status == StepStatus::Cancelled)
             level = Level::Warning;
-        Event event{makeEvent(level, "Step", "Step " + change.status, change.reason)};
+        Event event{makeEvent(level, "Step", "Step " + change.statusText, change.reason)};
         event.fields.insert(log_fields::nodeKey, change.id);
         event.fields.insert(log_fields::instanceKey, scopes.value(change.id).toObject().value("instance"));
         batch.append(std::move(event));
@@ -302,12 +306,12 @@ void WorkspaceLog::recordRun()
     }
     if (!execution.isRunning())
     {
-        const auto phase{report.value("phase").toString()};
+        const std::optional<detail::RunPhase> phase{detail::phaseFromText(report.value("phase").toString())};
         if (report.isEmpty())
             batch.append(makeEvent(Level::Warning, "Run", "Run cancelled after a workspace change"));
-        else if (phase == "cancelled")
+        else if (phase == detail::RunPhase::Cancelled)
             batch.append(makeEvent(Level::Warning, "Run", "Run cancelled"));
-        else if (phase == "failed")
+        else if (phase == detail::RunPhase::Failed)
         {
             // RunnerReport appends each step failure first, followed by any run-level diagnostics.
             const QStringList issues{report.value("diagnostics").toVariant().toStringList()};

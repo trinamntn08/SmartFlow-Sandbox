@@ -396,9 +396,105 @@ class AppLogTests : public QObject
         row("user and password", "GET https://user:pass@host/x", "GET https://***@host/x");
         row("only a user", "https://ghp_abc@host/x", "https://***@host/x");
         row("at sign in the password", "https://user:p@ss@host/x", "https://***@host/x");
+        row("secret assignment inside the URL password", "https://user:abctoken=x@host", "https://***@host");
+        row("semicolon and secret assignment inside the URL password", "https://user:abc;token=x@host",
+            "https://***@host");
+        row("URL password starting with a port-like number", "https://user:123;token=x@host", "https://***@host");
+        row("ordinary assignment in a MySQL JDBC URL password", "jdbc:mysql://alice:123;mode=test@db/x",
+            "jdbc:mysql://***@db/x");
+        row("secret assignment in a MySQL JDBC URL password", "jdbc:mysql://alice:123;password=test@db/x",
+            "jdbc:mysql://***@db/x");
+        row("ordinary assignment in URL user info with a SQL Server scheme",
+            "jdbc:sqlserver://alice:123;mode=test@db/x", "jdbc:sqlserver://***@db/x");
+        row("SQL Server property that overlaps with URL user info and a path",
+            "jdbc:sqlserver://alice:123;token=test@db/x;run=5", "jdbc:sqlserver://***;run=5");
+        row("SQL Server secret before a later ordinary field overlapping URL user info and a path",
+            "jdbc:sqlserver://alice:123;token=one;mode=private@db/x;run=5", "jdbc:sqlserver://***;run=5");
+        row("SQL Server secret before a later ordinary field overlapping URL user info",
+            "jdbc:sqlserver://alice:123;token=one;mode=private@db;run=5", "jdbc:sqlserver://***@db;run=5");
+        row("SQL Server secret before a dotted ordinary field overlapping URL user info",
+            "jdbc:sqlserver://alice:123;token=one;custom.name=private@db", "jdbc:sqlserver://***@db");
+        row("SQL Server treats semicolons inside a braced ordinary property as value text",
+            "jdbc:sqlserver://db:1433;mode={keep;at@host/path};token=value@private;run=5",
+            "jdbc:sqlserver://db:1433;mode={keep;at@host/path};token=***;run=5");
+        row("SQL Server treats semicolons inside a quoted ordinary property as value text",
+            "jdbc:sqlserver://db:1433;mode=\"keep;at@host/path\";token=value@private;run=5",
+            "jdbc:sqlserver://db:1433;mode=\"keep;at@host/path\";token=***;run=5");
+        row("SQL Server secret containing an at sign before an ordinary field overlapping URL user info",
+            "jdbc:sqlserver://alice:123;token=first@one;mode=private@db/x;run=5", "jdbc:sqlserver://***;run=5");
+        row("SQL Server keeps ordinary fields when a later named secret contains an at sign",
+            "jdbc:sqlserver://db:1433;token=one;mode=enabled;password=value@private;run=5",
+            "jdbc:sqlserver://db:1433;token=***;mode=enabled;password=***;run=5");
+        row("SQL Server user info before a later named property",
+            "jdbc:sqlserver://alice:123;mode=test@db;password=xyz", "jdbc:sqlserver://***@db;password=***");
+        row("SQL Server property with an at sign after a padded port", "jdbc:sqlserver://db:0001433;password=P@ss",
+            "jdbc:sqlserver://db:0001433;password=***");
+        row("# in the password", "https://user:pa#ss@host/x", "https://***@host/x");
+        row("? in the password", "postgres://app:s3?cret@db/x", "postgres://***@db/x");
+        row("? and # in the password", "https://user:a?b#c@host/x", "https://***@host/x");
+        row("# at the start of the password", "https://user:#pass@host/x", "https://***@host/x");
+        row("# in the password and a query", "https://user:pa#ss@host?token=abc@private-value",
+            "https://***@host?token=***");
+        row("? in the password after a user with an at sign", "https://me@corp.com:pa?ss@host/x", "https://***@host/x");
+        row("# after a number that is not a port", "https://user:123456#ab@host/x", "https://***@host/x");
+        row("password of a database", "jdbc:sqlserver://db:1433;user=sa;password=P#ss@word1",
+            "jdbc:sqlserver://db:1433;user=sa;password=***");
+        row("at sign in the password of a database", "jdbc:sqlserver://db:1433;user=sa;password=P@ssword1",
+            "jdbc:sqlserver://db:1433;user=sa;password=***");
+        row("at sign in the only connection property", "jdbc:sqlserver://db:1433;password=P@ss",
+            "jdbc:sqlserver://db:1433;password=***");
+        row("at sign in query after two hosts", "postgresql://h1:5432,h2:5433?password=abc@private-value",
+            "postgresql://h1:5432,h2:5433?password=***");
+        row("at sign in query after an empty port", "https://host:?token=abc@private-value", "https://host:?token=***");
+        row("colon secret in query after an empty port", "https://host:?token:abc@private-value&run=5",
+            "https://host:?token:***&run=5");
+        row("equals secret after a query flag and an empty port", "https://host:?verbose&token=abc@private-value&run=5",
+            "https://host:?verbose&token=***&run=5");
+        row("colon secret after query flags and an empty port",
+            "https://host:?verbose&dry%20run&token:abc@private-value&run=5",
+            "https://host:?verbose&dry%20run&token:***&run=5");
+        row("colon secret after a query flag and an empty port in a host list",
+            "postgresql://h1:5432,h2:?verbose&token:abc@private-value", "postgresql://h1:5432,h2:?verbose&token:***");
+        row("dotted secret name after a query flag", "https://host:?verbose&auth.token=abc@private-value&run=5",
+            "https://host:?verbose&auth.token=***&run=5");
+        row("punctuated short secret name after a query flag", "https://host:?verbose&filter[].sig:abc@private-value",
+            "https://host:?verbose&filter[].sig:***");
+        row("normalized secret name after a query flag", "https://host:?verbose&auth%2eT_O-K_E-N=abc@private-value",
+            "https://host:?verbose&auth%2eT_O-K_E-N=***");
+        row("at sign in a bare query flag", "https://host:?event@verbose&token=abc@private-value&run=5",
+            "https://host:?event@verbose&token=***&run=5");
+        row("dotted secret name after another query secret", "https://host:?verbose&token=abc@def&auth.token=x@y&run=5",
+            "https://host:?verbose&token=***&run=5");
+        row("password starting with a question mark before a separate query", "https://user:?abc@host?auth.token=x@y",
+            "https://***@host?auth.token=***");
+        row("URL password starting with a question mark and an ampersand", "https://user:?a&b@host",
+            "https://***@host");
+        row("colon secret in query after two hosts", "postgresql://h1:5432,h2:5433?password:abc@private-value",
+            "postgresql://h1:5432,h2:5433?password:***");
+        row("colon secret after a host list with user info", "postgresql://app:pw@h1:5432,h2:5433?password:abc@db",
+            "postgresql://***@h1:5432,h2:5433?password:***");
+        row("at sign in query after a user and a port", "https://user:pass@host:8080?x=a@b",
+            "https://***@host:8080?x=a@b");
         row("at sign in query", "https://host?password=abc@private-value", "https://host?password=***");
         row("at sign in fragment", "https://user:pass@host#token=abc@private-value", "https://***@host#token=***");
+        row("at sign in query after a port", "https://host:8080?password=abc@private-value",
+            "https://host:8080?password=***");
+        row("at sign in query after a zero-padded port", "https://host:000080?token=abc@private-value",
+            "https://host:000080?token=***");
+        row("at sign in fragment after a zero-padded port", "https://host:000443#auth.token:abc@private-value",
+            "https://host:000443#auth.token:***");
+        row("at sign in query after a port-like value with six significant digits",
+            "https://host:123456?verbose&auth.token=abc@private-value", "https://***?verbose&auth.token=***");
+        row("at sign in query after a nonnumeric port", "https://host:worker?token=abc@private-value",
+            "https://***?token=***");
+        row("at sign in query after an IPv6 host", "https://[::1]?password=abc@private-value",
+            "https://[::1]?password=***");
         unchanged("https://host:8080/a@b?c=d");
+        unchanged("https://host:?verbose&contact=a@b");
+        unchanged("https://host:8080?x=a@b");
+        unchanged("https://host:8080#a@b");
+        unchanged("https://user:2024#abc@host"); // the same form as a host with a port
+        unchanged("https://host:name?x=a/b@c");
         unchanged("https://host mail a@b");
 
         row("name=value", "login password=hunter2 done", "login password=*** done");

@@ -243,7 +243,7 @@ Connect to `documentOpened(QString path, quint64 sequence)` to learn the path ac
 built-in Open action, including an identical reopen. Track the origin of
 programmatic loads yourself. Imports, recovery, Save As, failed and cancelled
 opens emit no such notification. A direct receiver may replace the document
-or destroy the widget. Prefer `deleteLater()` for that: Qt still uses the control that gets the focus from a text field, and the table of the Log after a double-click. Track the highest sequence per widget and ignore older deliveries when a listener can open another file. See the [host supplement](architecture.md#host-supplement--selection-and-file-origin).
+or destroy the widget. Prefer `deleteLater()` for that: Qt still uses the control that gets the focus from a text field. Track the highest sequence per widget and ignore older deliveries when a listener can open another file. See the [host supplement](architecture.md#host-supplement--selection-and-file-origin).
 
 When several direct listeners can reenter the widget, connect the origin
 listener first and defer asset resolution to a queued callback. A nested
