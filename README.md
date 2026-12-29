@@ -162,6 +162,8 @@ cmake --install build --config Release --prefix "$PWD/out"
 & .\out\bin\smartflow-sandbox.exe
 ```
 
+Windows CTest runs use separate hidden desktops, so test windows and input stay off your active desktop. The launcher waits for each test and passes its output and result back to CTest. The [verification guide](docs/verification.md#reproduce-the-checks) shows how to run the installed desktop smoke test the same way.
+
 Pass `-DPython3_EXECUTABLE=C:/path/to/python.exe` during configuration to select the interpreter to distribute. Installation stages Qt's runtime and Windows platform plugin, the MSVC runtime, a private CPython interpreter and standard library, the SDK, and the examples. Copy the complete install folder to relocate the application. No network service is involved in editing or running the demo.
 
 Crash dumps are off by default. To enable them, add `-DSMARTFLOW_CRASH_REPORTS=ON` to the configure command. CMake downloads a pinned release of sentry-native, verifies the archive hash and installs the crash handler beside the app. Keep the matching `smartflow-sandbox.pdb` from the build folder to read dumps. [Build details](docs/architecture.md#b2-build-targets-and-the-sdk-layout)

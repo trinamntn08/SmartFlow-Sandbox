@@ -55,7 +55,8 @@ def exercise(exe, images, smoke):
             window = app.window(title="SmartFlow Sandbox")
             window.wait("visible", timeout=12)
             window = app.window(handle=window.handle)
-            window.set_focus()
+            if not smoke:
+                window.set_focus()
             return proc, window
 
         def saved():
