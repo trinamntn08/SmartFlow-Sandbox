@@ -50,6 +50,9 @@ class GeneratorTests(unittest.TestCase):
 
     def test_two_projects_from_one_source(self):
         self.generate(self.first, self.second)
+        for script in ("agent_usage.py", "test_agent_usage.py", "test_codex_usage.py"):
+            self.assertEqual((self.second / "tools" / script).read_text(encoding="utf-8"),
+                             (self.first / "tools" / script).read_text(encoding="utf-8"))
         for root in (self.first, self.second):
             name = root.name
             self.assertEqual((root / "AGENTS.md").read_bytes(),

@@ -18,10 +18,11 @@ SHARED_FILES = {
     ".clang-format", ".codex/config.toml", "CLAUDE.md", "GEMINI.md",
     "docs/agents/workflow.md", "docs/agents/handoff_template.md",
 }
-# These read the project profile at run time, so other projects get exact copies.
+# Other projects get exact copies of these tools and their tests.
 SHARED_SCRIPTS = (
     "check_agents.py", "test_check_agents.py", "run_read_only.py", "test_run_read_only.py",
     "review_git.py", "test_review_git.py",
+    "agent_usage.py", "test_agent_usage.py", "test_codex_usage.py",
 )
 # Claude ignores a hook that fails with any code except 2, so turn every failure into a refusal.
 COMMAND_GUARD = {"PreToolUse": [{"matcher": "Bash", "hooks": [{

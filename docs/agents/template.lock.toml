@@ -1,4 +1,4 @@
 source = "trinamntn08/agents-config-template"
-version = "1.3.1"
-commit = "b105d09caba990ef2049ab5caf97df1740a2edb6"
-sha256 = "0329a2e442a61004d3967ec283118e0a19822dde8699d0ffd4f036c833bac23d"
+version = "1.4.0"
+commit = "bb42a3e74554b0d00117070875860f4bdea99e4b"
+sha256 = "783d72ed04558eb71517808cb3f7e2cfdb92f1e21e0f6eadc8a429c3bab1e85e"
