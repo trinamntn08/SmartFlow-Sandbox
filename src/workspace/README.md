@@ -1,4 +1,4 @@
-#Workspace widget state, edits, and runs
+# Workspace widget state, edits, and runs
 
 The workspace retains the current project. It reads the active graph from that project and assembles workspace snapshots from the graph, its saved canvas view, and the shared panel layout. It receives commands from panels or an embedding host, applies accepted changes, and tells the panels what to refresh. The widget passes its nonvisual options through `WorkspaceStartup`. CMake compiles the state in the private `WorkspaceStateObjects` target with Qt Core and Concurrent and includes its objects in the widget library. [Workspace state](workspaceState.h) · [Build targets](../../CMakeLists.txt)
 

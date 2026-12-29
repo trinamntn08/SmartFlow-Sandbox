@@ -63,21 +63,21 @@ void RunSession::finish(int index, bool ok, QJsonValue value, QString reason, do
 // Applies one event from a running step. Returns whether the snapshot changed.
 bool RunSession::handle(const RunEvent& event)
 {
-    const CompiledStep& step{steps[event.node]};
+    const CompiledStep& step{steps[event.step]};
     if (event.terminal())
     {
-        workers.join(event.node);
-        finish(event.node, event.kind == RunEvent::Done, event.value, event.reason, event.number);
+        workers.join(event.step);
+        finish(event.step, event.kind == RunEvent::Done, event.value, event.reason, event.progressOrTime);
         return true;
     }
-    if (!scheduler.running(event.node) || stop)
+    if (!scheduler.running(event.step) || stop)
         return false;
     if (event.kind == RunEvent::Preview)
     {
         previews.publish(step, event.value);
         return true;
     }
-    return report.progress(step.id, event.number);
+    return report.progress(step.id, event.progressOrTime);
 }
 
 Object RunSession::run()

@@ -14,6 +14,7 @@ This file is the source of truth for SmartFlow Sandbox C++ style. Add or refine 
 - Declare one variable per statement. Use brace initialization when it preserves the intended type, overload and conversion. Keep loop-local scope and function parameter defaults intact.
 - Copy or move a `QJsonArray` with `=` initialization. Brace initialization can select the initializer-list constructor and create an array containing the original array.
 - Use lower camel case for production C++ filenames and the `Widget` suffix for dedicated widget modules and their main classes. Use short, descriptive names for shared helpers, such as [widgetHelpers.h](../src/workspace/ui/widgetHelpers.h) and its `widget_helpers` namespace.
+- End the name of a class that builds a workspace panel, but is not a widget itself, in `Panel`, for example `WorkspaceInspectorPanel` in `workspaceInspectorPanel.h`.
 
 ## Control flow and comments
 
@@ -36,6 +37,7 @@ This file is the source of truth for SmartFlow Sandbox C++ style. Add or refine 
 ## Qt widgets
 
 - Group Qt signal connections in named `connect…` functions. Call them from the constructor or setup step that creates the sender. Connect controls and job watchers created later at their own setup points. Preserve the receiver context, connection type, and ordering when moving existing wiring.
+- Take the margins, spacing and control heights that panels share from [layoutMetrics.h](../src/workspace/ui/layoutMetrics.h), and build repeated pieces with [widgetHelpers.h](../src/workspace/ui/widgetHelpers.h). Keep a value that is used once next to its use.
 - Use Qt layouts and widget APIs for control sizing, spacing and typography. Keep native UI styling in Qt widget, font and palette APIs without Qt stylesheets. Use palette roles for canvas and timeline surfaces, text and focus. Use plain text for labels and messages that display workflow data or diagnostics.
 
 ## Renames

@@ -1,9 +1,10 @@
-#include "inspection.h"
+#include "workspaceInspectorPanel.h"
 #include "../../flow/graphTypes.h"
 #include "../workspaceState.h"
 #include "displayText.h"
+#include "hostSafe.h"
+#include "layoutMetrics.h"
 #include "widgetHelpers.h"
-#include <smartflow/workflowWorkspaceWidget.h>
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
 #include <smartflow/stepRegistry.h>
@@ -20,40 +21,61 @@
 
 namespace smartflow
 {
-WorkspaceInspection::WorkspaceInspection(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget)
+using widget_helpers::WrappingLabel;
+
+// A selector that takes the width of the inspector instead of asking for that of its longest entry.
+static HostSafe<QComboBox>* narrowChoice()
+{
+    auto choice{new HostSafe<QComboBox>};
+    choice->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    return choice;
+}
+
+WorkspaceInspectorPanel::WorkspaceInspectorPanel(WorkspaceState& workspaceState, QWidget& workspaceWidget)
     : workspaceState(workspaceState), workspaceWidget(workspaceWidget)
 {
 }
 
-QWidget& WorkspaceInspection::build()
+QWidget& WorkspaceInspectorPanel::build()
 {
     inspector = new QScrollArea;
     inspector->setFrameShape(QFrame::NoFrame);
     inspector->setWidgetResizable(true);
+    inspector->setAccessibleName("Step inspector");
     return *inspector;
 }
 
-void WorkspaceInspection::commitFocusedParameter()
+void WorkspaceInspectorPanel::commitFocusedParameter()
 {
     ParameterForm::commitFocusedDraft(workspaceWidget);
 }
 
-void WorkspaceInspection::discardDrafts()
+bool WorkspaceInspectorPanel::hasFocusedDraft() const
+{
+    if (!parameterForm || !inspector)
+        return false;
+    const QWidget* body{inspector->widget()};
+    const auto* field{qobject_cast<QLineEdit*>(QApplication::focusWidget())};
+    return body && field && body->isAncestorOf(field) && field->isModified();
+}
+
+void WorkspaceInspectorPanel::discardDrafts()
 {
     silence();
     inspectorGraph = {};
     focusAfterCommit.clear();
 }
 
-void WorkspaceInspection::silence()
+void WorkspaceInspectorPanel::silence()
 {
     if (inspectorLive)
         *inspectorLive = false;
     parameterForm.reset();
 }
 
-void WorkspaceInspection::travelFromKeyboard(bool back)
+void WorkspaceInspectorPanel::travelFromKeyboard(WorkspaceHistory::Direction direction)
 {
+    const bool back{direction == WorkspaceHistory::Direction::Undo};
     auto field{qobject_cast<QLineEdit*>(QApplication::focusWidget())};
     QWidget* body{inspector->widget()};
     if (field)
@@ -69,15 +91,15 @@ void WorkspaceInspection::travelFromKeyboard(bool back)
         }
         focusAfterCommit = field->objectName();
     }
-    const QPointer<WorkflowWorkspaceWidget> owner{&workspaceWidget};
-    workspaceState.editing.travel(back ? WorkspaceHistory::Direction::Undo : WorkspaceHistory::Direction::Redo);
+    const QPointer<QWidget> owner{&workspaceWidget};
+    workspaceState.editing.travel(direction);
     if (owner)
         focusAfterCommit.clear();
 }
 
-void WorkspaceInspection::refreshInspector()
+void WorkspaceInspectorPanel::refreshInspector()
 {
-    auto id{workspaceState.projectState.workspace()["selection"].toString()};
+    const QString id{workspaceState.selectedNode()};
     Object graph{workspaceState.activeGraph()};
     Object node{findNode(graph, id)};
     if (inspectorGraph == graph && id == inspectorId)
@@ -97,15 +119,15 @@ void WorkspaceInspection::refreshInspector()
     if (old)
     {
         old->hide();
+        HostSafeControl::silenceAll(*old);
         old->deleteLater();
     }
     auto body{new QWidget};
     auto layout{new QVBoxLayout(body)};
-    layout->setAlignment(Qt::AlignTop);
-    layout->setSpacing(6);
+    layout->setSpacing(metrics::controlSpacing);
     if (node.isEmpty())
     {
-        layout->addWidget(new QLabel("Select a step to inspect it."));
+        layout->addWidget(widget_helpers::emptyState("Select a node to inspect it."));
         inspector->setWidget(body);
         return;
     }
@@ -122,6 +144,7 @@ void WorkspaceInspection::refreshInspector()
         addInputs(*layout, graph, id, step->inputs, live);
     }
     addReportAndRemoval(*layout, graph, id, live);
+    layout->addStretch(); // aligning the layout to the top would cut texts that wrap into many lines
     inspector->setWidget(body);
     if (!requestedFocus.isEmpty())
     {
@@ -131,28 +154,27 @@ void WorkspaceInspection::refreshInspector()
     }
 }
 
-void WorkspaceInspection::addHeading(QVBoxLayout& layout, const Object& node, const std::optional<Step>& step,
-                                     const std::optional<Method>& method)
+void WorkspaceInspectorPanel::addHeading(QVBoxLayout& layout, const Object& node, const std::optional<Step>& step,
+                                         const std::optional<Method>& method)
 {
-    auto heading{new QLabel};
-    heading->setTextFormat(Qt::PlainText);
-    heading->setObjectName("inspectorTitle");
     QString title{stepTitle(step, node)};
     if (method)
         title += " – " + method->title;
-    heading->setText(title);
+    auto heading{new WrappingLabel(title)};
+    heading->setObjectName("inspectorTitle");
     widget_helpers::emphasize(*heading);
     layout.addWidget(heading);
-    layout.addWidget(widget_helpers::plainLabel(node["id"].toString()));
+    layout.addWidget(new WrappingLabel(node["id"].toString()));
 }
 
-void WorkspaceInspection::addMethodChoice(QVBoxLayout& layout, const Object& node, const std::shared_ptr<bool>& live)
+void WorkspaceInspectorPanel::addMethodChoice(QVBoxLayout& layout, const Object& node,
+                                              const std::shared_ptr<bool>& live)
 {
     const Step* step{workspaceState.registry.step(node["stepType"].toObject())};
     if (!step)
         return;
     layout.addWidget(new QLabel("Method"));
-    auto box{new QComboBox};
+    HostSafe<QComboBox>* box{narrowChoice()};
     box->setAccessibleName("Method");
     layout.addWidget(box);
     const Method* current{workspaceState.registry.method(step, node["algorithm"].toObject())};
@@ -167,7 +189,7 @@ void WorkspaceInspection::addMethodChoice(QVBoxLayout& layout, const Object& nod
     connectMethodChoice(box, step, selectedIndex, node, live);
 }
 
-void WorkspaceInspection::addParameters(QVBoxLayout& layout, const Object& node, const Method& method)
+void WorkspaceInspectorPanel::addParameters(QVBoxLayout& layout, const Object& node, const Method& method)
 {
     const QString id{node["id"].toString()};
     parameterForm = std::make_unique<ParameterForm>(
@@ -182,7 +204,7 @@ void WorkspaceInspection::addParameters(QVBoxLayout& layout, const Object& node,
             current["params"] = settings;
             if (keepFocus)
                 focusAfterCommit = "param-" + name;
-            const QPointer<WorkflowWorkspaceWidget> owner{&workspaceWidget};
+            const QPointer<QWidget> owner{&workspaceWidget};
             workspaceState.editing.updateNode(current);
             if (owner)
                 focusAfterCommit.clear();
@@ -190,13 +212,13 @@ void WorkspaceInspection::addParameters(QVBoxLayout& layout, const Object& node,
         &workspaceWidget);
 }
 
-void WorkspaceInspection::addInputs(QVBoxLayout& layout, const Object& graph, const QString& id,
-                                    const QList<Port>& inputs, const std::shared_ptr<bool>& live)
+void WorkspaceInspectorPanel::addInputs(QVBoxLayout& layout, const Object& graph, const QString& id,
+                                        const QList<Port>& inputs, const std::shared_ptr<bool>& live)
 {
     for (const Port& port : inputs)
     {
-        layout.addWidget(widget_helpers::plainLabel("Input · " + port.name + "  (" + port.type + ")"));
-        auto choice{new QComboBox};
+        layout.addWidget(new WrappingLabel("Input · " + port.name + "  (" + port.type + ")"));
+        HostSafe<QComboBox>* choice{narrowChoice()};
         choice->setAccessibleName(port.name + " input");
         const Object to{endpoint(id, port.name)};
         choice->addItem("Disconnected", Object{});
@@ -235,13 +257,11 @@ void WorkspaceInspection::addInputs(QVBoxLayout& layout, const Object& graph, co
     }
 }
 
-void WorkspaceInspection::addReportAndRemoval(QVBoxLayout& layout, const Object& graph, const QString& id,
-                                              const std::shared_ptr<bool>& live)
+void WorkspaceInspectorPanel::addReportAndRemoval(QVBoxLayout& layout, const Object& graph, const QString& id,
+                                                  const std::shared_ptr<bool>& live)
 {
-    reportLabel = new QLabel;
+    reportLabel = new WrappingLabel({});
     reportLabel->setObjectName("inspectorReport");
-    reportLabel->setTextFormat(Qt::PlainText);
-    reportLabel->setWordWrap(true);
     layout.addWidget(reportLabel);
     auto remove{new QPushButton("Remove node")};
     remove->setEnabled(graph["nodes"].toArray().size() > 1);
@@ -249,29 +269,30 @@ void WorkspaceInspection::addReportAndRemoval(QVBoxLayout& layout, const Object&
     connectNodeRemoval(remove, id, live);
 }
 
-void WorkspaceInspection::connectMethodChoice(QComboBox* box, const Step* step, int selectedIndex, const Object& node,
-                                              const std::shared_ptr<bool>& live)
+void WorkspaceInspectorPanel::connectMethodChoice(HostSafe<QComboBox>* box, const Step* step, int selectedIndex,
+                                                  const Object& node, const std::shared_ptr<bool>& live)
 {
-    QObject::connect(box, &QComboBox::activated, &workspaceWidget,
-                     [this, box, step, selectedIndex, node, live](int index)
-                     {
-                         if (!*live || index < 0 || index >= step->methods.size() || index == selectedIndex)
-                             return;
-                         Object updatedNode{node};
-                         updatedNode["algorithm"] = box->itemData(index).toJsonObject();
-                         Object next{defaults(step->methods[index])};
-                         auto prev{updatedNode["params"].toObject()};
-                         for (const QString& name : next.keys())
-                             if (prev.value(name).type() == next.value(name).type())
-                                 next[name] = prev[name];
-                         updatedNode["params"] = next;
-                         workspaceState.editing.updateNode(updatedNode);
-                     });
+    box->onChange(&QComboBox::activated, workspaceWidget,
+                  [this, box, step, selectedIndex, node, live](int index)
+                  {
+                      if (!*live || index < 0 || index >= step->methods.size() || index == selectedIndex)
+                          return;
+                      Object updatedNode{node};
+                      updatedNode["algorithm"] = box->itemData(index).toJsonObject();
+                      Object next{defaults(step->methods[index])};
+                      auto prev{updatedNode["params"].toObject()};
+                      for (const QString& name : next.keys())
+                          if (prev.value(name).type() == next.value(name).type())
+                              next[name] = prev[name];
+                      updatedNode["params"] = next;
+                      workspaceState.editing.updateNode(updatedNode);
+                  });
 }
 
-void WorkspaceInspection::connectInputChoice(QComboBox* choice, const Object& to, const std::shared_ptr<bool>& live)
+void WorkspaceInspectorPanel::connectInputChoice(HostSafe<QComboBox>* choice, const Object& to,
+                                                 const std::shared_ptr<bool>& live)
 {
-    QObject::connect(choice, &QComboBox::activated, &workspaceWidget,
+    choice->onChange(&QComboBox::activated, workspaceWidget,
                      [this, choice, to, live](int index)
                      {
                          if (*live)
@@ -279,26 +300,27 @@ void WorkspaceInspection::connectInputChoice(QComboBox* choice, const Object& to
                      });
 }
 
-void WorkspaceInspection::connectNodeRemoval(QPushButton* remove, const QString& id, const std::shared_ptr<bool>& live)
+void WorkspaceInspectorPanel::connectNodeRemoval(QPushButton* remove, const QString& id,
+                                                 const std::shared_ptr<bool>& live)
 {
     QObject::connect(remove, &QPushButton::clicked, &workspaceWidget,
                      [this, id, live]
                      {
                          if (*live)
-                             workspaceState.editing.erase(id);
+                             workspaceState.editing.removeNode(id);
                      });
 }
 
-void WorkspaceInspection::refreshSelectedRun()
+void WorkspaceInspectorPanel::refreshSelectedRun()
 {
     if (!reportLabel)
         return;
     const Object snapshot{workspaceState.execution.report()};
-    const QString id{workspaceState.projectState.workspace().value("selection").toString()};
+    const QString id{workspaceState.selectedNode()};
     const auto report{snapshot.value("nodes").toObject().value(id).toObject()};
     const auto ports{snapshot.value("values").toObject().value(id).toObject()};
     const auto outputs{snapshot.value("outputs").toObject()};
-    QString text{report.value("status").toString("Run to inspect this step.")};
+    QString text{report.value("status").toString("Run to inspect this node.")};
     if (ports.size() > 1)
         for (const QString& port : std::as_const(outputNames))
             text += "\n" + port + " · " + valueText(ports.value(port));

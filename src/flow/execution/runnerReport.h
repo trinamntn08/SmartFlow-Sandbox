@@ -1,32 +1,16 @@
 #pragma once
 #include "runner.h"
+#include "runStatus.h"
 #include "../graphTypes.h"
 #include "../stepRegistry.h"
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QHash>
 #include <QtCore/QMap>
 #include <QtCore/QStringList>
-#include <optional>
 
 namespace smartflow::detail
 {
 struct CompiledStep;
-
-/// @brief The state of a step or component instance in a run. The report holds it as text.
-enum class StepStatus
-{
-    Waiting,
-    Ready,
-    Running,
-    Reused,
-    Complete,
-    Failed,
-    Skipped,
-    Cancelled
-};
-
-QString statusText(StepStatus status);
-std::optional<StepStatus> statusFromText(const QString& text);
 
 /// @brief Combines the reports of a component's steps into one report for the instance.
 class InstanceSummary
@@ -127,7 +111,7 @@ class RunnerReport
     const Observer& updates;
     QString runId;
     QStringList issues;
-    QString phase;
+    RunPhase phase;
     qsizetype total;
     int completed{0};
     bool observed{false};

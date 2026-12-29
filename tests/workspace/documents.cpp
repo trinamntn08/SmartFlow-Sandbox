@@ -15,7 +15,138 @@ class DocumentTests final : public WorkspaceTest
 {
     Q_OBJECT
 
+    // The title of the panel around a control, or the name of the toolbar or the Use panel. A divider has its own name.
+    static QString placeOf(const QWidget* control)
+    {
+        QString place{control->accessibleName()};
+        for (const QWidget* parent{control->parentWidget()}; parent; parent = parent->parentWidget())
+            if (parent->objectName() == "panel")
+                place = parent->findChild<QLabel*>("panelTitle")->text();
+            else if (parent->objectName() == "usePanel" || parent->objectName() == "workspaceWidgetHeader")
+                place = parent->objectName();
+        return place;
+    }
+
   private slots:
+
+    void hostOpenNotification()
+    {
+        WorkflowWorkspaceWidget editor{opts()};
+        QVERIFY(editor.metaObject()->indexOfSignal("workspaceChanged(QJsonObject)") >= 0);
+        QVERIFY(editor.metaObject()->indexOfSignal("documentOpened(QString,quint64)") >= 0);
+    }
+
+    void fileOpenPublishesPath_data()
+    {
+        QTest::addColumn<QString>("format");
+        QTest::newRow("graph") << QString{"graph"};
+        QTest::newRow("workspace") << QString{"workspace"};
+        QTest::newRow("project") << QString{"project"};
+    }
+
+    void fileOpenPublishesPath()
+    {
+        QFETCH(QString, format);
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        options.initialWorkflowData = sourceGraph("same", 7);
+        WorkflowWorkspaceWidget e{std::move(options)};
+        show(e);
+        const Object graph{sourceGraph("same", 9)};
+        Object fileData{graph};
+        if (format == "workspace")
+            fileData = workspaceFor(graph);
+        else if (format == "project")
+            fileData = projectForFile(readProject(graph));
+        const QString path{tmp.filePath(format + ".json")};
+        writeFile(path, fileData);
+
+        QAction* open{entry(e.findChild<QPushButton*>("fileButton")->menu(), "Open…")};
+        QVERIFY(open);
+        QStringList notifications;
+        QList<Object> openedGraphs;
+        connect(&e, &WorkflowWorkspaceWidget::documentOpened, &e,
+                [&](const QString& file)
+                {
+                    notifications.append(file);
+                    openedGraphs.append(e.activeGraph());
+                });
+        connect(&e, &WorkflowWorkspaceWidget::workspaceChanged, &e, [&] { notifications.append("workspaceChanged"); });
+        chooseFile(path);
+        open->trigger();
+        QCOMPARE(e.activeGraph(), graph);
+        QCOMPARE(notifications, (QStringList{path, "workspaceChanged"}));
+        QCOMPARE(openedGraphs, QList<Object>{graph});
+
+        // Opening the exact same document is still an accepted file Open.
+        notifications.clear();
+        chooseFile(path);
+        open->trigger();
+        QCOMPARE(notifications, QStringList{path});
+        QCOMPARE(openedGraphs, (QList<Object>{graph, graph}));
+    }
+
+    void fileOpenKeepsRunLogStartedByHost_data()
+    {
+        QTest::addColumn<QString>("graphId");
+        QTest::newRow("same-graph-id") << QString{"before"};
+        QTest::newRow("different-graph-id") << QString{"after"};
+    }
+
+    void fileOpenKeepsRunLogStartedByHost()
+    {
+        QFETCH(QString, graphId);
+        WorkflowWorkspaceWidgetOptions options{opts()};
+        options.initialWorkflowData = sourceGraph("before", 7);
+        WorkflowWorkspaceWidget e{std::move(options)};
+        show(e);
+        QVERIFY(e.lastRun().isEmpty());
+        const Object graph{sourceGraph(graphId, 9)};
+        const QString path{tmp.filePath("host-start.json")};
+        writeFile(path, projectForFile(readProject(graph)));
+
+        QPushButton* logButton{e.findChild<QPushButton*>("logButton")};
+        const QTableView* logTable{e.findChild<QTableView*>("logRows")};
+        QVERIFY(logButton && logTable);
+        logButton->click();
+        const QAbstractItemModel* log{logTable->model()};
+        QAction* open{entry(e.findChild<QPushButton*>("fileButton")->menu(), "Open…")};
+        QVERIFY(open);
+        QSignalSpy finished{&e, &WorkflowWorkspaceWidget::finished};
+        QPersistentModelIndex started;
+        connect(&e, &WorkflowWorkspaceWidget::documentOpened, &e,
+                [&]
+                {
+                    e.start();
+                    for (int row{0}; row < log->rowCount(); ++row)
+                    {
+                        const QModelIndex entry{log->index(row, 4)};
+                        if (entry.data() == "Run started")
+                            started = entry;
+                    }
+                    QVERIFY(started.isValid());
+                });
+        chooseFile(path);
+        open->trigger();
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(e.lastRun().value("graph").toObject(), graph);
+        QCOMPARE(output(e, "source"), QJsonValue{9});
+        QVERIFY2(started.isValid(), "Refreshing the opened document reset the host's run log.");
+        QCOMPARE(started.data().toString(), "Run started");
+
+        QStringList messages;
+        bool stepLogged{false};
+        for (int row{0}; row < log->rowCount(); ++row)
+        {
+            const QString message{log->index(row, 4).data().toString()};
+            messages.append(message);
+            if (log->index(row, 2).data() == "Step" && log->index(row, 3).data() == "source")
+                stepLogged = true;
+        }
+        QCOMPARE(messages.count("Run started"), 1);
+        QVERIFY(stepLogged);
+        QCOMPARE(messages.count("Run complete"), 1);
+        QVERIFY(messages.indexOf("Run started") < messages.indexOf("Run complete"));
+    }
 
     void fileAndWorkflowMenus()
     {
@@ -79,7 +210,8 @@ class DocumentTests final : public WorkspaceTest
         QAction* exportWorkspace{action("Export workspace JSON…")};
         QAction* open{action("Open…")};
         QAction* saveProject{action("Save project…")};
-        QVERIFY(exportWorkspace && open && saveProject && action("Export diagnostics…"));
+        QVERIFY(exportWorkspace && open && saveProject && action("Export run diagnostics…"));
+        QSignalSpy opened{&e, &WorkflowWorkspaceWidget::documentOpened};
         choose(ws, "number-scale.workspace.json");
         exportWorkspace->trigger();
         QCOMPARE(readFile(ws), e.workspace());
@@ -111,6 +243,7 @@ class DocumentTests final : public WorkspaceTest
         QCOMPARE(e.activeGraph(), imported);
         e.undo();
         QCOMPARE(e.activeGraph(), original);
+        opened.clear();
         // An unreadable choice leaves the project as it was.
         QString broken{tmp.filePath("broken.json")};
         writeFile(broken, Object{{"projectVersion", 1}, {"id", "broken"}, {"graphs", Array{}}});
@@ -118,6 +251,17 @@ class DocumentTests final : public WorkspaceTest
         open->trigger();
         QCOMPARE(e.project(), saved);
         QVERIFY(banner(e).contains("1–64 graphs"));
+        QCOMPARE(opened.size(), 0);
+        QTimer::singleShot(80,
+                           []
+                           {
+                               auto dialog{qobject_cast<QFileDialog*>(QApplication::activeModalWidget())};
+                               QVERIFY(dialog);
+                               dialog->reject();
+                           });
+        open->trigger();
+        QCOMPARE(opened.size(), 0);
+        QCOMPARE(e.project(), saved);
         // Importing a graph whose ID another graph of the project uses changes nothing, the library included.
         QVERIFY(e.loadDocument(twoGraphs(original)));
         Object pair{e.project()};
@@ -195,6 +339,7 @@ class DocumentTests final : public WorkspaceTest
         QCOMPARE(beforeRetryDiagnostics.size(), 1);
 
         QVERIFY(e.loadDocument(saved));
+        QCOMPARE(opened.size(), 0);
         WorkflowWorkspaceWidget reopened{o};
         show(reopened);
         bool named{false};
@@ -741,14 +886,24 @@ class DocumentTests final : public WorkspaceTest
         WorkflowWorkspaceWidget e{o};
         show(e);
         QWidget* header{e.findChild<QWidget*>("workspaceWidgetHeader")};
+        QPushButton* file{e.findChild<QPushButton*>("fileButton")};
         QPushButton* graph{e.findChild<QPushButton*>("graphButton")};
+        QComboBox* selector{e.findChild<QComboBox*>("modeSelector")};
+        QLabel* status{e.findChild<QLabel*>("status")};
+        QPushButton* log{e.findChild<QPushButton*>("logButton")};
         QPushButton* settings{e.findChild<QPushButton*>("runSettingsButton")};
         QWidget* popup{e.findChild<QWidget*>("runSettingsPanel")};
         QPushButton* run{e.findChild<QPushButton*>("run")};
         QComboBox* mode{e.findChild<QComboBox*>("executionMode")};
         QSpinBox* threads{e.findChild<QSpinBox*>("threadCount")};
         QCheckBox* live{e.findChild<QCheckBox*>("liveUpdates")};
-        QVERIFY(header && graph && settings && popup && run && mode && threads && live);
+        QVERIFY(header && file && graph && selector && status && log && settings && popup && run && mode && threads &&
+                live);
+        for (QLabel* label : header->findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly))
+        {
+            QVERIFY(label->pixmap().isNull());
+            QVERIFY(label->text() != "SmartFlow");
+        }
         QVERIFY(!e.findChild<QComboBox*>("graphSelector"));
         QVERIFY(!e.findChild<QPushButton*>("componentsButton"));
         QCOMPARE(e.findChildren<QComboBox*>("executionMode").size(), 1);
@@ -758,8 +913,14 @@ class DocumentTests final : public WorkspaceTest
         QCOMPARE(graph->accessibleName(), "Graph");
         QVERIFY(graph->toolTip().contains(longId));
         QCOMPARE(checkedGraph(e), longId);
+        const int minimumWidth{header->minimumSizeHint().width()};
+        const auto padding{[](QPushButton* button) {
+            return button->width() - button->fontMetrics().size(Qt::TextShowMnemonic, button->text()).width();
+        }};
         auto fits{[&]
                   {
+                      header->layout()->activate();
+                      QCOMPARE(header->minimumSizeHint().width(), minimumWidth);
                       QCOMPARE(header->height(), 40);
                       for (QWidget* control : header->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
                       {
@@ -770,8 +931,17 @@ class DocumentTests final : public WorkspaceTest
                               QCOMPARE(control->height(), 32);
                       }
                       QVERIFY(graph->width() <= 280);
-                      QVERIFY(graph->geometry().right() < run->geometry().left());
-                      QVERIFY(run->geometry().right() < settings->geometry().left());
+                      QCOMPARE(file->x(), header->layout()->contentsMargins().left());
+                      QVERIFY(file->geometry().right() < graph->x());
+                      QVERIFY(graph->geometry().right() < selector->x());
+                      QVERIFY(selector->geometry().right() < status->x());
+                      QVERIFY(status->geometry().right() < log->x());
+                      QCOMPARE(status->toolTip(), status->text());
+                      QVERIFY(log->geometry().right() < settings->x());
+                      QCOMPARE(padding(log), padding(settings));
+                      QVERIFY(settings->geometry().right() < run->x());
+                      QCOMPARE(run->geometry().right(),
+                               header->rect().right() - header->layout()->contentsMargins().right());
                   }};
         for (int width : {1000, 1440})
         {
@@ -779,6 +949,12 @@ class DocumentTests final : public WorkspaceTest
             QCoreApplication::processEvents();
             QCOMPARE(e.width(), width);
             fits();
+        }
+        file->setFocus();
+        for (QWidget* next : QList<QWidget*>{graph, selector, log, settings, run})
+        {
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+            QCOMPARE(QApplication::focusWidget(), next);
         }
         // Enter the visible Graph menu and its checked graph list entirely with the keyboard.
         QTimer::singleShot(0, &e,
@@ -879,6 +1055,312 @@ class DocumentTests final : public WorkspaceTest
         held = false;
         QCOMPARE(run->accessibleName(), "Run pipeline");
         fits();
+    }
+
+    // The toolbar keeps the button labels and an identifiable run status visible as space runs out.
+    void narrowToolbarKeepsButtonsAndStatus_data()
+    {
+        QTest::addColumn<double>("fontSize"); // times the usual one
+        QTest::newRow("larger font") << 1.5;
+        // Without the fonts of the system, as in CTest, each letter is a wide box. Only a smaller font then leaves
+        // room for a window of 820 pixels.
+        QTest::newRow("smaller font") << .7;
+    }
+
+    void narrowToolbarKeepsButtonsAndStatus()
+    {
+        QFETCH(double, fontSize);
+        const QFont usual{QApplication::font()};
+        const auto restoreFont{qScopeGuard([&] { QApplication::setFont(usual); })};
+        WorkflowWorkspaceWidgetOptions o{lab()};
+        o.initialWorkflowData = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
+        active = 0;
+        held = true;
+        QFont other{usual};
+        other.setPointSizeF(fontSize * usual.pointSizeF());
+        QApplication::setFont(other);
+        WorkflowWorkspaceWidget e{o};
+        const auto release{qScopeGuard([&] { held = false; })};
+        e.show();
+        QWidget* header{e.findChild<QWidget*>("workspaceWidgetHeader")};
+        QLabel* status{e.findChild<QLabel*>("status")};
+        const auto fits{[&](const QString& text)
+                        {
+                            QCOMPARE(status->text(), text);
+                            QCOMPARE(status->toolTip(), text);
+                            for (int width : {1500, 1200, 820, 1})
+                            {
+                                e.resize(width, 680);
+                                QCoreApplication::processEvents();
+                                const int narrowest{e.minimumSizeHint().width()};
+                                QVERIFY(narrowest <= 820 || fontSize > 1);
+                                QCOMPARE(e.width(), qMax(width, narrowest));
+                                const QWidget* before{e.findChild<QWidget*>("modeSelector")};
+                                int end{0};
+                                for (const char* name : {"fileButton", "graphButton", "modeSelector", "status",
+                                                         "logButton", "runSettingsButton", "run"})
+                                {
+                                    const QWidget* control{e.findChild<QWidget*>(name)};
+                                    QVERIFY2(control && control->isVisible() && control->x() >= end &&
+                                                 header->rect().contains(control->geometry()),
+                                             name);
+                                    end = control->geometry().right() + 1;
+                                    const auto* button{qobject_cast<const QPushButton*>(control)};
+                                    if (button && qstrcmp(name, "graphButton")) // which shortens its own text
+                                        QVERIFY2(button->width() >= button->sizeHint().width(), name);
+                                }
+                                // The status is cut only when no free room is left before it.
+                                const QFontMetrics metrics{status->fontMetrics()};
+                                QVERIFY(status->width() >= metrics.horizontalAdvance("Pipeline…"));
+                                QVERIFY(status->width() >= metrics.horizontalAdvance(text) ||
+                                        status->x() - before->geometry().right() < 16);
+                            }
+                        }};
+        fits("Ready");
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(active.load(), 1, 5000);
+        QTRY_COMPARE(status->text(), "Pipeline running… 0/1 step");
+        fits("Pipeline running… 0/1 step");
+        e.cancel();
+        fits("Cancelling…");
+        held = false;
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), "Pipeline cancelled.", 5000);
+        fits("Pipeline cancelled.");
+    }
+
+    // Nothing in the workspace keeps asking for a layout, a repaint or a call when nothing changes.
+    void idleWorkspaceStaysQuiet()
+    {
+        struct EventCounter final : QObject
+        {
+            const QWidget& workspaceWidget;
+            int toolbarLayouts{0};
+            int requests{0};
+
+            explicit EventCounter(const QWidget& workspaceWidget) : workspaceWidget(workspaceWidget)
+            {
+                qApp->installEventFilter(this);
+            }
+
+            bool eventFilter(QObject* receiver, QEvent* event) override
+            {
+                const auto* widget{qobject_cast<const QWidget*>(receiver)};
+                if (widget && (widget == &workspaceWidget || workspaceWidget.isAncestorOf(widget)))
+                    switch (event->type())
+                    {
+                    case QEvent::LayoutRequest:
+                        toolbarLayouts += widget->objectName() == "workspaceWidgetHeader";
+                        [[fallthrough]];
+                    case QEvent::UpdateRequest:
+                    case QEvent::MetaCall:
+                    case QEvent::Timer:
+                        ++requests;
+                        break;
+                    default:
+                        break;
+                    }
+                return false;
+            }
+        };
+
+        WorkflowWorkspaceWidgetOptions o{lab()};
+        o.initialWorkflowData = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
+        active = 0;
+        held = true;
+        WorkflowWorkspaceWidget e{o};
+        const auto release{qScopeGuard([&] { held = false; })};
+        show(e);
+        EventCounter counter{e};
+        QPushButton* log{e.findChild<QPushButton*>("logButton")};
+        const auto settles{[&](const char* change)
+                           {
+                               log->setFocus(); // in a text field the cursor would blink
+                               counter.toolbarLayouts = 0;
+                               QTest::qWait(200);
+                               QVERIFY2(counter.toolbarLayouts <= 4, change);
+                               counter.requests = 0;
+                               QTest::qWait(100);
+                               QVERIFY2(counter.requests == 0, change);
+                           }};
+        settles("open");
+        for (int width : {1800, 820, 1})
+        {
+            e.resize(width, 680);
+            settles("width");
+        }
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(active.load(), 1, 5000);
+        settles("run");
+        held = false;
+        QTRY_COMPARE_WITH_TIMEOUT(e.findChild<QLabel*>("status")->text(), "Pipeline complete.", 5000);
+        settles("result");
+        log->click();
+        settles("log");
+        e.setUseMode(true);
+        settles("Use mode");
+    }
+
+    // Tab goes from panel to panel as they are on screen, and through each one from its header down.
+    void tabFollowsTheScreen()
+    {
+        WorkflowWorkspaceWidget e{opts()};
+        show(e);
+        const auto places{[&]
+                          {
+                              QStringList passed;
+                              int above{0};
+                              for (QWidget* stop : tabStops(e))
+                              {
+                                  const QString place{placeOf(stop)};
+                                  const int top{stop->mapTo(&e, QPoint()).y()};
+                                  if (passed.isEmpty() || passed.last() != place)
+                                      passed << place;
+                                  else if (top + stop->height() <= above)
+                                      passed << QString("up to %1").arg(stop->accessibleName());
+                                  above = top;
+                              }
+                              return passed;
+                          }};
+        const QStringList atStart{"workspaceWidgetHeader", "Pipeline graph", "Viewer",     "Execution Gantt",
+                                  "Step inspector",        "Resize columns", "Resize rows"};
+        QCOMPARE(places(), atStart);
+        QVERIFY(e.selectNode("source")); // the inspector gets new fields
+        QCoreApplication::processEvents();
+        QCOMPARE(places(), atStart);
+
+        QComboBox* viewer{combo(e, "Viewer display")};
+        emit viewer->activated(viewer->findData("inspector"));
+        const QStringList swapped{
+            "workspaceWidgetHeader", "Pipeline graph", "Step inspector", "Execution Gantt", "Viewer",
+            "Resize columns",        "Resize rows"};
+        QCOMPARE(places(), swapped);
+        for (QToolButton* close : e.findChildren<QToolButton*>("close"))
+            if (close->accessibleName() == "Close Execution Gantt panel")
+                close->click();
+        const QStringList closed{"workspaceWidgetHeader", "Pipeline graph", "Step inspector", "Viewer",
+                                 "Resize columns",        "Resize rows"};
+        QCOMPARE(places(), closed);
+        e.setUseMode(true);
+        e.setUseMode(false);
+        QCOMPARE(places(), closed);
+
+        QPushButton* run{e.findChild<QPushButton*>("run")};
+        run->setFocus();
+        QTest::keyClick(run, Qt::Key_Tab);
+        QCOMPARE(QApplication::focusWidget(), combo(e, "Pipeline graph display"));
+    }
+
+    void tabPassesTheViewerOfAHost_data()
+    {
+        QTest::addColumn<QString>("kind");
+        QTest::addColumn<QStringList>("stops"); // of the Viewer, in the order of the host
+        const QStringList fields{"first", "third", "second"};
+        QTest::newRow("fields") << QString{"fields"} << fields;
+        QTest::newRow("made in the window of the host") << QString{"window"} << fields;
+        QTest::newRow("tab widget") << QString{"tabs"} << QStringList{"qt_tabwidget_tabbar"} + fields;
+        QTest::newRow("composite with a focus proxy") << QString{"proxy"} << fields;
+        QTest::newRow("viewport older than its view") << QString{"graphics"} << QStringList{"view"};
+    }
+
+    void tabPassesTheViewerOfAHost()
+    {
+        QFETCH(QString, kind);
+        QFETCH(QStringList, stops);
+        QWidget window;
+        const auto withFields{[](QWidget* page)
+                              {
+                                  auto layout{new QVBoxLayout(page)};
+                                  for (const char* name : {"first", "second", "third"})
+                                  {
+                                      auto field{new QLineEdit};
+                                      field->setObjectName(name);
+                                      layout->addWidget(field);
+                                  }
+                                  QWidget::setTabOrder(page->findChild<QWidget*>("first"),
+                                                       page->findChild<QWidget*>("third"));
+                                  return page;
+                              }};
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        if (kind == "tabs")
+        {
+            auto tabs{new QTabWidget};
+            tabs->addTab(withFields(new QWidget), "Page");
+            o.viewer = tabs;
+        }
+        else if (kind == "graphics")
+        {
+            auto viewport{new QWidget};
+            auto view{new QGraphicsView};
+            view->setObjectName("view");
+            view->setViewport(viewport);
+            o.viewer = view;
+        }
+        else
+            o.viewer = withFields(new QWidget{kind == "window" ? &window : nullptr});
+        if (kind == "proxy")
+            o.viewer->setFocusProxy(o.viewer->findChild<QWidget*>("first"));
+        const QWidget* viewer{o.viewer};
+        auto e{new WorkflowWorkspaceWidget(o, &window)};
+        auto layout{new QVBoxLayout(&window)};
+        layout->addWidget(e);
+        window.resize(1440, 940);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+
+        // The panels in the order in which this key reaches them, and the controls of the Viewer.
+        const auto walk{[&](Qt::Key key)
+                        {
+                            QStringList panels;
+                            QStringList inViewer;
+                            const char* start{key == Qt::Key_Tab ? "run" : "fileButton"};
+                            e->findChild<QWidget*>(start)->setFocus();
+                            for (int i{0}; i < 100; ++i)
+                            {
+                                QTest::keyClick(QApplication::focusWidget(), key);
+                                const QWidget* stop{QApplication::focusWidget()};
+                                const QString place{placeOf(stop)};
+                                if (place == "workspaceWidgetHeader")
+                                    return panels + inViewer;
+                                if (panels.isEmpty() || panels.last() != place)
+                                    panels << place;
+                                if (viewer == stop || viewer->isAncestorOf(stop))
+                                    inViewer << stop->objectName();
+                            }
+                            return QStringList{"Tab does not come back"} + panels + inViewer;
+                        }};
+        const auto passes{[&](QStringList panels)
+                          {
+                              panels << "Resize columns"
+                                     << "Resize rows";
+                              QCOMPARE(walk(Qt::Key_Tab), panels + stops);
+                              std::reverse(panels.begin(), panels.end());
+                              QStringList back{stops};
+                              std::reverse(back.begin(), back.end());
+                              QCOMPARE(walk(Qt::Key_Backtab), panels + back);
+                          }};
+        passes({"Pipeline graph", "Viewer", "Execution Gantt", "Step inspector"});
+        QComboBox* display{combo(*e, "Viewer display")};
+        emit display->activated(display->findData("inspector"));
+        passes({"Pipeline graph", "Step inspector", "Execution Gantt", "Viewer"});
+        emit display->activated(display->findData("graph"));
+        passes({"Viewer", "Step inspector", "Execution Gantt", "Pipeline graph"});
+    }
+
+    void fullGraphRefusesAnotherNode()
+    {
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        Array nodes;
+        for (int i{0}; i < 64; ++i)
+            nodes.append(node(QString("n%1").arg(i), "number.source", "constant", {{"value", i}}));
+        o.initialWorkflowData = graphOf("full", nodes, {});
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        QPushButton* add{button(e, "Add node")};
+        QComboBox* choices{add->parentWidget()->findChild<QComboBox*>()};
+        choices->setCurrentText("Number source");
+        add->click();
+        QCOMPARE(banner(e), "The graph already has 64 nodes.");
+        QCOMPARE(e.activeGraph()["nodes"].toArray().size(), 64);
     }
 
     void graphsAddedAndRemoved()

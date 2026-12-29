@@ -17,10 +17,10 @@ class WorkspaceComponentCommands
     bool addComponent(Object component);
     bool removeComponent(QString id, qint64 version);
     QString createComponent(QStringList nodes, QString title, Object choice, QString* refusal = nullptr);
-    QStringList insertComponent(Object component, bool asInstance);
+    QStringList insertComponent(const Object& component, bool asInstance);
     bool expandInstance(QString nodeId);
     bool updateInstance(QString nodeId);
-    bool editCopy(Object component);
+    bool editCopy(const Object& component);
 
   private:
     WorkspaceState& workspaceState;

@@ -1,5 +1,6 @@
 #include "canvasScene.h"
 #include "../cardGeometry.h"
+#include "../workspaceView.h"
 #include "displayText.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
@@ -23,7 +24,7 @@ void CanvasScene::update(const Object& workspace)
     graph = next;
     if (changed)
         readCards();
-    const auto positions{workspace["positions"].toObject()};
+    const Object positions{workspace_view::positions(workspace)};
     for (Card& card : cardList)
     {
         const auto point{positions.value(card.id).toObject()};

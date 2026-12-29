@@ -10,11 +10,11 @@ namespace smartflow
 struct WorkspaceState;
 
 /// @brief Asks which file to open, import, export or save, and passes the answer to WorkspaceFiles. Nothing happens
-/// when the person cancels, or when the host closes the editor while a dialog is open.
+/// when the person cancels, or when the host closes the workspace while a dialog is open.
 class WorkspaceFileDialogs final
 {
   public:
-    WorkspaceFileDialogs(WorkspaceState& workspaceState, QWidget& editor);
+    WorkspaceFileDialogs(WorkspaceState& workspaceState, QWidget& workspaceWidget);
 
     void open(); // a project, workspace or graph
     void saveProject();
@@ -27,6 +27,6 @@ class WorkspaceFileDialogs final
 
   private:
     WorkspaceState& workspaceState;
-    QWidget& editor;
+    QWidget& workspaceWidget;
 };
 } // namespace smartflow

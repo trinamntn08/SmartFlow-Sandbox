@@ -1,46 +1,41 @@
 #pragma once
+#include "../applog/panel/logModel.h"
 #include <smartflow/types.h>
-#include <QAbstractTableModel>
-#include <QDateTime>
 #include <QMap>
 #include <QSet>
-#include <deque>
 #include <optional>
 
 namespace smartflow
 {
 struct WorkspaceState;
 
-/// @brief A display event. Execution data stays in the runner report.
-struct LogEntry
+// Where an event of the workspace keeps its IDs in Event::fields.
+namespace log_fields
 {
-    quint64 sequence;
+inline constexpr QLatin1StringView graphKey{"graph"};
+inline constexpr QLatin1StringView runKey{"run"};
+inline constexpr QLatin1StringView nodeKey{"node"};
+inline constexpr QLatin1StringView instanceKey{"instance"};
+} // namespace log_fields
+
+/// @brief An event with its IDs as plain values, for selecting a node and for tests. Execution data stays in the
+/// runner report.
+struct LogEntry : applog::Event
+{
     QDateTime timestamp;
-    QString level;
-    QString category;
     QString graphId;
     QString runId;
     QString nodeId;
     QString instanceId;
-    QString message;
-    QString details;
 };
 
-/// @brief Bounded, in-memory history for one workspace's active document.
-class WorkspaceLog final : public QAbstractTableModel
+/// @brief Turns the issues and runs of one workspace's active document into log events.
+class WorkspaceLog final : public applog::LogModel
 {
     Q_OBJECT
   public:
     explicit WorkspaceLog(WorkspaceState& state);
-
-    int rowCount(const QModelIndex& parent = {}) const override;
-    int columnCount(const QModelIndex& parent = {}) const override;
-    QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
-    QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
-    const LogEntry& entry(int row) const;
-
-  public slots:
-    void clear();
+    LogEntry entry(int row) const;
 
   private:
     struct Run
@@ -54,19 +49,22 @@ class WorkspaceLog final : public QAbstractTableModel
 
     void connectState();
     void resetDocument();
+    // Adds the events to the table, shortened, and sends each one to the Qt logging category smartflow.workspace.
+    // The message has the whole text, because a log can only hide a secret that it sees complete.
+    void record(const QList<applog::Event>& batch);
     void recordIssues(const QStringList& issues);
     void recordRecovery(const QString& issue);
     void recordRun();
     void identifyRun(const Object& report);
-    void recordSteps(const Object& report, QList<LogEntry>& batch);
-    LogEntry makeEntry(QString level, QString category, QString message, QString details = {});
-    void append(QList<LogEntry> batch);
+    void recordSteps(const Object& report, QList<applog::Event>& batch);
+    applog::Event makeEvent(applog::Level level, const QString& category, const QString& message,
+                            const QString& details = {}) const;
 
     WorkspaceState& state;
     QString graphId;
-    quint64 nextSequence{1};
-    std::deque<LogEntry> entries;
+    // clear() keeps the rest, so that a later snapshot cannot replay entries that the user cleared.
     std::optional<Run> run;
+    QList<applog::Event> waiting; // messages about the old document, sent when the new one is in place
     QSet<QString> activeIssues;
     QString recoveryIssue;
 };

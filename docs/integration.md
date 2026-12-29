@@ -24,9 +24,13 @@ cmake --build build-host
 ./build-host/embedded-flow --verify
 ```
 
-Supply a custom Viewer through `WorkflowWorkspaceWidgetOptions::viewer`. When omitted, the workspace widget provides a text Viewer.
+Supply a custom Viewer through `WorkflowWorkspaceWidgetOptions::viewer`. When omitted, the workspace widget provides a text Viewer. **Tab** passes through the controls that your Viewer has when you supply it. Qt puts a control that you add later at the end of the Tab order, so move it with `QWidget::setTabOrder()`.
 
-Each embedded widget has its own **Log** panel. It reads workspace issues and execution status on the UI thread, including when a host blocks the widget's public signals. History is session-local and limited to 2,000 entries. The widget leaves the host's Qt message handler untouched. The Log does not collect input context, previews or output values. Diagnostics can include paths and text supplied by an operation. Users can copy or export that text explicitly. Keep using `lastRun()` and the existing signals for programmatic access.
+Each embedded widget has its own **Log** panel. It reads workspace issues and execution status on the UI thread, including when a host blocks the widget's public signals. History is session-local and limited to 2,000 entries. The widget leaves the host's Qt message handler untouched.
+
+It sends the same events, with complete texts, to the Qt logging category `smartflow.workspace`, which lets warnings and errors through by default. Set `QT_LOGGING_RULES="smartflow.workspace=false"` or a category filter to silence it, or `smartflow.workspace.info=true` to get every entry. A host that ends on Qt warnings, for example with `QT_FATAL_WARNINGS`, also ends on a workspace warning unless the category is off. The text has the graph, run and node IDs, and for a failed step the diagnostic, which can contain paths and exception values.
+
+The SDK writes no log file. If your program also uses its own copy of `src/applog`, take it from the same SmartFlow version, because the workspace library contains the panel's classes. The Log does not collect input context, previews or output values. Diagnostics can include paths and text supplied by an operation. Users can copy or export that text explicitly. Keep using `lastRun()` and the existing signals for programmatic access.
 
 In your project, call `find_package(SmartFlow CONFIG REQUIRED)` and link to `SmartFlow::WorkflowWorkspaceWidget`. The default package request loads both libraries. To explicitly request the workspace widget, use `find_package(SmartFlow CONFIG REQUIRED COMPONENTS WorkflowWorkspaceWidget)`. This loads Flow and finds Qt Widgets and Concurrent.
 
@@ -93,13 +97,13 @@ Use `Registry::addOutputValidator(type, callback)` to check a host port type. Th
 
 Validators run on the coordinator thread for each declared port of a settled result, including cache hits. Keep them deterministic and safe to share across concurrent runs. A thrown exception becomes a validation error. Preview values skip these checks.
 
-The compact workspace widget header groups graph switching, workflows and components under **Graph**. Scheduling, thread count and live updates are in **Run settings**. The standalone app embeds its own window and executable icon. Embedded hosts may call `QApplication::setWindowIcon` before constructing the workspace widget to use their icon in the header. The workspace widget uses its drawn mark when the host supplies no icon.
+The workspace header starts with **File**, **Graph** and the **Build / Use** selector. **Graph** groups graph switching, workflows and components. On the right, **Run settings** sits beside **Run pipeline** and controls scheduling, thread count and live updates. The header displays no application name or logo. Hosts manage their own window title and icon. The standalone app keeps its window and executable icons.
 
-Workspace widget controls use the application's Qt widget style and inherit the surrounding font and palette. The graph canvas uses the inherited font and palette to draw its nodes and connections, with dedicated colors for execution states.
+Workspace widget controls inherit the surrounding font and palette. **Run pipeline** uses a teal accent that adapts to light and dark backgrounds. While a run is active or the button is disabled, it uses the host's button colors. The graph canvas uses the inherited font and palette to draw its nodes and connections, with dedicated colors for execution states.
 
 | Public API | Responsibility |
 | --- | --- |
-| `Registry::add(Step)` | Register a step type and its methods before constructing the workspace widget. A `Step` has an ID, a display title, lists of input and output ports, its methods, and a positive version (default 1). A `Port` has a name, a type such as `number@1`, and `optional` for an input that can stay unwired. The canvas draws ports in the declared order and the inspector lists each output value. A second step with the same ID and version is refused, as are duplicate methods, ports or parameters. |
+| `Registry::add(Step)` | Register a step type and its methods before constructing the workspace widget. A `Step` has an ID, a display title, lists of input and output ports, its methods, and a positive version (default 1). A `Port` has a name, a type such as `number@1`, and `optional` for an input that can stay unwired. The canvas draws ports in the declared order and the inspector lists each output value. A second step with the same ID and version is refused, as are duplicate methods, ports or parameters, and a step or method without an ID or with a version below 1. |
 | `Method` | One way to run a step: ID, title, parameters, the `run` function, an optional `preview` function and a version (default 1). A `Parameter` has a name, a label and one of four kinds: `Number{default, min, max}` (the limits are optional), `Toggle{default}`, `Text{default}` or `Json{default}`. The kind picks the inspector's editor and the check on saved values. `Execution` sets the parallel policy: `reentrant` (default false) lets the step overlap other steps, `threadLimit` (default 1) is the number of threads it may use itself, and `exclusive` lists resource names that only one running step may hold. Steps that are not reentrant never overlap each other. |
 | `Invocation` | Read `inputs` by port name, `params` by setting name, and `context` for JSON supplied by the host. With one declared output, return its value. With several, return an object keyed by port name. A missing port fails the step. Check `cancelled()` during long native work and call `progress(fraction)` with a value from 0 to 1 to report how far it is; the run reports it in steps of at least one percent. `threads` is the number of threads the step may use, and `publish` and `progress` may be called from them until the operation returns. In Sequential mode such a call from another thread is delivered when the operation returns. In Sequential mode a callback runs on the execution worker. In Parallel mode each running step has its own thread, so a reentrant callback must be safe to run next to other steps. A callback must finish using the invocation before it returns. |
 | `Invocation::publish` and `Method::preview` | Publish an intermediate value for inspection. A downstream method can supply a lightweight preview function that uses available inputs while the upstream step is running. It can return `QJsonValue::Undefined` to retract a preview. Final execution receives settled inputs. Previews run on the thread calling `execute` or `ExecutionPlan::run`. In Parallel mode they respect reentrancy and exclusive resources. The thread budget applies to dispatched operations, so a preview can run while every worker slot is occupied. |
@@ -171,7 +175,7 @@ The host must bump the method version when changed code can produce different re
 
 The coordinator validates each candidate against the current registry. A failed operation, provisional value or unfinished step cannot populate the cache. Completed steps remain available after cancellation. A cache belongs to one coordinator at a time.
 
-Flow keeps at most 256 entries. When inserting a new key at capacity it removes the lexicographically smallest existing hash. Replacing a value needs no eviction. The workspace widget runs one job at a time and adopts the finished job’s cache before starting any queued run, even if an edit has superseded its report.
+Flow keeps at most 256 entries. When inserting a new key at capacity it removes the lexicographically smallest hash that the current run has neither stored nor reused so far. A run with more results than that keeps its first ones. Replacing a value needs no eviction. The workspace widget runs one job at a time and adopts the finished job’s cache before starting any queued run, even if an edit has superseded its report.
 
 ## Register and execute a Python step
 
@@ -194,7 +198,7 @@ Each invocation starts a new process with the selected interpreter. The private 
 
 When importing a registered `.py` step, the worker reads its source directly, including same-size edits made within one filesystem timestamp interval. Package-relative imports work in the child. If the worker already imported that module from the registered path, it keeps the existing module and its class identities. A conflicting package path raises an import error. Dependencies follow normal Python import caching. A settled cache hit skips the invocation entirely. Change the method version or supply a context revision when external code changes the result.
 
-Python registrations now use ordered port and parameter lists. Replace descriptor objects in existing host code with the typed C++ declarations or the Python dictionaries shown here. Saved schema 2 graphs continue to use their existing fields. Only `id` is required; `version` defaults to 1 and `title` to the ID. The type of `default` decides the parameter's kind, and `min` and `max` apply to numbers. A missing or unknown key is refused when the graph runs.
+Python registrations now use ordered port and parameter lists. Replace descriptor objects in existing host code with the typed C++ declarations or the Python dictionaries shown here. Saved schema 2 graphs continue to use their existing fields. Only `id` is required; `version` defaults to 1 and `title` to the ID. The type of `default` decides the parameter's kind, and `min` and `max` apply to numbers. For any other kind they are ignored. A missing or unknown key is refused when the graph runs, and so is a value of the wrong type. A `version` is a whole number. To use a default, leave the key out: `None` is refused, except as the `default` of a parameter. A `threadLimit` above the run's thread budget takes the whole budget.
 
 ```python
 registry.register(
@@ -208,7 +212,7 @@ registry.register(
 
 ### Call the runner directly
 
-`smartflow-run` (`smartflow-run.exe` on Windows) reads one UTF-8 JSON object from standard input with either a `graph` or a `project` object. With a project, an optional nonempty `graphId` selects which graph to run. The optional `steps` array supplies trusted host registrations whose entries contain `step` and `methods`, where each method entry is `{method, module, function}`, `context` and `options` are objects, and `interpreter` is a nonempty string. The runner defaults to the built-in registrations, empty context, sequential execution and the platform's default interpreter for custom Python registrations. Set `options.mode` to `"sequential"` or `"parallel"` and `options.threads` to an integer from 1 to 64. The direct runner defaults to one thread. The Python SDK chooses its own default thread budget and supplies the calling interpreter for custom registrations.
+`smartflow-run` (`smartflow-run.exe` on Windows) reads one UTF-8 JSON object from standard input with either a `graph` or a `project` object. With a project, an optional nonempty `graphId` selects which graph to run. The optional `steps` array supplies trusted host registrations whose entries contain `step` and `methods`, where each method entry is `{method, module, function}` with nonempty text for `module` and `function`, `context` and `options` are objects, and `interpreter` is a nonempty string. The runner defaults to the built-in registrations, empty context, sequential execution and the platform's default interpreter for custom Python registrations. Set `options.mode` to `"sequential"` or `"parallel"` and `options.threads` to an integer from 1 to 64. The direct runner defaults to one thread. The Python SDK chooses its own default thread budget and supplies the calling interpreter for custom registrations.
 
 A malformed request or an error selecting a project graph reports the problem on stderr and exits with status 2. A request that reaches graph execution writes one JSON report to stdout and exits with status 0. Check the report's `phase` for graph validation and execution failures.
 
@@ -224,3 +228,25 @@ $report.outputs.scale
 ### Run the image demo headlessly
 
 The standalone app and `smartflow-run` register the built-in image operators. In `smartflow-run`, host registrations take precedence over demo image step types with the same ID and version. `Registry.run` accepts the installed [Image contours graph](../examples/image-contours.graph.json) and returns `values["contours"]["objects"]` for the count and `values["contours"]["image"]` for the overlay. The demo's `image@1` value is an object with `format` set to `"png"`, integer `width` and `height`, and base64 PNG `data`. Each side is limited to 1024 pixels. To supply an image in a headless run, pass that value in `context["image"]`. The sandbox source step generates the sample when no input image is supplied. C++ embedding hosts can register their own operations and Viewer through `WorkflowWorkspaceWidgetOptions`.
+
+## Selection and file origin
+
+Use `bool WorkflowWorkspaceWidget::selectNode(QString id)` on the UI thread
+to select a unique active node and refresh the inspector. An absent or
+ambiguous ID returns false. The current ID succeeds without a second change.
+This preserves run results and both directions of history.
+If an inspector text field has focus and contains a modified draft, switching
+nodes returns false. Keep the current highlight and let the user finish the
+edit before trying again.
+
+Connect to `documentOpened(QString path, quint64 sequence)` to learn the path accepted by the
+built-in Open action, including an identical reopen. Track the origin of
+programmatic loads yourself. Imports, recovery, Save As, failed and cancelled
+opens emit no such notification. A direct receiver may replace the document
+or destroy the widget. Prefer `deleteLater()` for that: Qt still uses the control that gets the focus from a text field. Track the highest sequence per widget and ignore older deliveries when a listener can open another file. See the [host supplement](architecture.md#host-supplement--selection-and-file-origin).
+
+When several direct listeners can reenter the widget, connect the origin
+listener first and defer asset resolution to a queued callback. A nested
+selection may publish its own workspaceChanged while Qt is still delivering
+the outer file notification to other listeners. Re-read the active graph,
+origin and sequence in the queued callback before starting work.

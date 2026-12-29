@@ -19,7 +19,80 @@ class LogTests final : public WorkspaceTest
         return {};
     }
 
+    // Opens the Log, waits for a run and makes the row of the node the current one.
+    static QTableView* tableAtNode(WorkflowWorkspaceWidget& e, const QString& id)
+    {
+        QPushButton* toggle{e.findChild<QPushButton*>("logButton")};
+        QTableView* table{e.findChild<QTableView*>("logRows")};
+        if (!toggle || !table)
+            return nullptr;
+        toggle->click();
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        e.start();
+        if (!QTest::qWaitFor([&] { return done.size() == 1; }))
+            return nullptr;
+        const QModelIndex index{nodeIndex(table, id)};
+        table->setCurrentIndex(index);
+        return index.isValid() ? table : nullptr;
+    }
+
+    static void pressEnter(QTableView* table)
+    {
+        QKeyEvent enter{QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier};
+        QCoreApplication::sendEvent(table, &enter);
+    }
+
   private slots:
+
+    void embeddedLogLeavesTheHostInCharge()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QByteArray previousDirectory{qgetenv("SMARTFLOW_TEST_DATA_DIR")};
+        const auto restoreDirectory{qScopeGuard(
+            [&]
+            {
+                if (previousDirectory.isNull())
+                    qunsetenv("SMARTFLOW_TEST_DATA_DIR");
+                else
+                    qputenv("SMARTFLOW_TEST_DATA_DIR", previousDirectory);
+            })};
+        QVERIFY(qputenv("SMARTFLOW_TEST_DATA_DIR", directory.path().toUtf8()));
+
+        static QStringList markers;
+        markers.clear();
+        static QtMessageHandler previous;
+        const QtMessageHandler host{[](QtMsgType type, const QMessageLogContext& context, const QString& text)
+                                    {
+                                        if (type == QtWarningMsg && text.startsWith("Host marker "))
+                                            markers.append(text);
+                                        else
+                                            previous(type, context, text);
+                                    }};
+        previous = qInstallMessageHandler(host);
+        const auto restoreHandler{qScopeGuard([] { qInstallMessageHandler(previous); })};
+        qWarning("Host marker before");
+        {
+            WorkflowWorkspaceWidget e{opts()};
+            show(e);
+            QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+            e.start();
+            QTRY_COMPARE(done.size(), 1);
+            QLabel* viewer{e.findChild<QLabel*>("resultValue")};
+            QPushButton* toggle{e.findChild<QPushButton*>("logButton")};
+            QTableView* table{e.findChild<QTableView*>("logRows")};
+            QVERIFY(viewer && toggle && table);
+            QCOMPARE(viewer->text(), "21");
+            toggle->click();
+            QVERIFY(table->isVisible() && table->model()->rowCount() > 0);
+            qWarning("Host marker during");
+            QVERIFY(qInstallMessageHandler(host) == host);
+        }
+        qWarning("Host marker after");
+        QVERIFY(qInstallMessageHandler(host) == host);
+        QCOMPARE(markers, QStringList({"Host marker before", "Host marker during", "Host marker after"}));
+        QVERIFY(QDir{directory.path()}.isEmpty());
+    }
 
     void logPanelBelongsToOneWorkspace()
     {
@@ -231,7 +304,7 @@ class LogTests final : public WorkspaceTest
                                 QTest::keyClick(table, Qt::Key_Return);
                             }};
         activate("source");
-        QCOMPARE(e.workspace()["selection"].toString(), "source");
+        QTRY_COMPARE(e.workspace()["selection"].toString(), "source");
         QVERIFY(gantt->currentItem());
         QCOMPARE(gantt->currentItem()->text(0), "source");
         selection->click();
@@ -239,7 +312,7 @@ class LogTests final : public WorkspaceTest
         QVERIFY(nodeIndex(table, "source").isValid());
         selection->click();
         activate("tool.first");
-        QCOMPARE(e.workspace()["selection"].toString(), "tool");
+        QTRY_COMPARE(e.workspace()["selection"].toString(), "tool");
         selection->click();
         QVERIFY(nodeIndex(table, "tool.first").isValid());
         QVERIFY(nodeIndex(table, "tool.second").isValid());
@@ -247,12 +320,14 @@ class LogTests final : public WorkspaceTest
         selection->click();
         e.setUseMode(true);
         activate("source");
+        QCoreApplication::processEvents();
         QVERIFY(e.useMode());
         QCOMPARE(e.workspace()["selection"].toString(), "tool");
         e.setUseMode(false);
         QVERIFY(e.expandInstance("tool"));
         const Object expanded{e.project()};
         activate("tool.first");
+        QCoreApplication::processEvents();
         QCOMPARE(e.project(), expanded);
     }
 
@@ -295,25 +370,148 @@ class LogTests final : public WorkspaceTest
         QTRY_COMPARE(bar->value(), bar->maximum());
     }
 
+    void chosenRunLeavesTheHistory()
+    {
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        Array nodes;
+        for (int i{0}; i < 64; ++i)
+            nodes.append(node(QString("source-%1").arg(i), "number.source", "constant", {{"value", i}}));
+        o.initialWorkflowData = graphOf("example", nodes, {});
+        WorkflowWorkspaceWidget e{o};
+        show(e);
+        QPushButton* toggle{e.findChild<QPushButton*>("logButton")};
+        QTableView* table{e.findChild<QTableView*>("logRows")};
+        QComboBox* run{e.findChild<QComboBox*>("logRun")};
+        QVERIFY(toggle && table && run);
+        toggle->click();
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        e.start();
+        QTRY_COMPARE(done.size(), 1);
+        const auto first{e.lastRun()["id"].toString()};
+        run->setCurrentIndex(run->findData(first));
+        const int rows{table->model()->rowCount()};
+        QVERIFY(rows > 64);
+        QScrollBar* bar{table->verticalScrollBar()};
+        QTRY_VERIFY(bar->maximum() > 20);
+        bar->setValue(20);
+        for (int i{2}; run->findData(first) > 0 && i < 40; ++i)
+        {
+            QCOMPARE(run->currentData().toString(), first);
+            e.setInputContext({{"attempt", i}}); // steps run again instead of being reused
+            e.start();
+            QTRY_COMPARE(done.size(), i);
+            if (i == 2)
+                QCOMPARE(bar->value(), 20); // Another run is hidden by the filter.
+        }
+        QCOMPARE(run->findData(first), -1);
+        QCOMPARE(run->currentText(), "All runs");
+        QCOMPARE(table->model()->rowCount(), 2000);
+        QCOMPARE(run->itemData(1).toString(), e.lastRun()["id"].toString());
+        QVERIFY(run->count() > 2000 / rows);
+    }
+
+    void logActivationChecksTheNodeAgain_data()
+    {
+        QTest::addColumn<bool>("useMode");
+        QTest::addColumn<QString>("graphId");
+        QTest::addColumn<QString>("firstNode");
+        QTest::newRow("Use mode") << true << QString{} << QString{};
+        QTest::newRow("another graph with the node") << false << "another"
+                                                     << "source";
+        QTest::newRow("the same graph without the node") << false << "number-scale"
+                                                         << "first";
+    }
+
+    void logActivationChecksTheNodeAgain()
+    {
+        QFETCH(bool, useMode);
+        QFETCH(QString, graphId);
+        QFETCH(QString, firstNode);
+        WorkflowWorkspaceWidget e{opts()};
+        show(e);
+        QTableView* table{tableAtNode(e, "source")};
+        QVERIFY(table);
+        QCOMPARE(e.activeGraph()["id"].toString(), "number-scale");
+        pressEnter(table);
+        QCOMPARE(e.workspace()["selection"].toString(), "scale");
+
+        // The workspace changes before the event loop gets to the selection.
+        if (useMode)
+            e.setUseMode(true);
+        else
+        {
+            Object next{placed({node(firstNode, "number.source", "constant", {{"value", 1}}),
+                                node("other", "number.source", "constant", {{"value", 2}})},
+                               {}, {{firstNode, {16, 20}}, {"other", {243, 20}}})};
+            auto graph{next["graph"].toObject()};
+            graph["id"] = graphId;
+            next["graph"] = graph;
+            next["selection"] = "other";
+            QVERIFY(e.loadDocument(next));
+        }
+        QCOMPARE(e.useMode(), useMode);
+        const auto selected{e.workspace()["selection"].toString()};
+        QCOMPARE(selected, useMode ? "scale" : "other");
+        QSignalSpy changes{&e, &WorkflowWorkspaceWidget::selectionChanged};
+        QCoreApplication::processEvents();
+        QCOMPARE(changes.size(), 0);
+        QCOMPARE(e.workspace()["selection"].toString(), selected);
+    }
+
+    void closingWorkspaceCancelsLogActivation()
+    {
+        auto e{std::make_unique<WorkflowWorkspaceWidget>(opts())};
+        show(*e);
+        QWidget* panel{e->findChild<QWidget*>("logPanel")};
+        QTableView* table{tableAtNode(*e, "source")};
+        QVERIFY(panel && table);
+        QSignalSpy changes{e.get(), &WorkflowWorkspaceWidget::selectionChanged};
+        pressEnter(table);
+        // The workspace has lost its state here, but still has its child widgets.
+        bool delivered{false};
+        connect(e.get(), &QObject::destroyed, this,
+                [&]
+                {
+                    QCoreApplication::sendPostedEvents(panel, QEvent::MetaCall);
+                    delivered = true;
+                });
+        e.reset();
+        QVERIFY(delivered);
+        QCOMPARE(changes.size(), 0);
+    }
+
+    void hostCanDeleteWorkspaceDuringLogActivation_data()
+    {
+        QTest::addColumn<bool>("doubleClick");
+        QTest::newRow("Enter") << false;
+        QTest::newRow("double-click") << true;
+    }
+
     void hostCanDeleteWorkspaceDuringLogActivation()
     {
+        QFETCH(bool, doubleClick);
         WorkflowWorkspaceWidget other{opts()};
         auto e{std::make_unique<WorkflowWorkspaceWidget>(opts())};
         show(*e);
-        QPushButton* toggle{e->findChild<QPushButton*>("logButton")};
-        QTableView* table{e->findChild<QTableView*>("logRows")};
-        QVERIFY(toggle && table);
-        toggle->click();
-        QSignalSpy done{e.get(), &WorkflowWorkspaceWidget::finished};
-        e->start();
-        QTRY_COMPARE(done.size(), 1);
-        const QModelIndex source{nodeIndex(table, "source")};
-        QVERIFY(source.isValid());
-        table->setCurrentIndex(source);
+        QTableView* table{tableAtNode(*e, "source")};
+        QVERIFY(table);
         connect(
             e.get(), &WorkflowWorkspaceWidget::selectionChanged, this, [&] { e.reset(); }, Qt::DirectConnection);
-        QKeyEvent enter{QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier};
-        QCoreApplication::sendEvent(table, &enter);
+        if (doubleClick)
+        {
+            QWidget* viewport{table->viewport()};
+            table->scrollTo(table->currentIndex());
+            const QPoint cell{table->visualRect(table->currentIndex()).center()};
+            QVERIFY(viewport->rect().contains(cell));
+            QTest::mouseClick(viewport, Qt::LeftButton, {}, cell);
+            QVERIFY(e);
+            QTest::mouseDClick(viewport, Qt::LeftButton, {}, cell);
+            QVERIFY(e); // Qt still uses the table until the double-click has returned
+            QTest::mouseRelease(viewport, Qt::LeftButton, {}, cell);
+        }
+        else
+            pressEnter(table);
+        QVERIFY(e);
         QTRY_VERIFY(!e);
         QTableView* remaining{other.findChild<QTableView*>("logRows")};
         QVERIFY(remaining);

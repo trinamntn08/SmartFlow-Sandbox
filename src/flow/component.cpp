@@ -22,20 +22,13 @@ using detail::GraphConnections;
 using detail::GraphEdge;
 using detail::GraphView;
 using detail::identifier;
+using detail::InterfaceSection;
+using detail::interfaceSections;
 using detail::NodeId;
 using detail::NodeView;
 using detail::PortEndpoint;
+using detail::target;
 using detail::VersionedReference;
-
-static QString target(const Object& entryObject, const char* member)
-{
-    return entryObject["node"].toString() + "/" + entryObject[member].toString();
-}
-
-static QString target(const PortEndpoint& endpoint)
-{
-    return endpoint.node.value + "/" + endpoint.port;
-}
 
 static Object withEndpoint(Object original, const PortEndpoint& endpoint)
 {
@@ -208,7 +201,9 @@ Object componentCandidates(const Object& graph, const Registry& registry, QStrin
                 usedOutside.insert(target(edge.from));
         }
     }
-    QList<Array> rows{QList<Array>(3)}; // inputs, outputs, controls
+    Array inputs;
+    Array outputs;
+    Array controls;
     for (const NodeView& node : view.nodes())
     {
         const QString& id{node.id().value};
@@ -217,15 +212,15 @@ Object componentCandidates(const Object& graph, const Registry& registry, QStrin
         const Step step{stepOf(registry, node.json()).value_or(Step{})};
         for (const Port& port : step.inputs)
             if (!fedInside.contains(id + "/" + port.name))
-                rows[0].append(Object{{"node", id},
-                                      {"port", port.name},
-                                      {"schema", port.type},
-                                      {"required", fedOutside.contains(id + "/" + port.name)},
-                                      {"exposed", true}});
+                inputs.append(Object{{"node", id},
+                                     {"port", port.name},
+                                     {"schema", port.type},
+                                     {"required", fedOutside.contains(id + "/" + port.name)},
+                                     {"exposed", true}});
         for (const Port& port : step.outputs)
         {
             bool required{usedOutside.contains(id + "/" + port.name)};
-            rows[1].append(Object{{"node", id},
+            outputs.append(Object{{"node", id},
                                   {"port", port.name},
                                   {"schema", port.type},
                                   {"required", required},
@@ -233,24 +228,27 @@ Object componentCandidates(const Object& graph, const Registry& registry, QStrin
         }
         const Method method{methodOf(registry, node.json()).value_or(Method{})};
         for (const Parameter& parameter : method.parameters)
-            rows[2].append(Object{{"node", id}, {"param", parameter.name}, {"exposed", false}});
+            controls.append(Object{{"node", id}, {"param", parameter.name}, {"exposed", false}});
     }
     // A row is named after its port or parameter, with the node in front when that is not unique.
-    for (int section{0}; section < 3; ++section)
+    Object candidates{{"inputs", inputs}, {"outputs", outputs}, {"controls", controls}};
+    for (const InterfaceSection& section : interfaceSections)
     {
-        const char* member{section == 2 ? "param" : "port"};
+        auto rows = candidates[section.name].toArray();
         QHash<QString, int> count;
-        for (auto itemValue : rows[section])
-            ++count[text(itemValue.toObject()[member])];
-        for (int i{0}; i < rows[section].size(); ++i)
+        for (auto itemValue : rows)
+            ++count[text(itemValue.toObject()[section.member])];
+        for (int i{0}; i < rows.size(); ++i)
         {
-            auto row{rows[section][i].toObject()};
-            QString name{text(row[member])};
-            row["id"] = (count[name] > 1 || !identifier(name) ? text(row["node"]) + "." + name : name).left(80);
-            rows[section][i] = row;
+            auto row{rows[i].toObject()};
+            QString name{text(row[section.member])};
+            row["id"] =
+                (count[name] > 1 || !identifier(name) ? text(row["node"]) + "." + name : name).left(graphIdLimit);
+            rows[i] = row;
         }
+        candidates[section.name] = rows;
     }
-    return {{"inputs", rows[0]}, {"outputs", rows[1]}, {"controls", rows[2]}};
+    return candidates;
 }
 
 Object makeComponent(const Object& graph, const Registry& registry, QStringList chosen, QString id, QString title,
@@ -278,20 +276,19 @@ Object makeComponent(const Object& graph, const Registry& registry, QStringList 
         {"version", 1},
         {"title", title.trimmed()},
         {"graph", Object{{"schemaVersion", graphSchemaVersion}, {"id", "body"}, {"nodes", nodes}, {"edges", edges}}}};
-    for (QString section : {"inputs", "outputs", "controls"})
+    for (const InterfaceSection& section : interfaceSections)
     {
-        const char* member{section == "controls" ? "param" : "port"};
         Array list;
-        for (auto itemValue : choice[section].toArray())
+        for (auto itemValue : choice[section.name].toArray())
         {
             auto row{itemValue.toObject()};
             if (row.contains("exposed") && !row["exposed"].toBool())
                 continue;
-            list.append(Object{{"id", row["id"]}, {"node", row["node"]}, {member, row[member]}});
-            if (section == "inputs")
-                open.insert(target(row, "port"));
+            list.append(Object{{"id", row["id"]}, {"node", row["node"]}, {section.member, row[section.member]}});
+            if (section.name == "inputs")
+                open.insert(target(row, section.member));
         }
-        definition[section] = list;
+        definition[section.name] = list;
     }
     QString issue{componentIssue(definition)};
     if (!issue.isEmpty())
@@ -398,7 +395,7 @@ Object expanded(const Object& input, QString instanceId, Object* ids)
             fail(instanceId + " has a duplicate component step " + local + ".");
         QString id{local};
         for (int suffix{2}; used.contains(id); ++suffix)
-            id = local.left(76) + "-" + QString::number(suffix);
+            id = local.left(graphIdLimit - 4) + "-" + QString::number(suffix); // room for three digits
         used.insert(id);
         fresh[local] = id;
         inner["params"] = componentParameters(definition, inner, params);

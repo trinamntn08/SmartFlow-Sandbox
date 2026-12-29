@@ -7,19 +7,19 @@
 QT_BEGIN_NAMESPACE
 class QAction;
 class QMenu;
+class QWidget;
 QT_END_NAMESPACE
 
 namespace smartflow
 {
 struct WorkspaceState;
-class WorkflowWorkspaceWidget;
 class ComponentDialog;
 
 /// @brief Builds component menus and dialogs.
-class WorkspaceComponents
+class WorkspaceComponentsMenu
 {
   public:
-    WorkspaceComponents(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget);
+    WorkspaceComponentsMenu(WorkspaceState& workspaceState, QWidget& workspaceWidget);
 
     void build(QMenu& graphMenu);
     void setVisible(bool visible);
@@ -30,7 +30,7 @@ class WorkspaceComponents
     void openComponentDialog();
 
     WorkspaceState& workspaceState;
-    WorkflowWorkspaceWidget& workspaceWidget;
+    QWidget& workspaceWidget;
     WorkspaceFileDialogs fileDialogs;
     QMenu* menu{nullptr};
     QMenu* insertMenu{nullptr};

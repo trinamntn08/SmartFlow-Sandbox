@@ -4,32 +4,36 @@
 #include <smartflow/types.h>
 #include <QList>
 #include <QMap>
+#include <QMetaObject>
+#include <QPointer>
 #include <QString>
 
 QT_BEGIN_NAMESPACE
 class QAction;
 class QActionGroup;
 class QComboBox;
+class QHBoxLayout;
 class QLabel;
 class QMenu;
 class QPushButton;
 class QVBoxLayout;
+class QWidget;
 QT_END_NAMESPACE
 
 namespace smartflow
 {
-class WorkflowWorkspaceWidget;
-class WorkspaceComponents;
+class PipelineButton;
+class WorkspaceComponentsMenu;
+template <class Control> class HostSafe;
 struct WorkspaceState;
 
 /// @brief Builds and updates the workspace toolbar, including file and graph menus and run controls.
 class WorkspaceToolbar
 {
   public:
-    WorkspaceToolbar(WorkspaceState& workspaceState, WorkflowWorkspaceWidget& workspaceWidget,
-                     WorkspaceComponents& components);
+    WorkspaceToolbar(WorkspaceState& workspaceState, QWidget& workspaceWidget, WorkspaceComponentsMenu& components);
 
-    void build(QVBoxLayout* root, QPushButton& logButton);
+    QPushButton& build(QVBoxLayout* root);
     void refreshGraphMenu();
     void refreshMenus();
     void refreshMode(bool use);
@@ -39,28 +43,34 @@ class WorkspaceToolbar
     void silence();
 
   private:
+    void buildModeSelector();
     void buildFileMenu(QPushButton& fileButton);
+    void buildGraphMenu(QHBoxLayout* header);
+    QPushButton& buildRunControls(QHBoxLayout* header);
     void connectFileMenu(QMenu* menu, QAction* diagnostics);
     void connectModeSelector();
+    void connectFocus();
     void connectWorkflowAction(QAction* item, const Object& graph);
     void newGraph();
 
     WorkspaceState& workspaceState;
-    WorkflowWorkspaceWidget& workspaceWidget;
-    WorkspaceComponents& components;
+    QWidget& workspaceWidget;
+    WorkspaceComponentsMenu& components;
     WorkspaceFileDialogs fileDialogs;
     WorkspaceRunSettings runSettings;
     QPushButton* graphButton{nullptr};
-    QMenu* flows{nullptr};
+    QMenu* workflowMenu{nullptr};
     QMenu* graphChoices{nullptr};
     QActionGroup* graphGroup{nullptr};
     QAction* workflowSeparator{nullptr};
     QList<QAction*> workflowActions;
     QAction* newGraphAction{nullptr};
     QAction* removeGraphAction{nullptr};
-    QComboBox* modeSelector{nullptr};
+    HostSafe<QComboBox>* modeSelector{nullptr};
     QLabel* status{nullptr};
-    QPushButton* runButton{nullptr};
+    PipelineButton* runButton{nullptr};
+    QPointer<QWidget> focusDuringCancel; // where Qt has moved the focus of the disabled run button
+    QMetaObject::Connection focusWatch;
     QMap<QString, Object> workflowsShown;
 };
 } // namespace smartflow

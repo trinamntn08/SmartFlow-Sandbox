@@ -15,6 +15,8 @@ class Registry;
 using Observer = std::function<void(const Object&)>;
 using Cache = QMap<QByteArray, QJsonValue>;
 
+inline constexpr int runThreadLimit{64};
+
 struct ExecutionOptions
 {
     enum Mode
@@ -23,7 +25,7 @@ struct ExecutionOptions
         Parallel
     } mode{Sequential};
 
-    int maxThreads{1}; // 1..64, shared by every step running at once in Parallel mode
+    int maxThreads{1}; // 1..runThreadLimit, shared by every step running at once in Parallel mode
 };
 
 /// @brief A validated graph and its registered operations, shared by copies of the plan.

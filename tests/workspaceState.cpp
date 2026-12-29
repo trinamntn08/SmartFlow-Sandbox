@@ -8,15 +8,63 @@
 #include <smartflow/workspaceData.h>
 #include <QAbstractItemModel>
 #include <QFile>
+#include <QLoggingCategory>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
 #include <QUuid>
+#include <functional>
 #include <stdexcept>
 #include <utility>
 using namespace smartflow;
+
+/// @brief Collects what workspaces send to their logging category while it exists.
+class WorkspaceMessages
+{
+  public:
+    // One test records 2000 issues, which would hide everything else in the test output.
+    static void hide()
+    {
+        QLoggingCategory::setFilterRules("smartflow.workspace=false");
+    }
+
+    explicit WorkspaceMessages(const QString& rules = "smartflow.workspace.info=true")
+    {
+        active = this;
+        QLoggingCategory::setFilterRules(rules);
+        before = qInstallMessageHandler(receive);
+    }
+
+    ~WorkspaceMessages()
+    {
+        qInstallMessageHandler(before);
+        hide();
+        active = nullptr;
+    }
+
+    Q_DISABLE_COPY_MOVE(WorkspaceMessages)
+
+    QList<QtMsgType> types;
+    QStringList texts;
+    std::function<void()> received;
+
+  private:
+    static void receive(QtMsgType type, const QMessageLogContext& context, const QString& text)
+    {
+        if (qstrcmp(context.category, "smartflow.workspace") != 0)
+            return active->before(type, context, text);
+        active->types << type;
+        active->texts << text;
+        if (active->received)
+            active->received();
+    }
+
+    static inline WorkspaceMessages* active{nullptr};
+    QtMessageHandler before;
+};
 
 class WorkspaceStateTests : public QObject
 {
@@ -113,6 +161,11 @@ class WorkspaceStateTests : public QObject
 
   private slots:
 
+    void initTestCase()
+    {
+        WorkspaceMessages::hide();
+    }
+
     void logTracksRunsAndScopedSteps()
     {
         WorkspaceStartup options{startup()};
@@ -153,7 +206,7 @@ class WorkspaceStateTests : public QObject
         QTRY_COMPARE(finished.size(), 2);
         QCOMPARE(column(*log, 2).count("Run"), 4);
         QCOMPARE(column(*log, 4).filter("reused", Qt::CaseInsensitive).size(), 2);
-        state.editing.select("tool");
+        state.editing.requestSelection("tool");
         QVERIFY(log->rowCount() > 0);
         QVERIFY(state.editing.load(state.activeGraph()));
         QCOMPARE(log->rowCount(), 0);
@@ -241,7 +294,7 @@ class WorkspaceStateTests : public QObject
         const quint64 sequence{state.log.entry(1).sequence};
         QVERIFY(QMetaObject::invokeMethod(log, "clear"));
         QCOMPARE(log->rowCount(), 0);
-        state.execution.cancelRun();
+        state.execution.cancel();
         QTRY_COMPARE(finished.size(), 1);
         QVERIFY(state.log.entry(0).sequence > sequence);
         QCOMPARE(column(*log, 2).count("Run"), 2);
@@ -264,6 +317,250 @@ class WorkspaceStateTests : public QObject
         QCOMPARE(column(state.log, 4).filter("cancelled").size(), 1);
     }
 
+    void successfulRunReachesTheMessageHandler()
+    {
+        const WorkspaceMessages messages;
+        WorkspaceStartup options{startup()};
+        options.workflowData = componentGraph(scaleComponent());
+        WorkspaceState state{std::move(options)};
+        state.viewsReady(state.restore());
+        QSignalSpy finished{&state, &WorkspaceState::finished};
+        state.execution.start();
+        QCOMPARE(messages.texts, QStringList{"Run started (graph outer)"});
+        QTRY_COMPARE(finished.size(), 1);
+        const QString run{"graph outer, run " + state.execution.report().value("id").toString()};
+        QCOMPARE(
+            messages.texts,
+            QStringList({"Run started (graph outer)", "Step running (" + run + ", node tool.source, instance tool)",
+                         "Step complete (" + run + ", node tool.source, instance tool)",
+                         "Step running (" + run + ", node tool.scale, instance tool)",
+                         "Step complete (" + run + ", node tool.scale, instance tool)", "Run complete (" + run + ")"}));
+        QCOMPARE(messages.types, QList<QtMsgType>(6, QtInfoMsg));
+        QCOMPARE(state.log.rowCount(), 6);
+
+        // Neither the user's Clear nor another document is an event.
+        state.log.clear();
+        QVERIFY(state.editing.load(numbers("other")));
+        QCOMPARE(messages.texts.size(), 6);
+    }
+
+    void failedRunSendsItsTraceback()
+    {
+        const QString traceback{
+            QStringLiteral("Traceback\n  line 42\nValueError: \u03b1 is 100% \"bad\", not %1 or %s")};
+        const auto fail{[traceback](const Invocation& call) -> int
+                        {
+                            call.publish("preview-secret");
+                            throw std::runtime_error(traceback.toStdString());
+                        }};
+        WorkspaceMessages messages;
+        WorkspaceState state{customSource(fail)};
+        state.viewsReady(state.restore());
+        state.execution.setInputContext({{"data", "context-secret"}});
+        QSignalSpy finished{&state, &WorkspaceState::finished};
+        state.execution.start();
+        QTRY_COMPARE(finished.size(), 1);
+        const QString run{"graph start, run " + state.execution.report().value("id").toString()};
+        QCOMPARE(messages.texts, QStringList({"Run started (graph start)", "Step running (" + run + ", node source)",
+                                              "Step failed (" + run + ", node source)\n" + traceback,
+                                              "Step skipped (" + run + ", node scale)\nUpstream step failed.",
+                                              "Run failed (" + run + ")"}));
+        QCOMPARE(messages.types, QList<QtMsgType>({QtInfoMsg, QtInfoMsg, QtCriticalMsg, QtWarningMsg, QtCriticalMsg}));
+        QCOMPARE(state.log.rowCount(), 5);
+    }
+
+    void hostReceivesOnlyWarningsAndErrorsByDefault()
+    {
+        const WorkspaceMessages messages{QString{}};
+        WorkspaceState state{customSource([](const Invocation&) -> int { throw std::runtime_error("bad"); })};
+        state.viewsReady(state.restore());
+        QSignalSpy finished{&state, &WorkspaceState::finished};
+        state.execution.start();
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(messages.types, QList<QtMsgType>({QtCriticalMsg, QtWarningMsg, QtCriticalMsg}));
+        QVERIFY(messages.texts.first().startsWith("Step failed (graph start, run "));
+        QVERIFY(messages.texts.first().endsWith(", node source)\nbad"));
+        QCOMPARE(state.log.rowCount(), 5);
+    }
+
+    void issuesReachTheMessageHandlerOnce()
+    {
+        const WorkspaceMessages messages;
+        WorkspaceState state{startup()};
+        state.viewsReady({"Recovery \"warning\"", {}});
+        state.refuse("Only 50% of %s\\n and %1 \"fits\"");
+        state.refuse("Only 50% of %s\\n and %1 \"fits\"");
+        state.refuse("First line\nSecond line");
+        QCOMPARE(messages.texts.size(), 3);
+        QCOMPARE(messages.texts.at(0), "Recovery \"warning\" (graph start)");
+        QCOMPARE(messages.texts.at(1), "Only 50% of %s\\n and %1 \"fits\" (graph start)");
+        QCOMPARE(messages.texts.at(2), "First line\nSecond line (graph start)");
+        QCOMPARE(messages.types, QList<QtMsgType>(3, QtWarningMsg));
+    }
+
+    void longTextsReachTheMessageHandlerComplete_data()
+    {
+        QTest::addColumn<int>("length");
+        QTest::newRow("longer than a summary") << 300;
+        QTest::newRow("longer than the details") << 9000;
+    }
+
+    void longTextsReachTheMessageHandlerComplete()
+    {
+        QFETCH(int, length);
+        // A log hides the secret after "Bearer". A shortened text can keep the end of it without that word.
+        const QString text{"Refused\nBearer " + QString(length, 'x') + '.'};
+        const auto fail{[text](const Invocation&) -> int { throw std::runtime_error(text.toStdString()); }};
+        const WorkspaceMessages messages;
+        WorkspaceState state{customSource(fail)};
+        state.viewsReady({"Recovery: " + text, {}});
+        state.refuse("Issue: " + text);
+        QSignalSpy finished{&state, &WorkspaceState::finished};
+        state.execution.start();
+        QTRY_COMPARE(finished.size(), 1);
+        const QString run{state.execution.report().value("id").toString()};
+        QCOMPARE(messages.texts.at(0), "Recovery: " + text + " (graph start)");
+        QCOMPARE(messages.texts.at(1), "Issue: " + text + " (graph start)");
+        QCOMPARE(messages.texts.at(4), "Step failed (graph start, run " + run + ", node source)\n" + text);
+
+        for (const int row : {0, 1, 4})
+        {
+            QCOMPARE(state.log.entry(row).message.size(), 256);
+            QVERIFY(state.log.entry(row).details.size() <= 8192);
+            QVERIFY(state.log.entry(row).message.endsWith("x."));
+        }
+    }
+
+    void openingAnotherDocumentEndsTheRun_data()
+    {
+        QTest::addColumn<QString>("way");
+        QTest::addColumn<bool>("deleted");
+        for (const char* way : {"load", "add", "redo"})
+        {
+            QTest::addRow("%s", way) << way << false;
+            QTest::addRow("%s and delete the workspace", way) << way << true;
+        }
+    }
+
+    void openingAnotherDocumentEndsTheRun()
+    {
+        QFETCH(QString, way);
+        QFETCH(bool, deleted);
+        const auto wait{[](const Invocation& call)
+                        {
+                            while (!call.cancelled())
+                                QThread::msleep(1);
+                            return 7;
+                        }};
+        WorkspaceMessages messages;
+        const QPointer<WorkspaceState> state{new WorkspaceState{customSource(wait)}};
+        const auto cleanup{qScopeGuard([&state] { delete state.data(); })};
+        state->viewsReady(state->restore());
+        QVERIFY(state->editing.load(numbers("other")));
+        state->editing.travel(WorkspaceHistory::Direction::Undo);
+        state->execution.start();
+        QTRY_COMPARE(messages.texts.size(), 2);
+        const QString run{state->log.entry(0).runId};
+        QVERIFY(!run.isEmpty());
+
+        QString graph;
+        int rows{-1};
+        messages.received = [&]
+        {
+            graph = state->activeGraph().value("id").toString();
+            rows = state->log.rowCount();
+            if (deleted)
+                delete state.data();
+        };
+        if (way == "load")
+            QVERIFY(state->editing.load(numbers("other")));
+        else if (way == "add")
+            QVERIFY(state->editing.addGraph(numbers("other")));
+        else
+            state->editing.travel(WorkspaceHistory::Direction::Redo);
+        QCOMPARE(messages.texts.mid(2),
+                 QStringList{"Run ended because another graph was opened (graph start, run " + run + ")"});
+        QCOMPARE(messages.types.last(), QtWarningMsg);
+        QCOMPARE(graph, "other"); // the message waits for the new document
+        QCOMPARE(rows, 0);
+        QCOMPARE(state.isNull(), deleted);
+    }
+
+    void endOfTheRunComesBeforeTheNextDocumentsMessages_data()
+    {
+        QTest::addColumn<QString>("next");
+        QTest::newRow("same graph ID") << QString{"start"};
+        QTest::newRow("different graph ID") << QString{"other"};
+    }
+
+    void endOfTheRunComesBeforeTheNextDocumentsMessages()
+    {
+        QFETCH(QString, next);
+        const WorkspaceMessages messages;
+        WorkspaceState state{startup()};
+        state.viewsReady(state.restore());
+        connect(&state, &WorkspaceState::documentOpened, &state, [&state] { state.refuse("Refused by the host"); });
+        state.execution.start();
+        QVERIFY(state.editing.load(numbers(next), next + ".json"));
+        QCOMPARE(messages.texts,
+                 QStringList({"Run started (graph start)", "Run ended because another graph was opened (graph start)",
+                              "Refused by the host (graph " + next + ")"}));
+        QCOMPARE(column(state.log, 4), QStringList{"Refused by the host"});
+        QCOMPARE(state.log.entry(0).graphId, next);
+    }
+
+    void messageHandlerCanDeleteTheWorkspace_data()
+    {
+        QTest::addColumn<QString>("message");
+        for (const char* message : {"Recovery warning", "Invalid edit", "Run cancelled after a workspace change",
+                                    "Run started", "Step running", "Step complete", "Run complete"})
+            QTest::newRow(message) << message;
+    }
+
+    void messageHandlerCanDeleteTheWorkspace()
+    {
+        QFETCH(QString, message);
+        WorkspaceMessages messages;
+        const QPointer<WorkspaceState> state{new WorkspaceState{startup()}};
+        messages.received = [&]
+        {
+            if (messages.texts.last().startsWith(message))
+                delete state.data();
+        };
+        state->viewsReady({"Recovery warning", {}});
+        if (state)
+            state->refuse("Invalid edit");
+        if (state)
+            state->execution.start();
+        if (state)
+            state->execution.setInputContext({{"changed", true}});
+        if (state)
+            state->execution.start();
+        QTRY_VERIFY(!state);
+        QVERIFY(!messages.texts.filter(message).isEmpty());
+    }
+
+    void messageHandlerCanUseTheWorkspace()
+    {
+        WorkspaceMessages messages;
+        WorkspaceState state{startup()};
+        state.viewsReady(state.restore());
+        messages.received = [&]
+        {
+            if (messages.texts.last().startsWith("Run started"))
+                state.refuse("Refused by the handler");
+            else if (messages.texts.last().startsWith("Run complete"))
+                state.log.clear();
+        };
+        QSignalSpy finished{&state, &WorkspaceState::finished};
+        state.execution.start();
+        QCOMPARE(column(state.log, 4), QStringList({"Run started", "Refused by the handler"}));
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(state.log.rowCount(), 0);
+        QCOMPARE(messages.texts.filter("Run started").size(), 1);
+        QCOMPARE(messages.texts.filter("Step complete").size(), 2);
+    }
+
     void nothingIsSavedBeforeTheViewsAreReady()
     {
         const QString file{path()};
@@ -274,13 +571,13 @@ class WorkspaceStateTests : public QObject
         QCOMPARE(state.activeGraph()["id"].toString(), QString("recovered"));
         QVERIFY(issues.recovery.isEmpty() && issues.library.isEmpty());
 
-        state.editing.select("scale");
+        state.editing.requestSelection("scale");
         state.storeRecovery();
         QCOMPARE(bytes(file), original);
 
         state.viewsReady(issues);
         QCOMPARE(bytes(file), original); // showing the document is not an edit
-        state.editing.select("source");
+        state.editing.requestSelection("source");
         QVERIFY(bytes(file) != original);
         QCOMPARE(readFile(file)["workspace"].toObject()["active"].toString(), QString("recovered"));
     }
@@ -347,7 +644,7 @@ class WorkspaceStateTests : public QObject
         QCOMPARE(banners.last().first().toStringList(), noticed);
         state.notifyRunState();
         QCOMPARE(banners.last().first().toStringList(), noticed);
-        state.editing.add(ref("number.source"), QPointF{400, 40});
+        state.editing.addNode(ref("number.source"), QPointF{400, 40});
         QVERIFY(banners.last().first().toStringList().isEmpty());
     }
 
@@ -425,9 +722,9 @@ class WorkspaceStateTests : public QObject
         QSignalSpy modes{&state, &WorkspaceState::useModeChanged};
         state.viewsReady(state.restore());
         QVERIFY(state.useMode());
-        state.editing.select("scale");
+        state.editing.requestSelection("scale");
         QCOMPARE(modes.size(), 0);
-        state.editing.setBuildMode();
+        state.editing.setUseMode(false);
         QCOMPARE(modes.size(), 1);
         QCOMPARE(modes.first().first().toBool(), false);
     }
@@ -571,7 +868,7 @@ class WorkspaceStateTests : public QObject
         QSignalSpy diagnostics{&state, &WorkspaceState::diagnostic};
         state.viewsReady(state.restore());
         for (int i{0}; i < 11; ++i)
-            state.editing.add(ref(stepType), QPointF{300. * i, 0});
+            state.editing.addNode(ref(stepType), QPointF{300. * i, 0});
         QVERIFY2(diagnostics.isEmpty(), qPrintable(diagnostics.value(0).value(0).toString()));
         QStringList ids;
         for (const QJsonValue& value : state.activeGraph()["nodes"].toArray())
@@ -596,24 +893,24 @@ class WorkspaceStateTests : public QObject
         auto place{[&](const QString& id)
                    { return workspace_view::position(workspace_view::positions(state.projectState.workspace()), id); }};
 
-        state.editing.add(ref("number.merge"), QPointF{1000, 0});
+        state.editing.addNode(ref("number.merge"), QPointF{1000, 0});
         const double height{48 + 21 * 8 + 10};
-        state.editing.add(ref("number.source"));
+        state.editing.addNode(ref("number.source"));
         const QPointF below{place("number-source")};
         QCOMPARE(below.x(), 1000.);
         QVERIFY2(below.y() > height, qPrintable(QString::number(below.y())));
 
         // A tall card placed above another one clears it too.
-        state.editing.add(ref("number.source"), QPointF{2000, 0});
-        state.editing.add(ref("number.source"), QPointF{2000, 330});
-        state.editing.select("number-source-2");
-        state.editing.add(ref("number.merge"));
+        state.editing.addNode(ref("number.source"), QPointF{2000, 0});
+        state.editing.addNode(ref("number.source"), QPointF{2000, 330});
+        state.editing.requestSelection("number-source-2");
+        state.editing.addNode(ref("number.merge"));
         const QPointF tall{place("number-merge-2")};
         QVERIFY2(tall.y() > 330, qPrintable(QString::number(tall.y())));
 
         // Cards of ordinary height keep the usual distance.
-        state.editing.add(ref("number.source"), QPointF{3000, 0});
-        state.editing.add(ref("number.scale"));
+        state.editing.addNode(ref("number.source"), QPointF{3000, 0});
+        state.editing.addNode(ref("number.scale"));
         QCOMPARE(place("number-scale"), QPointF(3000, 156));
     }
 };

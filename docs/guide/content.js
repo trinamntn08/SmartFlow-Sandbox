@@ -44,8 +44,6 @@ window.GUIDE_CONTENT = {
         ['remove-node', 'remove-node'],
         ['gantt', 'panel-gantt'],
         ['timeline-legend', 'timeline-legend'],
-        ['timeline-zoom', 'timeline-out', 'timeline-in'],
-        ['timeline-fit', 'timeline-fit'],
         ['gantt-step', 'gantt-step'],
         ['gantt-state', 'gantt-state'],
         ['gantt-timeline', 'gantt-timeline'],
@@ -58,7 +56,7 @@ window.GUIDE_CONTENT = {
     },
     log: {
       title: 'Inspect the Log',
-      alt: 'Number scale after a run. The selected Log entry for scale matches the blue node and Gantt row. Viewer shows 21.',
+      alt: 'Number scale after a run. The selected Log entry for scale matches the selected node and Gantt row. Viewer shows 21.',
       spots: [
         ['log-panel', 'log-button', 'log-panel', 'log-close'],
         ['run', 'run'],
@@ -232,7 +230,7 @@ window.GUIDE_CONTENT = {
     },
     status: {
       group: 'Toolbar', title: 'Run status', kind: 'Display',
-      text: 'Tells you where the current run is. It reads Ready before the first run, counts the finished steps during a run, then says whether the pipeline is complete, failed or cancelled.',
+      text: 'Tells you where the current run is. It reads Ready before the first run, counts the finished steps during a run, then says whether the pipeline is complete, failed or cancelled. If you press Run while an earlier run is still stopping, it says that it waits.',
       do: ['If a run fails, select the step marked “failed” to read the reason in Step inspector.'],
       see: ['run', 'step-report', 'gantt-state', 'log-panel']
     },
@@ -276,7 +274,7 @@ window.GUIDE_CONTENT = {
       see: ['export-graph', 'save-project']
     },
     'export-diagnostics': {
-      group: 'File menu', title: 'Export diagnostics…', kind: 'Menu item',
+      group: 'File menu', title: 'Export run diagnostics…', kind: 'Menu item',
       text: 'Saves a report of the last run, with the state, times and results of each step. It helps when you need to show someone why a run failed.',
       do: ['It is available after a run, once the pipeline has stopped.'],
       see: ['gantt', 'step-report', 'log-share']
@@ -499,7 +497,7 @@ window.GUIDE_CONTENT = {
       do: [
         'Click it to see its settings in Step inspector and its result in Viewer.',
         'Drag it to move it. Right-click it for more choices.',
-        'After a run, the line at the bottom shows how the step ended: green when it worked, red when it failed, grey when it was skipped.'
+        'After a run, the line at the bottom shows how the step ended: green when it worked, red when it failed, grey when it was skipped or cancelled.'
       ],
       see: ['node-menu', 'output-port', 'input-port', 'inspector']
     },
@@ -675,16 +673,6 @@ window.GUIDE_CONTENT = {
       text: 'Each bar can have two parts. The dotted part is time spent waiting to start. The solid part is time spent working.',
       see: ['gantt-queue', 'gantt-run']
     },
-    'timeline-zoom': {
-      group: 'Execution Gantt', title: 'Timeline zoom', kind: 'Buttons',
-      text: 'Stretch or shrink the time column, up to 8 times. This helps when a very short step is next to a long one.',
-      see: ['timeline-fit']
-    },
-    'timeline-fit': {
-      group: 'Execution Gantt', title: 'Fit run', kind: 'Button',
-      text: 'Shows the whole run again, from the first step to the last.',
-      see: ['timeline-zoom']
-    },
     'gantt-step': {
       group: 'Execution Gantt', title: 'Step', kind: 'Column',
       text: 'The ID of each node. For a component, the list shows its inner steps, for example tool / first.',
@@ -698,7 +686,7 @@ window.GUIDE_CONTENT = {
     },
     'gantt-timeline': {
       group: 'Execution Gantt', title: 'Timeline', kind: 'Column',
-      text: 'One bar for each step, from the start of the run on the left to its end on the right. In Parallel mode, bars can overlap.',
+      text: 'The timeline automatically scales to show the full run, from start to finish. Each step has its own bar. In Parallel mode, bars can overlap.',
       see: ['timeline-legend', 'execution-mode']
     },
     'gantt-queue': {
@@ -746,7 +734,7 @@ window.GUIDE_CONTENT = {
     'log-share': {
       group: 'Log', title: 'Copy and Export', kind: 'Buttons',
       text: 'Copy takes one entry with its details. Export saves all rows that match the current view as UTF-8 text. Check diagnostics for private paths and exception text before sharing.',
-      do: ['For the complete last-run report, use Export diagnostics in the File menu.'],
+      do: ['For the complete last-run report, use Export run diagnostics in the File menu.'],
       see: ['log-filters', 'export-diagnostics']
     },
     'log-clear': {

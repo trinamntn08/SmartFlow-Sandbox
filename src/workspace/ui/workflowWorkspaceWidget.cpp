@@ -25,6 +25,8 @@ struct WorkflowWorkspaceWidget::Private
 
 void WorkflowWorkspaceWidget::Private::connectSignals(WorkflowWorkspaceWidget& workspaceWidget)
 {
+    QObject::connect(&state, &WorkspaceState::documentOpened, &workspaceWidget,
+                     &WorkflowWorkspaceWidget::documentOpened);
     QObject::connect(&state, &WorkspaceState::workspaceChanged, &workspaceWidget,
                      &WorkflowWorkspaceWidget::workspaceChanged);
     QObject::connect(&state, &WorkspaceState::projectChanged, &workspaceWidget,
@@ -73,7 +75,7 @@ WorkflowWorkspaceWidget::WorkflowWorkspaceWidget(WorkflowWorkspaceWidgetOptions 
     const WorkspaceState::RestoreIssues issues{impl->state.restore()};
     impl->view = std::make_unique<WorkspaceUi>(impl->state, *this, std::move(viewerTitle));
     impl->connectSignals(*this);
-    impl->view->build(*this, viewer);
+    impl->view->build(viewer);
     impl->state.viewsReady(issues);
 }
 
@@ -107,6 +109,11 @@ bool WorkflowWorkspaceWidget::loadDocument(Object workflowData)
 bool WorkflowWorkspaceWidget::setActiveGraph(QString id)
 {
     return impl->state.editing.activate(id);
+}
+
+bool WorkflowWorkspaceWidget::selectNode(QString id)
+{
+    return impl->view->selectFromHost(std::move(id));
 }
 
 bool WorkflowWorkspaceWidget::addGraph(Object graph)
@@ -156,13 +163,7 @@ bool WorkflowWorkspaceWidget::useMode() const
 
 void WorkflowWorkspaceWidget::setUseMode(bool on)
 {
-    if (on != useMode())
-    {
-        if (on)
-            impl->state.editing.setUseMode();
-        else
-            impl->state.editing.setBuildMode();
-    }
+    impl->state.editing.setUseMode(on);
 }
 
 void WorkflowWorkspaceWidget::setInputContext(Object ctx)
@@ -177,7 +178,7 @@ ExecutionOptions WorkflowWorkspaceWidget::executionOptions() const
 
 void WorkflowWorkspaceWidget::setExecutionOptions(ExecutionOptions options)
 {
-    impl->state.execution.setExecution(options);
+    impl->state.execution.setOptions(options);
 }
 
 bool WorkflowWorkspaceWidget::liveUpdates() const
@@ -187,7 +188,7 @@ bool WorkflowWorkspaceWidget::liveUpdates() const
 
 void WorkflowWorkspaceWidget::setLiveUpdates(bool on)
 {
-    impl->state.execution.setLive(on);
+    impl->state.execution.setLiveUpdates(on);
 }
 
 void WorkflowWorkspaceWidget::start()
@@ -197,7 +198,7 @@ void WorkflowWorkspaceWidget::start()
 
 void WorkflowWorkspaceWidget::cancel()
 {
-    impl->state.execution.cancelRun();
+    impl->state.execution.cancel();
 }
 
 void WorkflowWorkspaceWidget::undo()

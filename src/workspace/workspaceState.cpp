@@ -78,6 +78,11 @@ Object WorkspaceState::activeGraph() const
     return projectState.activeGraph();
 }
 
+QString WorkspaceState::selectedNode() const
+{
+    return workspace_view::selection(projectState.workspace());
+}
+
 bool WorkspaceState::useMode() const
 {
     return workspace_view::useSettings(projectState.project()).value("mode") == "use";

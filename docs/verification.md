@@ -161,22 +161,31 @@ PYTHONPATH="$PWD/out/python" python3 out/examples/python_host.py
 
 To compare two builds or installations on the same platform that support graph schema version 2, run `python tools/compare_reports.py <baseline-prefix> <candidate-prefix>` from the checkout. The [comparison tool](../tools/compare_reports.py) sends the same 81 graphs to both runners in sequential and parallel modes. It checks all report fields except the generated run ID and elapsed, ready, start and finish times. Cases include a component with a Python step, independent branches, invalid registrations, duplicate nodes and wires, bad interfaces and 60 seeded cyclic graphs.
 
-Run the Release configure, build, CTest and install commands in the [README](../README.md). CTest runs `core`, `workspace-state`, `workspace`, `python-host`, `cpp-headers` and `boundaries`. The Qt suite uses the offscreen platform so it can also run unattended. The following commands exercise the installed package:
+Run the Release configure, build, CTest and install commands in the [README](../README.md). CTest runs `core`, `applog`, `applog-panel`, `workspace-state`, `workspace`, `python-host`, `cpp-headers` and `boundaries`. On Windows, `hidden-desktop` also verifies the launcher. With `-DSMARTFLOW_CRASH_REPORTS=ON`, `applog-crash` crashes test programs on purpose. The Qt suite uses the offscreen platform so it can also run unattended. Without a console, set `QT_FORCE_STDERR_LOGGING=1` to see the output of a Qt test. These commands exercise the installed package on hidden Windows desktops.
 
 ```powershell
-python tests/test_python_host.py out -v
-& .\out\libexec\python\python.exe tests/test_python_host.py out -v
+$runner = '.\build\Release\windows-hidden-desktop.exe'
+& $runner (Get-Command python.exe).Source out/tests/test_python_host.py out -v
+& $runner .\out\libexec\python\python.exe out/tests/test_python_host.py out -v
 $env:PYTHONPATH = (Resolve-Path out/python).Path
-python out/examples/python_host.py
+& $runner (Get-Command python.exe).Source out/examples/python_host.py
 ```
 
 For a source-only check from a configured build, run `ctest --test-dir build -C Release -R '^(cpp-headers|boundaries)$' --output-on-failure`. The boundary check uses the configured Qt kit to recognize Qt headers and inspects the SDK export declarations. The installed consumer checks still exercise the actual package.
 
-Build and run the external host with the commands in [host integration](integration.md). To repeat the installed desktop check in an interactive Windows session, use a project-local Python environment:
+Build the external Qt host with the commands in [host integration](integration.md). To verify it on a hidden desktop, pass its executable and `--verify` to `$runner`. To repeat the installed native smoke test locally using the Visual Studio Release build, use a project-local Python environment and the same launcher as CI.
 
 ```powershell
 python -m venv build/desktop-tools
 & .\build\desktop-tools\Scripts\python.exe -m pip install pywinauto "pillow>=12.1"
+& .\build\Release\windows-hidden-desktop.exe .\build\desktop-tools\Scripts\python.exe tests/desktop.py out/bin/smartflow-sandbox.exe build/desktop-smoke --smoke
+```
+
+The smoke test checks that Number scale returns 21 and the application exits cleanly. The launcher keeps the current desktop active and returns the test's exit status. Windows must allow the runner to create desktops in its window station. A launch failure is reported as a failed test.
+
+The full layout and screenshot check uses keyboard and mouse input on the active desktop. Run it in an interactive Windows session.
+
+```powershell
 & .\build\desktop-tools\Scripts\python.exe tests/desktop.py out/bin/smartflow-sandbox.exe build/desktop-images
 ```
 

@@ -38,6 +38,9 @@ class WorkflowWorkspaceWidget final : public QWidget
     // A graph or workspace replaces the active graph as one undoable edit. A project replaces every graph.
     bool loadDocument(Object workflowData);
     bool setActiveGraph(QString graphId);
+    // Selects a unique node in the active graph without an undo step. Returns false for an invalid ID
+    // or when switching steps would discard a focused inspector draft.
+    bool selectNode(QString id);
     // Graphs and the component library of the project. Each returns false and reports a diagnostic when
     // the change is refused. Library and graph-list changes are not part of a graph's undo history.
     bool addGraph(Object graph);       // becomes the active graph
@@ -79,6 +82,9 @@ class WorkflowWorkspaceWidget final : public QWidget
     // A displayed report was cleared by an edit, context change, or new run. Query lastRun() for current state.
     void lastRunInvalidated();
     void diagnostic(QString message);
+    // File > Open accepted a document. The retained state is available before workspaceChanged.
+    // If a receiver can open another file, track the path with the greatest sequence for this widget.
+    void documentOpened(QString path, quint64 sequence);
 
   private:
     struct Private;

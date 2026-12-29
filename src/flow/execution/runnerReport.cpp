@@ -8,34 +8,6 @@
 
 namespace smartflow::detail
 {
-struct StatusName
-{
-    StepStatus status;
-    const char* text;
-};
-
-static constexpr StatusName statusNames[]{
-    {StepStatus::Waiting, "waiting"}, {StepStatus::Ready, "ready"},         {StepStatus::Running, "running"},
-    {StepStatus::Reused, "reused"},   {StepStatus::Complete, "complete"},   {StepStatus::Failed, "failed"},
-    {StepStatus::Skipped, "skipped"}, {StepStatus::Cancelled, "cancelled"},
-};
-
-QString statusText(StepStatus status)
-{
-    for (const StatusName& name : statusNames)
-        if (name.status == status)
-            return name.text;
-    return {};
-}
-
-std::optional<StepStatus> statusFromText(const QString& text)
-{
-    for (const StatusName& name : statusNames)
-        if (text == QLatin1String(name.text))
-            return name.status;
-    return {};
-}
-
 static double earliest(double known, const QJsonValue& time)
 {
     if (!time.isDouble())
@@ -121,17 +93,17 @@ ComponentReports::ComponentReports(const Object& graph, const Object& scopes)
         if (!isInstance(node.json()))
             continue;
         Group group{node.id().value, {}, {}};
-        const QHash<NodeId, NodeId> stepOf{stepsByInstance.value(node.id())};
+        const QHash<NodeId, NodeId> stepIds{stepsByInstance.value(node.id())};
         for (const QJsonValue value : componentSteps(node.json()))
         {
             const NodeId inner{NodeId::fromJson(value.toObject()["id"])};
-            group.steps.append(StepEntry{stepOf.value(inner).value, inner.value});
+            group.steps.append(StepEntry{stepIds.value(inner).value, inner.value});
         }
         for (const QJsonValue out : componentOutputs(node.json()))
         {
             const auto entry{out.toObject()};
             const PortEndpoint exposed{PortEndpoint::fromJson(entry)};
-            group.outputs << ExposedOutput{entry["id"].toString(), {stepOf.value(exposed.node), exposed.port}};
+            group.outputs << ExposedOutput{entry["id"].toString(), {stepIds.value(exposed.node), exposed.port}};
         }
         groups << group;
     }
@@ -187,7 +159,7 @@ ReportEntries ComponentReports::snapshot(const Object& reports, const Object& ou
 
 RunnerReport::RunnerReport(const ReportPlan& plan, qsizetype steps, const QElapsedTimer& clock, const Observer& updates)
     : plan{plan}, clock{clock}, updates{updates}, runId{QUuid::createUuid().toString(QUuid::WithoutBraces)},
-      issues{plan.diagnostics}, phase{issues.isEmpty() ? "running" : "failed"},
+      issues{plan.diagnostics}, phase{issues.isEmpty() ? RunPhase::Running : RunPhase::Failed},
       total{issues.isEmpty() ? steps : plan.graph["nodes"].toArray().size()}
 {
 }
@@ -306,7 +278,12 @@ Object RunnerReport::finish(bool stalled, bool stopped)
 {
     if (stalled && !stopped)
         issues << "No runnable node.";
-    phase = stopped ? "cancelled" : issues.isEmpty() ? "complete" : "failed";
+    if (stopped)
+        phase = RunPhase::Cancelled;
+    else if (issues.isEmpty())
+        phase = RunPhase::Complete;
+    else
+        phase = RunPhase::Failed;
     return snapshot();
 }
 
@@ -316,7 +293,7 @@ Object RunnerReport::snapshot() const
     const ReportEntries entries{plan.components.snapshot(nodes, outputs, values, plan.componentStepOutputs, observed)};
     return {{"id", runId},
             {"graph", plan.graph},
-            {"phase", phase},
+            {"phase", phaseText(phase)},
             {"nodes", entries.nodes},
             {"outputs", entries.outputs},
             {"values", entries.values},

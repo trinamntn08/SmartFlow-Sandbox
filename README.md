@@ -62,7 +62,7 @@ Pick a step in the list and press **Add node**, or right-click an empty place on
 
 <details><summary><b>7. Node</b>: one step of the pipeline</summary>
 
-Inputs are on the left and outputs on the right. Click a node to see its settings and its result. Drag it to move it. Right-click it to choose which value Viewer shows. After a run, the line at the bottom is green when the step worked, red when it failed and grey when it was skipped.
+Inputs are on the left and outputs on the right. Click a node to see its settings and its result. Drag it to move it. Right-click it to choose which value Viewer shows. After a run, the line at the bottom is green when the step worked, red when it failed and grey when it was skipped or cancelled.
 
 [See a node in the guide](docs/guide/index.html#build/node)
 
@@ -108,8 +108,12 @@ Press **Log** in the toolbar in Build or Use mode. The workspace records events 
 
 - Search the messages or filter by level, category, run or the selected node. In Build mode, press **Enter** on a step row to select its node in the graph and Gantt. A component step selects its instance.
 - Use **Details** to read the diagnostic text, including Python tracebacks when available. **Pause** holds back new rows while execution continues. **Follow** keeps the newest visible row in view.
-- **Copy** takes the selected entry. **Export** writes the filtered rows as UTF-8 text. Check the text for private paths or exception messages before sharing. The File menu's **Export diagnostics** still saves the full last-run report.
+- **Copy** takes the selected entry. **Export** writes the filtered rows as UTF-8 text. Check the text for private paths or exception messages before sharing. The File menu's **Export run diagnostics** still saves the full last-run report.
 - **Clear** empties the Log and leaves the graph and run report intact. Each workspace keeps up to 2,000 entries in memory. Loading another document, switching graphs or closing the workspace discards that history.
+
+The desktop app saves a JSON Lines file for each session in `logs` beside the recovery data (`%LOCALAPPDATA%\SmartFlow\SmartFlow Sandbox\logs` on Windows). A sudden exit leaves the last messages in a separate `.tail` file. A normal exit removes that file. The app removes old sessions automatically.
+
+Logs mask common password and token formats and the home directory. Check files before sharing them. Optional crash dumps can contain unfiltered memory. All files stay local. [Log files and crash reports](docs/architecture.md#log-files-and-crash-reports) · [Reuse the module](src/applog/README.md)
 
 [Explore the Log in the interactive guide](docs/guide/index.html#log/log-panel)
 
@@ -158,7 +162,11 @@ cmake --install build --config Release --prefix "$PWD/out"
 & .\out\bin\smartflow-sandbox.exe
 ```
 
+Windows CTest runs use separate hidden desktops, so test windows and input stay off your active desktop. The launcher waits for each test and passes its output and result back to CTest. The [verification guide](docs/verification.md#reproduce-the-checks) shows how to run the installed desktop smoke test the same way.
+
 Pass `-DPython3_EXECUTABLE=C:/path/to/python.exe` during configuration to select the interpreter to distribute. Installation stages Qt's runtime and Windows platform plugin, the MSVC runtime, a private CPython interpreter and standard library, the SDK, and the examples. Copy the complete install folder to relocate the application. No network service is involved in editing or running the demo.
+
+Crash dumps are off by default. To enable them, add `-DSMARTFLOW_CRASH_REPORTS=ON` to the configure command. CMake downloads a pinned release of sentry-native, verifies the archive hash and installs the crash handler beside the app. Keep the matching `smartflow-sandbox.pdb` from the build folder to read dumps. [Build details](docs/architecture.md#b2-build-targets-and-the-sdk-layout)
 
 The selected interpreter precompiles its standard library during packaging. The ZIP retains the Python sources for inspection. Rebuild the runtime to change that library, since the archive contains matching bytecode. The SDK and registered operations remain separate from this archive. See the [worker measurements](docs/roadmap.md#python-worker-decision).
 

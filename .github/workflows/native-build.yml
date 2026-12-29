@@ -61,8 +61,9 @@ jobs:
         timeout-minutes: 4
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          python out/tests/test_python_host.py out -v
-          & ./out/libexec/python/python.exe out/tests/test_python_host.py out -v
+          $runner = './build/Release/windows-hidden-desktop.exe'
+          & $runner (Get-Command python.exe).Source out/tests/test_python_host.py out -v
+          & $runner ./out/libexec/python/python.exe out/tests/test_python_host.py out -v
       - name: Verify the installed Qt SDK
         timeout-minutes: 5
         run: |
@@ -72,10 +73,10 @@ jobs:
           $env:PATH = "$PWD/out/bin;$env:PATH"
           $env:QT_PLUGIN_PATH = "$PWD/out/bin"
           $env:QT_QPA_PLATFORM = "windows"
-          & ./build-host/Release/embedded-flow.exe --verify
+          & ./build/Release/windows-hidden-desktop.exe ./build-host/Release/embedded-flow.exe --verify
       - name: Smoke-test the installed desktop
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           python -m pip install pywinauto "pillow>=12.1"
-          python tests/desktop.py out/bin/smartflow-sandbox.exe build/desktop-smoke --smoke
+          & ./build/Release/windows-hidden-desktop.exe (Get-Command python.exe).Source tests/desktop.py out/bin/smartflow-sandbox.exe build/desktop-smoke --smoke

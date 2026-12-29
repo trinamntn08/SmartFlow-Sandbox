@@ -46,6 +46,9 @@ def isolated_step(inputs, params, context):
         os._exit(23)
     if context.get("exit_without_value"):
         os._exit(0)
+    if context.get("long_line_exit"):
+        print("password=" + "x" * 8192 + "private-value", file=sys.stderr)
+        os._exit(1)
     if context.get("noisy_failure"):
         print("discarded prefix", file=sys.stderr)
         print("数" * 32768, file=sys.stderr)
@@ -53,6 +56,40 @@ def isolated_step(inputs, params, context):
     fresh = not hasattr(sys, "smartflow_step_ran")
     sys.smartflow_step_ran = True
     return fresh
+
+
+def chained_failure(inputs, params, context):
+    cause = None
+    for _ in range(params["causes"]):
+        try:
+            raise ValueError("step") from cause
+        except ValueError as error:
+            cause = error
+    raise RuntimeError(params["message"]) from cause
+
+
+class UnprintableError(Exception):
+    def __str__(self):
+        raise ValueError("no text")
+
+
+class StatefulError(Exception):
+    def __str__(self):
+        if getattr(self, "rendered", False):
+            print("exception formatted twice", file=sys.stderr)
+            return "second message"
+        self.rendered = True
+        return super().__str__()
+
+
+def failure(inputs, params, context):
+    if context.get("default_hook"):
+        sys.excepthook = sys.__excepthook__
+    message = params["message"].replace("<surrogate>", "\ud800")  # which UTF-8 input cannot hold
+    if params["error"] == "source":
+        compile("value = = " + message, "source.py", "exec")
+    errors = (RuntimeError, SyntaxError, SystemExit, KeyboardInterrupt, UnprintableError, StatefulError)
+    raise {error.__name__: error for error in errors}[params["error"]](message)
 
 
 def stream_labels(inputs, params, context):
@@ -109,11 +146,17 @@ class PythonHostTests(unittest.TestCase):
         self.assertEqual(versioned, {f"{tag}.dll", f"{tag}.zip", f"{tag}._pth"})
         self.assertEqual((python.parent / f"{tag}._pth").read_text().splitlines(), [f"{tag}.zip", "DLLs", "."])
 
+    def start_worker(self, module, function, params, context):
+        request = {"inputs": {}, "params": params, "context": context}
+        worker = (prefix / "python/smartflow/worker.py").as_posix()  # as the runner writes it
+        command = [sys.executable, "-I", "-X", "utf8", "-u", worker, module, function]
+        return subprocess.run(command, input=json.dumps(request, ensure_ascii=False).encode(), capture_output=True,
+                              timeout=20)
+
     def run_worker(self, module, function, context):
-        request = {"inputs": {}, "params": {}, "context": context}
-        command = [sys.executable, "-I", "-X", "utf8", "-u", prefix / "python/smartflow/worker.py", module, function]
-        reply = subprocess.check_output(command, input=json.dumps(request, ensure_ascii=False).encode(), timeout=20)
-        return [json.loads(line) for line in reply.splitlines()]
+        process = self.start_worker(module, function, {}, context)
+        self.assertEqual(process.returncode, 0, process.stderr.decode(errors="replace"))
+        return [json.loads(line) for line in process.stdout.splitlines()]
 
     def test_worker_event_order(self):
         label = "Échelle 数値"
@@ -178,6 +221,10 @@ class PythonHostTests(unittest.TestCase):
                 self.assertIn("exit code 23", reason)
                 self.assertIn(f"first: {reason}", failed["diagnostics"])
 
+                long_line = self.registry.run(graph, {"long_line_exit": True}, parallel=parallel)
+                self.assertEqual(long_line["nodes"]["first"]["reason"],
+                                 "Python worker error line omitted (exceeds 4096 bytes).")
+
                 incomplete = self.registry.run(graph, {"exit_without_value": True}, parallel=parallel)
                 self.assertEqual(incomplete["nodes"]["first"]["reason"],
                                  "Python worker returned an invalid response.")
@@ -192,6 +239,90 @@ class PythonHostTests(unittest.TestCase):
 
                 result = self.registry.run(graph, parallel=parallel)
                 self.assertEqual(result["outputs"], {"first": True, "second": True}, result)
+
+    def test_failure_that_fits_keeps_its_traceback(self):
+        def run(error, message, **context):
+            process = self.start_worker(__file__, "failure", {"error": error, "message": message}, context)
+            return process.returncode, process.stdout, process.stderr
+
+        fits = 4096 - len("RuntimeError: ") - len(os.linesep)
+        cases = {"longest": ("RuntimeError", "é" * (fits // 2)), "surrogate": ("RuntimeError", "<surrogate>"),
+                 "short-last-line": ("RuntimeError", "x" * 5000 + "\nend"),
+                 "unprintable": ("UnprintableError", "x" * 5000), "source": ("source", "x" * 5000),
+                 "exit": ("SystemExit", "x" * 5000)}
+        cases.update({error: (error, "short") for error in ("RuntimeError", "SyntaxError", "KeyboardInterrupt")})
+        for name, (error, message) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(run(error, message), run(error, message, default_hook=True))
+        with self.subTest("chained"):
+            stderr = self.start_worker(__file__, "chained_failure", {"causes": 3, "message": "end"}, {}).stderr
+            self.assertTrue(stderr.endswith(b"RuntimeError: end" + os.linesep.encode()), stderr)
+
+    def test_long_message_is_replaced_by_its_origin(self):
+        fits = 4096 - len("RuntimeError: ") - len(os.linesep)
+        cases = {"one-byte-more": "x" * (fits + 1), "two-byte-characters": "é" * (fits // 2 + 1),
+                 "escaped": "<surrogate>" * 1000, "last-of-several": "start\n" + "x" * 5000,
+                 "blank-lines-after": "x" * 5000 + "\n \n", "line-breaks-after": "x" * (fits - 10) + "\n" * 20}
+        for name, message in cases.items():
+            with self.subTest(name):
+                params = {"error": "RuntimeError", "message": message}
+                default = self.start_worker(__file__, "failure", params, {"default_hook": True})
+                process = self.start_worker(__file__, "failure", params, {})
+                self.assertEqual((process.returncode, process.stdout), (1, b""))
+                self.assertTrue(process.stderr.startswith(default.stderr))
+                file, line = re.findall(r'File "(.+)", line (\d+), in failure', default.stderr.decode())[-1]
+                self.assertEqual(process.stderr[len(default.stderr):].decode(),
+                                 f"RuntimeError raised in {file}, line {line}. "
+                                 f"Its message was left out because it is too long.{os.linesep}")
+
+    def test_long_stateful_error_uses_the_emitted_message(self):
+        params = {"error": "StatefulError", "message": "x" * 5000}
+        default = self.start_worker(__file__, "failure", params, {"default_hook": True})
+        process = self.start_worker(__file__, "failure", params, {})
+        self.assertEqual((process.returncode, process.stdout), (1, b""))
+        self.assertTrue(process.stderr.startswith(default.stderr))
+        file, line = re.findall(r'File "(.+)", line (\d+), in failure', default.stderr.decode())[-1]
+        self.assertEqual(process.stderr[len(default.stderr):].decode(),
+                         f"StatefulError raised in {file}, line {line}. "
+                         f"Its message was left out because it is too long.{os.linesep}")
+
+    def test_long_failure_starts_with_a_complete_line(self):
+        before_message = {}
+        for causes in (1, 40):
+            process = self.start_worker(__file__, "chained_failure", {"causes": causes, "message": "x"}, {})
+            before_message[causes] = process.stderr.decode().rstrip()[:-1]
+        limit = 4096 - len(os.linesep)  # without the last line break, which is not reported
+        longest = "x" * (limit - len(before_message[1].encode()))
+        clipped = {"one-byte-more": (1, longest + "x")}
+        clipped.update({f"message-{length}": (40, "x" * length) for length in (10, 60, 110, 160)})
+        # A partial line can lose the password label before redaction sees it.
+        cases = {"fits": (1, longest), "single-line": (0, "password=" + "\U0001F600" * limit + "private-value"),
+                 **clipped}
+
+        step_type = {"id": "test.failure", "version": 1}
+        method = {"id": "python", "version": 1}
+        step = dict(step_type, outputs=[{"name": "value", "type": "test.flag@1"}])
+        self.registry.register(step, [(dict(method, execution={"reentrant": True}), chained_failure)])
+        nodes = [{"id": name, "stepType": step_type, "algorithm": method,
+                  "params": {"causes": causes, "message": message}} for name, (causes, message) in cases.items()]
+        graph = {"schemaVersion": 2, "id": "failure", "nodes": nodes, "edges": []}
+        report = self.registry.run(graph, parallel=True)["nodes"]
+
+        self.assertEqual(report["fits"]["reason"], before_message[1] + longest)
+        with self.subTest("single-line"):
+            reason = report["single-line"]["reason"]
+            self.assertRegex(reason, r"^RuntimeError raised in .*test_python_host\.py, line \d+\. "
+                                     r"Its message was left out because it is too long\.$")
+            self.assertNotIn("password=", reason)
+            self.assertNotIn("private-value", reason)
+        # Part of a line could be half a path, in which nobody recognizes the home folder any more.
+        for name, (causes, message) in clipped.items():
+            with self.subTest(name):
+                reported = [line.strip() for line in report[name]["reason"].splitlines()]
+                expected = [line.strip() for line in (before_message[causes] + message).splitlines()]
+                self.assertGreater(len(reported), 1)
+                self.assertEqual(reported, expected[-len(reported):])
+                self.assertLessEqual(len(report[name]["reason"].encode()), limit)
 
     def test_trusted_registration_uses_requested_or_default_interpreter(self):
         step_type = {"id": "test.interpreter", "version": 1}
@@ -245,6 +376,7 @@ class PythonHostTests(unittest.TestCase):
     def test_malformed_registrations_are_refused(self):
         port = {"name": "x", "type": "number@1"}
         method = {"id": "python"}
+        invalid_versions = ("2", 1.5, True, None, 2**63, 10**30)
         cases = (
             ({"id": "test.bad", "input": [port]}, method, "Step test.bad has an unknown key input."),
             ({"id": "test.bad", "inputs": {"x": "number@1"}}, method, "Step test.bad needs a list of inputs."),
@@ -252,13 +384,83 @@ class PythonHostTests(unittest.TestCase):
             ({"id": "test.bad", "inputs": [port, port]}, method, "test.bad@1 input x is declared twice."),
             ({"id": "test.bad"}, {"id": "python", "parameters": [{"name": "delta"}]},
              "A parameter of Step test.bad method python needs default."),
+            ({"id": "test.bad"}, dict(method, parameters=[{"name": "delta", "default": 1, "min": "5"}]),
+             "A parameter of Step test.bad method python needs a number for min."),
+            ({"id": "test.bad"}, dict(method, parameters=[{"name": "delta", "default": 1, "max": "5"}]),
+             "A parameter of Step test.bad method python needs a number for max."),
+            ({"id": "test.bad"}, dict(method, execution="reentrant"),
+             "Step test.bad method python needs an object for execution."),
+            ({"id": "test.bad"}, dict(method, execution={"reentrant": "yes"}),
+             "The execution of Step test.bad method python needs true or false for reentrant."),
+            ({"id": "test.bad"}, dict(method, execution={"threadLimit": 2.5}),
+             "The execution of Step test.bad method python needs a whole number for threadLimit."),
+            ({"id": "test.bad"}, dict(method, execution={"threadLimit": "2"}),
+             "The execution of Step test.bad method python needs a whole number for threadLimit."),
+            ({"id": "test.bad"}, dict(method, execution={"reentrant": True, "exclusive": "camera"}),
+             "The execution of Step test.bad method python needs a list of exclusive."),
+            ({"id": "test.bad"}, dict(method, execution={"reentrant": True, "exclusive": ["camera", 1]}),
+             "The execution of Step test.bad method python needs text for each name in exclusive."),
+            ({"id": 5}, method, "A step needs text for id."),
+            ({"id": "test.bad", "title": 5}, method, "Step test.bad needs text for title."),
+            ({"id": "test.bad", "title": None}, method, "Step test.bad needs text for title."),
+            ({"id": "test.bad", "inputs": [dict(port, name=5)]}, method,
+             "A port of Step test.bad needs text for name."),
+            ({"id": "test.bad", "inputs": [dict(port, name="")]}, method, "test.bad@1 input needs a name."),
+            ({"id": "test.bad", "outputs": [dict(port, type=5)]}, method,
+             "A port of Step test.bad needs text for type."),
+            ({"id": "test.bad", "inputs": [dict(port, optional="yes")]}, method,
+             "A port of Step test.bad needs true or false for optional."),
+            ({"id": "test.bad"}, {"id": 5}, "A method of Step test.bad needs text for id."),
+            ({"id": "test.bad"}, dict(method, title=5), "Step test.bad method python needs text for title."),
+            ({"id": "test.bad"}, dict(method, parameters=[{"name": 5, "default": 1}]),
+             "A parameter of Step test.bad method python needs text for name."),
+            ({"id": "test.bad"}, dict(method, parameters=[{"name": "delta", "default": 1, "label": 5}]),
+             "A parameter of Step test.bad method python needs text for label."),
+            *(({"id": "test.bad", "version": version}, method, "Step test.bad needs a whole number for version.")
+              for version in invalid_versions),
+            *(({"id": "test.bad"}, dict(method, version=version),
+               "Step test.bad method python needs a whole number for version.") for version in invalid_versions),
+            ({"id": "test.bad", "version": 0}, method, "Step type test.bad@0 needs a version of 1 or higher."),
         )
         for step, declared, message in cases:
-            with self.subTest(message=message):
+            with self.subTest(message=message, step=step, method=declared):
                 registry = Registry(executable)
                 registry.register(step, [(declared, plus)])
                 with self.assertRaisesRegex(RuntimeError, re.escape(message)):
                     registry.run(self.graph)
+
+    def test_empty_texts_and_any_64_bit_version_are_accepted(self):
+        for version in (2.0, 2**63 - 1):
+            with self.subTest(version=version):
+                registry = Registry(executable)
+                step = {"id": "test.good", "version": version, "title": "", "outputs": [{"name": "sum", "type": ""}]}
+                method = {"id": "python", "version": version, "title": "",
+                          "parameters": [{"name": "delta", "label": "", "default": 1}]}
+                registry.register(step, [(method, optional_plus)])
+                node = {"id": "good", "stepType": {"id": "test.good", "version": version},
+                        "algorithm": {"id": "python", "version": version}, "params": {}}
+                run = registry.run({"schemaVersion": 2, "id": "good", "nodes": [node], "edges": []})
+                self.assertEqual((run["phase"], run["outputs"]), ("complete", {"good": 1}), run)
+
+    def test_methods_need_a_module_and_a_function(self):
+        entry = {"method": {"id": "python"}, "module": __file__, "function": "plus"}
+
+        def register(methods):
+            request = {"graph": self.graph, "steps": [{"step": {"id": "test.bad"}, "methods": methods}]}
+            return subprocess.run([self.registry.executable], input=json.dumps(request).encode(),
+                                  capture_output=True, timeout=20)
+
+        accepted = register([entry])
+        self.assertEqual((accepted.returncode, accepted.stderr), (0, b""), accepted)
+        for key in ("module", "function"):
+            message = f"Step test.bad method python needs text for {key}."
+            absent = {name: value for name, value in entry.items() if name != key}
+            for invalid in (absent, *(dict(entry, **{key: value}) for value in ("", None, 1, [entry[key]]))):
+                with self.subTest(key=key, value=invalid.get(key, "absent")):
+                    # The graph does not use the step, so only its registration can fail.
+                    result = register([dict(entry, method={"id": "other"}), invalid])
+                    self.assertEqual((result.returncode, result.stdout), (2, b""), result)
+                    self.assertEqual(result.stderr.decode().strip(), message)
 
     def test_optional_input_and_versioned_parameter_bounds(self):
         step = {"id": "test.optional-add", "inputs": [{"name": "x", "type": "number@1", "optional": True}],
@@ -353,6 +555,7 @@ class PythonHostTests(unittest.TestCase):
             ({"graph": self.graph, "options": []}, b"options must be an object"),
             ({"graph": self.graph, "steps": {}}, b"steps must be an array"),
             ({"graph": self.graph, "context": True}, b"context must be an object"),
+            ({"graph": self.graph, "options": {"mode": "parallel", "threads": 65}}, b"1 to 64 threads."),
             ({"graph": self.graph, "interpreter": 1}, b"interpreter must be a nonempty string"),
             ({"graph": self.graph, "graphId": "number-scale"}, b"graphId must be"),
             ({"project": project, "graphId": False}, b"graphId must be"),
@@ -529,6 +732,25 @@ class PythonHostTests(unittest.TestCase):
                     node["algorithm"]["version"] = selected["version"]
                 a, b = spans(self.registry.run(graph, parallel=True, threads=2))
                 self.assertTrue(a[1] <= b[0] or b[1] <= a[0], (a, b))
+
+    def test_any_whole_thread_limit_fits_the_budget(self):
+        step = {"id": "test.limited", "outputs": [{"name": "value", "type": "number@1"}]}
+        ref = {"id": "test.limited", "version": 1}
+        nodes = [{"id": name, "stepType": ref, "algorithm": {"id": "python", "version": 1}, "params": {}}
+                 for name in "ab"]
+        graph = {"schemaVersion": 2, "id": "pair", "nodes": nodes, "edges": []}
+        # A step takes at least one thread and at most the whole budget, here two.
+        for limit, overlap in ((-sys.maxsize, True), (0, True), (2**31 - 1, False), (sys.maxsize, False),
+                               (10**30, False)):
+            with self.subTest(threadLimit=limit):
+                method = {"id": "python", "parameters": [{"name": "delta", "default": 1}],
+                          "execution": {"reentrant": True, "threadLimit": limit}}
+                registry = Registry(executable)
+                registry.register(step, [(method, optional_plus)])
+                run = registry.run(graph, parallel=True, threads=2)
+                self.assertEqual((run["phase"], run["outputs"]), ("complete", {"a": 1, "b": 1}), run)
+                a, b = (run["nodes"][name] for name in "ab")
+                self.assertEqual(a["startedMs"] < b["finishedMs"] and b["startedMs"] < a["finishedMs"], overlap, (a, b))
 
     def test_unknown_step_type_blocks_entire_graph(self):
         self.graph["nodes"][1]["stepType"]["version"] = 99

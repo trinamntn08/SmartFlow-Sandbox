@@ -25,15 +25,17 @@ class WorkspaceExecution
     bool liveUpdates() const;
     bool isRunning() const;
     bool isCancelling() const;
+    // Whether a requested run waits until the previous one has stopped.
+    bool isWaiting() const;
 
     void startInitialLiveRun();
     void invalidate(bool replacingGraph = false);
     void announceRunInvalidation();
     void setInputContext(Object next);
-    void setExecution(ExecutionOptions);
-    void setLive(bool);
+    void setOptions(ExecutionOptions);
+    void setLiveUpdates(bool);
     void start();
-    void cancelRun();
+    void cancel();
 
   private:
     enum class RunMode

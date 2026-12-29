@@ -9,12 +9,6 @@ namespace smartflow::detail
 {
 static constexpr qsizetype capacity{256};
 
-static void trim(Cache& cache, qsizetype retain)
-{
-    while (cache.size() > retain)
-        cache.erase(cache.begin());
-}
-
 static QByteArray cacheKey(const CompiledStep& step, const Object& inputs, const Object& context)
 {
     // The declared outputs decide how a stored value is read, so they are part of its identity.
@@ -32,7 +26,19 @@ ResultCache::ResultCache(Cache* storage, const Registry& registry, const Object&
     : storage{storage}, registry{registry}, context{context}
 {
     if (storage)
-        trim(*storage, capacity);
+        trim(capacity);
+}
+
+// The smallest key goes first. Results used by this run stay, even when more than retain remain.
+void ResultCache::trim(qsizetype retain)
+{
+    if (storage->size() <= retain)
+        return; // begin() would copy a cache that is shared with the host
+    for (auto entry{storage->begin()}; storage->size() > retain && entry != storage->end();)
+        if (usedKeys.contains(entry.key()))
+            ++entry;
+        else
+            entry = storage->erase(entry);
 }
 
 std::optional<CachedResult> ResultCache::lookup(const CompiledStep& step, const Object& inputs, QByteArray& key)
@@ -48,7 +54,9 @@ std::optional<CachedResult> ResultCache::lookup(const CompiledStep& step, const 
         value = QJsonValue();
     try
     {
-        return CachedResult{value, settledOutputPorts(registry, step.registration.step->outputs, value)};
+        CachedResult result{value, settledOutputPorts(registry, step.registration.step->outputs, value)};
+        usedKeys.insert(key);
+        return result;
     }
     catch (const std::exception&)
     {
@@ -63,7 +71,13 @@ void ResultCache::store(const QByteArray& key, const QJsonValue& value)
     if (!storage)
         return;
     if (!storage->contains(key))
-        trim(*storage, capacity - 1);
+    {
+        trim(capacity - 1);
+        // This run has more steps than the cache holds. The next run looks up the earlier results first, so keep them.
+        if (storage->size() >= capacity)
+            return;
+    }
     storage->insert(key, value);
+    usedKeys.insert(key);
 }
 } // namespace smartflow::detail

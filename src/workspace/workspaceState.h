@@ -80,6 +80,7 @@ struct WorkspaceState final : QObject
     RestoreIssues restore();
     void viewsReady(const RestoreIssues& issues);
     Object activeGraph() const;
+    QString selectedNode() const; // its ID in the active graph
     bool useMode() const;
     void storeRecovery();
     void reportValidation();
@@ -98,6 +99,7 @@ struct WorkspaceState final : QObject
     void issuesChanged(const QStringList& issues);
     void recoveryIssueChanged(const QString& message);
 
+    void documentOpened(QString path, quint64 sequence);
     void workspaceChanged(QJsonObject workspace);
     void projectChanged(QJsonObject project);
     void useModeChanged(bool on);

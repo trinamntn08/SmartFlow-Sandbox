@@ -1,7 +1,8 @@
 #include "support.h"
 #include "imageDemo.h"
 #include "imageViewerWidget.h"
-#include "../../src/workspace/ui/gantt.h"
+#include "../../src/workspace/ui/widgetHelpers.h"
+#include "../../src/workspace/ui/workspaceGanttPanel.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
 #include <smartflow/project.h>
@@ -17,9 +18,87 @@ class RunTests final : public WorkspaceTest
 {
     Q_OBJECT
 
+    // The middle of the status line under a card. The cards are 226 apart at 75% zoom.
+    static QPoint statusLine(int index)
+    {
+        return QPoint(qRound(8 + .75 * (16 + 226 * index + 94)), 85);
+    }
+
+    // The green of a step that worked and the grey of one that did not run to its end, on dark cards.
+    static bool settled(QColor c)
+    {
+        return c.green() > 180 && c.green() - c.red() > 50 && c.blue() < 200;
+    }
+
+    static bool muted(QColor c)
+    {
+        return c.red() > 95 && c.red() < 135 && c.green() > c.red() && c.blue() > c.green() && c.blue() - c.red() < 45;
+    }
+
+    // What color a status line has to the eye on a light card, or its value if it is none of the three.
+    static QString lineOnLight(QWidget* canvas, QPoint at)
+    {
+        QColor line{Qt::white}; // the darkest pixel, because the edges of the line mix with the card
+        painted(canvas, at,
+                [&](QColor pixel)
+                {
+                    if (qGray(pixel.rgb()) < qGray(line.rgb()))
+                        line = pixel;
+                    return false;
+                });
+        const int red{line.red()};
+        const int green{line.green()};
+        const int blue{line.blue()};
+        if (red < 190 && red - green > 50)
+            return "red";
+        if (green < 150 && green - qMax(red, blue) > 40)
+            return "green";
+        // The tint of blue tells the line from the outline of the card, which is a neutral grey.
+        if (red > 110 && blue < 170 && green > red && blue > green && blue - red < 30)
+            return "grey";
+        return line.name();
+    }
+
+    // Makes the font of the application this many times as large until the returned guard goes away.
+    static auto enlargeFont(double factor)
+    {
+        const QFont usual{QApplication::font()};
+        QFont larger{usual};
+        larger.setPointSizeF(factor * usual.pointSizeF());
+        QApplication::setFont(larger);
+        return qScopeGuard([usual] { QApplication::setFont(usual); });
+    }
+
+    // A window of this size after a run of two steps, the second one with this name.
+    std::unique_ptr<WorkflowWorkspaceWidget> finishedRun(const QString& step, QSize window)
+    {
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        o.initialWorkflowData = graphOf("two",
+                                        {node("source", "number.source", "constant", {{"value", 7}}),
+                                         node(step, "number.scale", "multiply-native", {{"factor", 3}})},
+                                        {wire("source", "number", step)});
+        auto e{std::make_unique<WorkflowWorkspaceWidget>(o)};
+        e->resize(window);
+        e->show();
+        QSignalSpy done{e.get(), &WorkflowWorkspaceWidget::finished};
+        e->start();
+        if (!QTest::qWaitFor([&] { return !done.isEmpty(); }, 5000))
+            QTest::qFail("The run did not end.", __FILE__, __LINE__);
+        QCoreApplication::processEvents(); // the columns follow the width of the panel a little later
+        return e;
+    }
+
+    static void setLightCanvasPalette(QWidget* canvas)
+    {
+        QPalette palette{canvas->palette()};
+        palette.setColor(QPalette::Window, Qt::white);
+        palette.setColor(QPalette::Base, Qt::white);
+        canvas->setPalette(palette);
+    }
+
   private slots:
 
-    void viewChangesKeepTimelineRows()
+    void viewChangesKeepGanttRows()
     {
         WorkflowWorkspaceWidgetOptions o{opts()};
         auto graph{o.initialWorkflowData["graph"].toObject()};
@@ -89,13 +168,13 @@ class RunTests final : public WorkspaceTest
         QCOMPARE(e.activeGraph(), graph);
     }
 
-    void timelineRowsNameEachStep()
+    void ganttRowsNameEachStep()
     {
         const Object graph{workspaceOf(readProject(readFile(example("component.project.json"))))["graph"].toObject()};
         const auto listed{[&](const Object& scopes)
                           {
                               QStringList lines;
-                              for (const TimelineRow& row : timelineRows(graph, scopes))
+                              for (const GanttRow& row : ganttRows(graph, scopes))
                                   lines << row.label + " | " + row.step + " | " + row.node;
                               return lines;
                           }};
@@ -106,7 +185,7 @@ class RunTests final : public WorkspaceTest
         QCOMPARE(listed({}), QStringList({"source | source | source", "tool | tool | tool"}));
 
         QTreeWidgetItem item;
-        const TimelineRow row{"tool / first", "tool.first", "tool"};
+        const GanttRow row{"tool / first", "tool.first", "tool"};
         const auto texts{[&] {
             return QStringList{item.text(0), item.text(1), item.text(2), item.text(3), item.text(4)};
         }};
@@ -126,7 +205,8 @@ class RunTests final : public WorkspaceTest
                  {"reason", "Trace\n <b>bad</b> "}},
                 12);
         QCOMPARE(texts(), QStringList({"tool / first", "failed", "", "3.00 ms", "4.00 ms"}));
-        for (int column{0}; column < 5; ++column)
+        QCOMPARE(item.toolTip(0), Qt::convertFromPlainText("tool / first\n<b>bad</b>", Qt::WhiteSpaceNormal));
+        for (int column{1}; column < 5; ++column)
             QCOMPARE(item.toolTip(column), Qt::convertFromPlainText("<b>bad</b>", Qt::WhiteSpaceNormal));
         const auto timing{item.data(2, Qt::UserRole).toJsonObject()};
         QCOMPARE(timing["finishedMs"].toDouble(), 9.);
@@ -134,8 +214,162 @@ class RunTests final : public WorkspaceTest
         // The reason goes with the tooltip when the row shows a new run.
         showRow(item, row, {{"status", "waiting"}}, 1);
         QCOMPARE(texts(), QStringList({"tool / first", "waiting", "", "—", "—"}));
-        for (int column{0}; column < 5; ++column)
+        QCOMPARE(item.toolTip(0), Qt::convertFromPlainText("tool / first", Qt::WhiteSpaceNormal));
+        for (int column{1}; column < 5; ++column)
             QCOMPARE(item.toolTip(column), QString());
+    }
+
+    void ganttColumnsFitTheirText_data()
+    {
+        QTest::addColumn<int>("width");
+        // The font of the offscreen platform is about twice as wide as a usual one.
+        QTest::newRow("with room for every text") << 2880;
+        QTest::newRow("narrow") << 1440;
+    }
+
+    void ganttColumnsFitTheirText()
+    {
+        QFETCH(int, width);
+        const QFont usual{QApplication::font()};
+        const auto restoreFont{qScopeGuard([&] { QApplication::setFont(usual); })};
+        QFont larger{usual};
+        larger.setPointSizeF(2 * usual.pointSizeF());
+        QApplication::setFont(larger);
+        const QString longName{"a-step-with-a-name-that-would-push-the-bars-out-of-the-panel"};
+        WorkflowWorkspaceWidgetOptions o{opts()};
+        const auto busy{[](const Invocation& c) -> QJsonValue
+                        {
+                            for (int percent{0}; percent <= 100; percent += 5)
+                            {
+                                c.progress(percent / 100.);
+                                QThread::msleep(10);
+                            }
+                            return 1;
+                        }};
+        o.registry.add(numberStep("test.busy", "Busy step", {}, {{"only", {}, {}, busy}}));
+        o.initialWorkflowData =
+            graphOf("columns", {node("short", "test.busy", "only"), node(longName, "test.busy", "only")}, {});
+        WorkflowWorkspaceWidget e{o};
+        e.resize(width, 940);
+        e.show();
+        QCoreApplication::processEvents();
+        QTreeWidget* tree{e.findChild<QTreeWidget*>("ganttRows")};
+        QVERIFY(tree);
+        const auto textWidth{[&](int row, int column)
+                             { return tree->sizeHintForIndex(tree->model()->index(row, column)).width(); }};
+        QSet<QList<int>> widths;
+        bool cut{false};
+        connect(&e, &WorkflowWorkspaceWidget::progress, &e,
+                [&]
+                {
+                    if (tree->topLevelItemCount() == 2)
+                        widths << QList<int>{tree->columnWidth(0), tree->columnWidth(1), tree->columnWidth(3),
+                                             tree->columnWidth(4)};
+                    for (int row{0}; row < tree->topLevelItemCount(); ++row)
+                        for (int column : {1, 3, 4})
+                            cut |= tree->columnWidth(column) < textWidth(row, column);
+                });
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
+        for (int column{0}; column < tree->columnCount(); ++column)
+        {
+            const QString title{tree->headerItem()->text(column)};
+            QVERIFY2(tree->columnWidth(column) >= tree->header()->sectionSizeHint(column), qPrintable(title));
+            QVERIFY2(tree->columnWidth(column) >= textWidth(0, column), qPrintable(title));
+        }
+        QVERIFY(!cut);
+        // Progress updates leave the columns where they are, unless a narrow panel had to use the room kept for them.
+        if (width > 1440)
+            QCOMPARE(widths.size(), 1);
+        // A long name leaves room for the bars, and its tooltip has all of it.
+        QVERIFY(tree->columnWidth(0) < textWidth(1, 0));
+        QVERIFY(tree->topLevelItem(1)->toolTip(0).contains(longName));
+        // A step that runs for days widens its column.
+        tree->topLevelItem(0)->setText(4, "1234567890.12 ms");
+        QVERIFY(tree->columnWidth(4) >= textWidth(0, 4));
+    }
+
+    void ganttNumbersFitANarrowPanel_data()
+    {
+        QTest::addColumn<double>("fontFactor");
+        QTest::addColumn<QSize>("window");
+        QTest::addColumn<QString>("step");
+        const QString longName{"a-step-with-a-name-that-would-push-the-bars-out-of-the-panel"};
+        // The font of the offscreen platform is about twice as wide as a usual one, and so are these windows.
+        QTest::newRow("large font") << 1.5 << QSize(1480, 800) << "scale";
+        QTest::newRow("large font, long name") << 1.5 << QSize(1480, 800) << longName;
+        QTest::newRow("long name") << 1. << QSize(980, 680) << longName;
+        QTest::newRow("wide window") << 1. << QSize(1600, 900) << "scale";
+    }
+
+    void ganttNumbersFitANarrowPanel()
+    {
+        QFETCH(double, fontFactor);
+        QFETCH(QSize, window);
+        QFETCH(QString, step);
+        const auto restoreFont{enlargeFont(fontFactor)};
+        const auto e{finishedRun(step, window)};
+        QTreeWidget* tree{e->findChild<QTreeWidget*>("ganttRows")};
+        QVERIFY(tree);
+        const QHeaderView* header{tree->header()};
+        const auto textWidth{[&](int row, int column)
+                             { return tree->sizeHintForIndex(tree->model()->index(row, column)).width(); }};
+        QStringList columns;
+        for (int column{0}; column < tree->columnCount(); ++column)
+            columns << QString::number(tree->columnWidth(column));
+        const QString seen{QString("%1 in %2").arg(columns.join(", ")).arg(tree->viewport()->width())};
+        for (int column{0}; column < tree->columnCount(); ++column)
+            QVERIFY2(tree->columnWidth(column) >= header->sectionSizeHint(column), qPrintable(seen));
+        for (int column : {1, 3, 4})
+        {
+            const int right{header->sectionViewportPosition(column) + tree->columnWidth(column)};
+            QVERIFY2(right <= tree->viewport()->width(), qPrintable(seen));
+            QVERIFY2(tree->columnWidth(column) >= qMax(textWidth(0, column), textWidth(1, column)), qPrintable(seen));
+        }
+        QCOMPARE(tree->horizontalScrollBar()->maximum(), 0);
+        // Only a long name is shortened, and its tooltip has all of it.
+        QCOMPARE(tree->columnWidth(0) < textWidth(1, 0), step != "scale");
+        QVERIFY(tree->topLevelItem(1)->toolTip(0).contains(step));
+        if (window.width() >= 1600)
+        {
+            // With enough room the columns are ready for the longest texts of a run, and the bars get the rest.
+            QCOMPARE(tree->columnWidth(1), widget_helpers::columnWidth(*tree, "running 100%"));
+            QCOMPARE(tree->columnWidth(4), widget_helpers::columnWidth(*tree, "0000.00 ms"));
+            QCOMPARE(header->length(), tree->viewport()->width());
+        }
+    }
+
+    void ganttLegendFitsANarrowPanel_data()
+    {
+        QTest::addColumn<double>("fontFactor");
+        QTest::addColumn<QSize>("window");
+        QTest::newRow("large font") << 1.5 << QSize(820, 680);
+        QTest::newRow("wide window") << 1. << QSize(1600, 900);
+    }
+
+    void ganttLegendFitsANarrowPanel()
+    {
+        QFETCH(double, fontFactor);
+        QFETCH(QSize, window);
+        const auto restoreFont{enlargeFont(fontFactor)};
+        const auto e{finishedRun("scale", window)};
+        QLabel* legend{e->findChild<QLabel*>("ganttLegend")};
+        QVERIFY(legend && legend->isVisible());
+        const int flags{int(legend->alignment()) | (legend->wordWrap() ? int(Qt::TextWordWrap) : 0)};
+        const QRect needed{legend->fontMetrics().boundingRect(legend->contentsRect(), flags, legend->text())};
+        const QRect visible{legend->visibleRegion().boundingRect()};
+        QVERIFY2(visible.width() >= needed.width() && visible.height() >= needed.height(),
+                 qPrintable(QString("%1x%2 of %3x%4 pixels")
+                                .arg(visible.width())
+                                .arg(visible.height())
+                                .arg(needed.width())
+                                .arg(needed.height())));
+        if (window.width() >= 1600)
+            QVERIFY(needed.height() <= legend->fontMetrics().lineSpacing());
+        const QAccessibleInterface* accessible{QAccessible::queryAccessibleInterface(legend)};
+        QVERIFY(accessible);
+        QCOMPARE(accessible->text(QAccessible::Name).simplified(), "Ready queue / Execution");
     }
 
     void timelineStaysUsableDuringARun_data()
@@ -253,24 +487,15 @@ class RunTests final : public WorkspaceTest
         QCOMPARE(done.size(), 2);
         QTreeWidget* tree{e.findChild<QTreeWidget*>("ganttRows")};
         QVERIFY(tree->topLevelItemCount() == 2);
-        QWidget* tools{e.findChild<QWidget*>("timelineTools")};
-        QVERIFY(tools);
-        QPushButton* zoomIn{nullptr};
-        QPushButton* fit{nullptr};
-        for (QPushButton* button : tools->findChildren<QPushButton*>())
-        {
-            if (button->text() == "+")
-                zoomIn = button;
-            if (button->text() == "Fit run")
-                fit = button;
-        }
-        QVERIFY(zoomIn && fit);
+        QVERIFY(tree->parentWidget()->findChildren<QPushButton*>().isEmpty());
+        QTRY_COMPARE(tree->header()->length(), tree->viewport()->width());
         const int initialWidth{tree->columnWidth(2)};
-        zoomIn->click();
-        QCOMPARE(tree->columnWidth(2), initialWidth * 2);
-        QCOMPARE(tree->topLevelItemCount(), 2);
-        fit->click();
-        QCOMPARE(tree->columnWidth(2), initialWidth);
+        e.resize(e.width() + 200, e.height());
+        QTRY_VERIFY(tree->columnWidth(2) > initialWidth);
+        QTRY_COMPARE(tree->header()->length(), tree->viewport()->width());
+        e.resize(e.width() - 200, e.height());
+        QTRY_COMPARE(tree->columnWidth(2), initialWidth);
+        QTRY_COMPARE(tree->header()->length(), tree->viewport()->width());
         QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(tree->topLevelItem(0)).center());
         QCOMPARE(e.workspace()["selection"].toString(), "source");
         e.setInputContext({{"fail", true}});
@@ -744,6 +969,145 @@ class RunTests final : public WorkspaceTest
         QCOMPARE(calls.load(), 5);
         QCOMPARE(peak.load(), 1);
         QVERIFY(e.lastRun().isEmpty());
+    }
+
+    void waitingRunIsAnnounced_data()
+    {
+        QTest::addColumn<QString>("ending");
+        QTest::addColumn<QString>("after"); // the status right after the ending
+        QTest::addColumn<QString>("later"); // the status after the previous run has stopped too
+        const QString waiting{"Waiting for the previous run…"};
+        const QString complete{"Pipeline complete."};
+        QTest::newRow("previous run stops") << QString{} << waiting << complete;
+        QTest::newRow("edit") << QString{"edit"} << waiting << complete;
+        QTest::newRow("edit that cannot run") << QString{"invalid"} << waiting << QString{"Ready"};
+        QTest::newRow("other input") << QString{"input"} << waiting << complete;
+        QTest::newRow("live updates on") << QString{"live"} << waiting << complete;
+        QTest::newRow("live updates on and off") << QString{"live-off"} << waiting << complete;
+        QTest::newRow("graph replaced") << QString{"replace"} << QString{"Ready"} << QString{"Ready"};
+        QTest::newRow("cancel") << QString{"cancel"} << QString{"Ready"} << QString{"Ready"};
+        QTest::newRow("cancel after the previous run") << QString{"late-cancel"} << waiting << QString{"Ready"};
+    }
+
+    // Run waits when an edit has ended the run on screen but its step still keeps its thread.
+    void waitingRunIsAnnounced()
+    {
+        QFETCH(QString, ending);
+        QFETCH(QString, after);
+        QFETCH(QString, later);
+        WorkflowWorkspaceWidgetOptions o{lab()};
+        const Object graph{graphOf(
+            "held",
+            {node("hold", "lab.hold", "only"), node("scale", "number.scale", "multiply-native", {{"factor", 3}})},
+            {wire("hold", "number", "scale")})};
+        o.initialWorkflowData = Object{{"workspaceVersion", 1}, {"graph", graph}, {"selection", "scale"}};
+        active = 0;
+        held = true;
+        WorkflowWorkspaceWidget e{o};
+        const auto release{qScopeGuard([&] { held = false; })};
+        show(e);
+        QLabel* status{e.findChild<QLabel*>("status")};
+        QLabel* progress{e.findChild<QLabel*>("useProgress")};
+        const auto useText{[](const QString& text) { return text == "Ready" ? QString{"Not run yet"} : text; }};
+        e.start();
+        QTRY_COMPARE_WITH_TIMEOUT(active.load(), 1, 5000);
+        setParam(e, "factor", "5");
+        QCOMPARE(status->text(), "Ready");
+        QTest::mouseClick(e.findChild<QPushButton*>("run"), Qt::LeftButton);
+        QCOMPARE(status->text(), "Waiting for the previous run…");
+        QCOMPARE(status->toolTip(), status->text());
+        QCOMPARE(progress->text(), status->text());
+
+        if (ending == "edit")
+            setParam(e, "factor", "6");
+        else if (ending == "invalid")
+            emit combo(e, "number input")->activated(0); // Disconnected
+        else if (ending == "input")
+            e.setInputContext({{"revision", 2}});
+        else if (ending == "replace")
+            QVERIFY(e.loadDocument(sourceGraph("other", 5)));
+        else if (ending == "cancel")
+            e.cancel();
+        else if (ending == "late-cancel")
+        {
+            // The previous run has stopped, but the waiting one has not started yet.
+            held = false;
+            QThreadPool::globalInstance()->waitForDone();
+            QMetaObject::invokeMethod(
+                &e, [&] { e.cancel(); }, Qt::QueuedConnection);
+        }
+        else if (ending.startsWith("live"))
+            e.setLiveUpdates(true);
+        if (ending == "live-off")
+            e.setLiveUpdates(false);
+        QCOMPARE(status->text(), after);
+        QCOMPARE(progress->text(), useText(after));
+        held = false;
+        QTRY_COMPARE_WITH_TIMEOUT(active.load(), 0, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), later, 5000);
+        QCOMPARE(progress->text(), later == "Ready" ? useText(later) : QString{"2/2 steps · complete"});
+    }
+
+    void runRequestedDuringInvalidationIsAnnounced()
+    {
+        WorkflowWorkspaceWidgetOptions o{lab()};
+        o.initialWorkflowData = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
+        held = true;
+        WorkflowWorkspaceWidget e{o};
+        const auto release{qScopeGuard([&] { held = false; })};
+        show(e);
+        QLabel* status{e.findChild<QLabel*>("status")};
+        e.start();
+        QVERIFY(reaches(e, "hold", "running"));
+        connect(&e, &WorkflowWorkspaceWidget::lastRunInvalidated, &e, &WorkflowWorkspaceWidget::start);
+        e.setInputContext({{"revision", 2}});
+        QCOMPARE(status->text(), "Waiting for the previous run…");
+        held = false;
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), "Pipeline complete.", 5000);
+    }
+
+    void focusReturnsToTheRunButtonAfterCancel_data()
+    {
+        QTest::addColumn<QString>("meanwhile");
+        QTest::newRow("untouched") << QString{};
+        QTest::newRow("tab") << QString{"tab"};
+        QTest::newRow("tab and back") << QString{"back"};
+        QTest::newRow("open settings") << QString{"settings"};
+    }
+
+    // Cancel disables its own button until the run has stopped, and Qt then moves the focus on.
+    void focusReturnsToTheRunButtonAfterCancel()
+    {
+        QFETCH(QString, meanwhile);
+        WorkflowWorkspaceWidgetOptions o{lab()};
+        o.initialWorkflowData = graphOf("held", {node("hold", "lab.hold", "only", {{"value", 1}})}, {});
+        active = 0;
+        held = true;
+        WorkflowWorkspaceWidget e{o};
+        const auto release{qScopeGuard([&] { held = false; })};
+        show(e);
+        QPushButton* run{e.findChild<QPushButton*>("run")};
+        QPushButton* settings{e.findChild<QPushButton*>("runSettingsButton")};
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        run->setFocus();
+        QTest::keyClick(run, Qt::Key_Space);
+        QTRY_COMPARE_WITH_TIMEOUT(active.load(), 1, 5000);
+        QCOMPARE(QApplication::focusWidget(), run);
+        QTest::keyClick(run, Qt::Key_Space);
+        QCOMPARE(run->text(), "Cancelling…");
+        QVERIFY(!run->isEnabled());
+        if (meanwhile == "tab" || meanwhile == "back")
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+        if (meanwhile == "back")
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Backtab);
+        if (meanwhile == "settings")
+            QTest::keyClick(settings, Qt::Key_Space);
+        QWidget* chosen{QApplication::focusWidget()};
+        QVERIFY(chosen && chosen != run);
+        held = false;
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
+        QCOMPARE(run->text(), "Run pipeline");
+        QCOMPARE(QApplication::focusWidget(), meanwhile.isEmpty() ? run : chosen);
     }
 
     void queuedManualRunStaysWithItsGraph_data()
@@ -1269,33 +1633,57 @@ class RunTests final : public WorkspaceTest
             QVERIFY(tree->topLevelItem(3)->toolTip(1).contains("Upstream step failed."));
             QVERIFY(tree->topLevelItem(1)->toolTip(1).isEmpty());
         }
-        // The cards are 226 apart at 75% zoom. The line under each is red for the failure, grey for the
-        // skipped step and green for the branch that completed.
-        auto line{[](int index) { return QPoint(qRound(8 + .75 * (16 + 226 * index + 94)), 85); }};
+        // The line under each card is red for the failure, grey for the skipped step and green for the
+        // branch that completed.
         auto failed{[](QColor c) { return c.red() > 200 && c.green() < 175 && c.blue() < 155; }};
-        auto muted{[](QColor c) {
-            return c.red() > 95 && c.red() < 135 && c.green() > c.red() && c.blue() > c.green() &&
-                   c.blue() - c.red() < 45;
-        }};
-        auto settled{[](QColor c) { return c.green() > 180 && c.green() - c.red() > 50 && c.blue() < 200; }};
         QWidget* c{canvas(e)};
+        const QPoint worked{statusLine(1)};
+        const QPoint bad{statusLine(2)};
+        const QPoint after{statusLine(3)};
         setDarkCanvasPalette(c);
-        QVERIFY(painted(c, line(1), settled) && !painted(c, line(1), failed) && !painted(c, line(1), muted));
-        QVERIFY(painted(c, line(2), failed) && !painted(c, line(2), muted));
-        QVERIFY(painted(c, line(3), muted) && !painted(c, line(3), failed) && !painted(c, line(3), settled));
+        QVERIFY(painted(c, worked, settled) && !painted(c, worked, failed) && !painted(c, worked, muted));
+        QVERIFY(painted(c, bad, failed) && !painted(c, bad, muted));
+        QVERIFY(painted(c, after, muted) && !painted(c, after, failed) && !painted(c, after, settled));
 
-        QPalette lightPalette{c->palette()};
-        lightPalette.setColor(QPalette::Window, Qt::white);
-        lightPalette.setColor(QPalette::Base, Qt::white);
-        c->setPalette(lightPalette);
-        QVERIFY(
-            painted(c, line(1), [](QColor color) { return color.green() < 150 && color.green() - color.red() > 30; }));
-        QVERIFY(
-            painted(c, line(2), [](QColor color) { return color.red() < 190 && color.red() - color.green() > 50; }));
+        setLightCanvasPalette(c);
+        QCOMPARE(lineOnLight(c, worked), "green");
+        QCOMPARE(lineOnLight(c, bad), "red");
+        QCOMPARE(lineOnLight(c, after), "grey");
         // The inspector gives the reason for the selected step.
         QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(tree->topLevelItem(3)).center());
         QCOMPARE(e.workspace()["selection"].toString(), "after");
         QVERIFY(shows(e, "skipped\nUpstream step failed."));
+    }
+
+    void cancelledStepIsPaintedGrey()
+    {
+        WorkflowWorkspaceWidgetOptions o{lab()};
+        o.initialWorkflowData = graphOf(
+            "stopped",
+            {node("tally", "lab.tally", "only", {{"value", 7}}), node("slow", "lab.slow", "only", {{"factor", 3}})},
+            {wire("tally", "number", "slow")});
+        held = true;
+        WorkflowWorkspaceWidget e{o};
+        const auto release{qScopeGuard([&] { held = false; })};
+        show(e);
+        QSignalSpy done{&e, &WorkflowWorkspaceWidget::finished};
+        e.start();
+        QVERIFY(reaches(e, "slow", "running"));
+        e.cancel();
+        held = false;
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
+        QCOMPARE(report(e.lastRun(), "tally")["status"].toString(), "complete");
+        QCOMPARE(report(e.lastRun(), "slow")["status"].toString(), "cancelled");
+
+        QWidget* c{canvas(e)};
+        const QPoint complete{statusLine(0)};
+        const QPoint cancelled{statusLine(1)};
+        setDarkCanvasPalette(c);
+        QVERIFY(painted(c, complete, settled) && !painted(c, complete, muted));
+        QVERIFY(painted(c, cancelled, muted) && !painted(c, cancelled, settled));
+        setLightCanvasPalette(c);
+        QCOMPARE(lineOnLight(c, complete), "green");
+        QCOMPARE(lineOnLight(c, cancelled), "grey");
     }
 
     void severalOutputs()

@@ -4,7 +4,7 @@ Codex/GPT, Antigravity and Claude Code share these rules. Setup: [Codex](docs/co
 
 ## Start here
 
-- Check `git status --short --branch` and the intended baseline. Preserve existing edits.
+- Check `git status --short --branch` and the intended baseline. Preserve existing edits. For tasks that change the repository, follow the [task branch rules](#git-and-scope) before editing.
 - Open a longer guide only when the task needs it, and search for the relevant section instead of reading it whole. Use the [README](README.md) to build, install or launch, [host integration](docs/integration.md) for public headers, the SDK or packaging, the [architecture guide](docs/architecture.md) for responsibilities and data flow, and the [verification report](docs/verification.md) to repeat or record a check.
 - Work in this checkout. Launch the native `smartflow-sandbox` executable (`smartflow-sandbox.exe` on Windows) with `SMARTFLOW_TEST_DATA_DIR` for isolated experiments.
 - Use the [shared workflow](docs/agents/workflow.md) for implementation and review. For work spanning dependent steps or a session handoff, keep one task record using the [handoff template](docs/agents/handoff_template.md).
@@ -14,10 +14,11 @@ Codex/GPT, Antigravity and Claude Code share these rules. Setup: [Codex](docs/co
 
 | Paths | Responsibility | Role |
 | --- | --- | --- |
-| `src/workspace/`, `include/smartflow/workflowWorkspaceWidget.h`, `src/app/desktop/`, `src/app/demo/desktopDemo.*` | Native workspace widget, panels, interactions, workspace UI | `ui-builder` |
+| `src/workspace/`, `src/applog/panel/`, `include/smartflow/workflowWorkspaceWidget.h`, `src/app/desktop/`, `src/app/demo/desktopDemo.*` | Native workspace widget, panels, interactions, workspace UI | `ui-builder` |
 | `src/flow/`, `include/smartflow/` (except `include/smartflow/workflowWorkspaceWidget.h`) | Graph types, components, validation, `src/flow/execution/`, `src/flow/persistence/` and Python process bridge | `domain-builder` |
+| `src/applog/` (except `src/applog/panel/`) | Session files, cleanup, redaction and optional crash capture | `domain-builder` |
 | `python/smartflow/`, `src/runtime/`, `src/app/runner/`, `src/app/demo/` (except `src/app/demo/desktopDemo.*`), `examples/` | Python SDK, runner, registry and host examples | `domain-builder` |
-| `tests/core.cpp`, `tests/workspace/`, `tests/workspaceState.cpp`, `tests/test_python_host.py`, `tests/desktop.py`, `tests/fixtures/` | Focused tests and fixtures, including shared acceptance cases | Builder by default, or `tdd-engineer` for explicitly assigned files |
+| `tests/core/`, `tests/applog*.cpp`, `tests/workspace/`, `tests/workspaceState.cpp`, `tests/test_python_host.py`, `tests/desktop.py`, `tests/fixtures/` | Focused tests and fixtures, including shared acceptance cases | Builder by default, or `tdd-engineer` for explicitly assigned files |
 | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `tests/CMakeLists.txt`, `docs/`, agent configuration | Build, packaging, public documentation and shared setup | Primary agent |
 
 The primary agent coordinates public headers, graph schemas, shared workspace widget state and build changes before splitting work. `src/workspace/ui/workspaceUi.cpp` assembles the UI and calls workspace recovery during startup. Assign ownership explicitly when UI and persistence work overlap.
@@ -46,6 +47,7 @@ On Linux, use `ctest --preset linux-release` with the same `-R` filter as the fo
 | --- | --- |
 | Step types, graph validation or runner | Release build; `ctest --test-dir build -C Release -R '^core$' --output-on-failure` |
 | Workspace widget, workspace or interactions | Release build; `ctest --test-dir build -C Release -R '^workspace' --output-on-failure`; observe the affected journey in the native app |
+| Log module | Release build and `ctest --test-dir build -C Release -R '^applog' --output-on-failure`. Include workspace checks for panel changes and enable `SMARTFLOW_CRASH_REPORTS` to test crash capture. |
 | Python SDK or process bridge | Release build; `ctest --test-dir build -C Release -R '^python-host$' --output-on-failure`; include `core`/`workspace` when their paths change |
 | Public API, packaging or host integration | Full CTest suite, install, installed Python checks and external Qt host verification from [integration.md](docs/integration.md) |
 | Any C++ file | The [formatting check for changed lines](README.md#c-formatting), in addition to the row for the affected area |
@@ -76,7 +78,8 @@ Run the full CTest suite before completing an app change. Use `ctest --test-dir 
 
 ## Git and scope
 
-- After completing and verifying each task that changes the repository, commit the task's changes, push them promptly to this repository's remote, and merge them into `main`. If already working on `main`, push the completed commit to `main`; no separate merge is needed. This is the user's standing authorization for SmartFlow Sandbox, subject to any newer instructions or repository protections.
+- Before editing for any task that changes the repository, the primary agent creates and switches to a branch dedicated to that task. When resuming the same task, continue on its branch.
+- After completing the applicable verification and review, commit the changes on the task branch and push that branch promptly to this repository's remote. Publish task changes to `main` only by merging the pushed task branch. This is the user's standing authorization for SmartFlow Sandbox, subject to any newer instructions or repository protections.
 - Keep changes focused and preserve unrelated edits. Verify the destination remote and the commits that will be published before pushing. Do not force-push or overwrite remote work. If the merge or push cannot be completed safely, report the blocker.
 - Commit one topic at a time. Keep a test with the code it covers. Put renames and formatting of code you did not otherwise change in their own commit.
 - The primary agent checks the diff and whitespace before committing. After staging, inspect `git diff --cached` and run `git diff --cached --check`. These checks do not replace independent review.

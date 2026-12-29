@@ -1,20 +1,66 @@
 #include "support.h"
+#include "desktopApplication.h"
+#include "desktopLogging.h"
 #include "desktopOptions.h"
 #include "imageDemo.h"
 #include "imagePreviewWidget.h"
 #include "imageViewerWidget.h"
+#include "../../src/workspace/ui/workspaceViewerPanel.h"
 #include <smartflow/graphData.h>
 #include <QtWidgets>
 #include <memory>
+#include <stdexcept>
 
 using namespace smartflow;
 
-/// @brief The desktop application's image Viewer and command line.
+/// @brief The default workspace Viewer and the desktop application's image Viewer, command line and log.
 class DesktopWidgetTests final : public WorkspaceTest
 {
     Q_OBJECT
 
+    static QtMessageHandler messageHandler()
+    {
+        const QtMessageHandler handler{qInstallMessageHandler(nullptr)};
+        qInstallMessageHandler(handler);
+        return handler;
+    }
+
+    // The entries of all log files of the desktop app in a folder.
+    static QList<Object> logEntries(const QString& directory)
+    {
+        QList<Object> entries;
+        for (const QFileInfo& info : QDir{directory}.entryInfoList({"smartflow-sandbox-*.jsonl"}, QDir::Files))
+        {
+            QFile file{info.filePath()};
+            if (!file.open(QIODevice::ReadOnly))
+                return {};
+            for (const QByteArray& line : file.readAll().trimmed().split('\n'))
+                entries << QJsonDocument::fromJson(line).object();
+        }
+        return entries;
+    }
+
   private slots:
+
+    void viewerSaysWhyAPortHasNoValue()
+    {
+        const WorkflowWorkspaceWidgetOptions options{opts()};
+        const Object graph{sourceGraph("graph", 7)};
+        WorkspaceViewerPanel viewer{options.registry};
+        const std::unique_ptr<QWidget> panel{&viewer.viewerOrDefault(nullptr)};
+        const auto text{[&](const Object& run)
+                        {
+                            viewer.refresh(graph, "source", run);
+                            return panel->findChild<QLabel*>("resultValue")->text();
+                        }};
+        QCOMPARE(text({}), "Run the pipeline to view its output");
+        QCOMPARE(text({{"graph", graph}, {"phase", "running"}}), "Waiting for value…");
+        // The report can gain texts, and an empty run has none.
+        for (const char* phase : {"complete", "failed", "cancelled", "unknown", ""})
+            QCOMPARE(text({{"graph", graph}, {"phase", phase}}), "No value available for this port.");
+        const Object nodes{{"source", Object{{"reason", "Stopped."}}}};
+        QCOMPARE(text({{"graph", graph}, {"phase", "running"}, {"nodes", nodes}}), "Stopped.");
+    }
 
     // The desktop Viewer shows a pending status, the decoded output, or the reason decoding failed.
     void imageViewerShowsRunImage()
@@ -124,7 +170,7 @@ class DesktopWidgetTests final : public WorkspaceTest
         QCOMPARE(preview.text(), "No image");
     }
 
-    // The standalone app reads --use and an optional file. Recovery data goes to SMARTFLOW_TEST_DATA_DIR
+    // The standalone app reads --use and an optional file. Recovery data and the log go to SMARTFLOW_TEST_DATA_DIR
     // when it is set and to the app data folder otherwise; there is no --profile option.
     void desktopCommandLine()
     {
@@ -146,6 +192,7 @@ class DesktopWidgetTests final : public WorkspaceTest
         QCOMPARE(options.file, "flow.project.json");
         QVERIFY(options.useMode);
         QCOMPARE(options.autosaveFile, tmp.path() + "/workspace.json");
+        QCOMPARE(options.logDirectory, tmp.path() + "/logs");
         QCOMPARE(options.windowSize, QSize(1080, 720));
 
         qunsetenv("SMARTFLOW_TEST_DATA_DIR");
@@ -155,13 +202,87 @@ class DesktopWidgetTests final : public WorkspaceTest
         options = desktop::desktopOptions(plain);
         QVERIFY(options.file.isEmpty());
         QVERIFY(!options.useMode);
-        QCOMPARE(options.autosaveFile,
-                 QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/workspace.json");
+        const QString dataDirectory{QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)};
+        QCOMPARE(options.autosaveFile, dataDirectory + "/workspace.json");
+        QCOMPARE(options.logDirectory, dataDirectory + "/logs");
 
         QCommandLineParser removed;
         desktop::addDesktopOptions(removed);
         QVERIFY(!removed.parse({"smartflow-sandbox", "--profile", "elsewhere"}));
         QVERIFY(removed.errorText().contains("profile"));
+    }
+
+    // The log file records what the app logs, with the workspace's info messages. Afterwards Qt logs as before.
+    void desktopLogFile()
+    {
+        const QString directory{tmp.path() + "/logs"};
+        const QLoggingCategory workspace{"smartflow.workspace", QtWarningMsg};
+        const QtMessageHandler handlerBefore{messageHandler()};
+        const QString traceback{QString{"Step failed\n"} + QString{"line in a file\n"}.repeated(500)};
+        {
+            const desktop::DesktopLogging logging{directory};
+            // The previous handler, which belongs to Qt Test here, still gets each message.
+            QTest::ignoreMessage(QtInfoMsg, "Workspace opened");
+            qCInfo(workspace, "Workspace opened");
+            qCDebug(workspace, "Canvas painted");
+            QTest::ignoreMessage(QtCriticalMsg, qPrintable(traceback));
+            qCCritical(workspace).noquote() << traceback;
+        }
+        QVERIFY(messageHandler() == handlerBefore);
+        QVERIFY(!workspace.isInfoEnabled());
+
+        const QList<Object> entries{logEntries(directory)};
+        QVERIFY(!entries.isEmpty());
+        QCOMPARE(entries.first()["application"], "smartflow-sandbox");
+        QVERIFY(QRegularExpression{"^\\d+\\.\\d+\\.\\d+$"}.match(entries.first()["version"].toString()).hasMatch());
+        QStringList messages;
+        for (const Object& entry : entries)
+        {
+            if (entry["category"] == "smartflow.workspace")
+                messages << entry["level"].toString() + ": " + entry["message"].toString();
+        }
+        // A message in this app may be as long as details, so the file has the whole traceback.
+        QCOMPARE(messages, QStringList({"info: Workspace opened", "error: " + traceback}));
+#ifdef SMARTFLOW_CRASH_REPORTS
+        QVERIFY(QFileInfo{directory + "/crashes"}.isDir());
+#else
+        QVERIFY(!QFileInfo{directory + "/crashes"}.exists());
+#endif
+    }
+
+    // Without a usable folder the app runs on without a log.
+    void desktopLogWithoutFolder()
+    {
+        QFile file{tmp.path() + "/file"};
+        QVERIFY(file.open(QIODevice::WriteOnly));
+#ifdef SMARTFLOW_CRASH_REPORTS
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression{"^Crash reports are off: "});
+#endif
+        const desktop::DesktopLogging logging{file.fileName()};
+        QTest::ignoreMessage(QtWarningMsg, "Still running");
+        qWarning("Still running");
+        QCOMPARE(file.size(), 0);
+    }
+
+    // The error that stops the start is in the message box and in the log.
+    void startErrorIsLogged()
+    {
+        constexpr const char* error{"The file \xC3\xA9 is broken."};
+        QString shown;
+        QTimer::singleShot(0, this,
+                           [&shown]
+                           {
+                               auto* const message{qobject_cast<QMessageBox*>(QApplication::activeModalWidget())};
+                               QVERIFY(message);
+                               shown = message->text();
+                               message->accept();
+                           });
+        QTest::ignoreMessage(QtCriticalMsg, error);
+        QCOMPARE(desktop::launchDesktop({},
+                                        [](const QString&) -> desktop::DesktopWorkspace
+                                        { throw std::runtime_error{"The file \xC3\xA9 is broken."}; }),
+                 1);
+        QCOMPARE(shown, QString::fromUtf8(error));
     }
 };
 

@@ -4,6 +4,8 @@ The behavioral reference is SmartSmash commit `6e4c32fe8407d1876c65324486746b0e2
 
 The native reference is SmartFlow commit `45dd6fdb523f199e0767ac7dbcdee88d2695b8a1`. Its QtNodes canvas depends on a separate retained project model and its scene/data extension SDK uses the copied tp_pipeline family. The reference reports an undecided project distribution license. The sandbox uses an independent implementation against Qt and the Python standard library. No native sources or vendored dependencies from that checkout are included.
 
+Windows builds with crash reports contain code from [sentry-native](https://github.com/getsentry/sentry-native) 0.17.8 (MIT) and its copy of Crashpad (Apache 2.0). The build downloads the release archive and installs the license texts as `docs/notices/crash-handler-licenses.txt`. The rest of `src/applog` is this repository's own work.
+
 ## Coding-agent setup
 
 The coding-agent setup is adapted from SmartSmash at the same `6e4c32fe8407d1876c65324486746b0e28c46ddc` revision: root instructions, `ui-builder`, `domain-builder`, `change-reviewer`, shared delivery/review skills, Claude wrappers, and client setup conventions. The adapted files use this repository's native Qt/C++ and Python paths and checks. Antigravity definitions and a setup consistency checker are included here. SmartSmash's MIT notice also covers this adapted material; its repository-specific push/merge authorization is not carried over.
