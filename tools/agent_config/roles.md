@@ -1,5 +1,7 @@
 [Choose the workflow](docs/agents/workflow.md#choose-the-workflow) by impact. For a standalone documentation edit that preserves meaning, such as a README typo, the primary agent works alone. Run the applicable checks and follow the Git rules. UI copy still belongs to `ui-builder`.
 
+Before editing for any task that changes the repository, the primary agent creates and switches to a dedicated task branch. Continue on that branch when resuming the same task. After completing the applicable verification and review, commit and push the task branch. Publish task changes to `main` only by merging the pushed task branch, following the [project Git rules](#{{git}}) and the user's authorization.
+
 | Role | Assign | Codex | Antigravity | Claude Code |
 | --- | --- | --- | --- | --- |
 | `ui-builder` | All UI work, including copy, accessibility and interaction fixes | [.toml](.codex/agents/ui-builder.toml) | [.md](.agents/plugins/{{slug}}/agents/ui-builder.md) | [.md](.claude/agents/ui-builder.md) |
