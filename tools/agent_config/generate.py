@@ -5,6 +5,7 @@ from itertools import chain
 import json
 from pathlib import Path
 import re
+import stat
 import sys
 import tomllib
 
@@ -14,7 +15,7 @@ READ_ONLY_ROLES = {"domain-tester", "ui-tester", "change-reviewer"}
 ROLES = {"ui-builder", "domain-builder", "tdd-engineer"} | READ_ONLY_ROLES
 SKILLS = {"deliver-feature.md", "orchestrate.md", "review-change.md", "tdd.md"}
 SHARED_FILES = {
-    ".codex/config.toml", "CLAUDE.md", "GEMINI.md",
+    ".clang-format", ".codex/config.toml", "CLAUDE.md", "GEMINI.md",
     "docs/agents/workflow.md", "docs/agents/handoff_template.md",
 }
 # These read the project profile at run time, so other projects get exact copies.
@@ -149,6 +150,20 @@ def is_restricted_plugin_role(path):
     return any(name.casefold() in READ_ONLY_ROLES for name in names)
 
 
+def has_project_style(root):
+    """Keep either clang-format filename local, even after a default was installed."""
+    found = False
+    for path in (root / ".clang-format", root / "_clang-format"):
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1 or path.resolve() != path:
+            raise ValueError(f"Invalid or redirected style file: {path}")
+        found = True
+    return found
+
+
 def differences(root, extra=()):
     destinations = {root / "docs/agents/project.toml"}
     role_directories = set()
@@ -157,6 +172,8 @@ def differences(root, extra=()):
         if path in destinations:
             raise ValueError(f"Conflicting generator targets: {path}")
         destinations.add(path)
+        if relative == ".clang-format" and has_project_style(root):
+            continue
         if path.stem in ROLES:
             role_directories.add((path.parent, path.suffix))
         if path.resolve() != path or (path.exists() and path.stat().st_nlink > 1):

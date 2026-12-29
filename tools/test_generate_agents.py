@@ -74,6 +74,37 @@ class GeneratorTests(unittest.TestCase):
             self.assertEqual((root / ".claude" / skill).read_bytes(), (root / ".agents" / skill).read_bytes())
         self.generate("--check", self.first, self.second)
 
+    def test_clang_format_default_and_local_overrides(self):
+        style = self.first / ".clang-format"
+        alternate = self.second / "_clang-format"
+        local = b"BasedOnStyle: Google\r\n"
+        alternate.write_bytes(local)
+        self.assertIn(str(style), self.generate("--check", self.first, self.second, success=False))
+        self.assertFalse(style.exists())
+        self.generate(self.first, self.second)
+        default = (self.script.parent / "files/.clang-format.in").read_bytes()
+        self.assertEqual(style.read_bytes(), default.replace(b"\r\n", b"\n"))
+        self.assertIn(b"BreakBeforeBraces: Allman", default)
+        style.write_bytes(local)
+        self.generate("--check", self.first, self.second)
+        self.generate(self.first, self.second)
+        self.assertEqual(style.read_bytes(), local)
+        self.assertEqual(alternate.read_bytes(), local)
+        self.assertFalse((self.second / ".clang-format").exists())
+
+    def test_invalid_clang_format_path_blocks_all_writes(self):
+        outside = self.first / "local.txt"
+        outside.write_bytes(b"Local settings.\n")
+        style = self.second / ".clang-format"
+        style.hardlink_to(outside)
+        self.assertIn(str(style), self.generate(self.first, self.second, success=False))
+        self.assertEqual(outside.read_bytes(), b"Local settings.\n")
+        style.unlink()
+        alternate = self.second / "_clang-format"
+        alternate.mkdir()
+        self.assertIn(str(alternate), self.generate(self.first, self.second, success=False))
+        self.assertFalse((self.first / ".codex").exists())
+
     def test_only_builders_and_test_authors_can_edit_or_run_commands(self):
         self.generate()
         readers = {"domain-tester", "ui-tester", "change-reviewer"}

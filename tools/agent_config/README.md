@@ -9,6 +9,8 @@ The private `trinamntn08/agents-config-template` repository owns shared behavior
 | Role behavior and the common section of the root instructions | Template [roles.toml](roles.toml) and [roles.md](roles.md) |
 | Skill text, shared workflow, handoff, client imports and Codex settings | Template [skills/](skills/) and [files/](files/) |
 | Client formats and tool lists | Template [generator](generate.py) |
+| Default C++ style for new projects | Template [clang-format settings](files/.clang-format.in) and the template's root copy |
+| C++ style after adoption | Project root `.clang-format` or `_clang-format` |
 | Checker, read-only launcher, command guard, usage reports and their tests | Template [tools/](../) |
 | Paths, build, compatibility and Git rules | Project [AGENTS.md](../../AGENTS.md) outside the marked section |
 | Role-specific examples and commands | Project [instructions](../../docs/agents/project.md) |
@@ -16,6 +18,22 @@ The private `trinamntn08/agents-config-template` repository owns shared behavior
 | Client permissions, plugin metadata, CI and setup guides | Project [.claude/settings.json](../../.claude/settings.json), [plugins](../../.agents/plugins/) and local configuration |
 
 The renderer substitutes `{{project}}`, `{{slug}}`, `{{checks}}` and `{{git}}` from the target profile. Keep the two shared-agents markers on separate lines. Each skill is rendered in full to both client skill directories.
+
+## Format C++ code
+
+Use the project's clang-format version, or clang-format 16 by default. The shared style uses four spaces, Allman braces and a 120-column limit. It preserves include order. Only C++ work requires the formatter.
+
+Check a new file in full. For an existing file, check the changed line ranges. Replace the example paths and line numbers with those in your diff. Repeat `--lines` for multiple ranges in one file.
+
+```sh
+clang-format --version
+clang-format --style=file --dry-run --Werror src/new.cpp
+clang-format --style=file --dry-run --Werror --lines=12:18 src/existing.h
+```
+
+To apply the fixes, replace `--dry-run --Werror` with `-i` and keep the same ranges. Inspect the diff for changes outside your work and repeat the check. Report the version and any checks you could not run.
+
+Generation and release sync install the default only when both root filenames are absent. They leave existing settings and source files alone. Customize the root file in your project. The release lock protects the shared default under `tools/agent_config/files/`. If both root files are missing, `--check` reports the missing default and generation restores it.
 
 ## Update a checkout
 
