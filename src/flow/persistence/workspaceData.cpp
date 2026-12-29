@@ -31,14 +31,16 @@ Object workspaceFor(Object graph)
     int i{0};
     for (const NodeView& node : view.nodes())
     {
-        positions[node.id().value] = Object{{"x", 16 + (i % 4) * 226}, {"y", 20 + (i / 4) * 250}};
+        positions[node.id().value] = Object{{"x", view_keys::gridX + (i % view_keys::columns) * view_keys::spacingX},
+                                            {"y", view_keys::gridY + (i / view_keys::columns) * view_keys::spacingY}};
         ++i;
     }
     return {{"workspaceVersion", 1},
             {"graph", view.json()},
             {view_keys::positionsKey, positions},
             {view_keys::selectionKey, view.nodes().first().id().value},
-            {view_keys::viewportKey, Object{{"x", 8}, {"y", 12}, {"scale", view_keys::defaultZoom}}},
+            {view_keys::viewportKey,
+             Object{{"x", view_keys::viewX}, {"y", view_keys::viewY}, {"scale", view_keys::defaultZoom}}},
             {view_keys::panelsKey,
              Array{view_keys::graphPanel, view_keys::viewerPanel, view_keys::ganttPanel, view_keys::inspectorPanel}},
             {view_keys::columnKey, view_keys::defaultColumn},
@@ -65,8 +67,8 @@ Object readWorkspace(Object workspace, bool imported)
         auto position{savedPositions.value(positionIt.key()).toObject()};
         if (position["x"].isDouble() && position["y"].isDouble())
         {
-            position["x"] = coordinate(position["x"], 10000);
-            position["y"] = coordinate(position["y"], 10000);
+            position["x"] = coordinate(position["x"], view_keys::positionLimit);
+            position["y"] = coordinate(position["y"], view_keys::positionLimit);
         }
         else
         {
@@ -80,8 +82,8 @@ Object readWorkspace(Object workspace, bool imported)
     auto view{workspace[view_keys::viewportKey].toObject()};
     if (view["x"].isDouble() && view["y"].isDouble() && view["scale"].isDouble())
     {
-        view["x"] = coordinate(view["x"], 20000);
-        view["y"] = coordinate(view["y"], 20000);
+        view["x"] = coordinate(view["x"], view_keys::viewportLimit);
+        view["y"] = coordinate(view["y"], view_keys::viewportLimit);
         view["scale"] = qBound(view_keys::minZoom, view["scale"].toDouble(), view_keys::maxZoom);
     }
     else

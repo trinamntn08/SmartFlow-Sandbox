@@ -253,6 +253,10 @@ The architecture guide follows Number scale from Run to Viewer, then covers the 
 
 The December 13 closeout records the measured decisions to keep synchronous recovery and fresh Python workers with JSON pipes. Later changes cover the workspace widget lifetime, undo and run behavior, and single-definition project storage. [December 13 closeout](docs/roadmap.md#final-architecture-review) · [Workspace follow-up](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/docs/agents/archive/workspace-follow-up.md) · [Issue 5 verification](docs/verification.md#issue-5-integration)
 
+## TypeScript SDK
+
+The [TypeScript SDK](sdk/typescript/README.md) packages a runner, graph validation and workspace exchange with the WebAssembly module. Browser and Node hosts supply the step implementations. The [integration guide](docs/integration.md#integer-settings-and-child-processes) covers integer constraints and trusted external workers for native hosts.
+
 ## Build the WebAssembly coordinator
 
 From a source checkout, put Zig 0.14.1 on `PATH` and use Python 3 and Node.js (tested with Node 24). This build needs no Qt installation. On Linux use `python3` if needed.

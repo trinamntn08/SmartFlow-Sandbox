@@ -67,7 +67,7 @@ function(smartflow_public_header source_header)
     CONTENT "#pragma once\n#include \"${PROJECT_SOURCE_DIR}/${source_header}\"\n")
   install(FILES "${source_header}" DESTINATION include/smartflow/detail)
 endfunction()
-foreach(flow_header IN ITEMS component componentStorage graphData pythonOperation stepRegistry validation)
+foreach(flow_header IN ITEMS component componentStorage graphData processOperation pythonOperation stepRegistry validation)
   smartflow_public_header(src/flow/${flow_header}.h)
 endforeach()
 smartflow_public_header(src/flow/execution/runner.h)
@@ -75,6 +75,27 @@ smartflow_public_header(src/flow/execution/portableRun.h)
 smartflow_public_header(src/flow/persistence/workspaceData.h)
 smartflow_public_header(src/flow/persistence/project.h)
 smartflow_public_header(src/workspace/ui/workflowWorkspaceWidget.h)
+
+# Qt and the TypeScript package consume the same versioned workspace defaults.
+set(view_defaults "${PROJECT_SOURCE_DIR}/src/flow/persistence/workspace-defaults.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${view_defaults}")
+file(READ "${view_defaults}" view_json)
+set(view_header "#pragma once\nnamespace smartflow::detail::project_view {\n")
+foreach(key IN ITEMS minColumn maxColumn minRow maxRow minZoom maxZoom defaultColumn defaultRow defaultZoom
+                     viewX viewY positionLimit viewportLimit gridX gridY columns spacingX spacingY)
+  string(JSON value GET "${view_json}" "${key}")
+  if(key MATCHES "(Column|Row|Zoom)$")
+    set(view_type double)
+  else()
+    set(view_type int)
+  endif()
+  string(APPEND view_header "inline constexpr ${view_type} ${key}{${value}};\n")
+endforeach()
+foreach(index RANGE 0 3)
+  string(JSON panel GET "${view_json}" panels ${index})
+  string(APPEND view_header "inline constexpr const char* ${panel}Panel{\"${panel}\"};\n")
+endforeach()
+file(GENERATE OUTPUT "${smartflow_sdk_headers}/smartflow/detail/workspaceDefaults.h" CONTENT "${view_header}}\n")
 
 # Flow needs only Qt Core, so headless hosts can use it alone.
 add_library(Flow STATIC
@@ -102,6 +123,7 @@ add_library(Flow STATIC
   src/flow/execution/runWorkers.cpp
   src/flow/execution/runner.cpp
   src/flow/execution/runnerReport.cpp
+  src/flow/processOperation.cpp
   src/flow/pythonOperation.cpp)
 add_library(SmartFlow::Flow ALIAS Flow)
 target_include_directories(Flow PUBLIC

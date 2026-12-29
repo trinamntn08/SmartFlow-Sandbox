@@ -294,3 +294,23 @@ Use the same Git commit to build the SDK and the module. Record the module diges
    blocked (5), cancelled (6) or −1 for invalid queries. `sf_cancel()` preserves settled results.
    Abort the host workers too. Discard old callbacks with their original instance. Except for
    version, state, order and dispatch, calls return 1 for acceptance or 0 for rejection.
+
+## TypeScript and portable diagnostics
+
+Build the [TypeScript package](../sdk/typescript/README.md) from source alongside its WASM module. The package supplies declarations, typed registration, graph checks, a streaming runner, in-memory caching and [workspace normalization](../sdk/typescript/src/workspace.ts). Keep the source and binary at the same revision. Existing ABI 1 calls remain available. These additional exports require the shared SDK revision or later.
+
+| Function | Contract |
+| --- | --- |
+| `sf_max_nodes()`, `sf_max_edges()`, `sf_max_inputs()` | Limits for this build |
+| `sf_propose(from,to,outputSchema,inputSchema)` | Non-mutating check of endpoint schema and reachability on draft topology loaded with `sf_edge`. The host resolves port names. |
+| `sf_connect_checked(from,to,port,stream)` | Add a typed connection on success. A full compilation still checks cycles. |
+| `sf_missing(node,port)` | 1 for an unconnected required declaration, otherwise 0 |
+| `sf_cycle_group(node)` | Lowest index in that cyclic group or −1 for nonmembers |
+
+The two connection calls above return 0 for success, 1 for incompatibility, 2 for an occupied port, 3 for a proposed cycle and 4 for a rejected addition. The older `sf_connect` still returns 1 for success.
+
+## Integer settings and child processes
+
+Set `Number{3, 1, 10, true}` for a whole number between 1 and 10. The fourth field defaults to false. Rebuild native consumers after updating the SDK. The inspector and graph execution both check values. Use `Parameter::typeIssue` for a draft type check that leaves range errors editable.
+
+Include `<smartflow/processOperation.h>` for [runProcess](../src/flow/processOperation.h). A trusted registry provides the executable and arguments. The helper sends a compact JSON request, closes stdin and delivers stdout objects to the adapter. Interpret progress and results in that adapter, check the exit state before accepting a value and discard settlement on cancellation. Enable `windowsJob` only for Windows workers that wait for stdin before starting children. See the [Python adapter](../src/flow/pythonOperation.cpp) and [process tests](../tests/core/process.cpp).

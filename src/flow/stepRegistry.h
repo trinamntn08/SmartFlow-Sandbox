@@ -40,6 +40,9 @@ struct Number
     double defaultValue{0};
     std::optional<double> min{};
     std::optional<double> max{};
+    bool integer{false};
+
+    QString issue(double value) const;
 };
 
 struct Toggle
@@ -66,6 +69,9 @@ struct Parameter
     QString name;
     QString label;
     ParameterKind kind;
+
+    // Type and integrality only. Drafts can retain out-of-range values until graph validation.
+    QString typeIssue(const QJsonValue& value) const;
 };
 
 /// @brief How a method may overlap others in a parallel run. A preview function runs on the calling thread

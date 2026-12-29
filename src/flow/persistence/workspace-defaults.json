@@ -1,0 +1,11 @@
+{
+  "minColumn": 27, "maxColumn": 73,
+  "minRow": 30, "maxRow": 75,
+  "minZoom": 0.25, "maxZoom": 2,
+  "defaultColumn": 56, "defaultRow": 63, "defaultZoom": 0.75,
+  "viewX": 8, "viewY": 12,
+  "positionLimit": 10000, "viewportLimit": 20000,
+  "gridX": 16, "gridY": 20, "columns": 4,
+  "spacingX": 226, "spacingY": 250,
+  "panels": ["graph", "viewer", "gantt", "inspector"]
+}

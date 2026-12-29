@@ -443,7 +443,7 @@ class InspectorTests final : public WorkspaceTest
     {
         // The form and validate() each apply the declared range. A number one of them accepts and the other
         // refuses would be saved and then stop the graph, or be impossible to enter.
-        const QList<Number> ranges{{3}, {3, 1}, {3, {}, 10}, {3, 1, 10}, {0.5, -0.25, 0.75}};
+        const QList<Number> ranges{{3}, {3, 1}, {3, {}, 10}, {3, 1, 10}, {0.5, -0.25, 0.75}, {3, {}, {}, true}};
         const QStringList numbers{"-1e300", "-1",   "-0.2500001", "-0.25", "0",         "0.75",
                                   "0.7501", "0.99", "1",          "10",    "10.000001", "1e300"};
         for (const Number& range : ranges)
@@ -463,6 +463,46 @@ class InspectorTests final : public WorkspaceTest
                                         .arg(range.max.value_or(qInf()))));
             }
         }
+    }
+
+    void integerDraftRestoresSavedValue()
+    {
+        QWidget panel;
+        QVBoxLayout layout{&panel};
+        QList<QJsonValue> commits;
+        const Parameter count{"count", "Count", Number{3, 1, 10, true}};
+        ParameterForm form{layout,
+                           {count},
+                           {},
+                           "test-",
+                           ParameterForm::Undo::ThenWorkspace,
+                           [&](QString, QJsonValue value, bool) { commits << value; },
+                           &panel};
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowActive(&panel));
+        auto field{qobject_cast<QLineEdit*>(form.editors().first())};
+        QVERIFY(field);
+        field->setFocus();
+        field->selectAll();
+        QTest::keyClicks(field, "3.5");
+        QCOMPARE(field->text(), "3.5");
+        QTest::keyClick(field, Qt::Key_Return);
+        QVERIFY(commits.isEmpty());
+        QCOMPARE(field->text(), "3");
+        QCOMPARE(field->accessibleDescription(), "Enter an integer. Previous value restored.");
+        QVERIFY(field->hasFocus());
+        field->selectAll();
+        QTest::keyClicks(field, "5");
+        QTest::keyClick(field, Qt::Key_Return);
+        QCOMPARE(commits, QList<QJsonValue>{5});
+        QCOMPARE(field->accessibleDescription(), "Enter an integer.");
+        form.show({{"count", 7}});
+        field->selectAll();
+        QTest::keyClicks(field, "6.5");
+        ParameterForm::commitFocusedDraft(panel);
+        QCOMPARE(commits, QList<QJsonValue>{5});
+        QCOMPARE(field->text(), "7");
+        QCOMPARE(field->accessibleDescription(), "Enter an integer. Previous value restored.");
     }
 
     void parameterFormReportsAcceptedValues()

@@ -1,5 +1,9 @@
 # SmartFlow Sandbox refactoring roadmap
 
+## Shared host SDK
+
+The [shared SDK](integration.md#typescript-and-portable-diagnostics) adds reusable TypeScript bindings, portable diagnostics, common workspace defaults, integer constraints and a native JSON process helper. The host interfaces and data flow are in the [architecture guide](architecture.md#shared-sdk-and-worker-transport).
+
 ## Portable scheduling follow-up
 
 Completed in [0b5bd78](https://github.com/trinamntn08/SmartFlow-Sandbox/commit/0b5bd7866b9516ae1f2df082388bfe382f4e66b6) after the original milestones. The installed C++ library and the freestanding WebAssembly module expose a single-use coordinator for hosts that run operations themselves. It shares readiness and capacity accounting with the native scheduler. The Qt runner retains its execution plans, resource policies and result cache. [Build and integrate](integration.md#external-event-loop-and-webassembly) · [Platform results](verification.md#portable-scheduling)

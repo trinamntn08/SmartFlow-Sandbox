@@ -23,6 +23,5 @@ StepRegistration resolveRegistration(const Registry& registry, const VersionedRe
 
 // The method's defaults, replaced by the saved values.
 Object effectiveParameters(const Method& method, const Object& saved);
-// Names of declared parameters whose saved value has the wrong JSON type or is out of range.
-QStringList invalidParameters(const Method& method, const Object& saved);
+QStringList parameterIssues(const Method& method, const Object& saved, const QString& prefix);
 } // namespace smartflow::detail

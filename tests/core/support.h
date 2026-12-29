@@ -7,6 +7,7 @@
 void graphTests();
 void projectTests();
 void registryTests();
+void processTests();
 void planAndCacheTests();
 void schedulingTests();
 void componentTests();

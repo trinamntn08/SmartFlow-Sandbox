@@ -1,6 +1,7 @@
 #include "support.h"
 #include <smartflow/component.h>
 #include <smartflow/graphData.h>
+#include <smartflow/runner.h>
 #include <smartflow/validation.h>
 using namespace smartflow;
 
@@ -117,8 +118,40 @@ static void stepDeclarations()
           QStringList({"one: invalid on.", "one: invalid name.", "one: invalid list."}));
 }
 
+static void integerSettings()
+{
+    Registry registry;
+    int calls{0};
+    Method sample{plainMethod("sample",
+                              [&](const Invocation& call)
+                              {
+                                  ++calls;
+                                  return call.params["count"];
+                              })};
+    sample.parameters = {{"count", "Count", Number{2, 0, 5, true}}, {"weight", "Weight", Number{0.25, 0, 1}}};
+    registry.add({"source", "Source", {}, {{"n", "number"}}, {sample}});
+    const auto graph = [](const Object& params)
+    {
+        const Object node{{"id", "one"}, {"stepType", ref("source")}, {"algorithm", ref("sample")}, {"params", params}};
+        return Object{{"schemaVersion", 2}, {"id", "p"}, {"nodes", Array{node}}, {"edges", Array{}}};
+    };
+    check(validate(graph({}), registry).isEmpty());
+    check(validate(graph({{"count", 0}, {"weight", .75}}), registry).isEmpty());
+    check(sample.parameters.first().typeIssue(6).isEmpty());
+    check(!sample.parameters.first().typeIssue(3.5).isEmpty());
+    check(validate(graph({{"count", 6}}), registry) == QStringList{"one: invalid count."});
+    const Object fractional{graph({{"count", 3.5}})};
+    check(validate(fractional, registry) == QStringList{"one: count must be an integer."});
+    check(validate(graph({{"count", "3"}}), registry) == QStringList{"one: count must be an integer."});
+    const std::atomic_bool stop{false};
+    execute(fractional, registry, {}, stop);
+    check(calls == 0);
+    check(execute(graph({{"count", 5}}), registry, {}, stop)["outputs"].toObject()["one"] == 5 && calls == 1);
+}
+
 void registryTests()
 {
     incompleteReferences();
     stepDeclarations();
+    integerSettings();
 }

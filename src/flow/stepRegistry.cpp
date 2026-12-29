@@ -11,6 +11,32 @@ namespace smartflow
 using detail::fail;
 using detail::referenceKey;
 
+static bool whole(double value)
+{
+    return std::isfinite(value) && std::trunc(value) == value;
+}
+
+QString Number::issue(double value) const
+{
+    if (!std::isfinite(value))
+        return "Enter a number.";
+    if (integer && !whole(value))
+        return "Enter an integer.";
+    if ((min && value < *min) || (max && value > *max))
+        return "Value is outside the allowed range.";
+    return {};
+}
+
+QString Parameter::typeIssue(const QJsonValue& value) const
+{
+    const Number* number{std::get_if<Number>(&kind)};
+    if (number && number->integer && (!value.isDouble() || !whole(value.toDouble())))
+        return name + " must be an integer.";
+    if (value.type() != defaultValue(*this).type())
+        return "invalid " + name + ".";
+    return {};
+}
+
 Object ref(QString id, qint64 version)
 {
     return {{"id", id}, {"version", version}};

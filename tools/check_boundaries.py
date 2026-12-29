@@ -47,7 +47,7 @@ def layer(path):
     if parts[1] == "flow":
         if parts[2] in {"persistence", "execution"}:
             return parts[2]
-        return "adapter" if path.stem == "pythonOperation" else "model"
+        return "adapter" if path.stem in {"pythonOperation", "processOperation"} else "model"
     if parts[1] == "workspace":
         return "ui" if parts[2] == "ui" else "state"
     if parts[1] == "app":

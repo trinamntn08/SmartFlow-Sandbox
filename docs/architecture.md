@@ -1456,3 +1456,19 @@ run and keep payloads in the host. A streaming consumer can start on a partial w
 runs. Only settled results can satisfy ordinary inputs. A failure blocks required consumers while
 independent branches may finish. The host stops its own workers on cancellation.
 See [ABI version 1](integration.md#external-event-loop-and-webassembly) for limits and return codes.
+
+## Shared SDK and worker transport
+
+On `feat/shared-smartflow-sdk` from `dcf1b2f`, the [TypeScript SDK](../sdk/typescript/README.md) packages the coordinator with a typed runner. Its [bridge](../sdk/typescript/src/sandbox.ts) reads the module limits and asks the coordinator about proposed wires, missing inputs and cycle groups. A reusable draft coordinator handles hover checks. Each run gets a fresh instance. Hosts supply their operations and data.
+
+```text
+Workspace defaults JSON ─┬─ CMake → Qt workspace reader
+                         └─ SDK build → TypeScript workspace reader
+TypeScript registry → SDK runner → WebAssembly coordinator → host callbacks
+Qt registration → numeric constraints → inspector and execution checks
+Python or custom adapter → runProcess → trusted child → adapter events
+```
+
+The [workspace defaults](../src/flow/persistence/workspace-defaults.json) define grid positions, viewport limits and panel bounds. Both readers normalize the same [fixture](../tests/fixtures/workspace-normalization.json). The standalone schema 2 adapter maps step references to the runner's version 1 model. Native projects and components keep their existing formats.
+
+[Number](../src/flow/stepRegistry.h) can require integers. The inspector restores an invalid draft and exposes the error to accessibility tools. Execution checks saved values and defaults before dispatch. [ProcessWorker](../src/flow/processOperation.h) manages a trusted child process, cancellation and JSON transport. Each adapter owns its message protocol. A Windows host may request a kill-on-close job for a worker that waits for its input before spawning children.

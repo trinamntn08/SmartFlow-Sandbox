@@ -1,0 +1,142 @@
+{
+  "input": {
+    "workspaceVersion": 1,
+    "graph": {
+      "schemaVersion": 2,
+      "id": "number-scale",
+      "nodes": [
+        {
+          "id": "source",
+          "stepType": {
+            "id": "number.source",
+            "version": 1
+          },
+          "algorithm": {
+            "id": "constant",
+            "version": 1
+          },
+          "params": {
+            "value": 7
+          }
+        },
+        {
+          "id": "scale",
+          "stepType": {
+            "id": "number.scale",
+            "version": 1
+          },
+          "algorithm": {
+            "id": "multiply-python",
+            "version": 1
+          },
+          "params": {
+            "factor": 3
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": {
+            "node": "source",
+            "port": "number"
+          },
+          "to": {
+            "node": "scale",
+            "port": "number"
+          }
+        }
+      ]
+    },
+    "viewport": {
+      "x": -23000,
+      "y": 21000,
+      "scale": 3
+    },
+    "positions": {
+      "source": {
+        "x": 12000,
+        "y": -11000
+      }
+    },
+    "column": 90,
+    "row": 2,
+    "panels": [
+      "viewer",
+      "viewer"
+    ],
+    "selection": "gone"
+  },
+  "expected": {
+    "workspaceVersion": 1,
+    "graph": {
+      "schemaVersion": 2,
+      "id": "number-scale",
+      "nodes": [
+        {
+          "id": "source",
+          "stepType": {
+            "id": "number.source",
+            "version": 1
+          },
+          "algorithm": {
+            "id": "constant",
+            "version": 1
+          },
+          "params": {
+            "value": 7
+          }
+        },
+        {
+          "id": "scale",
+          "stepType": {
+            "id": "number.scale",
+            "version": 1
+          },
+          "algorithm": {
+            "id": "multiply-python",
+            "version": 1
+          },
+          "params": {
+            "factor": 3
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": {
+            "node": "source",
+            "port": "number"
+          },
+          "to": {
+            "node": "scale",
+            "port": "number"
+          }
+        }
+      ]
+    },
+    "viewport": {
+      "x": -20000,
+      "y": 20000,
+      "scale": 2
+    },
+    "positions": {
+      "source": {
+        "x": 10000,
+        "y": -10000
+      },
+      "scale": {
+        "x": 242,
+        "y": 20
+      }
+    },
+    "column": 73,
+    "row": 30,
+    "panels": [
+      "graph",
+      "viewer",
+      "gantt",
+      "inspector"
+    ],
+    "selection": "source"
+  }
+}

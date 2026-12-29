@@ -4,6 +4,7 @@
 #include <smartflow/component.h>
 #include <smartflow/componentStorage.h>
 #include <smartflow/graphData.h>
+#include <smartflow/processOperation.h>
 #include <smartflow/project.h>
 #include <smartflow/pythonOperation.h>
 #include <smartflow/runner.h>

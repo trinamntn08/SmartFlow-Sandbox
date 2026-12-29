@@ -32,11 +32,12 @@ add_executable(core-test
   core/components.cpp
   core/graph.cpp
   core/planAndCache.cpp
+  core/process.cpp
   core/project.cpp
   core/registry.cpp
   core/scheduling.cpp)
 target_link_libraries(core-test PRIVATE Flow)
-target_compile_definitions(core-test PRIVATE FIXTURES="${fixtures_dir}")
+target_compile_definitions(core-test PRIVATE FIXTURES="${fixtures_dir}" PYTHON="${Python3_EXECUTABLE}")
 smartflow_add_test(core core-test)
 
 add_executable(portable-run-test core/portableRun.cpp)

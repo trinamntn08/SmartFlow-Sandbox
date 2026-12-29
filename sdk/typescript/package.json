@@ -1,0 +1,12 @@
+{
+  "name": "@smartflow/sdk",
+  "type": "module",
+  "private": true,
+  "version": "1.0.0",
+  "exports": {
+    ".": "./index.js",
+    "./workspace": "./workspace.js",
+    "./digest": "./digest.js",
+    "./artifact-cache": "./artifact-cache.js"
+  }
+}

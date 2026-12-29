@@ -172,14 +172,6 @@ static QStringList requiredInputIssues(const NodeId& id, const QList<Port>& inpu
     return errors;
 }
 
-static QStringList parameterIssues(const Method& method, const Object& params, const QString& prefix)
-{
-    QStringList errors;
-    for (const QString& name : detail::invalidParameters(method, params))
-        errors << prefix + "invalid " + name + ".";
-    return errors;
-}
-
 // The issues of one level: the graph itself, or the body of a component, whose exposed inputs are open.
 static QStringList levelIssues(const GraphView& graph, const Registry& registry, const QSet<PortEndpoint>& open,
                                const NodeId& instance, detail::ValidatedGraph* result)
@@ -223,7 +215,7 @@ static QStringList levelIssues(const GraphView& graph, const Registry& registry,
         if (declared.step)
             errors += requiredInputIssues(node.id(), declared.step->inputs, connections, open, prefix);
         if (method)
-            errors += parameterIssues(*method, node.params(), prefix);
+            errors += detail::parameterIssues(*method, node.params(), prefix);
     }
     return errors;
 }

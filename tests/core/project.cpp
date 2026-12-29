@@ -415,6 +415,8 @@ static void projects()
 
 void projectTests()
 {
+    const Object fixture{readFile(QString(FIXTURES) + "/workspace-normalization.json")};
+    check(readWorkspace(fixture.value("input").toObject()) == fixture.value("expected").toObject());
     projectViewCoordinateExtensions();
     statefulModels();
     projectRemovesExactComponentVersion();

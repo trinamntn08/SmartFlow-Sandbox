@@ -12,7 +12,6 @@
 #include <QMap>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
-#include <cmath>
 #include <utility>
 
 namespace smartflow
@@ -22,7 +21,7 @@ class ParameterTextField : public QLineEdit
 {
   public:
     ParameterTextField(const QString& text, const QWidget* owner, bool workspaceUndo)
-        : QLineEdit(text), owner(owner), workspaceUndo(workspaceUndo)
+        : QLineEdit(text), savedText(text), owner(owner), workspaceUndo(workspaceUndo)
     {
     }
 
@@ -35,6 +34,7 @@ class ParameterTextField : public QLineEdit
         }
     }
 
+    QString savedText;
     std::function<void(bool)> commitDraft;
 
   protected:
@@ -66,10 +66,9 @@ ParsedParameter parseParameter(const Parameter& parameter, const QString& text)
     {
         bool ok{false};
         const double value{text.toDouble(&ok)};
-        if (!ok || !std::isfinite(value))
-            return {{}, "Enter a number."};
-        if ((number->min && value < *number->min) || (number->max && value > *number->max))
-            return {{}, "Value is outside the allowed range."};
+        const QString issue{ok ? number->issue(value) : QString{"Enter a number."}};
+        if (!issue.isEmpty())
+            return {{}, issue};
         return {value, {}};
     }
     const Array parsed(QJsonDocument::fromJson(("[" + text + "]").toUtf8()).array());
@@ -143,25 +142,40 @@ ParameterForm::Field ParameterForm::textField(QVBoxLayout& layout, const Paramet
     layout.addWidget(field);
     QLabel* error{widget_helpers::issueLabel()};
     layout.addWidget(error);
-    const auto showIssue{[field, error](const QString& issue)
+    const Number* number{std::get_if<Number>(&parameter.kind)};
+    const bool integer{number && number->integer};
+    const auto showIssue{[field, error, integer](const QString& issue)
                          {
                              error->setText(issue);
                              error->setVisible(!issue.isEmpty());
-                             field->setAccessibleDescription(issue); // a screen reader does not link the label to it
+                             // A screen reader does not link the label to its field.
+                             field->setAccessibleDescription(integer && issue.isEmpty() ? "Enter an integer." : issue);
                          }};
-    const auto commitText{[live = live, commit = commit, parameter, field, showIssue](bool keepFocus)
+    showIssue({});
+    const auto commitText{[live = live, commit = commit, parameter, field, showIssue, integer](bool keepFocus)
                           {
                               if (!*live)
                                   return;
                               if (!field->isModified())
                               {
-                                  showIssue({}); // Undo can have taken a refused text back
+                                  // editingFinished follows Return. Keep the integer refusal visible.
+                                  if (!integer)
+                                      showIssue({}); // Undo can have taken a refused text back
                                   return;
                               }
                               const ParsedParameter parsed{parseParameter(parameter, field->text())};
+                              // Let the entire draft through first. Filtering out a decimal point while typing
+                              // would turn 3.5 into 35. The panel-hide path also commits through this function.
+                              if (integer && !parsed.issue.isEmpty())
+                              {
+                                  field->setText(field->savedText);
+                                  showIssue(parsed.issue + " Previous value restored.");
+                                  return;
+                              }
                               showIssue(parsed.issue);
                               if (!parsed.issue.isEmpty())
                                   return;
+                              field->savedText = field->text();
                               field->setModified(false);
                               commit(parameter.name, parsed.value, keepFocus && field->hasFocus());
                           }};
@@ -173,6 +187,7 @@ ParameterForm::Field ParameterForm::textField(QVBoxLayout& layout, const Paramet
             [field, showIssue, fallback = defaultValue(parameter)](const QJsonValue& saved)
             {
                 const QString text{fieldText(saved.isUndefined() ? fallback : saved)};
+                field->savedText = text;
                 if (field->isModified() || field->text() == text)
                     return;
                 field->setText(text);

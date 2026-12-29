@@ -73,13 +73,71 @@ bool PortableRun::output(int index, int schema)
 
 bool PortableRun::connect(int from, int to, int port, int stream)
 {
+    return connectChecked(from, to, port, stream) == Accepted;
+}
+
+PortableRun::ConnectionIssue PortableRun::connectChecked(int from, int to, int port, int stream)
+{
     InputPort* target{lookup(to, port)};
-    if (!target || target->connected || !valid(from) || steps[from].schema != target->schema)
-        return false;
+    if (!target || !valid(from) || steps[from].schema != target->schema)
+        return Incompatible;
+    if (target->connected)
+        return Occupied;
     if (!addEdge(from, to, target->optional, stream))
-        return false;
+        return Rejected;
     target->connected = true;
-    return true;
+    return Accepted;
+}
+
+bool PortableRun::missing(int index, int port) const
+{
+    for (int i{0}; i < declarations; ++i)
+        if (ports[i].index == index && ports[i].port == port)
+            return !ports[i].optional && !ports[i].connected;
+    return false;
+}
+
+// Include the starting node only when an edge leads back to it. No heap or standard library in the Wasm build.
+unsigned long long PortableRun::reachable(int index, bool reverse) const
+{
+    static_assert(maxNodes <= 64);
+    unsigned long long reached{0};
+    unsigned long long previous;
+    do
+    {
+        previous = reached;
+        for (int i{0}; i < links; ++i)
+        {
+            const int source{reverse ? inputs[i].to : inputs[i].from};
+            const int destination{reverse ? inputs[i].from : inputs[i].to};
+            if (source == index || (reached & (1ULL << source)))
+                reached |= 1ULL << destination;
+        }
+    } while (previous != reached);
+    return reached;
+}
+
+PortableRun::ConnectionIssue PortableRun::propose(int from, int to, int outputSchema, int inputSchema) const
+{
+    if (!valid(from) || !valid(to) || outputSchema <= 0 || outputSchema != inputSchema)
+        return Incompatible;
+    if (from == to || (reachable(to, false) & (1ULL << from)))
+        return Cycle;
+    return Accepted;
+}
+
+int PortableRun::cycleGroup(int index) const
+{
+    if (!valid(index))
+        return -1;
+    const unsigned long long downstream{reachable(index, false)};
+    if (!(downstream & (1ULL << index)))
+        return -1;
+    const unsigned long long component{downstream & reachable(index, true)};
+    for (int member{0}; member < count; ++member)
+        if (component & (1ULL << member))
+            return member;
+    return -1;
 }
 
 bool PortableRun::edge(int from, int to, int optional, int stream)
@@ -273,6 +331,21 @@ SMARTFLOW_EXPORT(sf_version)()
     return smartflow::PortableRun::version;
 }
 
+SMARTFLOW_EXPORT(sf_max_nodes)()
+{
+    return smartflow::PortableRun::maxNodes;
+}
+
+SMARTFLOW_EXPORT(sf_max_edges)()
+{
+    return smartflow::PortableRun::maxEdges;
+}
+
+SMARTFLOW_EXPORT(sf_max_inputs)()
+{
+    return smartflow::PortableRun::maxInputs;
+}
+
 SMARTFLOW_EXPORT(sf_init)(int count, int concurrency)
 {
     return session.init(count, concurrency);
@@ -296,6 +369,26 @@ SMARTFLOW_EXPORT(sf_output)(int index, int schema)
 SMARTFLOW_EXPORT(sf_connect)(int from, int to, int port, int stream)
 {
     return session.connect(from, to, port, stream);
+}
+
+SMARTFLOW_EXPORT(sf_connect_checked)(int from, int to, int port, int stream)
+{
+    return session.connectChecked(from, to, port, stream);
+}
+
+SMARTFLOW_EXPORT(sf_missing)(int index, int port)
+{
+    return session.missing(index, port);
+}
+
+SMARTFLOW_EXPORT(sf_propose)(int from, int to, int outputSchema, int inputSchema)
+{
+    return session.propose(from, to, outputSchema, inputSchema);
+}
+
+SMARTFLOW_EXPORT(sf_cycle_group)(int index)
+{
+    return session.cycleGroup(index);
 }
 
 SMARTFLOW_EXPORT(sf_edge)(int from, int to, int optional, int stream)

@@ -74,6 +74,15 @@ class PortableRun
         Cancelled
     };
 
+    enum ConnectionIssue
+    {
+        Accepted,
+        Incompatible,
+        Occupied,
+        Cycle,
+        Rejected
+    };
+
     // Node indices are dense and zero-based. Every node defaults to a single unit of capacity.
     bool init(int count, int concurrency);
     bool node(int index, int lightweight);
@@ -82,6 +91,13 @@ class PortableRun
     bool input(int index, int port, int schema, int optional);
     bool output(int index, int schema);
     bool connect(int from, int to, int port, int stream);
+    // As connect, but returns a reason. Compilation checks the graph for cycles after all edges are added.
+    ConnectionIssue connectChecked(int from, int to, int port, int stream);
+    bool missing(int index, int port) const;
+    // Check an editor draft without changing it. The caller supplies endpoint schemas and may replace a wire.
+    ConnectionIssue propose(int from, int to, int outputSchema, int inputSchema) const;
+    // Lowest node index in this cyclic component, or -1 if the node is not on a cycle.
+    int cycleGroup(int index) const;
     // For hosts with prevalidated ports. Cannot be combined with typed declarations.
     bool edge(int from, int to, int optional, int stream);
     bool compile();
@@ -125,6 +141,7 @@ class PortableRun
     };
 
     bool valid(int index) const;
+    unsigned long long reachable(int index, bool reverse) const;
     InputPort* lookup(int index, int port);
     bool addEdge(int from, int to, int optional, int stream);
     bool streamReady(int index) const;
