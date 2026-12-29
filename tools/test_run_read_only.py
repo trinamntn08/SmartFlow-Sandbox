@@ -1,6 +1,7 @@
 """Check the Codex launcher without starting a model session."""
 
 import io
+import json
 from pathlib import Path
 import shutil
 import tempfile
@@ -71,6 +72,53 @@ class ReadOnlyLaunch(unittest.TestCase):
                 self.assertEqual(command[position:position + 2], model)
                 del command[position:position + 2]
                 self.assertEqual(command, default)
+
+    def usage(self, *events, code=0):
+        self.process.return_value.stdout = b"\n".join(
+            event if isinstance(event, bytes) else json.dumps(event).encode() for event in events)
+        self.process.return_value.returncode = code
+        with patch("sys.stdout", new_callable=io.StringIO) as output, \
+                patch("time.monotonic", side_effect=[10, 12.5]):
+            self.assertEqual(run_read_only.main(["domain-tester", "--usage", "Private brief"]), code)
+        return output.getvalue(), self.errors.getvalue()
+
+    def test_usage_reports_only_the_answer_and_metrics(self):
+        output, errors = self.usage(
+            {"type": "item.completed", "item": {"type": "agent_message", "text": "Progress"}},
+            {"type": "item.completed", "item": {"type": "command_execution", "aggregated_output": "Private"}},
+            {"type": "item.completed", "item": {"type": "agent_message", "text": "Final café"}},
+            {"type": "turn.completed", "usage": {"input_tokens": 125, "cached_input_tokens": 100,
+                                                 "output_tokens": 15, "reasoning_output_tokens": 4}})
+        self.assertEqual(output, "Final café\n")
+        self.assertEqual(errors, "domain-tester: 2.5s elapsed, 25 new input, 100 cached input, 15 output tokens\n")
+        command = list(self.process.call_args.args[0])
+        command.remove("--json")
+        self.assertEqual(command, run_read_only.codex_command())
+        self.assertEqual(self.process.call_args.kwargs["stdout"], run_read_only.subprocess.PIPE)
+        self.assertIn(b"Private brief", self.process.call_args.kwargs["input"])
+
+    def test_usage_missing_or_invalid_counts(self):
+        for usage in (None, {}, {"input_tokens": 5, "cached_input_tokens": 6, "output_tokens": 0},
+                      {"input_tokens": 5, "cached_input_tokens": 0, "output_tokens": -1}):
+            with self.subTest(usage=usage):
+                self.errors.seek(0)
+                self.errors.truncate()
+                output, errors = self.usage(
+                    b"Private invalid line",
+                    {"type": "item.completed", "item": {"type": "agent_message", "text": "OK"}},
+                    {"type": "turn.completed", "usage": usage})
+                self.assertEqual(output, "OK\n")
+                self.assertEqual(errors, "domain-tester: 2.5s elapsed, tokens unavailable\n")
+
+    def test_usage_preserves_cli_failure_without_retry(self):
+        output, errors = self.usage(
+            {"type": "item.completed", "item": {"type": "agent_message", "text": "Still checking"}},
+            {"type": "turn.failed", "error": {"message": "Login required", "extra": "Private"}}, code=3)
+        self.assertEqual(output, "")
+        self.assertIn("Login required", errors)
+        self.assertNotIn("Private", errors)
+        self.assertIn("domain-tester: 2.5s elapsed, tokens unavailable", errors)
+        self.process.assert_called_once()
 
     def test_bad_model(self):
         for args in (["--model"], ["--model="], ["--model", "  "], ["--model=--add-dir"], ["--model", "a b"]):

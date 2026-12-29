@@ -24,8 +24,7 @@ EXTRA = {
         "README.md", "VERSION", "generate.py", "verify.py", "roles.md", "roles.toml")
 } | {f"{CONFIG}/files/{name}.in" for name in generate.SHARED_FILES} | {
     f"{CONFIG}/skills/{name}" for name in generate.SKILLS
-} | {"tools/test_generate_agents.py", "tools/agent_usage.py",
-     "tools/test_agent_usage.py", "tools/test_codex_usage.py"}
+} | {"tools/test_generate_agents.py"}
 SNAPSHOT = EXTRA | {f"tools/{name}" for name in generate.SHARED_SCRIPTS}
 
 

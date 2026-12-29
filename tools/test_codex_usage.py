@@ -57,11 +57,11 @@ class CodexReport(unittest.TestCase):
         path.write_text("".join(json.dumps(item) + "\n" for item in entries), encoding="utf-8")
         return path
 
-    def report(self, *args, code=0, flag="--codex", python_args=()):
+    def report(self, *args, code=0, flag="--codex", python_args=(), thread="main"):
         command = [sys.executable, "-B", *python_args, ROOT / "tools/agent_usage.py", flag, *args]
         result = subprocess.run(command, cwd=self.home, capture_output=True, text=True, encoding="utf-8",
                                 env={**os.environ, "CODEX_HOME": str(self.home), "PYTHONIOENCODING": "utf-8",
-                                     "PYTHONHASHSEED": "0"})
+                                     "CODEX_THREAD_ID": thread, "PYTHONHASHSEED": "0"})
         self.assertEqual(result.returncode, code, result.stderr)
         return result.stdout + result.stderr
 
@@ -69,6 +69,117 @@ class CodexReport(unittest.TestCase):
         table = self.report(*args).split("\n\n")[1]
         rows = [re.split(r"\s{2,}", line.strip()) for line in table.splitlines()[1:]]
         return {name: columns for name, *columns in rows}
+
+    def test_task_uses_latest_root_only_and_distinguishes_agents(self):
+        first = event(0, "task_started", turn_id="first")
+        active = event(4, "task_started", turn_id="current", root_turn_id="current")
+        old = response(1, "old", n=8)
+        main = [meta(), first, old, event(1, "task_complete"), active, response(7, "r"),
+                response(7, "r"), snapshot(7, 9)]
+        self.log("sessions/main.jsonl", *main)
+        self.log("archived_sessions/duplicate.jsonl", *main[:4])
+        self.log("sessions/concurrent.jsonl", meta("other"), active, response(8, "q", "other"))
+        for i in (1, 2):
+            name = f"private-{i}"
+            child = meta(name, 5, agent_role="worker", parent_thread_id="main", agent_path="/root/private")
+            child["payload"]["session_id"] = "main"
+            self.log(f"sessions/{name}.jsonl", child,
+                     event(5, "task_started", turn_id="current", root_turn_id="current"),
+                     response(5, "copied"), event(6, "task_started", turn_id="child", root_turn_id="current"),
+                     response(6.5, "a", name, i), event(7, "task_complete"),
+                     event(8, "task_started", turn_id="followup", root_turn_id="current"),
+                     response(9, "b", name), event(9, "task_complete"))
+        report = self.report("--task")
+        self.assertRegex(report, r"main session\s+180.0\s+2000\s+3000\s+1000")
+        self.assertRegex(report, r"worker #\d\s+120.0\s+4000\s+6000\s+2000")
+        self.assertRegex(report, r"worker #\d\s+120.0\s+6000\s+9000\s+3000")
+        self.assertNotIn("private", report)
+        self.assertNotIn("Longest tasks", report)
+        self.assertEqual(self.report("--task", "--session", "main", thread="other"), report)
+
+    def test_task_requires_current_usage_and_identity(self):
+        self.log("sessions/main.jsonl", meta(), event(0, "task_started", turn_id="old"),
+                 response(1, "r"), event(2, "task_complete"), event(3, "task_started", turn_id="next"),
+                 snapshot(4, 17))
+        self.assertIn("unavailable", self.report("--task", code=1))
+        self.assertIn("CODEX_THREAD_ID", self.report("--task", code=1, thread=""))
+        self.assertNotIn("private", self.report("--task", code=1, thread="private"))
+        self.assertIn("--since", self.report("--task", "--since", "2026-01-01", code=2))
+        self.assertIn("--task", self.report("--session", "main", code=2))
+
+    def test_task_turn_fallback_and_invalid_metadata(self):
+        self.log("sessions/main.jsonl", meta(), event(0, "task_started", turn_id="current"),
+                 response(.5, "r"))
+        self.assertRegex(self.report("--task"), r"main session\s+30.0\s+2000\s+3000\s+1000")
+        broken = event(2, "task_started", turn_id="next")
+        broken["timestamp"] = "private"
+        self.log("sessions/main.jsonl", meta(), broken)
+        self.assertNotIn("private", self.report("--task", code=1))
+
+    def test_task_matches_nested_spawn_metadata_and_excludes_prior_child_turns(self):
+        self.log("sessions/main.jsonl", meta(), event(2, "task_started", turn_id="current"), response(3, "r"))
+        spawn = {"agent_role": "worker", "parent_thread_id": "main"}
+        child = meta("child", source={"subagent": {"thread_spawn": spawn}})
+        token = response(4, "recent", "child")
+        token["payload"].update(turn_id="followup", root_turn_id="current")
+        self.log("sessions/child.jsonl", child,
+                 event(0, "task_started", turn_id="old", root_turn_id="previous"),
+                 response(1, "old", "child", n=3), event(2, "task_complete"),
+                 event(3, "task_started", turn_id="followup"), token)
+        self.assertRegex(self.report("--task"), r"worker\s+60\.0\s+2000\s+3000\s+1000")
+
+    def test_task_partial_copy_preserves_explicit_root(self):
+        self.log("sessions/main.jsonl", meta(), event(0, "task_started", turn_id="current"), response(1, "r"))
+        start = [meta("child", agent_role="worker", parent_thread_id="main"),
+                 event(1, "task_started", turn_id="work")]
+        token = response(2, "recent", "child")
+        token["payload"].update(turn_id="work", root_turn_id="current")
+        full = [*start, token]
+        for first, last in ((full, start), (start, full)):
+            with self.subTest(full_first=first is full):
+                self.log("sessions/child.jsonl", *first)
+                self.log("archived_sessions/child.jsonl", *last)
+                self.assertRegex(self.report("--task"), r"worker\s+60\.0\s+2000\s+3000\s+1000")
+
+    def test_task_duplicate_response_preserves_known_owner(self):
+        explicit = response(3, "r")
+        explicit["payload"]["turn_id"] = "current"
+        for token in (explicit, response(3, "r")):
+            full = [meta(), event(1, "task_started", turn_id="current"), response(2, "other"), token]
+            for prefix in ([], [event(0, "task_started", turn_id="old")]):
+                partial = [meta(), *prefix, response(3, "r")]
+                for first, last in ((full, partial), (partial, full)):
+                    with self.subTest(full_first=first is full, stale_turn=bool(prefix), explicit=token is explicit):
+                        self.log("sessions/main.jsonl", *first)
+                        self.log("archived_sessions/main.jsonl", *last)
+                        self.assertRegex(self.report("--task"), r"main session\s+120\.0\s+4000\s+6000\s+2000")
+
+    def test_task_duplicate_resolves_root_and_time_after_owner(self):
+        for thread in ("main", "worker"):
+            header = meta() if thread == "main" else meta("worker", agent_role="worker", parent_thread_id="main")
+            turn = "current" if thread == "main" else "child"
+            old = event(0, "task_started", turn_id="old")
+            full = [header, old, response(1, "old", thread, 8), event(1, "task_complete"),
+                    event(2, "task_started", turn_id=turn), response(3, "r", thread)]
+            duplicate = response(3, "r", thread)
+            duplicate["payload"]["root_turn_id"] = "current"
+            partial = [header, old, duplicate]
+            for first, last in ((full, partial), (partial, full)):
+                with self.subTest(thread=thread, full_first=first is full):
+                    if thread == "worker":
+                        self.log("sessions/main.jsonl", meta(), event(2, "task_started", turn_id="current"),
+                                 response(3, "root"))
+                    self.log("sessions/run.jsonl", *first)
+                    self.log("archived_sessions/run.jsonl", *last)
+                    name = "main session" if thread == "main" else "worker"
+                    self.assertRegex(self.report("--task"), name + r"\s+60\.0\s+2000\s+3000\s+1000")
+                    self.assertEqual(self.rows()[name][:2], ["1", "2.0"])
+
+    def test_task_invalid_counts(self):
+        token = response(1, "r")
+        token["payload"]["usage"]["output_tokens"] = True
+        self.log("sessions/main.jsonl", meta(), event(0, "task_started", turn_id="current"), token)
+        self.assertIn("unavailable", self.report("--task", code=1))
 
     def test_parallel_calls_and_repeated_usage(self):
         self.log("sessions/2026/12/10/main.jsonl", meta(), event(0, "task_started"),

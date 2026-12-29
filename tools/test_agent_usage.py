@@ -71,6 +71,47 @@ class UsageReport(unittest.TestCase):
         rows = [re.split(r"\s{2,}", line.strip()) for line in table.splitlines()[1:]]
         return {name: columns for name, *columns in rows}
 
+    def test_task_uses_latest_prompt_and_only_its_agents(self):
+        os.environ["CLAUDE_CODE_SESSION_ID"] = "private"
+        self.log("private.jsonl", prompt(0), reply(1, "old"), prompt(5), reply(6, "a", "Read"),
+                 result(7, "Read"), prompt(7, isCompactSummary=True), prompt(7, isMeta=True),
+                 reply(8, "b", output=31))
+        self.log("other.jsonl", prompt(6), reply(7, "concurrent"))
+        self.log("other/subagents/agent-x.jsonl", prompt(6), reply(7, "x", attributionAgent="wrong"))
+        self.log("private/subagents/agent-old.jsonl", prompt(1), reply(7, "old", attributionAgent="stale"))
+        for i in (1, 2):
+            self.log(f"private/subagents/agent-{i}.jsonl", prompt(6), reply(7, f"w{i}", output=i),
+                     meta={"agentType": "Explore", "description": "private text"})
+        report = self.report("--task")
+        self.assertRegex(report, r"main session\s+180.0\s+4000\s+6000\s+1031")
+        self.assertRegex(report, r"Explore #1\s+60.0\s+2000\s+3000\s+1\b")
+        self.assertRegex(report, r"Explore #2\s+60.0\s+2000\s+3000\s+2\b")
+        self.assertNotRegex(report, "private|stale|wrong|Longest tasks")
+        self.assertNotIn("Explore", self.report("--task", "--session", "other"))
+
+    def test_task_does_not_guess_session_or_reuse_past_counts(self):
+        os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+        self.log("one.jsonl", prompt(0), reply(1, "old"), prompt(3))
+        self.assertIn("CLAUDE_CODE_SESSION_ID", self.report("--task", code=1))
+        for session in ("one", "missing", "../outside", ""):
+            with self.subTest(session=session):
+                self.assertIn("unavailable", self.report("--task", "--session", session, code=1))
+
+    def test_task_injected_context_does_not_interrupt_time(self):
+        self.log("one.jsonl", prompt(0), prompt(.25, isMeta=True), prompt(.75, isSynthetic=True), reply(1, "r"))
+        self.assertRegex(self.report("--task", "--session", "one"), r"main session\s+60\.0\s+2000\s+3000\s+1000")
+
+    def test_task_invalid_counts(self):
+        for key, value in (("output_tokens", -1), ("input_tokens", None),
+                           ("cache_creation_input_tokens", False), ("cache_read_input_tokens", 0.5)):
+            with self.subTest(field=key):
+                message = reply(1, "m")
+                message["message"]["usage"][key] = value
+                self.log("one.jsonl", prompt(0), message)
+                self.assertIn("unavailable", self.report("--task", "--session", "one", code=1))
+        self.log("one.jsonl", prompt(0), reply(1, "m", output=None))
+        self.assertEqual(self.rows()["main session"][6], "0")
+
     def test_time_and_tokens(self):
         # The first reply is logged on two lines, one for each tool. Its tokens count once.
         self.log("one.jsonl", prompt(0), reply(2, "m1", "Bash"), reply(3, "m1", "Read"),

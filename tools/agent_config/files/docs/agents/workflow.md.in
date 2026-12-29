@@ -2,6 +2,18 @@
 
 Start with the requested outcome, Git baseline and existing edits. Keep planning and review requests read-only unless the user also asks for edits. For [review only](../../.agents/skills/{{slug}}-review-change/SKILL.md), give an independent reviewer the baseline, diff and evidence.
 
+## Report task usage
+
+The primary agent reports usage once per user request, even for a question, review or blocked task. After the last check or assignment, run the [usage report](../../tools/agent_usage.py) from the project root just before replying.
+
+- **Codex** runs `python -B tools/agent_usage.py --codex --task`. It selects the latest turn of the current thread and workers linked to that turn. Add the separate usage line from each read-only launcher invocation. These sessions are ephemeral.
+- **Claude Code** runs `python -B tools/agent_usage.py --task`. It selects work since the latest user prompt in the current session, including its subagents.
+- **Antigravity** uses any per-agent measurements the client supplies. The script cannot read Antigravity sessions.
+
+End the reply with one compact row per agent, including the primary agent. Label repeated roles separately. Give estimated active seconds and token counts for new input, cached input and output. Label launcher times as elapsed seconds. Agents can overlap, so avoid adding their times. The snapshot excludes the final reply.
+
+If a command fails, a worker is missing or the client provides no measurements, mark the affected values unavailable and briefly explain why. Never substitute project totals, guess values or expose session identifiers, prompts or raw logs. Reporting failures do not block the task.
+
 ## Choose the workflow
 
 Choose by impact, even for a one-line change. If the scope grows, switch to the appropriate workflow before continuing.
@@ -29,7 +41,7 @@ Verify documentation directly. Use TDD for new checker behavior. When `tdd-engin
 
 Use the restricted roles for `domain-tester`, `ui-tester` and `change-reviewer`. The two builders and `tdd-engineer` keep their editing tools.
 
-- In Codex, run [the launcher](../../tools/run_read_only.py) from the root with Python 3.11+ and a signed-in Codex CLI. For example, `python -B tools/run_read_only.py domain-tester "Check the supplied example and propose one invalid input."` Use a fresh invocation for each assignment. The launcher checks the installed roles and starts a read-only session with approvals disabled. On Windows it requires MXC. Never load these profiles into a writable subagent.
+- In Codex, run [the launcher](../../tools/run_read_only.py) from the root with Python 3.11+ and a signed-in Codex CLI. For example, `python -B tools/run_read_only.py --usage domain-tester "Check the supplied example and propose one invalid input."` Use a fresh invocation for each assignment. The launcher checks the installed roles and starts a read-only session with approvals disabled. On Windows it requires MXC. Never load these profiles into a writable subagent.
 - In Claude Code, select the named project agent. It can read and search files. Its Bash calls pass through [a command guard](../../tools/review_git.py) that allows one Git inspection command at a time, such as `git diff` or `git log`, and blocks everything else. Accept the workspace trust prompt first, because Claude Code skips the guard in an untrusted folder. Python must be available as `python`. Otherwise the guard blocks every command.
 - In Antigravity, select the named project agent. It can read and search files and send the result to the parent. It has no shell, so save the complete diff to a file, including new files, and give the agent its path.
 - Provide the baseline, relevant paths and evidence directly when a tool cannot retrieve them. If a restricted session is unavailable, report the gap. Never retry as a writable agent.
