@@ -4,7 +4,7 @@ Codex/GPT, Antigravity and Claude Code share these rules. Setup: [Codex](docs/co
 
 ## Start here
 
-- Check `git status --short --branch` and the intended baseline. Preserve existing edits.
+- Check `git status --short --branch` and the intended baseline. Preserve existing edits. For tasks that change the repository, follow the [task branch rules](#git-and-scope) before editing.
 - Open a longer guide only when the task needs it, and search for the relevant section instead of reading it whole. Use the [README](README.md) to build, install or launch, [host integration](docs/integration.md) for public headers, the SDK or packaging, the [architecture guide](docs/architecture.md) for responsibilities and data flow, and the [verification report](docs/verification.md) to repeat or record a check.
 - Work in this checkout. Launch the native `smartflow-sandbox` executable (`smartflow-sandbox.exe` on Windows) with `SMARTFLOW_TEST_DATA_DIR` for isolated experiments.
 - Use the [shared workflow](docs/agents/workflow.md) for implementation and review. For work spanning dependent steps or a session handoff, keep one task record using the [handoff template](docs/agents/handoff_template.md).
@@ -78,7 +78,8 @@ Run the full CTest suite before completing an app change. Use `ctest --test-dir 
 
 ## Git and scope
 
-- After completing and verifying each task that changes the repository, commit the task's changes, push them promptly to this repository's remote, and merge them into `main`. If already working on `main`, push the completed commit to `main`; no separate merge is needed. This is the user's standing authorization for SmartFlow Sandbox, subject to any newer instructions or repository protections.
+- Before editing for any task that changes the repository, the primary agent creates and switches to a branch dedicated to that task. When resuming the same task, continue on its branch.
+- After completing the applicable verification and review, commit the changes on the task branch and push that branch promptly to this repository's remote. Publish task changes to `main` only by merging the pushed task branch. This is the user's standing authorization for SmartFlow Sandbox, subject to any newer instructions or repository protections.
 - Keep changes focused and preserve unrelated edits. Verify the destination remote and the commits that will be published before pushing. Do not force-push or overwrite remote work. If the merge or push cannot be completed safely, report the blocker.
 - Commit one topic at a time. Keep a test with the code it covers. Put renames and formatting of code you did not otherwise change in their own commit.
 - The primary agent checks the diff and whitespace before committing. After staging, inspect `git diff --cached` and run `git diff --cached --check`. These checks do not replace independent review.
