@@ -47,19 +47,25 @@ ProcessExit runProcess(const ProcessWorker& worker, const Object& request, const
     child.write(QJsonDocument(request).toJson(QJsonDocument::Compact));
     child.closeWriteChannel();
 
+    const auto stop = [&]
+    {
+        if (child.state() == QProcess::NotRunning)
+            return;
+#ifdef Q_OS_WIN
+        if (job)
+            TerminateJobObject(job.get(), 1);
+        else
+#endif
+            child.kill();
+        child.waitForFinished();
+    };
     QByteArray stderrTail;
     bool startsMidLine{false};
     do
     {
         if (cancelled())
         {
-#ifdef Q_OS_WIN
-            if (job)
-                TerminateJobObject(job.get(), 1);
-            else
-#endif
-                child.kill();
-            child.waitForFinished();
+            stop();
             return {ProcessExit::Cancelled};
         }
         child.waitForFinished(15);
@@ -74,7 +80,15 @@ ProcessExit runProcess(const ProcessWorker& worker, const Object& request, const
         {
             if (cancelled())
                 break;
-            receive(QJsonDocument::fromJson(child.readLine()).object());
+            try
+            {
+                receive(QJsonDocument::fromJson(child.readLine()).object());
+            }
+            catch (...)
+            {
+                stop();
+                throw;
+            }
         }
     } while (child.state() != QProcess::NotRunning);
     if (cancelled())
@@ -97,5 +111,37 @@ ProcessExit runProcess(const ProcessWorker& worker, const Object& request, const
     }
     result.error = QString::fromUtf8(stderrTail).trimmed();
     return result;
+}
+
+Object runProcessResult(const ProcessWorker& worker, const Object& request, const Invocation& call,
+                        const ProcessProtocol& protocol)
+{
+    if (protocol.terminalKey.isEmpty() || !protocol.failure)
+        throw std::invalid_argument("A process protocol requires a terminal key and a failure diagnostic.");
+    Object terminal;
+    const auto receive = [&](const Object& event)
+    {
+        if (!terminal.isEmpty())
+            throw std::runtime_error(protocol.afterTerminal.toStdString());
+        const bool final{event.contains(protocol.terminalKey)};
+        const bool preview{event.contains("preview")};
+        const bool progress{event.contains("progress")};
+        if ((!final && !preview && !progress) || (progress && !event.value("progress").isDouble()))
+            throw std::runtime_error(protocol.invalidUpdate.toStdString());
+        if (final)
+            terminal = event;
+        if (final && !protocol.combinedEvents)
+            return;
+        if (preview && (!progress || protocol.combinedEvents) && call.publish)
+            call.publish(event.value("preview"));
+        if (progress && call.progress)
+            call.progress(event.value("progress").toDouble());
+    };
+    const ProcessExit result{runProcess(worker, request, call, receive)};
+    if (result.state == ProcessExit::Cancelled)
+        return {};
+    if (!result.succeeded() || terminal.isEmpty())
+        throw std::runtime_error(protocol.failure(result, terminal).toStdString());
+    return terminal;
 }
 } // namespace smartflow

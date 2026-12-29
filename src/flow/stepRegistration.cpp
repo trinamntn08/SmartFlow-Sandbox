@@ -1,5 +1,4 @@
 #include "stepRegistration.h"
-#include "stepRegistry.h"
 
 namespace smartflow::detail
 {
@@ -18,17 +17,26 @@ Object effectiveParameters(const Method& method, const Object& saved)
     return values;
 }
 
-QStringList parameterIssues(const Method& method, const Object& saved, const QString& prefix)
+QStringList parameterIssues(const QList<Parameter>& parameters, const Object& saved, const QString& prefix,
+                            std::optional<DraftFields> draft)
 {
     QStringList invalid;
-    for (const Parameter& parameter : method.parameters)
+    for (const Parameter& parameter : parameters)
     {
+        const Number* number{std::get_if<Number>(&parameter.kind)};
+        if (draft && !saved.contains(parameter.name))
+            continue;
+        if (draft == DraftFields::Integers && (!number || !number->integer))
+            continue;
         const QJsonValue value{saved.contains(parameter.name) ? saved.value(parameter.name) : defaultValue(parameter)};
         const QString issue{parameter.typeIssue(value)};
         if (!issue.isEmpty())
+        {
+            if (draft)
+                return {issue};
             invalid.append(prefix + issue);
-        else if (const Number * number{std::get_if<Number>(&parameter.kind)};
-                 number && !number->issue(value.toDouble()).isEmpty())
+        }
+        else if (!draft && number && !number->issue(value.toDouble()).isEmpty())
             invalid.append(prefix + "invalid " + parameter.name + ".");
     }
     return invalid;

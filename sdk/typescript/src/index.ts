@@ -1,4 +1,8 @@
 export type * from './contracts.js';
+export {
+  addFlowNode, replaceFlowNode, removeFlowNode, sameEndpoint, connectFlowInput, disconnectFlowInput,
+} from './graph-edits.js';
+export { invokeOperation, type OperationRequest } from './operation.js';
 export { portableLimits } from './sandbox.js';
 export {
   createNodeFactory, noSettings, numberSettings,

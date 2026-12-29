@@ -1,6 +1,7 @@
 import type { Endpoint, FlowGraph, FlowNode, FlowParameters, Json, VersionRef } from './contracts.js';
 import { connectionCode, createSandboxSession, portableLimits, proposeConnection, type StreamingPolicy } from './sandbox.js';
 import type { AlgorithmContract, NodeContract } from './registry.js';
+import { resolveOperation } from './operation.js';
 
 export interface CompiledNode<Ports, A extends AlgorithmContract = AlgorithmContract> {
   readonly node: FlowNode;
@@ -22,8 +23,9 @@ interface DraftNode<Ports, A extends AlgorithmContract> extends CompiledNode<Por
 
 /** The largest graph the reader accepts. Editors use the same limits. */
 export const flowLimits = Object.freeze({ nodes: portableLimits.nodes, edges: portableLimits.edges });
-const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/;
-const identifier = (value: unknown): value is string => typeof value === 'string' && idPattern.test(value);
+export const identifierLimit = 80;
+const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
+const identifier = (value: unknown): value is string => typeof value === 'string' && value.length <= identifierLimit && idPattern.test(value);
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object'
   && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 const version = (value: unknown): value is VersionRef => record(value) && identifier(value.id)
@@ -135,18 +137,8 @@ export function prepareFlow<Ports, A extends AlgorithmContract>(
       continue;
     }
     seen.add(node.id);
-    const definition = registry.get(node.contract.id);
-    if (!definition || definition.version !== node.contract.version) {
-      diagnostics.push(`${node.id}: unsupported contract ${node.contract.id}@${node.contract.version}.`);
-      continue;
-    }
-    const algorithm = definition.algorithms.get(node.algorithm.id);
-    if (!algorithm || algorithm.version !== node.algorithm.version) {
-      diagnostics.push(`${node.id}: unsupported algorithm ${node.algorithm.id}@${node.algorithm.version}.`);
-      continue;
-    }
     try {
-      const params = algorithm.settings(node.params);
+      const { definition, algorithm, params } = resolveOperation(registry, node, 'unsupported');
       session.register(node.id, definition.output.schema, definition.inputs, streaming?.(algorithm));
       nodes.set(node.id, { node: { ...node, params }, definition, algorithm,
         producers: new Map(), rejectedInputs: new Set() });

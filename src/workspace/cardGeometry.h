@@ -1,4 +1,5 @@
 #pragma once
+#include <smartflow/detail/workspaceDefaults.h>
 #include <smartflow/stepRegistry.h>
 #include <QList>
 #include <QRectF>
@@ -7,10 +8,11 @@
 // The size of a step's card and the places of new cards, in graph coordinates.
 namespace smartflow::card
 {
-inline constexpr double width{188};
-inline constexpr double headerHeight{48}; // the title and the method, above the ports
-inline constexpr double portRowHeight{21};
-inline constexpr double footerHeight{10}; // below the last port
+namespace view_keys = detail::project_view;
+inline constexpr double width{view_keys::cardWidth};
+inline constexpr double headerHeight{view_keys::headerHeight}; // the title and the method, above the ports
+inline constexpr double portRowHeight{view_keys::portRowHeight};
+inline constexpr double footerHeight{view_keys::footerHeight}; // below the last port
 
 inline constexpr double textInset{10};                    // from either side of the card to its text
 inline constexpr double textWidth{width - 2 * textInset}; // longer text is elided
@@ -18,10 +20,11 @@ inline constexpr double titleRowHeight{21};               // a larger font is sc
 inline constexpr double subtitleRowHeight{18};
 inline constexpr double portNameGap{6}; // the least space between the names of an input and an output in one row
 
-inline constexpr double columnStep{226};   // from a new card to the next one beside it
-inline constexpr double rowStep{156};      // from a card to a new one below it
-inline constexpr double gap{10};           // the least space between a new card and any other
-inline constexpr double rowClearance{140}; // the least distance between the tops of cards of ordinary height
+inline constexpr double columnStep{view_keys::spacingX}; // from a new card to the next one beside it
+inline constexpr double rowStep{view_keys::rowStep};     // from a card to a new one below it
+inline constexpr double gap{view_keys::cardGap};         // the least space between a new card and any other
+inline constexpr double rowClearance{
+    view_keys::rowClearance}; // the least distance between the tops of cards of ordinary height
 
 // A card without ports keeps the height of one row.
 inline QSizeF size(qsizetype portRows)

@@ -1,6 +1,8 @@
 import type { FlowGraph } from './contracts.js';
 import { readFlowGraph } from './validate-flow.js';
 import { workspaceDefaults as defaults } from './workspace-defaults.js';
+export { canvasMetrics, cardHeight, portOffset, freeSpot, zoomViewport, fitViewport } from './canvas.js';
+export { historyLimit, workspaceHistory, type WorkspaceChange, type WorkspaceHistory } from './history.js';
 
 export type Position = { readonly x: number; readonly y: number };
 export type Viewport = Position & { readonly scale: number };

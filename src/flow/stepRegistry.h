@@ -107,6 +107,16 @@ struct Step
     qint64 version{1};
 };
 
+// Drafts check supplied parameter types only. They may retain out-of-range values and incomplete wiring.
+enum class DraftFields
+{
+    All,
+    Integers
+};
+
+QString draftParameterIssue(const QList<Parameter>& parameters, const Object& saved,
+                            DraftFields fields = DraftFields::All);
+
 class Registry
 {
   public:
@@ -115,6 +125,9 @@ class Registry
     void add(Step step);
     const Step* step(Object ref) const;
     const Method* method(const Step* step, Object ref) const;
+
+    // Check a standalone graph's structure and the first type error among known top-level methods.
+    QString draftParameterIssue(const Object& graph, DraftFields fields = DraftFields::All) const;
 
     QList<Step> steps() const;
 

@@ -7,5 +7,9 @@
   "positionLimit": 10000, "viewportLimit": 20000,
   "gridX": 16, "gridY": 20, "columns": 4,
   "spacingX": 226, "spacingY": 250,
+  "cardWidth": 188, "headerHeight": 48, "portRowHeight": 21, "footerHeight": 10,
+  "rowStep": 156, "cardGap": 10, "rowClearance": 140,
+  "fitPadding": 42, "fitMaxZoom": 1.25, "wheelZoom": 1.12, "buttonZoom": 1.2,
+  "historyLimit": 100,
   "panels": ["graph", "viewer", "gantt", "inspector"]
 }

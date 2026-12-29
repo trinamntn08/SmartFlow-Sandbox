@@ -1462,13 +1462,19 @@ See [ABI version 1](integration.md#external-event-loop-and-webassembly) for limi
 On `feat/shared-smartflow-sdk` from `dcf1b2f`, the [TypeScript SDK](../sdk/typescript/README.md) packages the coordinator with a typed runner. Its [bridge](../sdk/typescript/src/sandbox.ts) reads the module limits and asks the coordinator about proposed wires, missing inputs and cycle groups. A reusable draft coordinator handles hover checks. Each run gets a fresh instance. Hosts supply their operations and data.
 
 ```text
-Workspace defaults JSON ─┬─ CMake → Qt workspace reader
-                         └─ SDK build → TypeScript workspace reader
-TypeScript registry → SDK runner → WebAssembly coordinator → host callbacks
-Qt registration → numeric constraints → inspector and execution checks
-Python or custom adapter → runProcess → trusted child → adapter events
+Workspace defaults JSON ─┬─ CMake → Qt layout and history
+                         └─ SDK build → TypeScript layout and history
+Browser editor → graph edits → proposed connection checks
+TypeScript registry → operation lookup ┬─ SDK runner → WebAssembly scheduling
+                                      └─ single operation → host callback
+Qt registration → numeric constraints → draft, inspector and execution checks
+Trusted child → runProcess → runProcessResult → host outcome
 ```
 
 The [workspace defaults](../src/flow/persistence/workspace-defaults.json) define grid positions, viewport limits and panel bounds. Both readers normalize the same [fixture](../tests/fixtures/workspace-normalization.json). The standalone schema 2 adapter maps step references to the runner's version 1 model. Native projects and components keep their existing formats.
 
 [Number](../src/flow/stepRegistry.h) can require integers. The inspector restores an invalid draft and exposes the error to accessibility tools. Execution checks saved values and defaults before dispatch. [ProcessWorker](../src/flow/processOperation.h) manages a trusted child process, cancellation and JSON transport. Each adapter owns its message protocol. A Windows host may request a kill-on-close job for a worker that waits for its input before spawning children.
+
+On `feat/workflow-editing-sdk` from `9efb7b4`, [graph edits](../sdk/typescript/src/graph-edits.ts) detach displaced wires before validating replacements. [Canvas geometry](../sdk/typescript/src/canvas.ts) accounts for the taller card when placing a neighbor. The [browser history](../sdk/typescript/src/history.ts) stores graph and position snapshots. Qt tracks graph scopes and workspace loads separately. Both consume the same geometry constants and history depth.
+
+The [operation resolver](../sdk/typescript/src/operation.ts) binds contract and algorithm versions and normalizes settings for both the compiler and external schedulers. A host supplying settled inputs retains its own payload checks and resources. The registry checks draft fields without requiring complete wiring. For child processes with a single terminal object, `runProcessResult` checks message order, cancellation and exit status before the host decodes the final value.

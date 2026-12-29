@@ -12,6 +12,7 @@
 
 namespace smartflow
 {
+namespace view_keys = detail::project_view;
 using widget_helpers::bar;
 using widget_helpers::button;
 using widget_helpers::column;
@@ -71,10 +72,10 @@ QWidget& WorkspaceGraphPanel::build(std::function<void(const ViewerPort&)> viewP
                         bottom->addWidget(zoom);
                         connectZoomButton(zoom, factor);
                     }};
-    zoomButton("−", "Zoom out", 1 / 1.2);
+    zoomButton("−", "Zoom out", 1 / view_keys::buttonZoom);
     zoomLabel = new QLabel;
     bottom->addWidget(zoomLabel);
-    zoomButton("+", "Zoom in", 1.2);
+    zoomButton("+", "Zoom in", view_keys::buttonZoom);
     button(bottom, "Fit graph", [this] { canvas->fit(); });
     return *panel;
 }
@@ -94,7 +95,7 @@ void WorkspaceGraphPanel::connectZoomButton(QToolButton* zoom, double factor)
 void WorkspaceGraphPanel::refreshZoom()
 {
     const Object view{workspaceState.projectState.workspace()};
-    const double scale{view.value(detail::project_view::viewportKey).toObject().value("scale").toDouble()};
+    const double scale{view.value(view_keys::viewportKey).toObject().value("scale").toDouble()};
     zoomLabel->setText(QString::number(qRound(scale * 100)) + "%");
 }
 

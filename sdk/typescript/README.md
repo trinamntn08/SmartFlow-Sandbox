@@ -20,6 +20,12 @@ A host may keep its existing version 1 runner model with `contract` references. 
 
 ## Edit and restore
 
+Use the [graph helpers](src/graph-edits.ts) from `@smartflow/sdk` to add, replace and remove steps or connect and disconnect an input. An index addresses one occurrence of an ID in an unfinished draft. Removing the last remaining step is a no-op. Pass a validator to `connectFlowInput` that checks the supplied draft, for example `(draft, from, to) => connectionIssue(draft, registry, from, to)`. On rejection the returned graph is unchanged. Read the current ceilings from `flowLimits`.
+
+Import [canvas calculations](src/canvas.ts) and [history](src/history.ts) from `@smartflow/sdk/workspace`. Use `cardHeight` with the number of visible port rows. `freeSpot` starts one row below the selected card and skips occupied rows. Use `zoomViewport` for anchored zoom and `fitViewport` for the graph bounds. The reducer returned by `workspaceHistory<MyWorkspace>()` retains immutable graph and position snapshots. Use `update` for viewport changes that should survive undo.
+
+For an external scheduler, [invokeOperation](src/operation.ts) takes the registry, versioned request, context and an optional host input check. Supply settled values under `inputs`. The host remains responsible for payload schema validation, recording identity where applicable and resource cleanup. The resolver rejects unsupported versions, checks settings and requires an own, non-null value for each mandatory input.
+
 Use `connectionIssue` for a proposed wire and `compileFlow` for complete validation. Check the resulting edge count after replacing an incoming edge. Read `portableLimits` for node, edge and declared input limits.
 
 Pass `normalizeWorkspace` a graph reader and optional host panels, default selection and source. Imported coordinates are bounded. Set `source` to `autosave` for trusted local coordinates. The [shared defaults](../../src/flow/persistence/workspace-defaults.json) and [fixture](../../tests/fixtures/workspace-normalization.json) define the layout shared with Qt. Application state, recording access and UI controls remain with the host.
