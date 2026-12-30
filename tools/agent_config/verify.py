@@ -18,7 +18,7 @@ CONFIG = "tools/agent_config"
 VERSION = f"{CONFIG}/VERSION"
 
 # Only these files and the generator's explicit shared scripts leave the template.
-# sync.py and its tests are private. Never export entire directories.
+# sync.py, migrate_v2.py and their tests are private. Never export entire directories.
 EXTRA = {
     f"{CONFIG}/{name}" for name in (
         "README.md", "VERSION", "generate.py", "verify.py", "roles.md", "roles.toml")
@@ -28,35 +28,52 @@ EXTRA = {
 SNAPSHOT = EXTRA | {f"tools/{name}" for name in generate.SHARED_SCRIPTS}
 
 
-def snapshot():
+def snapshot(root=ROOT):
     files = {}
     for name in sorted(SNAPSHOT):
-        path = ROOT / name
+        path = root / name
         if path.resolve() != path:
             raise ValueError(f"Refusing redirected snapshot file: {path}")
         files[name] = path.read_bytes().decode("utf-8").replace("\r\n", "\n")
     return files
 
 
-def release(files, commit):
+def release(files, commit, outputs=None):
     version = files[VERSION].strip()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise ValueError(f"Invalid release version in {VERSION}")
     if not isinstance(commit, str) or not re.fullmatch(r"[a-f0-9]{40}", commit):
         raise ValueError(f"Expected a full template commit in {LOCK}")
     metadata = dict(source=SOURCE, version=version, commit=commit)
-    data = json.dumps([metadata, files], sort_keys=True, separators=(",", ":"))
-    return dict(metadata, sha256=hashlib.sha256(data.encode("utf-8")).hexdigest())
+    # A 2.x lock has no path lists and its digest covers the files alone.
+    data = [metadata, files] if outputs is None else [metadata, files, outputs]
+    data = json.dumps(data, sort_keys=True, separators=(",", ":"))
+    lock = dict(metadata, sha256=hashlib.sha256(data.encode("utf-8")).hexdigest())
+    # Name the files behind the digest and the paths generated from them. A later release can manage a
+    # different set and still check this one.
+    return lock if outputs is None else dict(lock, files=sorted(files), outputs=outputs)
+
+
+def outputs(root, *, allow_retired=False):
+    """Pin actual destinations. A later profile edit cannot transfer ownership to a different path."""
+    return sorted({name for name, _ in generate.render(root, allow_retired=allow_retired)} - {".clang-format"})
+
+
+def check_lock(root):
+    """Validate ownership before offline verification or local regeneration."""
+    path = root / LOCK
+    if path.resolve() != path:
+        raise ValueError(f"Refusing redirected lock: {path}")
+    lock = tomllib.loads(path.read_text(encoding="utf-8"))
+    files = snapshot(root)
+    if release(files, lock.get("commit"), outputs(root)) != lock or (root != ROOT and files != snapshot()):
+        raise ValueError(f"Shared tooling differs from {LOCK}. Restore or resync the release.")
+    return lock
 
 
 def main():
     try:
-        path = ROOT / LOCK
-        if path.resolve() != path:
-            raise ValueError(f"Refusing redirected lock: {path}")
-        lock = tomllib.loads(path.read_text(encoding="utf-8"))
-        if release(snapshot(), lock.get("commit")) != lock:
-            raise ValueError(f"Shared tooling differs from {LOCK}. Restore or resync the release.")
+        lock = check_lock(ROOT)
         drift = [str(path) for path, _ in generate.differences(ROOT)]
         if drift:
             raise ValueError("Stale generated files:\n" + "\n".join(drift))

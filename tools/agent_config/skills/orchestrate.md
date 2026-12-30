@@ -1,16 +1,13 @@
 ---
 name: "{{slug}}-orchestrate"
-description: "Coordinate dependent {{project}} changes, independent domain and UI testing, or a resumed handoff."
+description: "Coordinate dependent or parallel {{project}} work and resume handoffs."
 ---
 
-# Coordinate {{project}} work
+<!-- managed-workflow -->
+# Coordinate work
 
-For planning, review or testing alone, stay read-only and return the requested plan, findings or evidence. Skip implementation and publication.
+The primary agent owns integration. Follow [delegation rules](../../../AGENTS.md). Keep planning and reviews read-only. For dependent work or a handoff, keep one [task record](../../../docs/agents/handoff_template.md) per task in ignored scratch space. Give it to each helper as the brief. On resume compare the recorded revision, edits and evidence with the current tree.
 
-Act as the primary agent. [Choose the workflow](../../../docs/agents/workflow.md#choose-the-workflow) first. Finish routine editorial edits there. For a focused change without a handoff, use [delivery](../{{slug}}-deliver-feature/SKILL.md).
+Agree on contracts, shared fixtures and dependencies before splitting work. Give each `developer` a bounded outcome, baseline, exclusive files, relevant constraints and checks. Use one writer per file and at most three concurrent workers. Serialize work sharing ports, fixtures or build directories. Share paths and essential evidence instead of full transcripts.
 
-1. **Define the outcome.** Check the branch, starting commit and existing edits. Identify the entry point, a passing control, the requested behavior, a failure case and applicable checks. For dependent edits or a handoff, maintain one task record under the [project instructions](../../../docs/agents/project.md) with the [handoff details](../../../docs/agents/handoff_template.md). Reconcile it with the current tree on resume.
-2. **Assign ownership.** Settle shared contracts, data formats, fixtures and dependencies first. Give `domain-builder` domain and integration work and `ui-builder` the interface work. Assign each file to one writer. Specify prerequisites, acceptance cases and evidence. Run independent assignments in parallel within session limits. Serialize work that shares output paths, sessions or ports.
-3. **Establish the failure.** Follow [TDD](../{{slug}}-tdd/SKILL.md) for each feature or fix. Builders own focused tests. For shared cases, assign `tdd-engineer` the relevant test files and confirm the intended failure before releasing dependent implementation work. Revisit affected cases if a contract changes.
-4. **Test affected behavior.** Use [read-only assignments](../../../docs/agents/workflow.md#read-only-assignments) for testers and reviewers. Choose `domain-tester` or `ui-tester` for [exploratory testing](../../../docs/agents/workflow.md#exploratory-testing). Use both on the same candidate when domain and UI behavior change together. Run their trials, return evidence and repeat affected trials after corrections.
-5. **Close.** Give a separate `change-reviewer` the final diff, authors and evidence for [independent review](../{{slug}}-review-change/SKILL.md). Resolve findings and recheck corrections. Report the candidate, observed results, skipped checks and open risks. Follow the [Git rules](../../../AGENTS.md#{{git}}) for completed changes.
+Use [implementation](../{{slug}}-implement/SKILL.md) for changes. For separate test authorship, confirm the expected failure before starting dependent work. Integrate and rerun the same assertions. Reassess risk and unresolved behavior separately. Use a read-only `tester` for [trials](../{{slug}}-test/SKILL.md) and a separate read-only `reviewer` for [review](../{{slug}}-review/SKILL.md) when triggered. Record remaining gaps and follow [Git rules](../../../AGENTS.md#{{git}}).

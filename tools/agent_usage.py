@@ -45,6 +45,15 @@ def log_folder():
     return config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(ROOT))
 
 
+def session_folder(folder, session):
+    """Claude names the log folder after the directory where the session started, which can be outside the project."""
+    if (folder / f"{session}.jsonl").is_file():
+        return folder
+    found = [project for project in folder.parent.iterdir() if (project / f"{session}.jsonl").is_file()]
+    # Never guess between folders. Without exactly one, the missing log stops the report as before.
+    return found[0] if len(found) == 1 else folder
+
+
 def read_entries(path):
     """Return the prompts, replies and tool results of one log."""
     entries = []
@@ -126,6 +135,7 @@ def load_runs(folder, since=None, session=None):
     if session is None:
         paths = sorted(folder.rglob("*.jsonl"))
     else:
+        folder = session_folder(folder, session)
         paths = [folder / f"{session}.jsonl", *sorted((folder / session / "subagents").rglob("*.jsonl"))]
     # A resumed session copies its earlier entries to a new log. Both logs start with the same entry.
     merged = defaultdict(dict)

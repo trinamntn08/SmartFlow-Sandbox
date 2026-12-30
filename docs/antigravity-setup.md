@@ -1,21 +1,33 @@
 # Antigravity setup
 
-Open the repository root and start a fresh session. Trust the workspace so Antigravity can load its agents. [AGENTS.md](../AGENTS.md) is the shared source of project rules. Antigravity reads it together with [GEMINI.md](../GEMINI.md), which holds only client-specific notes. See [customization discovery](https://antigravity.google/docs/customization-discovery/).
+## Get started
 
-## Use the roles and skills
+Read the [local role instructions](agents/project.md) and [repository map](../AGENTS.md#repository-map).
 
-The workspace plugin [.agents/plugins/smartflow-sandbox/](../.agents/plugins/smartflow-sandbox/plugin.json) contains the [six project roles](../AGENTS.md#project-roles-and-skills). They share names, descriptions and instructions with Codex and Claude Code and inherit the session model. The four workflows live in [.agents/skills/](../.agents/skills/). Use [smartflow-sandbox-orchestrate](../.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) to coordinate shared tests and separate graph and workspace checks.
+- Open the repository root in a fresh session. Trust the workspace to load the [plugin](../.agents/plugins/smartflow-sandbox/plugin.json).
+- Check [shared rules](../AGENTS.md) and [Antigravity instructions](../GEMINI.md).
 
-For each feature or bug fix, assign a builder and a different read-only reviewer. Only a [very small fix](agents/workflow.md#choose-the-workflow) can skip the reviewer. Use separate subagents or separate agent sessions. The delivery and review workflows both use [smartflow-sandbox-tdd](../.agents/skills/smartflow-sandbox-tdd/SKILL.md).
+## Use the skills
+
+- Implement a feature or fix with a failing test first using `smartflow-sandbox-implement`.
+- Investigate uncertain behavior using `smartflow-sandbox-test`.
+- Request independent review using `smartflow-sandbox-review`.
+- Coordinate parallel work or handoffs using `smartflow-sandbox-orchestrate`.
 
 ## Read-only roles
 
-The profiles for the two testers and the reviewer exclude the default tools. They list `read_file` for reading, `grep_search` and `find_by_name` for searches, `list_dir` for folders and `send_message` for replies. They have no shell or editor. Follow the [read-only assignment procedure](agents/workflow.md#read-only-assignments) to supply the diff as a file along with paths and trial results.
-
-An unknown name in `tools` can make an agent stop responding. Check that your installed version recognizes the search and directory tools before relying on them. See [Antigravity subagents](https://antigravity.google/docs/subagents/).
+- Assign `tester` or `reviewer` by name.
+- They can read, search and report findings. They have no shell or editor.
+- Give the reviewer [one complete brief](agents/workflow.md#read-only-assignments) and a diff file covering all changes, including new files.
 
 ## Verify the setup
 
-Run the [setup checks](agents/workflow.md#maintain-this-setup). Where the CLI is installed, validate the plugin with `agy plugin validate .agents/plugins/smartflow-sandbox` and inspect agents with `agy agents`. Validation may not check tool names, so also ask `change-reviewer` to search for a known function and report its location. See [plugin authoring and validation](https://antigravity.google/docs/build-plugins).
+- Run the [configuration checks](../AGENTS.md#checks). Confirm [three roles](../.agents/plugins/smartflow-sandbox/agents/) and [four skills](../.agents/skills/).
+- **Optional CLI check** — Run `agy plugin validate .agents/plugins/smartflow-sandbox`, then `agy agents`.
+- **Search check** — Ask `reviewer` to locate a known function. If it fails, check [tool names](../.agents/plugins/smartflow-sandbox/agents/reviewer.md) even if validation passed.
 
-[Adaptation source](provenance.md)
+## See time and token use
+
+- Use Antigravity's per-agent figures. Mark missing values unavailable. The local usage script only supports Codex and Claude Code.
+
+[Shared workflow](agents/workflow.md) · [Task reports](agents/workflow.md#report-task-usage) · [Adaptation source](provenance.md)

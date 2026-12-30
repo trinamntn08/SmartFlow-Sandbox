@@ -2,6 +2,6 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "smartflow-sandbox",
   "displayName": "SmartFlow Sandbox",
-  "version": "0.3.0",
-  "description": "SmartFlow Sandbox builders, acceptance test author, graph and native workspace testers, and independent reviewer."
+  "version": "0.0.1",
+  "description": "SmartFlow Sandbox developer, read-only tester and independent read-only reviewer."
 }

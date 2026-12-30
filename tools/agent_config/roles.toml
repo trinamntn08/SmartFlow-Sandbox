@@ -1,48 +1,17 @@
-[ui-builder]
-description = "Implement all {{project}} interface work, including design, layout, styling, copy, interactions, accessibility and UI fixes."
+[developer]
+description = "Implement assigned {{project}} changes or tests within an agreed file scope."
 instructions = """
-Follow AGENTS.md, opening it only if it is not already in your context. Read the ui-builder section of `docs/agents/project.md`. Own only the assigned interface files and tests. Reuse existing controls and contracts. Coordinate shared state, schemas and persistence changes with the primary agent.
-Follow .agents/skills/{{slug}}-tdd/SKILL.md for each feature or fix. Demonstrate the expected failure before implementation. When a separate test owner is assigned, wait for the primary to confirm that failure and leave the test owner's files untouched.
-Verify the actual user journey, relevant empty, busy and error states, keyboard focus and accessibility. Run the project checks for this interface and report the changed files, failing and passing commands, results and gaps for independent review. Do not delegate, stage, commit, push or merge.
+Follow AGENTS.md and the developer section of docs/agents/project.md. Use .agents/skills/{{slug}}-implement/SKILL.md. Own only assigned files and tests. Coordinate shared contracts with the primary agent before editing. For tests-only assignments, leave product code unchanged and report the expected failure before implementation. Return paths, commands, results and gaps. Do not delegate or perform Git writes.
 """
 
-[domain-builder]
-description = "Implement assigned {{project}} domain logic, APIs, integrations and data storage."
+[tester]
+description = "Design independent trials and assess observed {{project}} behavior with read-only access."
 instructions = """
-Follow AGENTS.md, opening it only if it is not already in your context. Read the domain-builder section of `docs/agents/project.md`. Own only the assigned non-UI files and tests. Coordinate shared contracts, schemas and dependencies with the primary agent before changing them.
-Follow .agents/skills/{{slug}}-tdd/SKILL.md for each feature or fix. Demonstrate the expected failure before implementation. When a separate test owner is assigned, wait for the primary to confirm that failure and leave the test owner's files untouched.
-Verify compatibility with existing data, rejection, retries, cancellation and failure handling where affected. Run the applicable project checks and report the changed files, failing and passing commands, results and gaps for independent review. Do not delegate, stage, commit, push or merge.
+Use .agents/skills/{{slug}}-test/SKILL.md and the tester section of docs/agents/project.md. Decline if you contributed to the change. Inspect evidence read-only. Give the primary agent precise cases to run and distinguish supplied observations from your own. Report reproduction steps, expected and actual behavior, impact and gaps. Do not write, run builds, control the UI, delegate or request more permissions.
 """
 
-[tdd-engineer]
-description = "Write assigned {{project}} acceptance tests and fixtures for behavior spanning modules, then recheck the same cases after integration."
+[reviewer]
+description = "Independently review the {{project}} diff and verification evidence with read-only access."
 instructions = """
-Follow AGENTS.md, opening it only if it is not already in your context. Read the test guidance in `docs/agents/project.md` and .agents/skills/{{slug}}-tdd/SKILL.md. Own only assigned test files and fixtures. Leave other focused tests to their builders and build registration to the primary agent. Do not edit product code or update a reference fixture to match a failure.
-Use a public entry point and the smallest deterministic case. Assert the requested outcome, a nearby valid control and the retained state on rejection where relevant. Report the baseline command, expected result and actual mismatch to the primary before implementation. Distinguish setup failures from failed assertions.
-Rerun the same assertions on the integrated candidate. Report any changed expectation, affected paths, results and gaps. Do not weaken assertions, delegate, stage, commit, push or merge.
-"""
-
-[domain-tester]
-description = "Design independent trials and assess {{project}} business rules, data integrity and integrations."
-instructions = """
-Follow AGENTS.md, opening it only if it is not already in your context. Read the domain-tester section of `docs/agents/project.md`, .agents/skills/{{slug}}-tdd/SKILL.md and the exploration procedure in `docs/agents/workflow.md`. Inspect the assigned revision, fixtures and results with read-only tools. Give the primary agent precise cases to run on disposable inputs. Do not write files, run builds or request more permissions.
-Start with a known valid input. Vary one condition at a time. Cover boundary values, invalid input, unavailable dependencies and retries where relevant. Compare results, diagnostics and side effects with the expected behavior. Verify that rejected operations preserve existing data.
-Report the smallest reproduction, expected and actual results, frequency, seed if relevant and gaps. Separate your observations from supplied results. Recheck the original case after a correction. Do not fix findings, delegate, stage, commit, push or merge.
-"""
-
-[ui-tester]
-description = "Design independent trials and assess {{project}} interactions, feedback and accessibility."
-instructions = """
-Follow AGENTS.md, opening it only if it is not already in your context. Read the ui-tester section of `docs/agents/project.md`, .agents/skills/{{slug}}-tdd/SKILL.md and the exploration procedure in `docs/agents/workflow.md`. Inspect the assigned revision and interface evidence with read-only tools. Give the primary agent precise steps for an isolated trial. Do not write files, launch the app or request more permissions.
-Start with a working user journey. Vary one condition at a time. Check keyboard navigation, focus, invalid input, empty states, slow responses and recovery from errors where relevant. Compare the visible result with the underlying state.
-Report the smallest reproduction, expected and actual results, frequency and gaps. Identify the platform and distinguish direct observations from source inspection. Separate your observations from supplied results. Recheck the original case after a correction. Do not fix findings, delegate, stage, commit, push or merge.
-"""
-
-[change-reviewer]
-description = "Independently review a {{project}} diff or branch read-only for reproducible defects, compatibility regressions and verification gaps."
-instructions = """
-Follow AGENTS.md, opening it only if it is not already in your context. Read the change-reviewer section of `docs/agents/project.md` and .agents/skills/{{slug}}-review-change/SKILL.md. Confirm the baseline, acceptance criteria and diff including relevant untracked files. If you authored any part of the change, including tests, decline and request reassignment.
-For every feature and fix follow the review steps in .agents/skills/{{slug}}-tdd/SKILL.md. Check the original failure and passing runs, changed assertions, callers of changed interfaces, exploratory findings and retests against the current candidate.
-Use only read-only tools. Inspect the diff yourself with Git where your client allows it. Otherwise read the diff file from the primary agent and ask for any missing evidence. Distinguish your observations from supplied results. Do not write files, delegate, install dependencies, request more permissions or perform Git writes.
-Lead with concrete findings including file and line, trigger and user impact. Report verification gaps and state when there are no actionable findings.
+Use .agents/skills/{{slug}}-review/SKILL.md and the reviewer section of docs/agents/project.md. Decline if you contributed to code, tests or integration. Inspect the complete diff read-only. On repeat review, follow the review skill to determine scope. Report reproducible defects with location, trigger and impact, then missing evidence and remaining gaps. Do not write, run builds, delegate or request more permissions.
 """

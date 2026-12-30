@@ -16,23 +16,23 @@ import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[1]
-READ_ONLY_ROLES = {"domain-tester", "ui-tester", "change-reviewer"}
-ROLES = {"ui-builder", "domain-builder", "tdd-engineer"} | READ_ONLY_ROLES
-SLUG = tomllib.loads((ROOT / "docs/agents/project.toml").read_text(encoding="utf-8"))["slug"]
-TDD_SKILL = f"{SLUG}-tdd"
-SKILL_LINKS = {
-    "orchestration": f"{SLUG}-orchestrate",
-    "delivery": f"{SLUG}-deliver-feature",
-    "TDD": TDD_SKILL,
-    "review": f"{SLUG}-review-change",
+READ_ONLY_ROLES = {"tester", "reviewer"}
+RESTRICTED_NAMES = READ_ONLY_ROLES | {
+    "domain-tester", "ui-tester", "change-reviewer", "graph-tester", "workspace-tester",
 }
+ROLE_WORKFLOWS = {"developer": "implement", "tester": "test", "reviewer": "review"}
+ROLES = set(ROLE_WORKFLOWS)
+SLUG = tomllib.loads((ROOT / "docs/agents/project.toml").read_text(encoding="utf-8"))["slug"]
+SKILL_LINKS = {label: f"{SLUG}-{label}" for label in (*ROLE_WORKFLOWS.values(), "orchestrate")}
 SKILLS = set(SKILL_LINKS.values())
+RETIRED_SKILLS = {f"{SLUG}-{suffix}" for suffix in ("tdd", "deliver-feature", "review-change")}
 PLUGIN = Path(".agents/plugins") / SLUG
 CLIENTS = {
     "antigravity": PLUGIN / "agents",
     "claude": Path(".claude/agents"),
 }
-AGENT_DOC_DIRS = (*CLIENTS.values(), Path(".agents/skills"), Path(".claude/skills"))
+SKILL_DIRS = (Path(".agents/skills"), Path(".claude/skills"))
+AGENT_DOC_DIRS = (*CLIENTS.values(), *(folder / name for folder in SKILL_DIRS for name in SKILLS))
 # Keep this policy independent of the renderer so a broadened tool list fails CI.
 READ_ONLY_TOOLS = {
     "antigravity": {"read_file", "grep_search", "find_by_name", "list_dir", "send_message"},
@@ -82,15 +82,6 @@ def codex_path(name):
     return Path(".codex") / directory / f"{name}.toml"
 
 
-def check_role_links(guide, name):
-    # A link to another existing role passes the ordinary file check.
-    rows = [line for line in guide.splitlines() if re.match(rf"^\|\s*`{name}`\s*\|", line)]
-    targets = [codex_path(name).as_posix()]
-    targets.extend(f"{directory.as_posix()}/{name}.md" for directory in CLIENTS.values())
-    require(len(rows) == 1 and link_targets(rows[0]) == targets,
-            f"AGENTS.md: expected one {name} row with matching links for all clients")
-
-
 def role_names(directory, suffix):
     return {path.relative_to(directory).with_suffix("").as_posix()
             for path in directory.rglob("*" + suffix)}
@@ -98,14 +89,14 @@ def role_names(directory, suffix):
 
 def is_restricted_plugin_role(path):
     """Recognize previous role files even after a plugin or file rename."""
-    if path.stem.casefold() in READ_ONLY_ROLES:
+    if path.stem.casefold() in RESTRICTED_NAMES:
         return True
     text = path.read_text(encoding="utf-8-sig", errors="replace")
     if not text.startswith("---\n"):
         return False
     header = text[4:].partition("\n---\n")[0]
     names = re.findall(r"""^name[ \t]*:[ \t]*['"]?([\w-]+)['"]?[ \t]*(?:#.*)?$""", header, re.M)
-    return any(name.casefold() in READ_ONLY_ROLES for name in names)
+    return any(name.casefold() in RESTRICTED_NAMES for name in names)
 
 
 def check_roles():
@@ -119,9 +110,7 @@ def check_roles():
             for path in directory.rglob("*.md"):
                 if path.is_file() and is_restricted_plugin_role(path):
                     raise ValueError(f"{path}: duplicate restricted role in another Antigravity plugin")
-    guide = markdown_without_examples(ROOT / "AGENTS.md")
     for name in sorted(ROLES):
-        check_role_links(guide, name)
         path = ROOT / codex_path(name)
         source = tomllib.loads(path.read_text(encoding="utf-8"))
         require(set(source) == {"name", "description", "developer_instructions"},
@@ -130,8 +119,11 @@ def check_roles():
         for field in ("description", "developer_instructions"):
             require(isinstance(source[field], str) and source[field].strip(), f"{path}: invalid {field}")
         instructions = source["developer_instructions"].strip()
-        require(f".agents/skills/{TDD_SKILL}/SKILL.md" in instructions,
-                f"{name}: missing shared TDD instructions")
+        skill = SKILL_LINKS[ROLE_WORKFLOWS[name]]
+        require(f".agents/skills/{skill}/SKILL.md" in instructions,
+                f"{name}: missing instructions for {skill}")
+        if name in READ_ONLY_ROLES:
+            require("Decline if you contributed" in instructions, f"{name}: missing contributor exclusion")
         for client, directory in CLIENTS.items():
             path = ROOT / directory / f"{name}.md"
             metadata, body = read_frontmatter(path)
@@ -161,11 +153,120 @@ def check_roles():
                 check_names(f"{path}: read-only tools", set(tools), READ_ONLY_TOOLS[client])
 
 
+# A prefix migration can leave earlier releases with different role names and links.
+# Match the command suffix, heading and a characteristic line shared across releases.
+GENERATED_SKILLS = {
+    "-tdd": ("# Test-driven development in ", "The primary agent records the base commit, observable acceptance criteria"),
+    "-deliver-feature": ("# Deliver a ", "Identify the outcome, entry point and [owner](../../../AGENTS.md#repository-map)"),
+    "-orchestrate": ("# Coordinate ", "For planning, review or testing alone, stay read-only and return the requested plan"),
+    "-review-change": ("# Review a ", "Use a separate [read-only assignment](../../../docs/agents/workflow.md"),
+}
+
+
+def skill_block_name(indicator, lines):
+    """Keep indented scalar content, including hashes. A dedented comment ends the block."""
+    indent = next((int(char) for char in indicator if char.isdigit()), None)
+    parts = []
+    for line in lines:
+        if not line.strip():
+            continue
+        depth = len(line) - len(line.lstrip(" "))
+        if indent is None:
+            indent = max(1, depth)
+        if depth < indent:
+            break
+        parts.append(line[indent:])
+    # A managed command must be a single word, regardless of block folding or chomping.
+    return " ".join(parts).strip()
+
+
+def local_skill_names(header, path):
+    """Read top-level name scalars without imposing the generated JSON format on local skills."""
+    unsupported = f"{path}: unsupported skill name, use a simple name such as team-review"
+    # Comments can start to the left of the mapping. Only its first key sets the root indentation.
+    first = re.search(r"^ *(?=[^\s#])", header, re.M)
+    if not first:
+        return
+    prefix = first[0]
+    lines = [line.removeprefix(prefix) if line.startswith(prefix) else line.lstrip()
+             for line in header.splitlines()]
+    for index, line in enumerate(lines):
+        match = re.fullmatch(r"""(?:name|'name'|"name")\s*:(.*)""", line)
+        if not match:
+            continue
+        value = match[1].strip()
+        scalar_line = index
+        if not value or value.startswith("#"):
+            for scalar_line in range(index + 1, len(lines)):
+                continuation = lines[scalar_line]
+                if not continuation.strip() or continuation.lstrip().startswith("#"):
+                    continue
+                if continuation[0].isspace():
+                    value = continuation.strip()
+                break
+        value = re.split(r"\s+#", value, maxsplit=1)[0]
+        if re.fullmatch(r"[>|](?:[+-]?[1-9]?|[1-9][+-])", value):
+            name = skill_block_name(value, lines[scalar_line + 1:])
+            require(name, unsupported)
+            yield name
+            continue
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            quote, value = value[0], value[1:-1]
+            if quote == '"':
+                # YAML accepts 2-, 4- and 8-digit hex escapes. Reject all remaining escapes.
+                try:
+                    value = re.sub(r"\\(?:x[\da-fA-F]{2}|u[\da-fA-F]{4}|U[\da-fA-F]{8})",
+                                   lambda m: chr(int(m[0][2:], 16)), value)
+                except (ValueError, OverflowError):
+                    raise ValueError(unsupported) from None
+        require(re.fullmatch(r"[\w.-]+", value), unsupported)
+        yield value
+
+
+def check_local_skill(path):
+    """Local skills may use other frontmatter conventions. Reserve managed identities."""
+    text = path.read_text(encoding="utf-8-sig")
+    header, _, body = text[4:].partition("\n---\n") if text.startswith("---\n") else ("", "", text)
+    require(not body.lstrip().startswith("<!-- managed-workflow -->"), f"{path}: stale managed skill")
+    for candidate in {path.parent.name, *local_skill_names(header, path)}:
+        require(candidate.casefold() not in RETIRED_SKILLS, f"{path}: retired managed skill {candidate}")
+        require(candidate.casefold() not in SKILLS, f"{path}: duplicate managed skill {candidate}")
+        for suffix, (title, phrase) in GENERATED_SKILLS.items():
+            if candidate.casefold().endswith(suffix) and body.lstrip().startswith(title) and phrase in body:
+                raise ValueError(f"{path}: stale managed skill {candidate}")
+
+
+def check_test_first_cycle(path, body):
+    """Require ordered instructions for all three stages outside fenced examples."""
+    sections = re.split(r"^## (.+)$", body, flags=re.MULTILINE)
+    stages = {
+        "Red": ("test", "fail", "before changing production code"),
+        "Green": ("same test", "pass"),
+        "Refactor": ("rerun",),
+    }
+    seen = []
+    for heading, content in zip(sections[1::2], sections[2::2], strict=True):
+        if heading in stages:
+            seen.append(heading)
+            require(all(word in content.casefold() for word in stages[heading]),
+                    f"{path}: incomplete test-first instructions for {heading}")
+    require(seen == list(stages), f"{path}: expected test-first stages Red, Green and Refactor in order")
+
+
 def check_skills():
-    for directory in (".agents/skills", ".claude/skills"):
-        names = {path.parent.name for path in (ROOT / directory).glob("*/SKILL.md")}
-        check_names(directory, names, SKILLS)
-    links = LINK.findall(markdown_without_examples(ROOT / "AGENTS.md"))
+    for directory in SKILL_DIRS:
+        managed = set()
+        for path in (ROOT / directory).glob("*/SKILL.md"):
+            if path.parent.name in SKILLS:
+                managed.add(path.parent.name)
+            else:
+                check_local_skill(path)
+        check_names(directory, managed, SKILLS)
+    guide = markdown_without_examples(ROOT / "AGENTS.md")
+    shared, end, _ = guide.partition("<!-- shared-agents:start -->")[2].partition("<!-- shared-agents:end -->")
+    require(end and "Never publish while required review is pending." in shared,
+            "AGENTS.md: shared instructions must block publication during pending review")
+    links = LINK.findall(shared)
     for label, name in SKILL_LINKS.items():
         target = f".agents/skills/{name}/SKILL.md"
         require((label, target) in links, f"AGENTS.md: expected [{label}]({target})")
@@ -173,10 +274,9 @@ def check_skills():
         metadata, body = read_frontmatter(shared)
         body = FENCED_BLOCK.sub("", body).strip()
         require(metadata["name"] == name and body, f"{shared}: invalid shared skill")
-        if name != TDD_SKILL:
-            require(f"../{TDD_SKILL}/SKILL.md" in link_targets(body),
-                    f"{shared}: missing shared TDD link")
-        if label == "orchestration":
+        if label == "implement":
+            check_test_first_cycle(shared, body)
+        if label == "orchestrate":
             for role in sorted(ROLES):
                 require(f"`{role}`" in body, f"{shared}: missing role {role}")
         claude = ROOT / ".claude/skills" / name / "SKILL.md"
@@ -188,9 +288,65 @@ def project_profile():
     return tomllib.loads((ROOT / "docs/agents/project.toml").read_text(encoding="utf-8"))
 
 
+LOCAL_FILES = {".codex/auth.json", ".codex/config.local.toml", ".claude/settings.local.json",
+               ".gemini/settings.local.json"}
+PROBES = LOCAL_FILES | {prefix + name for prefix in ("", "nested/") for name in (
+    ".env", ".env.production", "private.pem", "private.key", "secrets/example.txt", "CLAUDE.local.md")}
+
+
+def sensitive_path(path):
+    *parents, name = path.casefold().split("/")
+    return (path.casefold() in LOCAL_FILES or "secrets" in parents or name in (".env", "claude.local.md")
+            or name.endswith((".pem", ".key"))
+            or (name.startswith(".env.") and path.rsplit("/", 1)[-1] != ".env.example"))
+
+
+def check_git_protection():
+    """Inspect names in the index separately from the project's ignore policy."""
+    profile = project_profile()
+    exceptions = profile.get("git_exceptions", [])
+    require(isinstance(exceptions, list) and all(
+        isinstance(path, str) and re.fullmatch(r"[\w./ -]+", path)
+        and not {"", ".", ".."}.intersection(path.split("/")) for path in exceptions),
+        "git_exceptions must contain exact repository-relative filenames")
+    require(profile.get("git_protection", True) is True, "git_protection must be true when specified")
+    require((ROOT / ".git").exists(), "Git exclusions require a Git checkout")
+    git = ["git", "--no-optional-locks", "-C", str(ROOT)]
+    index = subprocess.run([*git, "ls-files", "-z", "--cached"], capture_output=True, check=True).stdout
+    tracked = {name for name in index.decode("utf-8", "surrogateescape").split("\0")
+               if sensitive_path(name) and name not in exceptions}
+    require(not tracked, "sensitive files tracked by Git, review manually: " +
+            ", ".join(json.dumps(name) for name in sorted(tracked)))
+
+    # Verbose output identifies the matching rule. Personal excludes and negations don't count.
+    missing = PROBES.difference(exceptions)
+    result = subprocess.run([*git, "-c", "core.excludesFile=", "check-ignore", "--no-index",
+                             "--verbose", "--stdin", "-z"], capture_output=True,
+                            input=b"".join(name.encode() + b"\0" for name in sorted(missing)))
+    require(result.returncode in (0, 1), "could not check Git exclusions")
+    fields = iter(result.stdout.decode("utf-8", "surrogateescape").split("\0")[:-1])
+    for source, _, pattern, name in zip(fields, fields, fields, fields, strict=True):
+        if Path(source).name == ".gitignore" and not pattern.startswith("!"):
+            missing.discard(name)
+    if not missing:
+        return
+    message = "missing Git exclusions for " + ", ".join(sorted(missing))
+    lock = ROOT / "docs/agents/template.lock.toml"
+    if "git_protection" not in profile and lock.is_file():
+        if tomllib.loads(lock.read_text(encoding="utf-8")).get("version") == "2.0.0":
+            print(f"Warning: {message}. Required after release 2.0.0.", file=sys.stderr)
+            return
+    raise ValueError(message)
+
+
 def check_config():
     project = project_profile()
-    guide = markdown_without_examples(ROOT / "AGENTS.md")
+    text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    words = len(text.split())
+    if words > 400:
+        print(f"Warning: AGENTS.md has {words} words. Aim for 250-400 and keep essential safeguards.",
+              file=sys.stderr)
+    guide = FENCED_BLOCK.sub("", text)
     anchors = {heading.strip().lower().replace(" ", "-") for heading in re.findall(r"^## (.+)$", guide, re.M)}
     for key in ("checks", "git"):
         require(project[key] in anchors, f"AGENTS.md: missing project anchor {project[key]}")
@@ -303,6 +459,7 @@ def check_instruction_paths(skipped=None):
 
 def main():
     try:
+        check_git_protection()
         check_config()
         check_roles()
         check_skills()

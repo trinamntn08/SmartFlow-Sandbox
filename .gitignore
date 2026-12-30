@@ -9,3 +9,12 @@ CLAUDE.local.md
 .claude/worktrees/
 .gemini/settings.local.json
 
+# Credentials and machine-local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+.codex/config.local.toml
+.codex/auth.json
