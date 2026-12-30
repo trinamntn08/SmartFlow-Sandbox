@@ -14,11 +14,11 @@ Codex/GPT, Antigravity and Claude Code share these rules. Setup: [Codex](docs/co
 
 | Paths | Responsibility | Role |
 | --- | --- | --- |
-| `src/workspace/`, `src/applog/panel/`, `include/smartflow/workflowWorkspaceWidget.h`, `src/app/desktop/`, `src/app/demo/desktopDemo.*` | Native workspace widget, panels, interactions, workspace UI | `ui-builder` |
-| `src/flow/`, `include/smartflow/` (except `include/smartflow/workflowWorkspaceWidget.h`) | Graph types, components, validation, `src/flow/execution/`, `src/flow/persistence/`, Python process bridge and [portable coordinator](docs/integration.md#external-event-loop-and-webassembly) | `domain-builder` |
-| `src/applog/` (except `src/applog/panel/`) | Session files, cleanup, redaction and optional crash capture | `domain-builder` |
-| `python/smartflow/`, `src/runtime/`, `src/app/runner/`, `src/app/demo/` (except `src/app/demo/desktopDemo.*`), `examples/` | Python SDK, runner, registry and host examples | `domain-builder` |
-| `tests/core/`, `tests/portable.mjs`, `tests/applog*.cpp`, `tests/workspace/`, `tests/workspaceState.cpp`, `tests/test_python_host.py`, `tests/desktop.py`, `tests/fixtures/` | Focused tests and fixtures, including shared acceptance cases | Builder by default, or `tdd-engineer` for explicitly assigned files |
+| `src/workspace/`, `src/applog/panel/`, `include/smartflow/workflowWorkspaceWidget.h`, `src/app/desktop/`, `src/app/demo/desktopDemo.*` | Native workspace widget, panels, interactions, workspace UI | `developer` |
+| `src/flow/`, `include/smartflow/` (except `include/smartflow/workflowWorkspaceWidget.h`) | Graph types, components, validation, `src/flow/execution/`, `src/flow/persistence/`, Python process bridge and [portable coordinator](docs/integration.md#external-event-loop-and-webassembly) | `developer` |
+| `src/applog/` (except `src/applog/panel/`) | Session files, cleanup, redaction and optional crash capture | `developer` |
+| `python/smartflow/`, `src/runtime/`, `src/app/runner/`, `src/app/demo/` (except `src/app/demo/desktopDemo.*`), `examples/` | Python SDK, runner, registry and host examples | `developer` |
+| `tests/core/`, `tests/portable.mjs`, `tests/applog*.cpp`, `tests/workspace/`, `tests/workspaceState.cpp`, `tests/test_python_host.py`, `tests/desktop.py`, `tests/fixtures/` | Focused tests and fixtures, including shared acceptance cases | Primary or assigned `developer` |
 | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `tests/CMakeLists.txt`, `tools/build_wasm.py`, `docs/`, agent configuration | Build, packaging, public documentation and shared setup | Primary agent |
 
 The primary agent coordinates public headers, graph schemas, shared workspace widget state and build changes before splitting work. `src/workspace/ui/workspaceUi.cpp` assembles the UI and calls workspace recovery during startup. Assign ownership explicitly when UI and persistence work overlap.
@@ -52,34 +52,28 @@ On Linux, use `ctest --preset linux-release` with the same `-R` filter as the fo
 | Python SDK or process bridge | Release build; `ctest --test-dir build -C Release -R '^python-host$' --output-on-failure`; include `core`/`workspace` when their paths change |
 | Public API, packaging or host integration | Full CTest suite, install, installed Python checks and external Qt host verification from [integration.md](docs/integration.md) |
 | Any C++ file | The [formatting check for changed lines](README.md#c-formatting), in addition to the row for the affected area |
-| Agent instructions, roles, skills or checker | `python tools/agent_config/generate.py --check`, `python tools/check_agents.py`, `python -B -m unittest discover -s tools -p 'test_*.py'`, `git diff --check` |
+| Agent instructions, roles, skills or checker | `python tools/agent_config/generate.py --check`, `python -B tools/agent_config/verify.py`, `python tools/check_agents.py`, `python -B -m unittest discover -s tools -p 'test_*.py'`, `git diff --check` |
 | Other documentation | Check referenced paths, examples and commands; `git diff --check` |
 
 Run the full CTest suite before completing an app change. Use `ctest --test-dir build -C Release --output-on-failure` on Windows or `ctest --preset linux-release` on Linux. For desktop changes, also verify the affected journey in a graphical session. Follow [verification.md](docs/verification.md#reproduce-the-checks) for installed checks and record any checks you could not run. Documentation-only agent setup changes can use the source checks.
 
 ## Project roles and skills
 
+Use the [project instructions](docs/agents/project.md) for role assignments. Check C++ changes with [clang-format](tools/agent_config/README.md#format-c-code).
+
 <!-- shared-agents:start -->
-[Choose the workflow](docs/agents/workflow.md#choose-the-workflow) by impact. For a standalone documentation edit that preserves meaning, such as a README typo, the primary agent works alone. Run the applicable checks and follow the Git rules. UI copy still belongs to `ui-builder`.
+## Working rules
 
-Before editing for any task that changes the repository, the primary agent creates and switches to a dedicated task branch. Continue on that branch when resuming the same task. After completing the applicable verification and review, commit and push the task branch. Publish task changes to `main` only by merging the pushed task branch, following the [project Git rules](#git-and-scope) and the user's authorization.
+Work on the task yourself by default. Keep planning and reviews read-only. Before editing, create or resume a dedicated task branch. Reconcile any existing [task record](docs/agents/handoff_template.md) with the checkout. Only the primary agent delegates, integrates, runs final [checks](#checks) and performs authorized [Git operations](#git-and-scope). Push only an authorized task branch. Merging into main requires separate authorization and the pushed task branch.
 
-At the end of every task, including read-only work, the primary agent runs `python -B tools/agent_usage.py --codex --task` in Codex or `python -B tools/agent_usage.py --task` in Claude Code. Include [task usage](docs/agents/workflow.md#report-task-usage) in the final reply. Show time and new input, cached input and output tokens for the primary agent and each worker, including separate launcher results. Mark missing measurements unavailable.
+- [implement](.agents/skills/smartflow-sandbox-implement/SKILL.md) features and fixes. Demonstrate the expected test failure first, then pass the same test and refactor.
+- [test](.agents/skills/smartflow-sandbox-test/SKILL.md) uncertain behavior. Assign an independent read-only `tester` when important uncertainty remains after routine checks.
+- [review](.agents/skills/smartflow-sandbox-review/SKILL.md) the integrated diff and evidence. Require an independent read-only `reviewer` for any risk below or when the diff exceeds five files or 200 changed lines. Exclude generated files from size counts. Otherwise reread the diff against the acceptance criteria and report no independent review.
+- [orchestrate](.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) dependent work, parallel assignments and handoffs. Delegate to a `developer` only when parallelism, isolation or better results outweigh briefing and integration costs.
 
-| Role | Assign | Codex | Antigravity | Claude Code |
-| --- | --- | --- | --- | --- |
-| `ui-builder` | All UI work, including copy, accessibility and interaction fixes | [.toml](.codex/agents/ui-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/ui-builder.md) | [.md](.claude/agents/ui-builder.md) |
-| `domain-builder` | Domain logic, APIs, integrations and data storage | [.toml](.codex/agents/domain-builder.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/domain-builder.md) | [.md](.claude/agents/domain-builder.md) |
-| `tdd-engineer` | Shared acceptance tests, reproductions and fixtures | [.toml](.codex/agents/tdd-engineer.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/tdd-engineer.md) | [.md](.claude/agents/tdd-engineer.md) |
-| `domain-tester` | Read-only checks of business rules, data integrity and integrations | [.toml](.codex/read-only/domain-tester.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/domain-tester.md) | [.md](.claude/agents/domain-tester.md) |
-| `ui-tester` | Read-only checks of interactions, feedback and accessibility | [.toml](.codex/read-only/ui-tester.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/ui-tester.md) | [.md](.claude/agents/ui-tester.md) |
-| `change-reviewer` | Read-only review of an assigned diff and its evidence | [.toml](.codex/read-only/change-reviewer.toml) | [.md](.agents/plugins/smartflow-sandbox/agents/change-reviewer.md) | [.md](.claude/agents/change-reviewer.md) |
+Reassess risk as work evolves. Require review regardless of size for changes to security or permissions, data storage or recovery, public contracts or file formats, concurrency or process control, module responsibilities or dependencies, agent safeguards or delegation. Include uncertain significant impacts. Never publish while required review is pending.
 
-- For C++ sources and headers, [check changed lines with clang-format](tools/agent_config/README.md#format-c-code) before review. Follow the project's style and version. Keep unrelated lines, generated files and third-party code untouched.
-- For every feature or bug fix, assign a builder to follow [TDD](.agents/skills/smartflow-sandbox-tdd/SKILL.md) and demonstrate the expected test failure before implementation. Require independent [review](.agents/skills/smartflow-sandbox-review-change/SKILL.md) of the final diff and test results before publication, except for a [very small fix](docs/agents/workflow.md#choose-the-workflow). Do not count a contributor's own check as a review.
-- Use [delivery](.agents/skills/smartflow-sandbox-deliver-feature/SKILL.md) for focused work and [orchestration](.agents/skills/smartflow-sandbox-orchestrate/SKILL.md) for risky or dependent work, testing campaigns and handoffs. Follow the [repository map](#repository-map) for ownership and the [project instructions](docs/agents/project.md) for checks. Only the primary agent delegates, integrates, runs final validation and performs Git writes.
-- Launch testers and reviewers with [read-only access](docs/agents/workflow.md#read-only-assignments). In Codex use `python -B tools/run_read_only.py --usage <role> "<assignment>"` in a separate session. Never substitute a writable agent. The primary agent runs trials requiring writes or UI control.
-- Follow the [shared configuration procedure](docs/agents/workflow.md#maintain-this-setup). In projects with a release lock, run `python -B tools/agent_config/verify.py` and make shared changes in the private template. Keep role names, descriptions and instructions identical. Leave model selection to the client.
+Use [restricted sessions](docs/agents/workflow.md#read-only-assignments) for testers and reviewers. Preserve user edits, credentials and local settings. Report checks, results and gaps. Add [usage](docs/agents/workflow.md#report-task-usage) for multi-agent work, benchmarks or on request.
 <!-- shared-agents:end -->
 
 ## Git and scope

@@ -63,6 +63,8 @@ flowchart LR
 
 ## Ownership and steps
 
+The role names, model choices and assignments below are historical. For new work, use the [current roles](agents/project.md) and [shared workflow](agents/workflow.md).
+
 Read [AGENTS.md](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/main/AGENTS.md), the [shared workflow](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/docs/agents/workflow.md) and [C++ style guide](coding-style.md) before editing. Give **each worker one bounded assignment at a time**. Use the phase's paths and test suite unless the item narrows them. Start from the named modules and reuse existing classes. Proposed names describe responsibilities and can be adapted to fit the code.
 
 ### Model and reasoning by role

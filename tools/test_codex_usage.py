@@ -201,13 +201,13 @@ class CodexReport(unittest.TestCase):
     def test_children_keep_their_own_work_and_share_a_session(self):
         self.log("sessions/main.jsonl", meta(), event(0, "task_started"), response(1, "first"),
                  event(1, "task_complete"))
-        spawn = {"agent_role": "ui-builder", "agent_path": "/root/panel", "parent_thread_id": "main"}
+        spawn = {"agent_role": "ui-developer", "agent_path": "/root/panel", "parent_thread_id": "main"}
         self.log("sessions/child.jsonl", meta("child", source={"subagent": {"thread_spawn": spawn}},
                                              subagent_history_start_ordinal=5),
                  meta(), event(0, "task_started"), snapshot(1), event(1, "task_complete"),
                  event(2, "task_started"), response(2, "foreign"), response(5, "own", "child", n=3),
                  event(5, "task_complete", last_agent_message="private content"))
-        self.assertEqual(self.rows(), {"ui-builder": ["1", "3.0", "3.0", "0.0", "6", "9", "3", "75%"],
+        self.assertEqual(self.rows(), {"ui-developer": ["1", "3.0", "3.0", "0.0", "6", "9", "3", "75%"],
                                        "main session": ["1", "1.0", "1.0", "0.0", "2", "3", "1", "25%"]})
         report = self.report()
         self.assertIn("panel", report)

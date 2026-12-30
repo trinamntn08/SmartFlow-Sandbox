@@ -47,7 +47,7 @@ def codex_command(model=None, usage=False):
         command.extend(["--model", model])
     if usage:
         command.append("--json")
-    return command + ["-c", 'web_search="disabled"', "-"]
+    return command + ["--web-search", "disabled", "-"]
 
 
 def token_summary(usage):
@@ -58,33 +58,47 @@ def token_summary(usage):
     return "tokens unavailable"
 
 
+def emit_answer(role, answer):
+    if not isinstance(answer, str) or not answer.strip():
+        print(f"{role}: incomplete assignment, no final answer received.", file=sys.stderr)
+        return 1
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+    print(answer, end="" if answer.endswith("\n") else "\n")
+    return 0
+
+
 def run_with_usage(command, role, prompt):
     # One ephemeral exec runs one turn. Keep the final reply and counts, never replay the event stream.
     start = time.monotonic()
     result = subprocess.run(command, cwd=ROOT, input=prompt, stdout=subprocess.PIPE)
     elapsed = time.monotonic() - start
     answer = error = usage = None
+    completed = False
     for line in result.stdout.splitlines():
         try:
             event = json.loads(line)
         except ValueError:
+            # A damaged final message must not promote a progress update to a review.
+            answer = None
             continue
         match event:
-            case {"type": "item.completed", "item": {"type": "agent_message", "text": str(text)}}:
-                answer = text
-            case {"type": "turn.completed", "usage": counts}:
-                usage = counts
-            case ({"type": "turn.failed", "error": {"message": str(message)}} |
-                  {"type": "error", "message": str(message)}):
+            case {"type": "item.completed", "item": {"type": "agent_message"} as item}:
+                completed = False
+                answer = None if item.get("phase") == "commentary" else item.get("text")
+            case {"type": "turn.completed"}:
+                completed = True
+                usage = event.get("usage")
+            case {"type": "turn.failed"}:
+                completed = False
+                if isinstance(event.get("error"), dict):
+                    error = event["error"].get("message")
+            case {"type": "error", "message": str(message)}:
                 error = message
-    if result.returncode and error:
+    if result.returncode and isinstance(error, str) and error:
         print(error, file=sys.stderr)
-    if not result.returncode and answer:
-        if hasattr(sys.stdout, "reconfigure"):
-            sys.stdout.reconfigure(errors="replace")
-        print(answer)
     print(f"{role}: {elapsed:.1f}s elapsed, {token_summary(usage)}", file=sys.stderr)
-    return result.returncode
+    return result.returncode or emit_answer(role, answer if completed else None)
 
 
 def main(argv=None):
@@ -106,7 +120,8 @@ def main(argv=None):
         command = codex_command(args.model, args.usage)
         if args.usage:
             return run_with_usage(command, args.role, prompt)
-        return subprocess.run(command, cwd=ROOT, input=prompt).returncode
+        result = subprocess.run(command, cwd=ROOT, input=prompt, stdout=subprocess.PIPE)
+        return result.returncode or emit_answer(args.role, result.stdout.decode("utf-8", errors="replace"))
     except (OSError, ValueError, KeyError) as error:
         print(f"Read-only launch failed: {error}", file=sys.stderr)
         return 1

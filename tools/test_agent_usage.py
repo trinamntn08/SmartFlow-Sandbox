@@ -97,6 +97,35 @@ class UsageReport(unittest.TestCase):
             with self.subTest(session=session):
                 self.assertIn("unavailable", self.report("--task", "--session", session, code=1))
 
+    def test_task_finds_session_started_in_another_folder(self):
+        # Claude names the log folder after the directory where the session started, here the parent of the project.
+        self.log("one/subagents/agent-x.jsonl", prompt(0), reply(1, "x", attributionAgent="wrong"))
+        self.logs = self.logs.with_name(re.sub(r"[^A-Za-z0-9]", "-", str(agent_usage.ROOT.parent)))
+        self.log("one.jsonl", prompt(0), reply(1, "m"))
+        self.log("one/subagents/agent-a.jsonl", prompt(0), reply(2, "a"), meta={"agentType": "Explore"})
+        report = self.report("--task", "--session", "one")
+        self.assertRegex(report, r"main session\s+60.0\s+2000\s+3000\s+1000")
+        self.assertRegex(report, r"Explore\s+120.0\s+2000\s+3000\s+1000")
+        self.assertNotIn("wrong", report)
+
+    def test_task_prefers_project_folder_and_does_not_guess_between_others(self):
+        project = self.logs
+        self.log("own.jsonl", prompt(0), reply(1, "own", output=9))
+        for name in ("first", "second"):
+            self.logs = project.with_name(name)
+            self.log("one.jsonl", prompt(0), reply(1, name))
+        self.log("own.jsonl", prompt(0), reply(1, "copy"))
+        self.assertRegex(self.report("--task", "--session", "own"), r"main session\s+60.0\s+2000\s+3000\s+9\b")
+        self.assertIn("unavailable", self.report("--task", "--session", "one", code=1))
+
+    def test_task_session_cannot_name_a_path_or_pattern(self):
+        self.logs = self.logs.with_name("elsewhere")
+        path = self.log("one.jsonl", prompt(0), reply(1, "m"))
+        for session in ("*", "o?e", "[o]ne", "..", "../elsewhere/one", "elsewhere/one", "..\\elsewhere\\one",
+                        str(path.with_suffix("")), "one.jsonl/../one", "one\n"):
+            with self.subTest(session=session):
+                self.assertIn("pass --session ID", self.report("--task", "--session", session, code=1))
+
     def test_task_injected_context_does_not_interrupt_time(self):
         self.log("one.jsonl", prompt(0), prompt(.25, isMeta=True), prompt(.75, isSynthetic=True), reply(1, "r"))
         self.assertRegex(self.report("--task", "--session", "one"), r"main session\s+60\.0\s+2000\s+3000\s+1000")
@@ -122,10 +151,10 @@ class UsageReport(unittest.TestCase):
         self.log("one.jsonl", prompt(0), reply(1, "m1"))
         for name, minutes in (("a", 2), ("b", 4), ("c", 9)):
             self.log(f"one/subagents/agent-{name}.jsonl", prompt(0),
-                     reply(minutes, name, attributionAgent="ui-builder"))
+                     reply(minutes, name, attributionAgent="ui-developer"))
         rows = self.rows()
-        self.assertEqual(list(rows), ["ui-builder", "main session"])
-        self.assertEqual(rows["ui-builder"], ["3", "4.0", "15.0", "0.0", "6", "9", "3", "75%"])
+        self.assertEqual(list(rows), ["ui-developer", "main session"])
+        self.assertEqual(rows["ui-developer"], ["3", "4.0", "15.0", "0.0", "6", "9", "3", "75%"])
 
     def test_agent_names(self):
         self.log("one/subagents/agent-a.jsonl", prompt(0), reply(1, "a", attributionAgent="change-reviewer"),
@@ -147,15 +176,15 @@ class UsageReport(unittest.TestCase):
     def test_resumed_session_counts_once(self):
         # Claude copies the earlier entries into the new log when a session is resumed.
         start = [prompt(0), reply(1, "m1")]
-        agent = [prompt(0), reply(3, "a1", attributionAgent="ui-builder")]
+        agent = [prompt(0), reply(3, "a1", attributionAgent="ui-developer")]
         self.log("one.jsonl", *start, reply(2, "m2"))
         self.log("two.jsonl", *start, prompt(5), reply(6, "m3"))
         self.log("one/subagents/agent-a.jsonl", *agent, meta={"finished": True, "stoppedForCopy": True})
-        self.log("two/subagents/agent-a.jsonl", *agent, meta={"agentType": "ui-builder", "description": "Panel"})
+        self.log("two/subagents/agent-a.jsonl", *agent, meta={"agentType": "ui-developer", "description": "Panel"})
         rows = self.rows()
         self.assertEqual(rows["main session"][:3], ["1", "3.0", "3.0"])
         self.assertEqual(rows["main session"][6], "3")
-        self.assertEqual(rows["ui-builder"][:2], ["1", "3.0"])
+        self.assertEqual(rows["ui-developer"][:2], ["1", "3.0"])
         self.assertEqual(self.report().count("Panel"), 1)
 
     def test_waiting_for_a_person_is_not_work(self):
@@ -212,8 +241,8 @@ class UsageReport(unittest.TestCase):
     def test_longest_tasks(self):
         for minute in range(1, 8):
             self.log(f"one/subagents/agent-{minute}.jsonl", prompt(0),
-                     reply(minute, f"m{minute}", attributionAgent="ui-builder"),
-                     meta={"agentType": "ui-builder", "description": f"Task {minute}"})
+                     reply(minute, f"m{minute}", attributionAgent="ui-developer"),
+                     meta={"agentType": "ui-developer", "description": f"Task {minute}"})
         tasks = re.findall(r"Task \d", self.report())
         self.assertEqual(tasks, ["Task 7", "Task 6", "Task 5", "Task 4", "Task 3"])
 
@@ -226,9 +255,9 @@ class UsageReport(unittest.TestCase):
         self.assertEqual(self.rows()["main session"], ["1", "1.0", "1.0", "0.0", "2", "3", "1", "100%"])
 
     def test_unfinished_details(self):
-        path = self.log("one/subagents/agent-a.jsonl", prompt(0), reply(1, "a", attributionAgent="ui-builder"))
+        path = self.log("one/subagents/agent-a.jsonl", prompt(0), reply(1, "a", attributionAgent="ui-developer"))
         path.with_name("agent-a.meta.json").write_text('{"agentType": "ui-bu', encoding="utf-8")
-        self.assertEqual(list(self.rows()), ["ui-builder"])
+        self.assertEqual(list(self.rows()), ["ui-developer"])
 
     def test_no_runs(self):
         self.assertIn(str(self.logs), self.report(code=1))

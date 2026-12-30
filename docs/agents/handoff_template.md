@@ -1,50 +1,11 @@
-# Requested outcome
+# Task record
 
-## Baseline and acceptance
+- Outcome, acceptance cases and compatibility constraints
+- Branch, baseline, existing edits and current candidate including new files
+- Owners, exclusive paths, dependencies and next action
+- Status of each part, decisions and blockers
+- Failing test, expected failure, passing rerun and affected checks
+- Trials, platform, observed results, limitations and retests
+- Authors, independent reviewer, revision, findings and pending review
 
-- Branch and starting commit
-- Pre-existing edits and limits on changes
-- Current candidate (commit plus working diff including new files), build and platform
-- User-visible result and entry point
-- Acceptance criteria
-- Test list with the input and expected result of each case
-- Public interfaces and compatibility constraints
-
-## Ownership and steps
-
-| Step | Owner/role | Exclusive files or read-only scope | Dependencies | State |
-| --- | --- | --- | --- | --- |
-| [bounded change] | [primary or role] | [paths] | [prerequisites] | [pending/in progress/verified] |
-
-## TDD evidence for each feature or fix
-
-| Behavior and test | Builder agent or session | Red command and expected failure observed | Green command and result after refactoring |
-| --- | --- | --- | --- |
-| [acceptance criterion and test name] | [identifier] | [before implementation] | [same test after implementation] |
-
-## Verification
-
-| Command or user journey | Result | Evidence or gap |
-| --- | --- | --- |
-| [applicable check] | [actual result] | [artifact or limitation] |
-
-## Exploratory testing when applicable
-
-- Tester, candidate, attempted cases and limits, including skipped journeys
-- Browser checks, device observations and source inspection recorded separately
-- Per finding, record impact and confidence, minimal steps and inputs, seed, frequency, expected and actual results
-- Regression test, fix owner, corrected candidate, original tester's retest and remaining risk
-
-## Independent review
-
-- Authors of tests, implementation and integration changes
-- Separate reviewer agent or session and revision or diff reviewed
-- Findings, corrections, recheck results and remaining gaps
-- Outcome (pending, changes requested or reviewed)
-
-## Resume
-
-- Completed changes and decisions
-- Current edits and any commits
-- Remaining steps or blockers
-- Next concrete action
+Keep one record per task in ignored scratch space, in a file named for its branch. Update it in place. It is also the brief for testers and reviewers. Omit irrelevant fields, implementation rationale, private data and raw session logs. Reconcile with the checkout before resuming.
