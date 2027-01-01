@@ -11,13 +11,51 @@ The [source repository](https://github.com/trinamntn08/agents-config-template) o
 | Client formats and tool lists | Template [generator](generate.py) |
 | Default C++ style for new projects | Template [clang-format settings](files/.clang-format.in) and the template's root copy |
 | C++ style after adoption | Project root `.clang-format` or `_clang-format` |
-| Checker, read-only launcher, command guard, usage reports and their tests | Template [tools/](../) |
+| Checker, worktree helper, read-only launcher, command guard, usage reports and their tests | Template [tools/](../) |
 | Paths, build, compatibility and Git rules | Project [AGENTS.md](../../AGENTS.md) outside the marked section |
 | Role-specific examples and commands | Project [instructions](../../docs/agents/project.md) |
 | Name, skill prefix, heading anchors, local paths and credential exclusions | Project [profile](../../docs/agents/project.toml) |
 | Client permissions, plugin metadata, CI and setup guides | Project [.claude/settings.json](../../.claude/settings.json), [plugins](../../.agents/plugins/) and local configuration |
 
 The renderer substitutes `{{project}}`, `{{slug}}`, `{{checks}}` and `{{git}}` from the target profile. Keep the two shared-agents markers on separate lines. Each skill is rendered in full to both client skill directories.
+
+## Reuse compiled objects
+
+The [worktree workflow](../../docs/agents/workflow.md#task-worktrees) keeps compatible local build trees available across task branches. Record the project's build paths, presets, cache, job limit and verification commands in [project guidance](../../docs/agents/project.md). Ignore build and install paths in the project's Git rules.
+
+For a C++ project using CMake 3.23+, merge these optional presets into the project's presets. Run from an x64 MSVC developer shell with Ninja and [sccache](https://github.com/mozilla/sccache) on PATH. Include the project's normal SDK paths and options. The example uses sccache 0.23.0 to normalize checkout roots across worktrees.
+
+```json
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "agent-release",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-agent-release",
+      "environment": { "SCCACHE_BASEDIRS_GIT_ROOT": "true" },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER_LAUNCHER": "sccache",
+        "CMAKE_CXX_COMPILER_LAUNCHER": "sccache"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "agent-release", "configurePreset": "agent-release" }
+  ]
+}
+```
+
+Use the same local compiler cache for every checkout. Choose a job count within the project and memory limits. The following example uses four jobs.
+
+```sh
+cmake --preset agent-release
+cmake --build --preset agent-release --parallel 4
+sccache --show-stats
+```
+
+Check a second incremental build and compare cache hits after building the same revision in a second worktree. Absolute paths, debug information and compiler flags can affect hits. Validate cache path settings against the installed sccache version. Use a project-managed remote cache only when configured by the project.
 
 ## Format C++ code
 

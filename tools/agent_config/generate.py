@@ -26,6 +26,7 @@ SHARED_FILES = {
 SHARED_SCRIPTS = (
     "check_agents.py", "test_check_agents.py", "run_read_only.py", "test_run_read_only.py",
     "review_git.py", "test_review_git.py",
+    "task_worktree.py", "test_task_worktree.py",
     "agent_usage.py", "test_agent_usage.py", "test_codex_usage.py",
 )
 # Claude ignores a hook that fails with any code except 2, so turn every failure into a refusal.

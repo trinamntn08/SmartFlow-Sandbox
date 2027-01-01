@@ -1,7 +1,9 @@
 # Task record
 
 - Outcome, acceptance cases and compatibility constraints
-- Branch, baseline, existing edits and current candidate including new files
+- Worktree path, branch, baseline, active writer and assignment state
+- Build and install directories, preset, running jobs and shared resources
+- Existing edits and current candidate including new files
 - Owners, exclusive paths, dependencies and next action
 - Status of each part, decisions and blockers
 - Failing test, expected failure, passing rerun and affected checks
