@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="864" height="364" viewBox="0 0 864 364" role="img" aria-labelledby="title description">
+  <title id="title">SmartFlow Sandbox native runtime</title>
+  <desc id="description">Desktop and embedding Qt hosts supply the workspace. The workspace exchanges graph snapshots and run reports with Flow and opens or saves workflow files. A C++ host or native runner calls Flow directly. Flow runs native operations and can invoke a Python child process.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4 0 8Z" fill="#3d4f72"/>
+    </marker>
+    <marker id="accent-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4 0 8Z" fill="#1b4f9c"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: "Segoe UI", Arial, sans-serif; fill: #1a2744; text-anchor: middle; }
+    .node { fill: #fff; stroke: #b7c3d4; }
+    .active { fill: #e8eef5; stroke: #1b4f9c; }
+    .name { font-weight: 650; font-size: 19px; }
+    .detail { fill: #4a6285; font-size: 14px; }
+    .label { font-weight: 650; font-size: 12px; letter-spacing: .04em; fill: #3d4f72; }
+    .edge { stroke: #3d4f72; stroke-width: 1.5; marker-end: url(#arrow); }
+    .accent { stroke: #1b4f9c; stroke-width: 1.8; marker-end: url(#accent-arrow); }
+    .return, .lifeline { stroke-dasharray: 5 4; }
+    .lifeline { stroke: #b7c3d4; }
+  </style>
+  <rect x=".5" y=".5" width="863" height="363" rx="7" fill="#f4f7fb" stroke="#b7c3d4"/>
+  <line class="edge" x1="120" y1="84" x2="120" y2="152"/>
+  <line class="edge" x1="440" y1="84" x2="440" y2="152"/>
+  <line class="accent" x1="232" y1="170" x2="328" y2="170"/>
+  <line class="edge return" x1="328" y1="201" x2="232" y2="201"/>
+  <line class="edge" x1="120" y1="216" x2="120" y2="280"/>
+  <line class="edge" x1="552" y1="184" x2="648" y2="184"/>
+  <text class="label" x="163" y="119">EMBEDS</text>
+  <text class="label" x="482" y="119">CALLS</text>
+  <text class="label" x="280" y="160">SUBMITS</text>
+  <text class="label" x="280" y="191">REPORTS</text>
+  <text class="label" x="171" y="247">OPENS / SAVES</text>
+  <text class="label" x="600" y="174">INVOKES</text>
+  <rect class="node" x="16" y="20" width="216" height="64" rx="6"/>
+  <text class="name" x="124" y="47">Desktop or Qt host</text>
+  <text class="detail" x="124" y="68">Provides registry and context</text>
+  <rect class="node" x="328" y="20" width="224" height="64" rx="6"/>
+  <text class="name" x="440" y="47">Headless entry points</text>
+  <text class="detail" x="440" y="68">C++ host or native runner</text>
+  <rect class="node" x="16" y="152" width="216" height="64" rx="6"/>
+  <text class="name" x="124" y="179">Qt workspace</text>
+  <text class="detail" x="124" y="200">Document, history and Viewer</text>
+  <rect class="active" x="328" y="152" width="224" height="64" rx="6"/>
+  <text class="name" x="440" y="179">Flow engine</text>
+  <text class="detail" x="440" y="200">Validates and runs the graph</text>
+  <rect class="node" x="648" y="152" width="200" height="64" rx="6"/>
+  <text class="name" x="748" y="179">Python worker</text>
+  <text class="detail" x="748" y="200">Runs registered Python</text>
+  <rect class="node" x="16" y="280" width="216" height="64" rx="6"/>
+  <text class="name" x="124" y="307">Local workflow files</text>
+  <text class="detail" x="124" y="328">JSON documents and recovery</text>
+  <text class="detail" x="440" y="243">Runs C++ callables in process</text>
+</svg>

@@ -1,49 +1,43 @@
-# SmartFlow Sandbox: user guide, technical guide, reuse
+<a name="smartflow-sandbox-user-guide-technical-guide-reuse"></a>
 
-Issue #5 was integrated on `codex/issue-5-integration` from `main` at `74f0322`. The typed registry,
-build changes and guide are based on the cumulative issue attachment. The document formats
-retain the versioning established by the previous integrations.
-Linux support was developed on `linux-support` from `main` at `6228cbd`.
-The workspace Log was integrated on `codex/log-integration` against `main` at `ffaf089`.
-The desktop logging changes from [issue #9](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/9) landed on `main` at `607dc0d`.
-The [issue #10](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/10) refactor was integrated on
-`codex/issue-10-refactor-integration` against `main` at `d2f9c8c`, with the reviewed patch imported at `5236259`. [Issue #12](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/12) was integrated on `codex/issue-12-review-fixes` from `7463a7a`.
-This Markdown file is the source of the
-[PDF](SmartFlow-Sandbox-System-Architecture.pdf).
+# SmartFlow Sandbox system architecture
 
-| Part | For whom | What it answers |
-|---|---|---|
-| [Part A: User guide](#part-a-user-guide) | Anyone who builds, launches or uses the editor | How to build it, what the window does, how runs, components and Python steps behave |
-| [Part B: Technical guide](#part-b-technical-guide) | Developers of SmartFlow Sandbox | How the code is split, how an edit and a run flow, how to add a step, how it is tested |
-| [Part C: Can we reuse it in another app?](#part-c-can-we-reuse-it-in-another-app) | Architects, host application teams | The three integration routes, what transfers, the contracts a host must keep, the limits |
+SmartFlow Sandbox is a native Qt editor for building and running typed workflows. The
+workspace owns the document and what the user sees. Flow validates and runs a snapshot
+of the graph against operations registered by the host. A saved graph carries the IDs
+and versions of its step types and methods. The registry supplies their implementations.
 
----
+Source traced on `main` at
+[`0e83d7a39ded3f780085d66c651c58055eabdf39`](https://github.com/trinamntn08/SmartFlow-Sandbox/tree/0e83d7a39ded3f780085d66c651c58055eabdf39).
+[PDF edition](SmartFlow-Sandbox-System-Architecture.pdf) ·
+[Host integration](integration.md) · [Verification](verification.md) ·
+[Integration history](#appendix-integration-history)
 
 ## In one minute
 
-- **SmartFlow Sandbox is a native Qt workflow editor and engine.** A workflow is a small directed
-  graph of *steps* (nodes) joined by *wires* (edges). You build it on a canvas, press **Run
-  pipeline**, and read the result in the Viewer.
-- **The graph names what to do, the host supplies how.** A node refers to a versioned *step type*
-  (`number.scale@1`: ports and types) and a versioned *method* (`multiply-python@1`: parameters
-  and code). The code comes from a *registry* the application builds. A saved graph can never choose
-  the code that runs.
-- **One engine, four entry points.** The library `Flow` (Qt Core only) validates, plans and runs a
-  graph. The desktop app, an embedding Qt application, a headless C++ program and a Python program
-  (through `smartflow-run`) all call the same `ExecutionPlan`.
-- **Steps run in C++ or in Python.** A C++ step is a callable. A Python step runs a trusted
-  module-level function in a fresh child process, with JSON over pipes.
-- **The editor never blocks on a run.** Runs execute on a background job; progress returns to the UI
-  thread; every edit cancels and invalidates the displayed run; settled results are cached and
-  reused.
-- **Edits are atomic and undoable.** Each accepted edit replaces the whole project value at once, is
-  recorded per graph for undo, and is saved to a recovery file with protection against an older
-  window overwriting a newer one.
-- **Reuse:** a Qt application can embed the whole editor as one widget, or run graphs with Qt Core
-  alone. Details in Part C.
+![The Qt workspace submits graph snapshots to Flow, reads and writes local workflow files, and receives reports. A C++ host or native runner calls Flow directly. Flow invokes registered C++ operations or a Python worker.](architecture-overview.svg)
 
-The example used throughout is **Number scale**: a `source` step produces `7`, a `scale` step
-multiplies it by `3` in Python, and the Viewer shows `21`.
+*Figure 1. Native runtime overview. The Python SDK reaches Flow through the native runner.
+The [TypeScript SDK](#shared-sdk-and-worker-transport) runs through a separate host interface.*
+
+| Part | Responsibility |
+|---|---|
+| **Qt workspace** | Accepts or refuses edits, tracks undo and redo, and manages the current run. The Viewer, Gantt and Log present different parts of its state. [Workspace state](../src/workspace/workspaceState.cpp) |
+| **Flow** | Validates and compiles the graph, dispatches ready steps and checks outputs. It can reuse a matching settled result from the run cache. [Execution plan](../src/flow/execution/executionPlan.cpp) · [Run session](../src/flow/execution/runSession.cpp) |
+| **Host and operations** | The desktop or embedding host supplies the registry and context. Registered operations run as native callables or through a child process adapter. [Desktop setup](../src/app/demo/desktopDemo.cpp) · [Python adapter](../src/flow/pythonOperation.cpp) |
+| **Local files** | Graphs, workspaces and projects carry workflow data. Optional recovery stores the current project with stale-writer protection. The desktop session Log has separate files. [Documents](#a5-documents-and-where-they-live) · [Recovery](#recovery) · [Log files](#log-files-and-crash-reports) |
+
+Follow [Number scale from Run to Viewer](#b7-a-run-end-to-end). The C++ source step produces
+`7`. The registered Python method uses a factor of `3`, and the Viewer shows `21` for the scale output.
+[Example graph](../examples/number.graph.json) · [Demo registry](../src/app/demo/demo.cpp) ·
+[Python function](../examples/scale.py)
+
+| Guide | Start here if you want to |
+|---|---|
+| [Part A: User guide](#part-a-user-guide) | Build and run the editor, work with documents, or use components |
+| [Part B: Technical guide](#part-b-technical-guide) | Trace an edit, run, Python call or recovery write through the source |
+| [Part C: Can we reuse it in another app?](#part-c-can-we-reuse-it-in-another-app) | Choose a host interface and understand its contracts |
+| [Portable scheduling](#host-supplement--portable-scheduling) and [Shared SDK](#shared-sdk-and-worker-transport) | Understand the WebAssembly and TypeScript paths |
 
 ---
 
@@ -182,7 +176,7 @@ Rules worth knowing:
 - **Limits:** a graph has 1 to 64 nodes and at most 256 edges; a run has at most 1,024 steps after
   components are expanded; a JSON file is at most 16 MiB.
 
-The editor also keeps two files of its own, in `%LOCALAPPDATA%\SmartFlow\SmartFlow Sandbox\` (or in
+The desktop keeps these files, in `%LOCALAPPDATA%\SmartFlow\SmartFlow Sandbox` (or in
 `SMARTFLOW_TEST_DATA_DIR`):
 
 | File | Content |
@@ -790,53 +784,44 @@ Design points visible in this tree:
 
 ## B7. A run, end to end
 
-The user presses **Run pipeline** on Number scale.
+On a fresh **Number scale** run, the default graph sends the settled output of
+`source` to `scale`. The registry binds `source` to a C++ constant and
+`scale` to the Python method `multiply-python`. A later run can reuse matching
+settled outputs. [Graph](../examples/number.graph.json) ·
+[Registration](../src/app/demo/demo.cpp)
 
-```text
-Click "Run pipeline"                                              src/workspace/ui/workspaceToolbar.cpp
-└─ the run button's handler                  ◄── a host calls WorkflowWorkspaceWidget::start() instead
-   └─ WorkspaceExecution::start() → begin(RunMode::Manual)        src/workspace/workspaceExecution.cpp
-      ├─ validationIssues(graph)             ◄── issues are shown in the header; no run
-      ├─ a cancelled job still finishing? → remember the request, return (it starts afterwards)
-      ├─ token = ++generation                ◄── identifies this run's callbacks
-      ├─ snapshot registry, context, options, caches (plan cache + result cache)
-      ├─ status = Running; report cleared; emit runStateChanged      button → "Cancel pipeline"
-      ├─ announceRunInvalidation() → lastRunInvalidated()             Viewer clears the old result
-      └─ QtConcurrent::run(…)                ◄── leaves the UI thread
-         ├─ plans.prepare(graph, registry)                            src/flow/execution/executionPlan.cpp
-         │  ├─ matches(): same graph JSON and same registry snapshot → reuse the compiled plan
-         │  └─ else ExecutionPlan::Data(graph, registry)
-         │     ├─ validateGraph() + flatten components               src/flow/validation.cpp
-         │     └─ one CompiledStep per step: its Step and Method, params, sources, consumers
-         └─ plan.run(context, stop, observer, &results, options)    src/flow/execution/runner.cpp
-            └─ RunSession::run()                                    src/flow/execution/runSession.cpp
-               ├─ RunScheduler: source ready (no producers), scale waiting      runScheduler.cpp
-               ├─ source: ResultCache::lookup(step, inputs {})     ◄── hit → "reused", no call
-               │          miss → RunWorkers::start → C++ lambda returns 7       runWorkers.cpp
-               ├─ finish(source): settledOutputPorts() ✓ → report.settle → cache.store
-               │                  scheduler.settle → scale ready
-               ├─ scale: inputs {number: 7} → pythonOperation()                 src/flow/pythonOperation.cpp
-               │  └─ python.exe -I -X utf8 -u worker.py examples/scale.py scale
-               │     stdin  {"inputs":{"number":7},"params":{"factor":3},"context":{}}
-               │     stdout {"value": 21}
-               ├─ finish(scale) → report.settle
-               └─ report.finish() → {phase: "complete", outputs: {source: 7, scale: 21}, …}
-            observer(snapshot) at each change
-            └─ QMetaObject::invokeMethod(watcher, …, Qt::QueuedConnection)  ◄── back to the UI thread
-   … UI thread: publishProgress(token, snapshot)
-      ├─ token ≠ generation → dropped (an edit superseded this run)
-      ├─ displayedReport = snapshot → runProgressChanged → WorkspaceLog records step transitions
-      └─ WorkspaceUi::refreshProgress() updates the panels, then the host receives progress()
-   … watcher finished → finish(token, caches)
-      ├─ caches = job's caches                ◄── kept even when the run was superseded
-      ├─ token ≠ generation → start any queued request, return
-      ├─ displayedReport = report → runStateChanged → WorkspaceLog records completion
-      └─ Viewer shows 21 and the host receives finished(report)
-```
+![The workspace hands a run snapshot to Flow. Flow invokes the Python worker on a cache miss. The result returns to Flow, then the current run report goes back to the workspace.](architecture-number-scale.svg)
 
-The engine call is a plain function of its inputs: a graph, a registry, a context, a stop flag, an
-observer, an optional cache and options. Everything about *which* run is current lives in the
-workspace, not in Flow.
+*Figure 2. Number scale across the UI thread, a QtConcurrent job and a Python child process.
+Dashed arrows show replies.*
+
+1. **Start on the UI thread.** The **Run pipeline** button and the public widget's
+   `start()` entry point both reach `WorkspaceExecution`. It validates the active graph,
+   queues a request if an earlier job is still winding down, and snapshots the graph, registry,
+   context, options and caches for the next job.
+   [Toolbar](../src/workspace/ui/workspaceToolbar.cpp#L135) ·
+   [Widget](../src/workspace/ui/workflowWorkspaceWidget.cpp#L194) ·
+   [Run setup](../src/workspace/workspaceExecution.cpp#L220)
+2. **Compile and run off the UI thread.** The QtConcurrent job prepares or reuses an
+   `ExecutionPlan`. Flow resolves registered methods and orders work by dependency.
+   On a cache miss, the C++ `source` operation returns `7`. Once that output settles,
+   `scale` can consume it. A cache hit reuses the settled value without invoking the method.
+   [Background handoff](../src/workspace/workspaceExecution.cpp#L274) ·
+   [Plan](../src/flow/execution/executionPlan.cpp) ·
+   [Dispatch and settlement](../src/flow/execution/runSession.cpp)
+3. **Invoke the registered Python method.** On a `scale` cache miss, the adapter starts
+   `worker.py` with the registered module and function. It sends the number and factor in
+   a UTF-8 JSON request. The function multiplies `7` by `3` and the worker returns
+   `{"value":21}`. Flow validates the output before settling it.
+   [Adapter](../src/flow/pythonOperation.cpp) · [Worker](../python/smartflow/worker.py) ·
+   [Function](../examples/scale.py)
+4. **Publish the current report.** Progress snapshots return through a queued call.
+   Completion arrives through the future watcher. The workspace checks the generation
+   before displaying either update. If an edit supersedes the job, the workspace can
+   keep its reusable cache entries while withholding its report. The Viewer displays
+   `21` when you view the `scale.number` output.
+   [Progress and completion](../src/workspace/workspaceExecution.cpp#L297) ·
+   [Viewer refresh](../src/workspace/ui/workspaceUi.cpp#L183)
 
 ## B8. The execution engine in detail
 
@@ -1436,8 +1421,7 @@ Keep paths out of portable project JSON. Public notifications can be reentrant. 
 
 ## Host supplement · Portable scheduling
 
-On `feat/portable-scheduling` from `612243f`, the native scheduler and the portable coordinator
-share [RunSlot and RunDispatch](../src/flow/execution/portableRun.h). Both track waiting,
+The native scheduler and the portable coordinator share [RunSlot and RunDispatch](../src/flow/execution/portableRun.h). Both track waiting,
 running and finished work, choose a ready step and release capacity. The native
 [RunScheduler](../src/flow/execution/runScheduler.cpp) retains Qt resource policies and the full
 execution plan. Its workers, cache, Python integration and desktop reporting stay native.
@@ -1459,7 +1443,7 @@ See [ABI version 1](integration.md#external-event-loop-and-webassembly) for limi
 
 ## Shared SDK and worker transport
 
-On `feat/shared-smartflow-sdk` from `dcf1b2f`, the [TypeScript SDK](../sdk/typescript/README.md) packages the coordinator with a typed runner. Its [bridge](../sdk/typescript/src/sandbox.ts) reads the module limits and asks the coordinator about proposed wires, missing inputs and cycle groups. A reusable draft coordinator handles hover checks. Each run gets a fresh instance. Hosts supply their operations and data.
+The [TypeScript SDK](../sdk/typescript/README.md) packages the coordinator with a typed runner. Its [bridge](../sdk/typescript/src/sandbox.ts) reads the module limits and asks the coordinator about proposed wires, missing inputs and cycle groups. A reusable draft coordinator handles hover checks. Each run gets a fresh instance. Hosts supply their operations and data.
 
 ```text
 Workspace defaults JSON ─┬─ CMake → Qt layout and history
@@ -1475,6 +1459,19 @@ The [workspace defaults](../src/flow/persistence/workspace-defaults.json) define
 
 [Number](../src/flow/stepRegistry.h) can require integers. The inspector restores an invalid draft and exposes the error to accessibility tools. Execution checks saved values and defaults before dispatch. [ProcessWorker](../src/flow/processOperation.h) manages a trusted child process, cancellation and JSON transport. Each adapter owns its message protocol. A Windows host may request a kill-on-close job for a worker that waits for its input before spawning children.
 
-On `feat/workflow-editing-sdk` from `9efb7b4`, [graph edits](../sdk/typescript/src/graph-edits.ts) detach displaced wires before validating replacements. [Canvas geometry](../sdk/typescript/src/canvas.ts) accounts for the taller card when placing a neighbor. The [browser history](../sdk/typescript/src/history.ts) stores graph and position snapshots. Qt tracks graph scopes and workspace loads separately. Both consume the same geometry constants and history depth.
+[Graph edits](../sdk/typescript/src/graph-edits.ts) detach displaced wires before validating replacements. [Canvas geometry](../sdk/typescript/src/canvas.ts) accounts for the taller card when placing a neighbor. The [browser history](../sdk/typescript/src/history.ts) stores graph and position snapshots. Qt tracks graph scopes and workspace loads separately. Both consume the same geometry constants and history depth.
 
 The [operation resolver](../sdk/typescript/src/operation.ts) binds contract and algorithm versions and normalizes settings for both the compiler and external schedulers. A host supplying settled inputs retains its own payload checks and resources. The registry checks draft fields without requiring complete wiring. For child processes with a single terminal object, `runProcessResult` checks message order, cancellation and exit status before the host decodes the final value.
+
+## Appendix: integration history
+
+Issue #5 was integrated on `codex/issue-5-integration` from `main` at `74f0322`. The typed registry,
+build changes and guide are based on the cumulative issue attachment. The document formats
+retain the versioning established by the previous integrations.
+Linux support was developed on `linux-support` from `main` at `6228cbd`.
+The workspace Log was integrated on `codex/log-integration` against `main` at `ffaf089`.
+The desktop logging changes from [issue #9](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/9) landed on `main` at `607dc0d`.
+The [issue #10](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/10) refactor was integrated on
+`codex/issue-10-refactor-integration` against `main` at `d2f9c8c`, with the reviewed patch imported at `5236259`. [Issue #12](https://github.com/trinamntn08/SmartFlow-Sandbox/issues/12) was integrated on `codex/issue-12-review-fixes` from `7463a7a`.
+
+See the [source provenance](provenance.md) for the earlier checkpoints and their original records.

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="864" height="366" viewBox="0 0 864 366" role="img" aria-labelledby="title description">
+  <title id="title">Number scale from Run to Viewer</title>
+  <desc id="description">The Qt workspace submits a graph snapshot to Flow. Flow settles the C++ source value of seven. On a scale cache miss, a Python child multiplies seven by three and returns 21. Flow publishes a report. The Viewer shows the scale output for the current run.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4 0 8Z" fill="#3d4f72"/>
+    </marker>
+    <marker id="accent-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4 0 8Z" fill="#1b4f9c"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: "Segoe UI", Arial, sans-serif; fill: #1a2744; text-anchor: middle; }
+    .node { fill: #fff; stroke: #b7c3d4; }
+    .active { fill: #e8eef5; stroke: #1b4f9c; }
+    .name { font-weight: 650; font-size: 19px; }
+    .detail { fill: #4a6285; font-size: 14px; }
+    .label { font-weight: 650; font-size: 12px; letter-spacing: .04em; fill: #3d4f72; }
+    .edge { stroke: #3d4f72; stroke-width: 1.5; marker-end: url(#arrow); }
+    .accent { stroke: #1b4f9c; stroke-width: 1.8; marker-end: url(#accent-arrow); }
+    .return, .lifeline { stroke-dasharray: 5 4; }
+    .lifeline { stroke: #b7c3d4; }
+  </style>
+  <rect x=".5" y=".5" width="863" height="365" rx="7" fill="#f4f7fb" stroke="#b7c3d4"/>
+  <line class="lifeline" x1="144" y1="80" x2="144" y2="344"/>
+  <line class="lifeline" x1="432" y1="80" x2="432" y2="344"/>
+  <line class="lifeline" x1="720" y1="80" x2="720" y2="344"/>
+  <line class="accent" x1="144" y1="116" x2="432" y2="116"/>
+  <text class="label" x="288" y="105">RUN GRAPH SNAPSHOT</text>
+  <line class="edge" x1="432" y1="196" x2="720" y2="196"/>
+  <text class="label" x="576" y="185">NUMBER 7 · FACTOR 3</text>
+  <line class="edge return" x1="720" y1="240" x2="432" y2="240"/>
+  <text class="label" x="576" y="229">RETURN 21</text>
+  <line class="edge return" x1="432" y1="287" x2="144" y2="287"/>
+  <text class="label" x="288" y="276">PUBLISH RUN REPORT</text>
+  <rect class="node" x="32" y="16" width="224" height="64" rx="6"/>
+  <text class="name" x="144" y="43">Qt workspace</text>
+  <text class="detail" x="144" y="64">UI thread</text>
+  <rect class="active" x="320" y="16" width="224" height="64" rx="6"/>
+  <text class="name" x="432" y="43">Flow engine</text>
+  <text class="detail" x="432" y="64">QtConcurrent job</text>
+  <rect class="node" x="608" y="16" width="224" height="64" rx="6"/>
+  <text class="name" x="720" y="43">Python worker</text>
+  <text class="detail" x="720" y="64">Child process</text>
+  <rect class="node" x="333" y="132" width="198" height="28" rx="6"/>
+  <text class="detail" x="432" y="151">C++ source settles 7</text>
+  <rect class="active" x="33" y="309" width="222" height="28" rx="6"/>
+  <text class="detail" x="144" y="328">Viewer shows 21 for scale</text>
+</svg>
