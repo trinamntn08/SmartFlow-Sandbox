@@ -40,7 +40,7 @@ def layer(path):
     parts = path.parts
     if path == PUBLIC_TYPES:
         return "model"
-    if parts[1] == "applog":
+    if parts[1] == "log":
         if path.stem == "logModel":
             return "logModel"
         return {"crash": "logCrash", "panel": "logPanel"}.get(parts[2], "log")
@@ -58,7 +58,7 @@ def layer(path):
 def resolve_header(source, name, headers, public, target_includes):
     if name.startswith("smartflow/"):
         return public.get(Path(name).name)
-    if name.startswith("applog/"):
+    if name.startswith("log/"):
         return Path("src") / name
     resolved = (ROOT / source.parent / name).resolve()
     if resolved.is_relative_to(ROOT):
@@ -102,7 +102,7 @@ def verify_checker():
     core = Path("src/flow/graphData.cpp")
     widget = Path("src/workspace/ui/workflowWorkspaceWidget.h")
     demo = Path("src/app/demo/demo.h")
-    log = Path("src/applog/session.h")
+    log = Path("src/log/session.h")
     public = {widget.name: widget}
     checks = [
         (state, "smartflow/workflowWorkspaceWidget.h", widget),
@@ -110,8 +110,8 @@ def verify_checker():
         (state, "../app/demo/demo.h", demo),
         (core, "QtGui/QImage", None),
         (core, "QImage", None),
-        (state, "applog/session.h", log),
-        (state, "applog/panel/logPanelWidget.h", Path("src/applog/panel/logPanelWidget.h")),
+        (state, "log/session.h", log),
+        (state, "log/panel/logPanelWidget.h", Path("src/log/panel/logPanelWidget.h")),
         (log, "smartflow/workflowWorkspaceWidget.h", widget),
     ]
     for source, name, target in checks:

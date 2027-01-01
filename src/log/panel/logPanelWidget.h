@@ -13,7 +13,7 @@ class QTableView;
 class QToolButton;
 QT_END_NAMESPACE
 
-namespace applog
+namespace smartflow::log
 {
 class LogFilter;
 class LogModel;
@@ -76,4 +76,4 @@ class LogPanelWidget : public QFrame
     QString shownDetails;
     bool hasNewRows{false}; // since the last refreshRows()
 };
-} // namespace applog
+} // namespace smartflow::log

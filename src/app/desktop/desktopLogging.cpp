@@ -7,9 +7,9 @@ namespace
 {
 constexpr const char* applicationName{"smartflow-sandbox"};
 
-applog::SessionOptions sessionOptions(const QString& directory)
+log::SessionOptions sessionOptions(const QString& directory)
 {
-    applog::SessionOptions options;
+    log::SessionOptions options;
     options.application = applicationName;
     options.version = SMARTFLOW_VERSION;
     options.directory = directory;
@@ -19,9 +19,9 @@ applog::SessionOptions sessionOptions(const QString& directory)
 }
 
 #ifdef SMARTFLOW_CRASH_REPORTS
-applog::CrashOptions crashOptions(const QString& directory, const QString& tailFile)
+log::CrashOptions crashOptions(const QString& directory, const QString& tailFile)
 {
-    applog::CrashOptions options;
+    log::CrashOptions options;
     options.application = applicationName;
     options.version = SMARTFLOW_VERSION;
     options.directory = directory + "/crashes";

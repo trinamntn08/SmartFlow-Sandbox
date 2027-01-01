@@ -1,5 +1,5 @@
 #pragma once
-#include "../applog/panel/logModel.h"
+#include "../log/panel/logModel.h"
 #include <smartflow/types.h>
 #include <QMap>
 #include <QSet>
@@ -20,7 +20,7 @@ inline constexpr QLatin1StringView instanceKey{"instance"};
 
 /// @brief An event with its IDs as plain values, for selecting a node and for tests. Execution data stays in the
 /// runner report.
-struct LogEntry : applog::Event
+struct LogEntry : log::Event
 {
     QDateTime timestamp;
     QString graphId;
@@ -30,7 +30,7 @@ struct LogEntry : applog::Event
 };
 
 /// @brief Turns the issues and runs of one workspace's active document into log events.
-class WorkspaceLog final : public applog::LogModel
+class WorkspaceLog final : public log::LogModel
 {
     Q_OBJECT
   public:
@@ -51,20 +51,20 @@ class WorkspaceLog final : public applog::LogModel
     void resetDocument();
     // Adds the events to the table, shortened, and sends each one to the Qt logging category smartflow.workspace.
     // The message has the whole text, because a log can only hide a secret that it sees complete.
-    void record(const QList<applog::Event>& batch);
+    void record(const QList<log::Event>& batch);
     void recordIssues(const QStringList& issues);
     void recordRecovery(const QString& issue);
     void recordRun();
     void identifyRun(const Object& report);
-    void recordSteps(const Object& report, QList<applog::Event>& batch);
-    applog::Event makeEvent(applog::Level level, const QString& category, const QString& message,
-                            const QString& details = {}) const;
+    void recordSteps(const Object& report, QList<log::Event>& batch);
+    log::Event makeEvent(log::Level level, const QString& category, const QString& message,
+                         const QString& details = {}) const;
 
     WorkspaceState& state;
     QString graphId;
     // clear() keeps the rest, so that a later snapshot cannot replay entries that the user cleared.
     std::optional<Run> run;
-    QList<applog::Event> waiting; // messages about the old document, sent when the new one is in place
+    QList<log::Event> waiting; // messages about the old document, sent when the new one is in place
     QSet<QString> activeIssues;
     QString recoveryIssue;
 };

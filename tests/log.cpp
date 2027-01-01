@@ -1,8 +1,8 @@
 // The logging module: what an application, a second process and a killed process find in the log folder.
-#include <applog/logCleanup.h>
-#include <applog/logTail.h>
-#include <applog/redaction.h>
-#include <applog/session.h>
+#include <log/logCleanup.h>
+#include <log/logTail.h>
+#include <log/redaction.h>
+#include <log/session.h>
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -75,9 +75,9 @@ QStringList filesIn(const QTemporaryDir& folder)
     return QDir{folder.path()}.entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot, QDir::Name);
 }
 
-applog::SessionOptions optionsFor(const QString& directory)
+smartflow::log::SessionOptions optionsFor(const QString& directory)
 {
-    applog::SessionOptions options;
+    smartflow::log::SessionOptions options;
     options.application = "app";
     options.version = "1.2.3";
     options.directory = directory;
@@ -162,7 +162,7 @@ class HandlerSpy
 // What this program does when a test starts it as another process: argv is "child", a task and the log folder.
 int runChild(const QString& task, const QString& directory)
 {
-    applog::SessionOptions options{optionsFor(directory)};
+    smartflow::log::SessionOptions options{optionsFor(directory)};
     if (task == "clean")
         options.limits.folderBytes = 0;
     if (task == "fatal")
@@ -172,7 +172,7 @@ int runChild(const QString& task, const QString& directory)
         qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& message)
                                { std::cerr << message.toStdString() << std::endl; });
     }
-    std::optional<applog::Session> session{std::in_place, options};
+    std::optional<smartflow::log::Session> session{std::in_place, options};
     const auto report{[&session]
                       {
                           std::cout << session->currentFile().toStdString() << '\n'
@@ -192,13 +192,13 @@ int runChild(const QString& task, const QString& directory)
                 []
                 {
                     for (int n{0};; ++n)
-                        applog::write(applog::Level::Info, "busy", QString{n % 200, 'x'});
+                        smartflow::log::write(smartflow::log::Level::Info, "busy", QString{n % 200, 'x'});
                 });
         report();
         threads[0].join(); // until the test stops this process
     }
-    applog::write(applog::Level::Info, "child", "first line");
-    applog::write(applog::Level::Info, "child", "last line");
+    smartflow::log::write(smartflow::log::Level::Info, "child", "first line");
+    smartflow::log::write(smartflow::log::Level::Info, "child", "last line");
     if (task == "retry") // until a later attempt to open the files works
         for (int i{0}; i < 500 && !session->flush(); ++i)
             std::this_thread::sleep_for(10ms);
@@ -302,7 +302,7 @@ class WriteBlocker
 #endif
 } // namespace
 
-class AppLogTests : public QObject
+class LogTests : public QObject
 {
     Q_OBJECT
 
@@ -310,20 +310,20 @@ class AppLogTests : public QObject
 
     void levelNames()
     {
-        using applog::Level;
-        QCOMPARE(applog::levelName(Level::Debug), QString{"debug"});
-        QCOMPARE(applog::levelName(Level::Info), QString{"info"});
-        QCOMPARE(applog::levelName(Level::Warning), QString{"warning"});
-        QCOMPARE(applog::levelName(Level::Error), QString{"error"});
-        QCOMPARE(applog::levelName(Level::Fatal), QString{"fatal"});
+        using smartflow::log::Level;
+        QCOMPARE(smartflow::log::levelName(Level::Debug), QString{"debug"});
+        QCOMPARE(smartflow::log::levelName(Level::Info), QString{"info"});
+        QCOMPARE(smartflow::log::levelName(Level::Warning), QString{"warning"});
+        QCOMPARE(smartflow::log::levelName(Level::Error), QString{"error"});
+        QCOMPARE(smartflow::log::levelName(Level::Fatal), QString{"fatal"});
     }
 
     void eventBecomesOneJsonLine()
     {
-        applog::Event event;
+        smartflow::log::Event event;
         event.sequence = 12;
         event.time = QDateTime{{2026, 12, 28}, {10, 20, 30, 456}, QTimeZone::UTC};
-        event.level = applog::Level::Error;
+        event.level = smartflow::log::Level::Error;
         event.category = "run";
         event.message = QString::fromUtf8("first \"line\"\nsecond line, \xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80");
         event.details = "a\r\nb";
@@ -333,7 +333,7 @@ class AppLogTests : public QObject
         event.function = "int main()";
         event.thread = 99;
 
-        const QByteArray line{applog::toJsonLine(event)};
+        const QByteArray line{smartflow::log::toJsonLine(event)};
         QCOMPARE(line.count('\n'), 1);
         QVERIFY(line.endsWith('\n'));
         QVERIFY(!line.contains('\r'));
@@ -353,13 +353,13 @@ class AppLogTests : public QObject
 
     void eventLeavesOutEmptyValues()
     {
-        applog::Event event;
+        smartflow::log::Event event;
         event.sequence = 1;
         event.time = QDateTime{{2026, 1, 2}, {3, 4, 5}, QTimeZone::UTC};
         event.message = "hello";
         const QJsonObject expected{
             {"sequence", 1}, {"time", "2026-01-02T03:04:05.000Z"}, {"level", "info"}, {"message", "hello"}};
-        QCOMPARE(QJsonDocument::fromJson(applog::toJsonLine(event)).object(), expected);
+        QCOMPARE(QJsonDocument::fromJson(smartflow::log::toJsonLine(event)).object(), expected);
     }
 
     void redactsText_data()
@@ -617,18 +617,18 @@ class AppLogTests : public QObject
     {
         QFETCH(QString, original);
         QFETCH(QString, expected);
-        QCOMPARE(applog::Redactor{QStringList{"C:/Users/ann"}}.text(original, 1000), expected);
+        QCOMPARE(smartflow::log::Redactor{QStringList{"C:/Users/ann"}}.text(original, 1000), expected);
     }
 
     void redactsHomeOnlyWhenKnown()
     {
-        QCOMPARE(applog::Redactor{QStringList{"/home/ann/"}}.text("/home/ann/a /mnt/home/ann/a", 100),
+        QCOMPARE(smartflow::log::Redactor{QStringList{"/home/ann/"}}.text("/home/ann/a /mnt/home/ann/a", 100),
                  QString{"~/a /mnt/home/ann/a"});
-        QCOMPARE(applog::Redactor{QStringList{"//server/users/ann"}}.text(R"(Open \\server\users\ann\a)", 100),
+        QCOMPARE(smartflow::log::Redactor{QStringList{"//server/users/ann"}}.text(R"(Open \\server\users\ann\a)", 100),
                  QString{R"(Open ~\a)"});
-        QCOMPARE(applog::Redactor{QStringList{""}}.text("/a/b", 100), QString{"/a/b"});
-        QCOMPARE(applog::Redactor{QStringList{"/"}}.text("/a/b", 100), QString{"/a/b"});
-        QCOMPARE(applog::Redactor{QStringList{"C:/"}}.text("C:/a", 100), QString{"C:/a"});
+        QCOMPARE(smartflow::log::Redactor{QStringList{""}}.text("/a/b", 100), QString{"/a/b"});
+        QCOMPARE(smartflow::log::Redactor{QStringList{"/"}}.text("/a/b", 100), QString{"/a/b"});
+        QCOMPARE(smartflow::log::Redactor{QStringList{"C:/"}}.text("C:/a", 100), QString{"C:/a"});
     }
 
     void redactsEachFormOfHome_data()
@@ -660,17 +660,17 @@ class AppLogTests : public QObject
     {
         QFETCH(QString, original);
         QFETCH(QString, expected);
-        const applog::Redactor redactor{QStringList{"C:/Users/ann.smith", "C:/Users/ANNSMI~1.SMI"}};
+        const smartflow::log::Redactor redactor{QStringList{"C:/Users/ann.smith", "C:/Users/ANNSMI~1.SMI"}};
         QCOMPARE(redactor.text(original, 1000), expected);
     }
 
     void redactsNoOtherShortName()
     {
         // Without a dot in the short form, a longer number follows directly.
-        const applog::Redactor withNumber{QStringList{"C:/Users/ann smith", "C:/Users/ANN~1"}};
+        const smartflow::log::Redactor withNumber{QStringList{"C:/Users/ann smith", "C:/Users/ANN~1"}};
         QCOMPARE(withNumber.text("C:/Users/ANN~1/a C:/Users/ANN~10/a", 100), QString{"~/a C:/Users/ANN~10/a"});
         // "ANN~1" is the short form of another name that starts with "ann".
-        const applog::Redactor withoutNumber{QStringList{"C:/Users/ANN"}};
+        const smartflow::log::Redactor withoutNumber{QStringList{"C:/Users/ANN"}};
         QCOMPARE(withoutNumber.text("C:/Users/ANN/a C:/Users/ANN~1/a", 100), QString{"~/a C:/Users/ANN~1/a"});
     }
 
@@ -682,7 +682,7 @@ class AppLogTests : public QObject
                       << QList<std::pair<QByteArray, QByteArray>>{{"Authorization", "Basic hun ter2"}, {"run", "7"}}
                       << QMap<QString, QString>{{"cookie", "hun ter2"}, {"run", "8"}};
         QCOMPARE(text.count("ter2"), 4);
-        const QString cleaned{applog::Redactor{QStringList{}}.text(text, 10'000)};
+        const QString cleaned{smartflow::log::Redactor{QStringList{}}.text(text, 10'000)};
         QVERIFY2(!cleaned.contains("ter2") && !cleaned.contains("hun"), qPrintable(cleaned));
         for (const char* value : {"5", "6", "7", "8"})
             QVERIFY2(cleaned.contains(value), qPrintable(cleaned));
@@ -706,11 +706,11 @@ class AppLogTests : public QObject
 #else
         QVERIFY(QFile::link(target, link));
 #endif
-        const QStringList forms{applog::formsOfFolder(link)};
+        const QStringList forms{smartflow::log::formsOfFolder(link)};
         QCOMPARE(forms.first(), link);
         QVERIFY2(forms.contains(target), qPrintable(forms.join(' ')));
-        QCOMPARE(applog::formsOfFolder(target).count(target), 1);
-        QCOMPARE(applog::formsOfFolder(folder.filePath("missing")), QStringList{folder.filePath("missing")});
+        QCOMPARE(smartflow::log::formsOfFolder(target).count(target), 1);
+        QCOMPARE(smartflow::log::formsOfFolder(folder.filePath("missing")), QStringList{folder.filePath("missing")});
 #ifdef Q_OS_WIN
         QVERIFY(QDir{}.rmdir(link)); // only the link, before the folder is removed
 #endif
@@ -728,7 +728,7 @@ class AppLogTests : public QObject
             {"list", QJsonArray{"token=abc", 1, QJsonObject{{"api key", QJsonArray{"x"}}}}},
             {"nested", QJsonObject{{"note", QString{50, 'x'}}, {"none", QJsonValue::Null}}},
         };
-        const QJsonObject cleaned{applog::Redactor{QStringList{"C:/Users/ann"}}.fields(original, 20)};
+        const QJsonObject cleaned{smartflow::log::Redactor{QStringList{"C:/Users/ann"}}.fields(original, 20)};
         QCOMPARE(cleaned["file"].toString(), QString{"~/a"});
         QCOMPARE(cleaned["~/b"].toInt(), 1);
         QCOMPARE(cleaned["password"].toString(), QString{"***"});
@@ -743,7 +743,7 @@ class AppLogTests : public QObject
 
     void longTextKeepsStartAndEnd()
     {
-        const applog::Redactor redactor{QStringList{"C:/Users/ann"}};
+        const smartflow::log::Redactor redactor{QStringList{"C:/Users/ann"}};
         const QString exact{QString{10, 'a'}};
         QCOMPARE(redactor.text(exact, 10), exact);
         QCOMPARE(redactor.text("start" + QString{90, 'x'} + "finis", 10),
@@ -765,19 +765,19 @@ class AppLogTests : public QObject
         const QTemporaryDir folder;
         const QString path{folder.filePath("a.tail")};
         {
-            applog::LogTail tail{path, 1000};
+            smartflow::log::LogTail tail{path, 1000};
             QVERIFY(tail.isOpen());
             QCOMPARE(QFileInfo{path}.size(), 1000);
-            QCOMPARE(applog::readTail(path), QList<QByteArray>{});
+            QCOMPARE(smartflow::log::readTail(path), QList<QByteArray>{});
             tail.append("one\n");
             tail.append("two\n");
             tail.append("three\n");
-            QCOMPARE(applog::readTail(path), (QList<QByteArray>{"one", "two", "three"}));
+            QCOMPARE(smartflow::log::readTail(path), (QList<QByteArray>{"one", "two", "three"}));
             QCOMPARE(QFileInfo{path}.size(), 1000);
         }
         QVERIFY(!QFile::exists(path));
-        QVERIFY(!applog::LogTail(folder.filePath("missing/a.tail"), 1000).isOpen());
-        QVERIFY(!applog::LogTail(path, tailHeader).isOpen());
+        QVERIFY(!smartflow::log::LogTail(folder.filePath("missing/a.tail"), 1000).isOpen());
+        QVERIFY(!smartflow::log::LogTail(path, tailHeader).isOpen());
         QVERIFY(!QFile::exists(path));
     }
 
@@ -786,13 +786,13 @@ class AppLogTests : public QObject
         const QTemporaryDir folder;
         const QString path{folder.filePath("a.tail")};
         constexpr int capacity{100};
-        applog::LogTail tail{path, tailHeader + capacity};
+        smartflow::log::LogTail tail{path, tailHeader + capacity};
         QList<QByteArray> written;
         for (int i{0}; i < 100; ++i)
         {
             written.append(QByteArray::number(i) + QByteArray(i % 23, 'x'));
             tail.append(written.last() + '\n');
-            const QList<QByteArray> kept{applog::readTail(path)};
+            const QList<QByteArray> kept{smartflow::log::readTail(path)};
             QVERIFY(!kept.isEmpty());
             QCOMPARE(kept, written.last(kept.size()));
             qsizetype size{0};
@@ -805,9 +805,9 @@ class AppLogTests : public QObject
         }
 
         // A line that does not fit changes nothing.
-        const QList<QByteArray> before{applog::readTail(path)};
+        const QList<QByteArray> before{smartflow::log::readTail(path)};
         tail.append(QByteArray(capacity, 'y') + '\n');
-        QCOMPARE(applog::readTail(path), before);
+        QCOMPARE(smartflow::log::readTail(path), before);
     }
 
     void tailLeavesOutTornLine()
@@ -817,10 +817,10 @@ class AppLogTests : public QObject
         constexpr int capacity{100};
         for (const int lines : {3, 40})
         {
-            applog::LogTail tail{path, tailHeader + capacity};
+            smartflow::log::LogTail tail{path, tailHeader + capacity};
             for (int i{0}; i < lines; ++i)
                 tail.append("line " + QByteArray::number(100 + i) + '\n');
-            const QList<QByteArray> whole{applog::readTail(path)};
+            const QList<QByteArray> whole{smartflow::log::readTail(path)};
             QVERIFY(whole.size() >= 3);
 
             // Stop in the middle of a line of 30 bytes: it was announced, and 20 bytes were copied.
@@ -834,7 +834,7 @@ class AppLogTests : public QObject
             const QString torn{folder.filePath("torn.tail")};
             QVERIFY(writeFile(torn, content));
 
-            const QList<QByteArray> kept{applog::readTail(torn)};
+            const QList<QByteArray> kept{smartflow::log::readTail(torn)};
             QVERIFY(kept.size() >= 3);
             QCOMPARE(kept, whole.last(kept.size()));
         }
@@ -844,21 +844,21 @@ class AppLogTests : public QObject
     {
         const QTemporaryDir folder;
         const QString path{folder.filePath("a.tail")};
-        applog::LogTail tail{path, 200};
+        smartflow::log::LogTail tail{path, 200};
         tail.append("line\n");
         const QByteArray content{readFile(path)};
         QCOMPARE(content.size(), 200);
         const QString copy{folder.filePath("copy.tail")};
 
-        QCOMPARE(applog::readTail(copy), QList<QByteArray>{}); // missing
+        QCOMPARE(smartflow::log::readTail(copy), QList<QByteArray>{}); // missing
         for (const QByteArray& other : {QByteArray{}, QByteArray{"text"}, QByteArray(200, '\0'),
                                         QByteArray(200, '\xff'), content.first(100), 'x' + content.sliced(1)})
         {
             QVERIFY(writeFile(copy, other));
-            QCOMPARE(applog::readTail(copy), QList<QByteArray>{});
+            QCOMPARE(smartflow::log::readTail(copy), QList<QByteArray>{});
         }
         QVERIFY(writeFile(copy, content));
-        QCOMPARE(applog::readTail(copy), QList<QByteArray>{"line"});
+        QCOMPARE(smartflow::log::readTail(copy), QList<QByteArray>{"line"});
     }
 
     void sessionNamesAreUnique()
@@ -867,7 +867,7 @@ class AppLogTests : public QObject
         QSet<QString> names;
         for (int i{0}; i < 50; ++i)
         {
-            const QString name{applog::newSessionName("app")};
+            const QString name{smartflow::log::newSessionName("app")};
             QVERIFY2(pattern.match(name).hasMatch(), qPrintable(name));
             names.insert(name);
         }
@@ -885,7 +885,7 @@ class AppLogTests : public QObject
             QVERIFY(writeOldFile(folder.filePath(name), 31));
         QVERIFY(writeOldFile(folder.filePath(kept[0]), 31));
         QVERIFY(writeOldFile(folder.filePath(kept[1]), 29));
-        applog::cleanLogFolder(folder.path(), "app", {});
+        smartflow::log::cleanLogFolder(folder.path(), "app", {});
         QCOMPARE(filesIn(folder), kept);
     }
 
@@ -895,9 +895,9 @@ class AppLogTests : public QObject
         for (int days{1}; days <= 6; ++days)
             QVERIFY(writeOldFile(folder.filePath(QString{"app-20260101T00000000%1Z-7-1.jsonl"}.arg(days)), days));
         QVERIFY(writeOldFile(folder.filePath("other.txt"), 1, QByteArray(5000, 'x'))); // does not count
-        applog::LogLimits limits;
+        smartflow::log::LogLimits limits;
         limits.folderBytes = 350;
-        applog::cleanLogFolder(folder.path(), "app", limits);
+        smartflow::log::cleanLogFolder(folder.path(), "app", limits);
         QCOMPARE(filesIn(folder), (QStringList{"app-20260101T000000001Z-7-1.jsonl", "app-20260101T000000002Z-7-1.jsonl",
                                                "app-20260101T000000003Z-7-1.jsonl", "other.txt"}));
     }
@@ -920,15 +920,15 @@ class AppLogTests : public QObject
         const QStringList before{filesIn(folder)};
         const QString ours{folder.filePath("app-20260101T000000000Z-1-1.jsonl")};
         QVERIFY(writeOldFile(ours, 400));
-        applog::LogLimits limits;
+        smartflow::log::LogLimits limits;
         limits.folderBytes = 0;
-        applog::cleanLogFolder(folder.path(), "app", limits);
+        smartflow::log::cleanLogFolder(folder.path(), "app", limits);
         QCOMPARE(filesIn(folder), before);
 
         // The dot in a name stands for itself.
-        applog::cleanLogFolder(folder.path(), "ap.", limits);
+        smartflow::log::cleanLogFolder(folder.path(), "ap.", limits);
         QCOMPARE(filesIn(folder), before);
-        applog::cleanLogFolder(folder.filePath("missing"), "app", limits);
+        smartflow::log::cleanLogFolder(folder.filePath("missing"), "app", limits);
         QCOMPARE(filesIn(folder), before);
     }
 
@@ -946,13 +946,13 @@ class AppLogTests : public QObject
             QVERIFY(writeOldFile(folder.filePath(session + "-1.jsonl"), 31));
             QVERIFY(writeOldFile(folder.filePath(session + ".tail"), 31));
         }
-        applog::LogLimits limits;
+        smartflow::log::LogLimits limits;
         limits.folderBytes = 0;
-        applog::cleanLogFolder(folder.path(), "app", limits);
+        smartflow::log::cleanLogFolder(folder.path(), "app", limits);
         QCOMPARE(filesIn(folder), (QStringList{running + "-1.jsonl", running + ".lock", running + ".tail"}));
 
         lock.unlock();
-        applog::cleanLogFolder(folder.path(), "app", limits);
+        smartflow::log::cleanLogFolder(folder.path(), "app", limits);
         QCOMPARE(filesIn(folder), QStringList{});
     }
 
@@ -969,7 +969,7 @@ class AppLogTests : public QObject
         QVERIFY(writeFile(folder.filePath(stopped), "4999999\napp\n\n\n\n"));
         QLockFile lock{folder.filePath(running)};
         QVERIFY(lock.tryLock(0));
-        applog::cleanLogFolder(folder.path(), "app", {});
+        smartflow::log::cleanLogFolder(folder.path(), "app", {});
         QCOMPARE(filesIn(folder), (QStringList{justCreated, running}));
     }
 
@@ -984,13 +984,13 @@ class AppLogTests : public QObject
             bool hasFailed{false};
             {
                 WriteBlocker blocker{folder.filePath("app-cleanup.lock")};
-                applog::cleanLogFolder(folder.path(), "app", {});
+                smartflow::log::cleanLogFolder(folder.path(), "app", {});
                 hasFailed = blocker.hasBlocked();
             }
             if (!hasFailed)
                 continue;
             QVERIFY(writeOldFile(old, 31));
-            applog::cleanLogFolder(folder.path(), "app", {});
+            smartflow::log::cleanLogFolder(folder.path(), "app", {});
             QCOMPARE(filesIn(folder), QStringList{});
             return;
         }
@@ -1018,7 +1018,7 @@ class AppLogTests : public QObject
             const QStringList locks{filesIn(folder).filter(".lock")};
             QCOMPARE(locks.size(), 1);
             QVERIFY(writeOldFile(folder.filePath(locks[0]), 1, ""));
-            applog::cleanLogFolder(folder.path(), "app", {});
+            smartflow::log::cleanLogFolder(folder.path(), "app", {});
             QCOMPARE(filesIn(folder), QStringList{QFileInfo{child.file}.fileName()});
             return;
         }
@@ -1031,9 +1031,9 @@ class AppLogTests : public QObject
         const QTemporaryDir folder;
         const QString old{folder.filePath("app-20260101T000000000Z-1-1.jsonl")};
         QVERIFY(writeOldFile(old, 31));
-        QLockFile lock{applog::cleanupLockFile(folder.path(), "app")};
+        QLockFile lock{smartflow::log::cleanupLockFile(folder.path(), "app")};
         QVERIFY(lock.tryLock(0));
-        applog::cleanLogFolder(folder.path(), "app", {});
+        smartflow::log::cleanLogFolder(folder.path(), "app", {});
         QVERIFY(QFile::exists(old));
         lock.unlock();
 
@@ -1041,8 +1041,8 @@ class AppLogTests : public QObject
         for (const int days : {1, -1})
         {
             QVERIFY(writeOldFile(old, 31));
-            QVERIFY(writeOldFile(applog::cleanupLockFile(folder.path(), "app"), days, ""));
-            applog::cleanLogFolder(folder.path(), "app", {});
+            QVERIFY(writeOldFile(smartflow::log::cleanupLockFile(folder.path(), "app"), days, ""));
+            smartflow::log::cleanLogFolder(folder.path(), "app", {});
             QCOMPARE(filesIn(folder), QStringList{});
         }
     }
@@ -1054,7 +1054,7 @@ class AppLogTests : public QObject
         QString path;
         int line{0};
         {
-            applog::Session session{optionsFor(folder.path())};
+            smartflow::log::Session session{optionsFor(folder.path())};
             path = session.currentFile();
             qDebug("a debug message");
             qInfo("two\nlines");
@@ -1074,7 +1074,7 @@ class AppLogTests : public QObject
             QCOMPARE(events[i]["level"].toString(), levels[i]);
             QCOMPARE(events[i]["sequence"].toInt(), i + 1);
             QCOMPARE(events[i]["category"].toString(), QString{i == 3 ? "test.run" : "default"});
-            QCOMPARE(events[i]["file"].toString(), QString{"applog.cpp"});
+            QCOMPARE(events[i]["file"].toString(), QString{"log.cpp"});
             QVERIFY(events[i]["function"].toString().contains("sessionRecordsQtMessages"));
             QCOMPARE(events[i]["thread"].toInteger(), qint64(quintptr(QThread::currentThreadId())));
         }
@@ -1084,15 +1084,15 @@ class AppLogTests : public QObject
     void sessionRecordsStructuredEvents()
     {
         const QTemporaryDir folder;
-        applog::write(applog::Level::Error, "run", "nobody listens"); // without a session
+        smartflow::log::write(smartflow::log::Level::Error, "run", "nobody listens"); // without a session
         QString path;
         {
-            applog::Session session{optionsFor(folder.path())};
+            smartflow::log::Session session{optionsFor(folder.path())};
             path = session.currentFile();
-            applog::write(applog::Level::Error, "run", "failed", "the details", {{"run", 7}});
-            applog::write(applog::Level::Fatal, "run", "only a record");
+            smartflow::log::write(smartflow::log::Level::Error, "run", "failed", "the details", {{"run", 7}});
+            smartflow::log::write(smartflow::log::Level::Fatal, "run", "only a record");
         }
-        applog::write(applog::Level::Error, "run", "nobody listens");
+        smartflow::log::write(smartflow::log::Level::Error, "run", "nobody listens");
         const QList<QJsonObject> events{eventsOf(path)};
         QCOMPARE(messagesOf(events), (QStringList{"failed", "only a record"}));
         QCOMPARE(events[0]["details"].toString(), QString{"the details"});
@@ -1107,7 +1107,7 @@ class AppLogTests : public QObject
         const QDateTime before{QDateTime::currentDateTimeUtc()};
         QString path;
         {
-            const applog::Session session{optionsFor(directory)};
+            const smartflow::log::Session session{optionsFor(directory)};
             path = session.currentFile();
             const QFileInfo file{path};
             const QRegularExpression pattern{
@@ -1140,21 +1140,24 @@ class AppLogTests : public QObject
     {
         const QTemporaryDir folder;
         const HandlerSpy spy;
-        applog::SessionOptions options{optionsFor(folder.path())};
+        smartflow::log::SessionOptions options{optionsFor(folder.path())};
         options.limits.messageLength = 100;
         options.limits.detailsLength = 200;
         QString observed;
-        options.observer = [&observed](const applog::Event& event) { observed += applog::toJsonLine(event); };
+        options.observer = [&observed](const smartflow::log::Event& event)
+        { observed += smartflow::log::toJsonLine(event); };
         QString path;
         QByteArray tail;
         {
-            applog::Session session{options};
+            smartflow::log::Session session{options};
             path = session.currentFile();
             qWarning("password=hunter2 in %s", qPrintable(QDir::homePath() + "/a.txt"));
-            applog::write(applog::Level::Info, "run", QString{500, 'm'}, "token: hunter2 " + QString{500, 'd'},
-                          {{"secret", "hunter2"}, {"folder", QDir::homePath()}});
-            applog::write(applog::Level::Info, QDir::homePath() + " token=hunter2 " + QString{500, 'c'}, "message");
-            tail = applog::readTail(session.tailFile()).join('\n');
+            smartflow::log::write(smartflow::log::Level::Info, "run", QString{500, 'm'},
+                                  "token: hunter2 " + QString{500, 'd'},
+                                  {{"secret", "hunter2"}, {"folder", QDir::homePath()}});
+            smartflow::log::write(smartflow::log::Level::Info, QDir::homePath() + " token=hunter2 " + QString{500, 'c'},
+                                  "message");
+            tail = smartflow::log::readTail(session.tailFile()).join('\n');
         }
         for (const QByteArray& text : {readFile(path), tail, observed.toUtf8()})
         {
@@ -1177,9 +1180,9 @@ class AppLogTests : public QObject
         QVERIFY(GetShortPathNameW(reinterpret_cast<const wchar_t*>(home.utf16()), buffer, MAX_PATH) > 0);
         const QString shortHome{QString::fromWCharArray(buffer)}; // the same as home when the name is short enough
         const QTemporaryDir folder;
-        applog::Session session{optionsFor(folder.path())};
+        smartflow::log::Session session{optionsFor(folder.path())};
         for (const QString& path : {home, shortHome, QDir::fromNativeSeparators(shortHome)})
-            applog::write(applog::Level::Info, "run", path);
+            smartflow::log::write(smartflow::log::Level::Info, "run", path);
         QVERIFY(session.flush());
         QCOMPARE(messagesOf(eventsOf(session.currentFile())), (QStringList{"~", "~", "~"}));
     }
@@ -1188,28 +1191,29 @@ class AppLogTests : public QObject
     void observerRunsWithoutLock()
     {
         const QTemporaryDir folder;
-        applog::SessionOptions options{optionsFor(folder.path())};
-        applog::Session* running{nullptr};
+        smartflow::log::SessionOptions options{optionsFor(folder.path())};
+        smartflow::log::Session* running{nullptr};
         QList<quint64> sequences;
         Qt::HANDLE thread{nullptr};
         bool finished{false};
-        options.observer = [&](const applog::Event& event)
+        options.observer = [&](const smartflow::log::Event& event)
         {
             if (event.category == "other")
                 return;
             sequences.append(event.sequence);
             thread = QThread::currentThreadId();
             // Both would wait forever for a lock that this call holds.
-            const std::future<void> other{std::async(
-                std::launch::async, [] { applog::write(applog::Level::Info, "other", "from another thread"); })};
+            const std::future<void> other{
+                std::async(std::launch::async,
+                           [] { smartflow::log::write(smartflow::log::Level::Info, "other", "from another thread"); })};
             finished = other.wait_for(20s) == std::future_status::ready && running->flush(20s);
         };
-        applog::Session session{options};
+        smartflow::log::Session session{options};
         running = &session;
-        applog::write(applog::Level::Info, "run", "one");
+        smartflow::log::write(smartflow::log::Level::Info, "run", "one");
         QVERIFY(finished);
         QCOMPARE(thread, QThread::currentThreadId());
-        applog::write(applog::Level::Info, "run", "two");
+        smartflow::log::write(smartflow::log::Level::Info, "run", "two");
         QCOMPARE(sequences, (QList<quint64>{1, 3}));
     }
 
@@ -1217,21 +1221,21 @@ class AppLogTests : public QObject
     {
         const QTemporaryDir folder;
         const HandlerSpy spy;
-        applog::SessionOptions options{optionsFor(folder.path())};
+        smartflow::log::SessionOptions options{optionsFor(folder.path())};
         int calls{0};
-        options.observer = [&calls](const applog::Event&)
+        options.observer = [&calls](const smartflow::log::Event&)
         {
             ++calls;
             qWarning("from the observer");
-            applog::write(applog::Level::Error, "observer", "from the observer");
+            smartflow::log::write(smartflow::log::Level::Error, "observer", "from the observer");
             throw std::runtime_error{"from the observer"};
         };
         QString path;
         {
-            applog::Session session{options};
+            smartflow::log::Session session{options};
             path = session.currentFile();
-            applog::write(applog::Level::Info, "run", "one");
-            applog::write(applog::Level::Info, "run", "two");
+            smartflow::log::write(smartflow::log::Level::Info, "run", "one");
+            smartflow::log::write(smartflow::log::Level::Info, "run", "two");
         }
         QCOMPARE(calls, 2);
         QCOMPARE(messagesOf(eventsOf(path)), (QStringList{"one", "two"}));
@@ -1246,9 +1250,9 @@ class AppLogTests : public QObject
         QStringList paths;
         for (const char* message : {"one", "two"})
         {
-            applog::Session session{optionsFor(folder.path())};
+            smartflow::log::Session session{optionsFor(folder.path())};
             paths.append(session.currentFile());
-            QVERIFY_THROWS_EXCEPTION(std::logic_error, applog::Session{optionsFor(folder.path())});
+            QVERIFY_THROWS_EXCEPTION(std::logic_error, smartflow::log::Session{optionsFor(folder.path())});
             qInfo("%s", message);
         }
         QVERIFY(spy.isInstalled());
@@ -1272,7 +1276,7 @@ class AppLogTests : public QObject
                                later.append(message);
                                below(type, context, "later " + message);
                            }};
-        std::optional<applog::Session> session{std::in_place, optionsFor(folder.path())};
+        std::optional<smartflow::log::Session> session{std::in_place, optionsFor(folder.path())};
         below = qInstallMessageHandler(forward);
         qInfo("one");
         session.reset();
@@ -1310,7 +1314,7 @@ class AppLogTests : public QObject
         newBase.clear();
         const auto later{[](QtMsgType type, const QMessageLogContext& context, const QString& message)
                          { below(type, context, "later " + message); }};
-        std::optional<applog::Session> session{std::in_place, optionsFor(folder.path())};
+        std::optional<smartflow::log::Session> session{std::in_place, optionsFor(folder.path())};
         below = qInstallMessageHandler(later);
         session.reset();
         qInstallMessageHandler(below); // the later handler outlived the session, and is removed now
@@ -1336,7 +1340,7 @@ class AppLogTests : public QObject
         const HandlerSpy base;
         static QtMessageHandler belowFirst;
         static QtMessageHandler belowSecond;
-        std::optional<applog::Session> session{std::in_place, optionsFor(folder.path())};
+        std::optional<smartflow::log::Session> session{std::in_place, optionsFor(folder.path())};
         belowFirst =
             qInstallMessageHandler([](QtMsgType type, const QMessageLogContext& context, const QString& message)
                                    { belowFirst(type, context, "first " + message); });
@@ -1362,13 +1366,13 @@ class AppLogTests : public QObject
     void threadsKeepOrder()
     {
         const QTemporaryDir folder;
-        applog::SessionOptions options{optionsFor(folder.path())};
+        smartflow::log::SessionOptions options{optionsFor(folder.path())};
         constexpr int threadCount{8};
         constexpr int perThread{1000};
         QString path;
         QList<QByteArray> tail;
         {
-            applog::Session session{options};
+            smartflow::log::Session session{options};
             path = session.currentFile();
             std::vector<std::thread> threads;
             for (int thread{0}; thread < threadCount; ++thread)
@@ -1376,11 +1380,12 @@ class AppLogTests : public QObject
                     [thread]
                     {
                         for (int n{0}; n < perThread; ++n)
-                            applog::write(applog::Level::Info, QString::number(thread), QString::number(n));
+                            smartflow::log::write(smartflow::log::Level::Info, QString::number(thread),
+                                                  QString::number(n));
                     });
             for (std::thread& thread : threads)
                 thread.join();
-            tail = applog::readTail(session.tailFile());
+            tail = smartflow::log::readTail(session.tailFile());
         }
         const QList<QJsonObject> events{eventsOf(path)};
         QCOMPARE(events.size(), threadCount * perThread);
@@ -1400,20 +1405,20 @@ class AppLogTests : public QObject
         const QTemporaryDir folder;
         const QString directory{folder.filePath("logs")};
         QVERIFY(writeFile(directory, "a file in the place of the folder"));
-        applog::SessionOptions options{optionsFor(directory)};
+        smartflow::log::SessionOptions options{optionsFor(directory)};
         options.limits.queuedEvents = 10;
         options.limits.reservedForWarnings = 5;
         QString path;
         {
-            applog::Session session{options};
+            smartflow::log::Session session{options};
             for (int i{0}; i < 20; ++i)
-                applog::write(applog::Level(i % 2), "low", QString::number(i));
+                smartflow::log::write(smartflow::log::Level(i % 2), "low", QString::number(i));
             for (int i{0}; i < 8; ++i)
-                applog::write(applog::Level(2 + i % 2), "high", QString::number(i));
+                smartflow::log::write(smartflow::log::Level(2 + i % 2), "high", QString::number(i));
             QVERIFY(QFile::remove(directory));
             QTRY_VERIFY(session.flush());
             QTRY_COMPARE(eventsOf(session.currentFile()).size(), 16);
-            applog::write(applog::Level::Info, "low", "after");
+            smartflow::log::write(smartflow::log::Level::Info, "low", "after");
             path = session.currentFile();
         }
         QList<QJsonObject> events{eventsOf(path)};
@@ -1423,7 +1428,7 @@ class AppLogTests : public QObject
         QCOMPARE(events[7]["category"].toString(), QString{"high"});
         // 10 did not fit, and 3 made place for warnings.
         QCOMPARE(events[15]["level"].toString(), QString{"warning"});
-        QCOMPARE(events[15]["category"].toString(), QString{"applog"});
+        QCOMPARE(events[15]["category"].toString(), QString{"log"});
         QVERIFY(events[15]["message"].toString().contains("13"));
         QCOMPARE(events[15]["fields"].toObject()["dropped"].toInt(), 13);
         QCOMPARE(events[16]["message"].toString(), QString{"after"});
@@ -1436,17 +1441,17 @@ class AppLogTests : public QObject
         const QTemporaryDir folder;
         const QString directory{folder.filePath("logs")};
         QVERIFY(writeFile(directory, "a file in the place of the folder"));
-        applog::SessionOptions options{optionsFor(directory)};
+        smartflow::log::SessionOptions options{optionsFor(directory)};
         options.limits.queuedBytes = 3000;
         QString path;
         {
-            applog::Session session{options};
+            smartflow::log::Session session{options};
             const QString kilobyte{1000, 'x'};
             for (int i{0}; i < 5; ++i)
-                applog::write(applog::Level::Info, "low", kilobyte);
+                smartflow::log::write(smartflow::log::Level::Info, "low", kilobyte);
             for (int i{0}; i < 3; ++i)
-                applog::write(applog::Level::Error, "high", kilobyte);
-            applog::write(applog::Level::Info, "low", "small enough");
+                smartflow::log::write(smartflow::log::Level::Error, "high", kilobyte);
+            smartflow::log::write(smartflow::log::Level::Info, "low", "small enough");
             QVERIFY(QFile::remove(directory));
             QTRY_VERIFY(session.flush());
             path = session.currentFile();
@@ -1454,7 +1459,7 @@ class AppLogTests : public QObject
         QStringList categories;
         for (const QJsonObject& event : eventsOf(path))
             categories.append(event["category"].toString());
-        QCOMPARE(categories, (QStringList{"high", "high", "low", "applog"}));
+        QCOMPARE(categories, (QStringList{"high", "high", "low", "log"}));
         QCOMPARE(linesOf(path).last()["dropped"].toInt(), 6);
     }
 
@@ -1463,12 +1468,12 @@ class AppLogTests : public QObject
         const QTemporaryDir folder;
         const QString directory{folder.filePath("logs")};
         QVERIFY(writeFile(directory, "a file in the place of the folder"));
-        applog::SessionOptions options{optionsFor(directory)};
+        smartflow::log::SessionOptions options{optionsFor(directory)};
         options.limits.queuedBytes = 3000;
-        applog::Session session{options};
-        applog::write(applog::Level::Info, "low", "one");
-        applog::write(applog::Level::Error, "high", "too large", QString{5000, 'x'});
-        applog::write(applog::Level::Info, "low", "two");
+        smartflow::log::Session session{options};
+        smartflow::log::write(smartflow::log::Level::Info, "low", "one");
+        smartflow::log::write(smartflow::log::Level::Error, "high", "too large", QString{5000, 'x'});
+        smartflow::log::write(smartflow::log::Level::Info, "low", "two");
         QVERIFY(QFile::remove(directory));
         QTRY_VERIFY(session.flush());
         QTRY_COMPARE(eventsOf(session.currentFile()).size(), 3);
@@ -1483,14 +1488,14 @@ class AppLogTests : public QObject
         QVERIFY(QDir{folder.path()}.mkdir("other"));
         const auto goBack{qScopeGuard([before{QDir::currentPath()}] { QDir::setCurrent(before); })};
         QVERIFY(QDir::setCurrent(folder.path()));
-        applog::SessionOptions options{optionsFor("logs")};
+        smartflow::log::SessionOptions options{optionsFor("logs")};
         options.limits.partBytes = 1000;
         {
-            applog::Session session{options};
+            smartflow::log::Session session{options};
             QVERIFY(QDir::isAbsolutePath(session.currentFile()) && QDir::isAbsolutePath(session.tailFile()));
             QVERIFY(QDir::setCurrent(folder.filePath("other")));
             for (int i{0}; i < 20; ++i)
-                applog::write(applog::Level::Info, "run", QString::number(i));
+                smartflow::log::write(smartflow::log::Level::Info, "run", QString::number(i));
             QVERIFY(session.flush());
             QVERIFY(!session.currentFile().endsWith("-1.jsonl"));
         }
@@ -1508,7 +1513,7 @@ class AppLogTests : public QObject
         const QString old{"app-20260101T000000000Z-1-1.jsonl"};
         QVERIFY(writeOldFile(old, 31));
         {
-            const applog::Session session{optionsFor("")};
+            const smartflow::log::Session session{optionsFor("")};
             QCOMPARE(session.currentFile(), QString{});
         }
         QCOMPARE(filesIn(folder), QStringList{old});
@@ -1520,7 +1525,7 @@ class AppLogTests : public QObject
         const QString directory{folder.filePath("logs")};
         const HandlerSpy spy;
         QVERIFY(writeFile(directory, "a file in the place of the folder"));
-        applog::Session session{optionsFor(directory)};
+        smartflow::log::Session session{optionsFor(directory)};
         qInfo("before");
         QCOMPARE(session.currentFile(), QString{});
         QCOMPARE(session.tailFile(), QString{});
@@ -1533,7 +1538,7 @@ class AppLogTests : public QObject
         qInfo("after");
         QVERIFY(session.flush());
         QCOMPARE(messagesOf(eventsOf(session.currentFile())), (QStringList{"before", "after"}));
-        QCOMPARE(messagesOf(parsed(applog::readTail(session.tailFile()))), QStringList{"after"});
+        QCOMPARE(messagesOf(parsed(smartflow::log::readTail(session.tailFile()))), QStringList{"after"});
     }
 
     void sessionEndsWithoutFolder()
@@ -1541,10 +1546,10 @@ class AppLogTests : public QObject
         const QTemporaryDir folder;
         const HandlerSpy spy;
         QVERIFY(writeFile(folder.filePath("logs"), "a file in the place of the folder"));
-        applog::SessionOptions options{optionsFor(folder.filePath("logs"))};
+        smartflow::log::SessionOptions options{optionsFor(folder.filePath("logs"))};
         options.limits.retryInterval = 1h;
         {
-            const applog::Session session{options};
+            const smartflow::log::Session session{options};
             qInfo("nowhere");
         }
         QCOMPARE(filesIn(folder), QStringList{"logs"});
@@ -1553,15 +1558,15 @@ class AppLogTests : public QObject
     void partsRotate()
     {
         const QTemporaryDir folder;
-        applog::SessionOptions options{optionsFor(folder.path())};
+        smartflow::log::SessionOptions options{optionsFor(folder.path())};
         options.limits.partBytes = 2000;
         options.limits.partsPerSession = 3;
         QString first;
         {
-            applog::Session session{options};
+            smartflow::log::Session session{options};
             first = session.currentFile();
             for (int i{0}; i < 100; ++i)
-                applog::write(applog::Level::Info, "run", QString::number(i));
+                smartflow::log::write(smartflow::log::Level::Info, "run", QString::number(i));
             QVERIFY(session.flush());
             QVERIFY(session.currentFile() != first);
         }
@@ -1595,17 +1600,17 @@ class AppLogTests : public QObject
     void partOpenInAnotherProgramIsRemovedLater()
     {
         const QTemporaryDir folder;
-        applog::SessionOptions options{optionsFor(folder.path())};
+        smartflow::log::SessionOptions options{optionsFor(folder.path())};
         options.limits.partBytes = 1000;
         options.limits.partsPerSession = 5;
-        applog::Session session{options};
+        smartflow::log::Session session{options};
         const QString start{session.currentFile().chopped(QString{"1.jsonl"}.size())};
         const auto writeUntilPart{[&](int part)
                                   {
                                       const QString path{start + QString{"%1.jsonl"}.arg(part)};
                                       for (int i{0}; i < 1000 && session.currentFile() != path; ++i)
                                       {
-                                          applog::write(applog::Level::Info, "run", QString::number(i));
+                                          smartflow::log::write(smartflow::log::Level::Info, "run", QString::number(i));
                                           session.flush();
                                       }
                                       return session.currentFile() == path;
@@ -1636,11 +1641,11 @@ class AppLogTests : public QObject
     void longLineGetsItsOwnPart()
     {
         const QTemporaryDir folder;
-        applog::SessionOptions options{optionsFor(folder.path())};
+        smartflow::log::SessionOptions options{optionsFor(folder.path())};
         options.limits.partBytes = 1000;
-        applog::Session session{options};
+        smartflow::log::Session session{options};
         for (const QString& message : {QString{"small"}, QString{2000, 'x'}, QString{"last"}})
-            applog::write(applog::Level::Info, "run", message);
+            smartflow::log::write(smartflow::log::Level::Info, "run", message);
         QVERIFY(session.flush());
         QVERIFY(session.currentFile().endsWith("-3.jsonl"));
         QCOMPARE(messagesOf(eventsOf(session.currentFile())), QStringList{"last"});
@@ -1649,15 +1654,15 @@ class AppLogTests : public QObject
     void sessionContinuesAfterFailedPart()
     {
         const QTemporaryDir folder;
-        applog::SessionOptions options{optionsFor(folder.path())};
+        smartflow::log::SessionOptions options{optionsFor(folder.path())};
         options.limits.partBytes = 1500; // for the header and two of the lines below
-        applog::Session session{options};
+        smartflow::log::Session session{options};
         const QString first{session.currentFile()};
         // A folder in the place of the second part.
         const QString second{QString{first}.replace("-1.jsonl", "-2.jsonl")};
         QVERIFY(QDir{}.mkdir(second));
         for (const char* category : {"one", "two", "three"})
-            applog::write(applog::Level::Info, category, QString{500, 'x'});
+            smartflow::log::write(smartflow::log::Level::Info, category, QString{500, 'x'});
         QTRY_VERIFY(session.currentFile().isEmpty());
         QVERIFY(!session.flush(20ms));
         QVERIFY(QDir{}.rmdir(second));
@@ -1673,7 +1678,7 @@ class AppLogTests : public QObject
     {
         const QTemporaryDir folder;
         const HandlerSpy spy;
-        applog::Session session{optionsFor(folder.path())};
+        smartflow::log::Session session{optionsFor(folder.path())};
         const QString first{session.currentFile()};
         qInfo("one");
         QVERIFY(session.flush());
@@ -1703,11 +1708,11 @@ class AppLogTests : public QObject
             QVERIFY(writeOldFile(folder.filePath(QString{"app-20260101T000000000Z-%1.lock"}.arg(i)), -400,
                                  "4999999\napp\n\n\n\n"));
         const HandlerSpy spy;
-        applog::SessionOptions options{optionsFor(folder.path())};
+        smartflow::log::SessionOptions options{optionsFor(folder.path())};
         options.limits.folderBytes = 0;
         QString path;
         {
-            const applog::Session session{options};
+            const smartflow::log::Session session{options};
             path = session.currentFile();
             QTRY_COMPARE(spy.seen().filter("future").size(), lockCount);
         }
@@ -1721,10 +1726,10 @@ class AppLogTests : public QObject
         Child child{"wait", folder.path()};
         QVERIFY(!child.tail.isEmpty());
         child.stop();
-        QCOMPARE(messagesOf(parsed(applog::readTail(child.tail))), (QStringList{"first line", "last line"}));
+        QCOMPARE(messagesOf(parsed(smartflow::log::readTail(child.tail))), (QStringList{"first line", "last line"}));
 
         // The next session keeps the files, because they are neither old nor too large.
-        const applog::Session session{optionsFor(folder.path())};
+        const smartflow::log::Session session{optionsFor(folder.path())};
         QVERIFY(QFile::exists(child.tail));
         QVERIFY(QFile::exists(child.file));
     }
@@ -1739,7 +1744,7 @@ class AppLogTests : public QObject
             QTRY_VERIFY(QFileInfo{child.file}.size() > (1 + round) * 300'000);
             child.stop();
 
-            const QList<QJsonObject> tail{parsed(applog::readTail(child.tail))};
+            const QList<QJsonObject> tail{parsed(smartflow::log::readTail(child.tail))};
             QVERIFY(tail.size() > 100);
             for (qsizetype i{1}; i < tail.size(); ++i)
                 QCOMPARE(tail[i]["sequence"].toInteger(), tail[i - 1]["sequence"].toInteger() + 1);
@@ -1760,7 +1765,7 @@ class AppLogTests : public QObject
         const QList<QJsonObject> events{eventsOf(child.file)};
         QCOMPARE(messagesOf(events), (QStringList{"before the end", "the end"}));
         QCOMPARE(events[1]["level"].toString(), QString{"fatal"});
-        QCOMPARE(messagesOf(parsed(applog::readTail(child.tail))), messagesOf(events));
+        QCOMPARE(messagesOf(parsed(smartflow::log::readTail(child.tail))), messagesOf(events));
         // Qt can print a locale diagnostic before the replaced handler's messages.
         const QList<QByteArray> stderrLines{child.process.readAllStandardError().replace('\r', "").split('\n')};
         const qsizetype warning{stderrLines.indexOf("before the end")};
@@ -1775,9 +1780,9 @@ class AppLogTests : public QObject
         QVERIFY(!child.file.isEmpty());
 
         // A session that wants to empty the folder cannot touch the files of a running one, in both directions.
-        applog::SessionOptions options{optionsFor(folder.path())};
+        smartflow::log::SessionOptions options{optionsFor(folder.path())};
         options.limits.folderBytes = 0;
-        std::optional<applog::Session> session{std::in_place, options};
+        std::optional<smartflow::log::Session> session{std::in_place, options};
         const QString ours{session->currentFile()};
         QVERIFY(ours != child.file);
         Child cleaner{"clean", folder.path()};
@@ -1814,7 +1819,7 @@ class AppLogTests : public QObject
                     while (!stop)
                     {
                         qInfo("from Qt");
-                        applog::write(applog::Level::Info, "run", "structured");
+                        smartflow::log::write(smartflow::log::Level::Info, "run", "structured");
                     }
                 });
         const auto stopThreads{qScopeGuard(
@@ -1827,8 +1832,8 @@ class AppLogTests : public QObject
         QStringList paths;
         for (int round{0}; round < 10; ++round)
         {
-            applog::SessionOptions options{optionsFor(folder.path())};
-            options.observer = [&](const applog::Event&)
+            smartflow::log::SessionOptions options{optionsFor(folder.path())};
+            options.observer = [&](const smartflow::log::Event&)
             {
                 ++observed;
                 std::this_thread::sleep_for(20ms); // longer than the session needs to end
@@ -1838,7 +1843,7 @@ class AppLogTests : public QObject
             const int before{observed};
             running = true;
             {
-                applog::Session session{options};
+                smartflow::log::Session session{options};
                 paths.append(session.currentFile());
                 QTRY_VERIFY(observed > before + 8);
             }
@@ -1869,8 +1874,8 @@ int main(int argc, char** argv)
 #endif
         return runChild(arguments[2], arguments[3]);
     }
-    AppLogTests tests;
+    LogTests tests;
     return QTest::qExec(&tests, argc, argv);
 }
 
-#include "applog.moc"
+#include "log.moc"

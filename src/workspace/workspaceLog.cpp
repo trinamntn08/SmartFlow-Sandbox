@@ -9,8 +9,8 @@
 
 namespace smartflow
 {
-using applog::Event;
-using applog::Level;
+using log::Event;
+using log::Level;
 
 namespace
 {

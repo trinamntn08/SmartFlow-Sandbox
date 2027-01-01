@@ -16,7 +16,7 @@
 
 namespace smartflow
 {
-using applog::Level;
+using log::Level;
 
 WorkspaceLogWidget::WorkspaceLogWidget(WorkspaceState& state, QPushButton& toggle, QSplitter& split)
     : LogPanelWidget{state.log, {Level::Info, Level::Warning, Level::Error}, {"Run", "Step", "Workspace", "Recovery"}},
@@ -60,7 +60,7 @@ void WorkspaceLogWidget::connectControls(QPushButton& toggle)
     connect(this, &LogPanelWidget::entryActivated, this, &WorkspaceLogWidget::activateNode);
 }
 
-void WorkspaceLogWidget::refreshChoices(const applog::LogModel& log)
+void WorkspaceLogWidget::refreshChoices(const log::LogModel& log)
 {
     if (!isVisible() && log.rowCount())
         return;
@@ -114,7 +114,7 @@ void WorkspaceLogWidget::refreshWorkspaceFilter()
     refreshFilter();
 }
 
-bool WorkspaceLogWidget::accepts(const applog::Event& event) const
+bool WorkspaceLogWidget::accepts(const log::Event& event) const
 {
     if (!runId.isNull() && event.fields.value(log_fields::runKey) != runId)
         return false;
@@ -122,7 +122,7 @@ bool WorkspaceLogWidget::accepts(const applog::Event& event) const
            event.fields.value(log_fields::instanceKey) == selected;
 }
 
-QString WorkspaceLogWidget::fieldsText(const applog::Event& event) const
+QString WorkspaceLogWidget::fieldsText(const log::Event& event) const
 {
     QString result;
     const auto add{[&](const QString& title, QLatin1StringView key)

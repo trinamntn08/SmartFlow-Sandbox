@@ -44,32 +44,32 @@ add_executable(portable-run-test core/portableRun.cpp)
 target_link_libraries(portable-run-test PRIVATE Flow)
 add_test(NAME portable-run COMMAND portable-run-test)
 
-add_executable(applog-test applog.cpp)
-target_link_libraries(applog-test PRIVATE AppLog Qt6::Test)
-smartflow_add_test(applog applog-test -o -,txt)
+add_executable(log-test log.cpp)
+target_link_libraries(log-test PRIVATE Log Qt6::Test)
+smartflow_add_test(log log-test -o -,txt)
 
-add_executable(applog-panel-test applogPanel.cpp)
-target_link_libraries(applog-panel-test PRIVATE AppLogPanel Qt6::Test)
-smartflow_add_test(applog-panel applog-panel-test -platform offscreen -o -,txt)
+add_executable(log-panel-test logPanel.cpp)
+target_link_libraries(log-panel-test PRIVATE LogPanel Qt6::Test)
+smartflow_add_test(log-panel log-panel-test -platform offscreen -o -,txt)
 
 if(SMARTFLOW_CRASH_REPORTS)
   find_package(Qt6 6.5 REQUIRED COMPONENTS Network) # a local server that must receive nothing
-  add_executable(applog-crash-test applogCrash.cpp)
-  target_link_libraries(applog-crash-test PRIVATE AppLog AppLogCrash Qt6::Network Qt6::Test)
-  applog_deploy_crash_handler(applog-crash-test)
+  add_executable(log-crash-test logCrash.cpp)
+  target_link_libraries(log-crash-test PRIVATE Log LogCrash Qt6::Network Qt6::Test)
+  log_deploy_crash_handler(log-crash-test)
   if(WIN32)
     # The test reads the function names in the dumps, so it needs a symbol file in Release too.
-    target_link_libraries(applog-crash-test PRIVATE dbgeng)
-    target_link_options(applog-crash-test PRIVATE /DEBUG /OPT:REF /OPT:ICF)
+    target_link_libraries(log-crash-test PRIVATE dbgeng)
+    target_link_options(log-crash-test PRIVATE /DEBUG /OPT:REF /OPT:ICF)
   endif()
-  smartflow_add_test(applog-crash applog-crash-test -o -,txt)
-  set(crash_test applog-crash)
+  smartflow_add_test(log-crash log-crash-test -o -,txt)
+  set(crash_test log-crash)
 endif()
 
 add_executable(workspace-state-test
   workspaceState.cpp
   $<TARGET_OBJECTS:WorkspaceStateObjects>
-  $<TARGET_OBJECTS:AppLogModelObjects>)
+  $<TARGET_OBJECTS:LogModelObjects>)
 target_link_libraries(workspace-state-test PRIVATE Flow Qt6::Concurrent Qt6::Test)
 smartflow_add_test(workspace-state workspace-state-test -o -,txt)
 
@@ -91,7 +91,7 @@ target_compile_definitions(workspace-test PRIVATE
   FIXTURES="${fixtures_dir}"
   PYTHON="${Python3_EXECUTABLE}")
 if(SMARTFLOW_CRASH_REPORTS)
-  applog_deploy_crash_handler(workspace-test)
+  log_deploy_crash_handler(workspace-test)
 endif()
 smartflow_add_test(workspace workspace-test -platform offscreen -o -,txt)
 
@@ -106,6 +106,6 @@ smartflow_add_test(boundaries
   "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/check_boundaries.py" --qmake $<TARGET_FILE:Qt6::qmake>)
 
 # The build tree has no Qt DLLs, so these find them in the Qt kit.
-set_tests_properties(core applog applog-panel ${crash_test} workspace-state workspace python-host PROPERTIES
+set_tests_properties(core log log-panel ${crash_test} workspace-state workspace python-host PROPERTIES
   ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
   TIMEOUT 180)

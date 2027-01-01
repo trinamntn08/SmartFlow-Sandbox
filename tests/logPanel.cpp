@@ -1,12 +1,12 @@
-#include <applog/panel/logModel.h>
-#include <applog/panel/logPanelWidget.h>
+#include <log/panel/logModel.h>
+#include <log/panel/logPanelWidget.h>
 #include <QtTest>
 #include <QtWidgets>
 #include <memory>
 
-using applog::Event;
-using applog::Level;
-using applog::LogModel;
+using smartflow::log::Event;
+using smartflow::log::Level;
+using smartflow::log::LogModel;
 
 static Event entry(Level level, const QString& category, const QString& message, const QString& details = {},
                    const QJsonObject& fields = {})
@@ -55,7 +55,7 @@ static QStringList choices(const QComboBox& box)
 }
 
 /// @brief A plain panel with the levels and categories of the app above.
-class AppPanel : public applog::LogPanelWidget
+class AppPanel : public smartflow::log::LogPanelWidget
 {
   public:
     explicit AppPanel(LogModel& model)
@@ -202,7 +202,7 @@ class LogPanelTests : public QObject
     {
         QStringList titles;
         for (const Level level : {Level::Debug, Level::Info, Level::Warning, Level::Error, Level::Fatal})
-            titles << applog::levelTitle(level);
+            titles << smartflow::log::levelTitle(level);
         QCOMPARE(titles, QStringList({"Debug", "Info", "Warning", "Error", "Fatal"}));
     }
 
@@ -745,4 +745,4 @@ class LogPanelTests : public QObject
 };
 
 QTEST_MAIN(LogPanelTests)
-#include "applogPanel.moc"
+#include "logPanel.moc"

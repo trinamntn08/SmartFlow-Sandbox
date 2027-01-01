@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace applog
+namespace smartflow::log
 {
 namespace
 {
@@ -104,7 +104,7 @@ void LogWriter::reportDropped()
     droppedReported = dropped;
     Event event;
     event.level = Level::Warning;
-    event.category = "applog";
+    event.category = "log";
     event.message = QString{"%1 messages are missing here because the log file could not keep up."}.arg(count);
     event.fields = {{"dropped", count}};
     enqueue(event);
@@ -303,4 +303,4 @@ QString LogWriter::partPath(int part) const
 {
     return path + QString{"-%1.jsonl"}.arg(part);
 }
-} // namespace applog
+} // namespace smartflow::log

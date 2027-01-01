@@ -1,5 +1,5 @@
-# Writes a crash dump from a separate program, crashpad_handler. An application that links AppLogCrash also calls
-# applog_deploy_crash_handler(TARGET), installs the handler next to itself and installs applog_crash_notices.
+# Writes a crash dump from a separate program, crashpad_handler. An application that links LogCrash also calls
+# log_deploy_crash_handler(TARGET), installs the handler next to itself and installs log_crash_notices.
 #
 # The configure step downloads this archive once. For a build without network access, unpack the archive and pass its
 # folder with -DFETCHCONTENT_SOURCE_DIR_SENTRY_NATIVE=<folder>.
@@ -28,23 +28,23 @@ set_directory_properties(PROPERTIES COMPILE_OPTIONS "")
 add_subdirectory("${sentry_native_SOURCE_DIR}" "${sentry_native_BINARY_DIR}" EXCLUDE_FROM_ALL)
 set_directory_properties(PROPERTIES COMPILE_OPTIONS "${project_options}")
 
-add_library(AppLogCrash STATIC crashCapture.cpp)
-target_include_directories(AppLogCrash PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../..")
-target_compile_features(AppLogCrash PUBLIC cxx_std_17)
-target_link_libraries(AppLogCrash PUBLIC Qt6::Core PRIVATE sentry::sentry)
+add_library(LogCrash STATIC crashCapture.cpp)
+target_include_directories(LogCrash PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+target_compile_features(LogCrash PUBLIC cxx_std_17)
+target_link_libraries(LogCrash PUBLIC Qt6::Core PRIVATE sentry::sentry)
 
 # Puts the handler next to a program in the build tree. The first program decides where the handler is built. Other
 # programs in that folder need no copy, so a parallel build never writes the file twice at the same time.
-function(applog_deploy_crash_handler target)
+function(log_deploy_crash_handler target)
   add_dependencies(${target} crashpad_handler)
-  get_property(is_placed GLOBAL PROPERTY applog_crash_handler_placed)
+  get_property(is_placed GLOBAL PROPERTY log_crash_handler_placed)
   if(NOT is_placed)
     get_target_property(folder ${target} RUNTIME_OUTPUT_DIRECTORY)
     if(NOT folder)
       get_target_property(folder ${target} BINARY_DIR)
     endif()
     set_target_properties(crashpad_handler PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${folder}")
-    set_property(GLOBAL PROPERTY applog_crash_handler_placed TRUE)
+    set_property(GLOBAL PROPERTY log_crash_handler_placed TRUE)
   endif()
   add_custom_command(TARGET ${target} POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
@@ -52,7 +52,7 @@ function(applog_deploy_crash_handler target)
     VERBATIM)
 endfunction()
 
-# The licenses of the code that is compiled into the handler and AppLogCrash, in one file.
+# The licenses of the code that is compiled into the handler and LogCrash, in one file.
 set(notices "${CMAKE_CURRENT_BINARY_DIR}/crash-handler-licenses.txt")
 file(WRITE "${notices}" "crashpad_handler and the crash capture contain code from sentry-native 0.17.8 and its parts.\n")
 foreach(part IN ITEMS
@@ -62,4 +62,4 @@ foreach(part IN ITEMS
   file(READ "${sentry_native_SOURCE_DIR}/${part}LICENSE" license)
   file(APPEND "${notices}" "\n==== ${part}LICENSE ====\n\n${license}")
 endforeach()
-set(applog_crash_notices "${notices}" PARENT_SCOPE)
+set(log_crash_notices "${notices}" PARENT_SCOPE)

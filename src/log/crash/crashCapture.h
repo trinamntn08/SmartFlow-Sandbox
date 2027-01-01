@@ -2,7 +2,7 @@
 #include <QString>
 #include <cstdlib>
 
-namespace applog
+namespace smartflow::log
 {
 /// @brief Where crash reports go and what is stored with them.
 struct CrashOptions
@@ -35,4 +35,4 @@ class CrashCapture final
     _invalid_parameter_handler previousHandler{nullptr};
 #endif
 };
-} // namespace applog
+} // namespace smartflow::log

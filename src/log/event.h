@@ -4,7 +4,7 @@
 #include <QJsonObject>
 #include <QString>
 
-namespace applog
+namespace smartflow::log
 {
 enum class Level
 {
@@ -35,4 +35,4 @@ struct Event
 QString levelName(Level level);
 // One JSON object followed by a line break. Empty values are left out.
 QByteArray toJsonLine(const Event& event);
-} // namespace applog
+} // namespace smartflow::log

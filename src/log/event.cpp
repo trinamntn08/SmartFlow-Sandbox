@@ -1,7 +1,7 @@
 #include "event.h"
 #include <QJsonDocument>
 
-namespace applog
+namespace smartflow::log
 {
 QString levelName(Level level)
 {
@@ -44,4 +44,4 @@ QByteArray toJsonLine(const Event& event)
         line.insert("thread", qint64(event.thread));
     return QJsonDocument{line}.toJson(QJsonDocument::Compact) + '\n';
 }
-} // namespace applog
+} // namespace smartflow::log

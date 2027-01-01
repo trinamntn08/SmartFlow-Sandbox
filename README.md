@@ -115,7 +115,7 @@ Press **Log** in the toolbar in Build or Use mode. The workspace records events 
 
 The desktop app saves a JSON Lines file for each session in `logs` beside the recovery data (`%LOCALAPPDATA%\SmartFlow\SmartFlow Sandbox\logs` on Windows). A sudden exit leaves the last messages in a separate `.tail` file. A normal exit removes that file. The app removes old sessions automatically.
 
-Logs mask common password and token formats and the home directory. Check files before sharing them. Optional crash dumps can contain unfiltered memory. All files stay local. [Log files and crash reports](docs/architecture.md#log-files-and-crash-reports) · [Reuse the module](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/src/applog/README.md)
+Logs mask common password and token formats and the home directory. Check files before sharing them. Optional crash dumps can contain unfiltered memory. All files stay local. [Log files and crash reports](docs/architecture.md#log-files-and-crash-reports) · [Reuse the module](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/main/src/log/README.md)
 
 [Explore the Log in the interactive guide](docs/guide/index.html#log/log-panel)
 

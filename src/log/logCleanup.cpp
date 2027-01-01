@@ -12,7 +12,7 @@
 #include <chrono>
 #include <mutex>
 
-namespace applog
+namespace smartflow::log
 {
 using namespace std::chrono_literals;
 
@@ -113,4 +113,4 @@ void cleanLogFolder(const QString& directory, const QString& application, const 
         if (session.changed < oldest || total > limits.folderBytes || session.hasOnlyLock())
             total -= removeSession(folder, session);
 }
-} // namespace applog
+} // namespace smartflow::log
