@@ -46,4 +46,4 @@ Run once before replying. Mark missing measurements unavailable. Times can overl
 
 ## Maintain this setup
 
-Follow the [shared configuration procedure](../../tools/agent_config/README.md). In a pinned project run `python -B tools/agent_config/verify.py`. Change shared rules in the private template and update projects through reviewed snapshots. Keep role text identical across clients and leave model selection to the client. Preserve local settings and apply [formatting checks](../../tools/agent_config/README.md#format-c-code) to changed C++ lines.
+Follow the [shared configuration procedure](../../tools/agent_config/README.md). In a pinned project run `python -B tools/agent_config/verify.py`. Change shared rules in the source template and update projects through reviewed snapshots. Keep role text identical across clients and leave model selection to the client. Preserve local settings and apply [formatting checks](../../tools/agent_config/README.md#format-c-code) to changed C++ lines.

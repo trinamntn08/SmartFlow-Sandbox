@@ -1,6 +1,6 @@
 # Maintain the shared configuration
 
-The private `trinamntn08/agents-config-template` repository owns shared behavior. A project with `docs/agents/template.lock.toml` uses a reviewed snapshot. Edit shared files in the template. Projects can change their own instructions, profile and permissions independently.
+The [source repository](https://github.com/trinamntn08/agents-config-template) owns shared behavior. A project with `docs/agents/template.lock.toml` uses a reviewed snapshot. Edit shared files in the template. Projects can change their own instructions, profile and permissions independently.
 
 ## What to edit
 
@@ -177,7 +177,7 @@ python -B tools/agent_config/sync.py --check ../SmartFlow-Sandbox ../SmartSmash
 
 Preview lists proposed changes. An update needs a valid release lock and its matching installed snapshot. Copying a lock into a new project cannot authorize overwriting local files. If verification fails, reconcile the original installation before updating. For a [2.x upgrade](#upgrade-from-2x), use the explicit migration procedure.
 
-Apply updates the managed tools, rendered clients, common instructions and lock. Check reports differences without writing. Review, test and commit each project's update separately. The lock records the source, version, full commit and SHA-256 digest. It also lists the files behind that digest and the paths generated from them. The digest covers both lists. Each project records its actual generated paths. Changing the skill prefix cannot transfer ownership of existing files to the template. A later release can therefore manage a different set and still check the installation. It refuses to replace a different file at a path it adds. Sync never deletes files. When a release retires paths, preview lists them. Review and remove them without committing, then apply so that one commit holds the whole update. The template's distribution script stays in the private repository.
+Apply updates the managed tools, rendered clients, common instructions and lock. Check reports differences without writing. Review, test and commit each project's update separately. The lock records the source, version, full commit and SHA-256 digest. It also lists the files behind that digest and the paths generated from them. The digest covers both lists. Each project records its actual generated paths. Changing the skill prefix cannot transfer ownership of existing files to the template. A later release can therefore manage a different set and still check the installation. It refuses to replace a different file at a path it adds. Sync never deletes files. When a release retires paths, preview lists them. Review and remove them without committing, then apply so that one commit holds the whole update. Distribution tools run from the source checkout. Installed snapshots include the offline verifier.
 
 Generation and sync replace files individually. Sync writes the lock last. After an interruption, inspect the reported projects and preview the same release again. Retry the incomplete and pending projects. If sync reports a local edit, reconcile it manually before retrying. Completed files can remain in place. Check each resulting project with the [local and CI checks](#update-a-checkout).
 
