@@ -103,8 +103,8 @@ $visualStudio = Find-VisualStudio
 $cmake = Find-CMake $visualStudio
 $qt = Find-Qt $QtKit
 $cmakeExe = Join-Path $cmake.Bin 'cmake.exe'
-if (-not $BuildDir) { $BuildDir = Join-Path $sourceDir "build-vs$($visualStudio.Major)-qt$($qt.Version)" }
-if (-not $InstallDir) { $InstallDir = Join-Path $sourceDir 'out' }
+if (-not $BuildDir) { $BuildDir = Join-Path $sourceDir "build/vs$($visualStudio.Major)-qt$($qt.Version)" }
+if (-not $InstallDir) { $InstallDir = Join-Path $sourceDir 'build/install' }
 # CMake reads a relative install prefix from its own working folder, so give it full paths.
 $BuildDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BuildDir)
 $InstallDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir)

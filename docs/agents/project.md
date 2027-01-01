@@ -2,6 +2,10 @@
 
 Use the [repository map](../../AGENTS.md#repository-map), [compatibility rules](../../AGENTS.md#compatibility-and-behavior) and [checks](../../AGENTS.md#checks). Open [host integration](../integration.md) for public interfaces and [verification](../verification.md) when repeating or recording a check. Keep one [task record](handoff_template.md) in ignored `.tmp/` for dependent changes or a handoff. Name the file for the branch and update it in place. Leave historical records in `docs/agents/archive/` unchanged.
 
+## Build directories
+
+Keep local build and install output under `build/`. If you add the shared [compiler cache preset](../../tools/agent_config/README.md#reuse-compiled-objects), set its `binaryDir` to `${sourceDir}/build/agent-release`.
+
 ## developer
 
 ### UI

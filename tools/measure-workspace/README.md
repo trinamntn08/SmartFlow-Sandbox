@@ -4,7 +4,7 @@ Build this external host against an installed SDK. It requires the Windows MSVC 
 
 ```powershell
 $qtKit = 'C:/Qt/6.11.1/msvc2022_64'
-$prefix = (Resolve-Path out).Path
+$prefix = (Resolve-Path build/install).Path
 $probe = "$PWD/build/measure-workspace"
 cmake -S tools/measure-workspace -B $probe -G 'Visual Studio 17 2022' -A x64 "-DCMAKE_PREFIX_PATH=$prefix;$qtKit"
 cmake --build $probe --config Release

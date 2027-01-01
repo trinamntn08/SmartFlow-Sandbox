@@ -5,7 +5,7 @@ revision being measured. The baseline install is from `b388e9d`, whose
 application sources match `5f0755b`.
 
 ```powershell
-$prefix = (Resolve-Path out).Path
+$prefix = (Resolve-Path build/install).Path
 $qtKit = 'C:/Qt/6.11.1/msvc2022_64'
 cmake -S tools/measure-flow -B build/measure-flow -G 'Visual Studio 17 2022' -A x64 "-DCMAKE_PREFIX_PATH=$prefix;$qtKit"
 cmake --build build/measure-flow --config Release
@@ -64,7 +64,7 @@ Configure the optional Windows probe with a current installed SDK. It requires
 runs. Use a fresh build directory per SDK revision.
 
 ```powershell
-$prefix = (Resolve-Path out).Path
+$prefix = (Resolve-Path build/install).Path
 $qtKit = 'C:/Qt/6.11.1/msvc2022_64'
 $probe = "$PWD/build/measure-flow-events"
 cmake -S tools/measure-flow -B $probe -G 'Visual Studio 17 2022' -A x64 "-DCMAKE_PREFIX_PATH=$prefix;$qtKit" -DMEASURE_EVENTS=ON

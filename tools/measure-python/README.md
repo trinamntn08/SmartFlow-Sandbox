@@ -3,7 +3,7 @@
 From the repository root on Windows, with an idle machine:
 
 ```powershell
-python tools/measure-python/measure.py out --commit (git rev-parse --short HEAD) --kit 'Windows x64 Release; Visual Studio 2022 MSVC 19.37; Qt 6.11.1' --out build/worker-timings.json
+python tools/measure-python/measure.py build/install --commit (git rev-parse --short HEAD) --kit 'Windows x64 Release; Visual Studio 2022 MSVC 19.37; Qt 6.11.1' --out build/worker-timings.json
 ```
 
 For a later comparison, pass the other install prefix, source revision, kit and output path. Use the same host Python, worker interpreter version, machine and workload. The bundled interpreter is the default. Use --interpreter to select an external CPython. The default is two warm-up rounds followed by nine recorded rounds, with a round exercising all cases. Sample values and case medians are written as JSON. Each CLI sample launches a fresh runner. Warm-up primes the filesystem, imports and environment without reusing a process or result cache.
