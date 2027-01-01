@@ -4,7 +4,7 @@
 #include <cstring>
 #include <new>
 
-namespace applog
+namespace smartflow::log
 {
 namespace
 {
@@ -103,4 +103,4 @@ QList<QByteArray> readTail(const QString& path)
         lines.removeFirst(); // the start of this line can be missing
     return lines;
 }
-} // namespace applog
+} // namespace smartflow::log

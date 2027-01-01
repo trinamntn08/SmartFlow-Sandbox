@@ -10,7 +10,7 @@
 #include <qt_windows.h>
 #endif
 
-namespace applog
+namespace smartflow::log
 {
 namespace
 {
@@ -698,4 +698,4 @@ QStringList formsOfFolder(const QString& folder)
     forms.removeDuplicates();
     return forms;
 }
-} // namespace applog
+} // namespace smartflow::log

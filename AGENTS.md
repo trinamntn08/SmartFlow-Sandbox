@@ -14,11 +14,11 @@ Codex/GPT, Antigravity and Claude Code share these rules. Setup: [Codex](docs/co
 
 | Paths | Responsibility | Role |
 | --- | --- | --- |
-| `src/workspace/`, `src/applog/panel/`, `include/smartflow/workflowWorkspaceWidget.h`, `src/app/desktop/`, `src/app/demo/desktopDemo.*` | Native workspace widget, panels, interactions, workspace UI | `developer` |
+| `src/workspace/`, `src/log/panel/`, `include/smartflow/workflowWorkspaceWidget.h`, `src/app/desktop/`, `src/app/demo/desktopDemo.*` | Native workspace widget, panels, interactions, workspace UI | `developer` |
 | `src/flow/`, `include/smartflow/` (except `include/smartflow/workflowWorkspaceWidget.h`) | Graph types, components, validation, `src/flow/execution/`, `src/flow/persistence/`, Python process bridge and [portable coordinator](docs/integration.md#external-event-loop-and-webassembly) | `developer` |
-| `src/applog/` (except `src/applog/panel/`) | Session files, cleanup, redaction and optional crash capture | `developer` |
+| `src/log/` (except `src/log/panel/`) | Session files, cleanup, redaction and optional crash capture | `developer` |
 | `python/smartflow/`, `src/runtime/`, `src/app/runner/`, `src/app/demo/` (except `src/app/demo/desktopDemo.*`), `examples/` | Python SDK, runner, registry and host examples | `developer` |
-| `tests/core/`, `tests/portable.mjs`, `tests/applog*.cpp`, `tests/workspace/`, `tests/workspaceState.cpp`, `tests/test_python_host.py`, `tests/desktop.py`, `tests/fixtures/` | Focused tests and fixtures, including shared acceptance cases | Primary or assigned `developer` |
+| `tests/core/`, `tests/portable.mjs`, `tests/log*.cpp`, `tests/workspace/`, `tests/workspaceState.cpp`, `tests/test_python_host.py`, `tests/desktop.py`, `tests/fixtures/` | Focused tests and fixtures, including shared acceptance cases | Primary or assigned `developer` |
 | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `tests/CMakeLists.txt`, `tools/build_wasm.py`, `docs/`, agent configuration | Build, packaging, public documentation and shared setup | Primary agent |
 
 The primary agent coordinates public headers, graph schemas, shared workspace widget state and build changes before splitting work. `src/workspace/ui/workspaceUi.cpp` assembles the UI and calls workspace recovery during startup. Assign ownership explicitly when UI and persistence work overlap.
@@ -48,7 +48,7 @@ On Linux, use `ctest --preset linux-release` with the same `-R` filter as the fo
 | Step types, graph validation or runner | Release build; `ctest --test-dir build -C Release -R '^core$' --output-on-failure` |
 | Portable coordinator or shared dispatch | Run the runner checks above, [portable-run and the WebAssembly proof](docs/verification.md#portable-scheduling) from the same revision |
 | Workspace widget, workspace or interactions | Release build; `ctest --test-dir build -C Release -R '^workspace' --output-on-failure`; observe the affected journey in the native app |
-| Log module | Release build and `ctest --test-dir build -C Release -R '^applog' --output-on-failure`. Include workspace checks for panel changes and enable `SMARTFLOW_CRASH_REPORTS` to test crash capture. |
+| Log module | Release build and `ctest --test-dir build -C Release -R '^log' --output-on-failure`. Include workspace checks for panel changes and enable `SMARTFLOW_CRASH_REPORTS` to test crash capture. |
 | Python SDK or process bridge | Release build; `ctest --test-dir build -C Release -R '^python-host$' --output-on-failure`; include `core`/`workspace` when their paths change |
 | Public API, packaging or host integration | Full CTest suite, install, installed Python checks and external Qt host verification from [integration.md](docs/integration.md) |
 | Any C++ file | The [formatting check for changed lines](README.md#c-formatting), in addition to the row for the affected area |

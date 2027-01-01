@@ -22,7 +22,7 @@
 #include <limits>
 #include <utility>
 
-namespace applog
+namespace smartflow::log
 {
 static constexpr int tightSpacing{4};
 static constexpr int controlSpacing{6};
@@ -428,7 +428,7 @@ void LogPanelWidget::showExportError(const QString& message)
 {
     QMessageBox::warning(this, "Export log", message);
 }
-} // namespace applog
+} // namespace smartflow::log
 
 // Keep the generated code with this object for the same Visual Studio workaround as logModel.cpp.
 #include "moc_logPanelWidget.cpp"

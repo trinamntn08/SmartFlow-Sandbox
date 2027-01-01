@@ -10,7 +10,7 @@
 #include <mutex>
 #include <thread>
 
-namespace applog
+namespace smartflow::log
 {
 // True while this thread works for the log. What Qt reports then goes to the previous handler only, so it cannot loop.
 extern thread_local bool insideLog;
@@ -89,4 +89,4 @@ class LogWriter final
 
     std::thread thread; // last, because it uses all of the above
 };
-} // namespace applog
+} // namespace smartflow::log

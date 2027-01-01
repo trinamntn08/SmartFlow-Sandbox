@@ -5,7 +5,7 @@
 #include <functional>
 #include <memory>
 
-namespace applog
+namespace smartflow::log
 {
 /// @brief How much a session writes and what is kept in the log folder.
 struct LogLimits
@@ -61,4 +61,4 @@ class Session final
 // Records a structured event in the running session. Without a session it does nothing.
 void write(Level level, const QString& category, const QString& message, const QString& details = {},
            const QJsonObject& fields = {});
-} // namespace applog
+} // namespace smartflow::log

@@ -7,11 +7,11 @@
 #include <cstdlib>
 #include <filesystem>
 
-namespace applog
+namespace smartflow::log
 {
 namespace
 {
-Q_LOGGING_CATEGORY(crashLog, "applog.crash")
+Q_LOGGING_CATEGORY(crashLog, "log.crash")
 
 constexpr qint64 secondsPerDay{24 * 60 * 60};
 // Room for ten reports of 10 MB. More than 128 MB would have no effect, because the handler has that limit itself.
@@ -120,4 +120,4 @@ bool CrashCapture::isActive() const
 {
     return active;
 }
-} // namespace applog
+} // namespace smartflow::log

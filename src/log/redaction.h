@@ -5,7 +5,7 @@
 #include <QStringList>
 #include <array>
 
-namespace applog
+namespace smartflow::log
 {
 /// @brief Prepares text for the log. Hides the home folder and common secrets, then shortens what is too long.
 ///
@@ -39,4 +39,4 @@ class Redactor
 
 // The folder, where it leads to when it is a link, and on Windows its short form, such as C:/Users/ANNSMI~1.SMI.
 QStringList formsOfFolder(const QString& folder);
-} // namespace applog
+} // namespace smartflow::log

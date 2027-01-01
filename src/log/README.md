@@ -1,41 +1,45 @@
 # Log module
 
-Writes an application's log to a file, keeps the last lines through a crash, and can save a crash dump. It knows nothing about SmartFlow, so another Qt project can copy this folder. A program that also links the SmartFlow SDK needs the same version of both, because the SDK's workspace library contains the panel's classes.
+Writes an application's log to a file, keeps the last lines through a crash, and can save a crash dump. Another Qt project can copy this folder. A program that also links the SmartFlow SDK needs the same version of both, because the SDK's workspace library contains the panel's classes.
 
 | Part | CMake target | Needs |
 | --- | --- | --- |
-| [Session file](session.h) | `AppLog` | Qt Core |
-| [Crash dumps](crash/crashCapture.h) | `AppLogCrash` | Qt Core and a download of sentry-native 0.17.8 during configuration |
-| [Log panel](panel/logPanelWidget.h) | `AppLogPanel` | Qt Widgets |
+| [Session file](session.h) | `Log` | Qt Core |
+| [Crash dumps](crash/crashCapture.h) | `LogCrash` | Qt Core and a download of sentry-native 0.17.8 during configuration |
+| [Log panel](panel/logPanelWidget.h) | `LogPanel` | Qt Widgets |
 
 ## Use it in an application
 
 ```cmake
-add_subdirectory(applog)
-target_link_libraries(my-app PRIVATE AppLog)
+add_subdirectory(log)
+target_link_libraries(my-app PRIVATE Log)
 ```
 
 ```cpp
-#include <applog/session.h>
+#include <log/session.h>
+#include <QCoreApplication>
+#include <QDebug>
+#include <QStandardPaths>
 
 int main(int argc, char** argv)
 {
     QCoreApplication app{argc, argv};
-    applog::SessionOptions options;
+    smartflow::log::SessionOptions options;
     options.application = "my-app";
     options.version = "1.0.0";
     options.directory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/logs";
-    const applog::Session session{options};
+    const smartflow::log::Session session{options};
 
     qInfo() << "Every Qt message is recorded from here on.";
-    applog::write(applog::Level::Warning, "import", "Row skipped", "The date is missing.", {{"row", 12}});
+    smartflow::log::write(smartflow::log::Level::Warning, "import", "Row skipped", "The date is missing.",
+                          {{"row", 12}});
     return app.exec();
 }
 ```
 
 - Create one `Session`, in the application. A library logs through `qCWarning()` and a `QLoggingCategory`, and leaves the choice of destination to the application.
 - Create the session before other threads start, and let it end after they have stopped.
-- Use `applog::write()` when an event has values to search for. Use the Qt functions for the rest.
+- Use `smartflow::log::write()` when an event has values to search for. Use the Qt functions for the rest.
 - Choose what is recorded with Qt's [category rules](https://doc.qt.io/qt-6/qloggingcategory.html#configuring-categories), for example `QT_LOGGING_RULES="my.category.debug=true"`.
 
 ## Add crash dumps
@@ -43,20 +47,20 @@ int main(int argc, char** argv)
 SmartFlow builds omit crash dumps by default. For local dumps, configure with `-DSMARTFLOW_CRASH_REPORTS=ON`. The following example is for another Qt project.
 
 ```cmake
-add_subdirectory(applog/crash)
-target_link_libraries(my-app PRIVATE AppLogCrash)
-applog_deploy_crash_handler(my-app)
+add_subdirectory(log/crash)
+target_link_libraries(my-app PRIVATE LogCrash)
+log_deploy_crash_handler(my-app)
 install(PROGRAMS $<TARGET_FILE:crashpad_handler> DESTINATION bin)
-install(FILES "${applog_crash_notices}" DESTINATION docs/notices)
+install(FILES "${log_crash_notices}" DESTINATION docs/notices)
 ```
 
 ```cpp
-applog::CrashOptions crash;
+smartflow::log::CrashOptions crash;
 crash.application = options.application;
 crash.version = options.version;
 crash.directory = options.directory + "/crashes";
 crash.attachment = session.tailFile();
-const applog::CrashCapture capture{crash};
+const smartflow::log::CrashCapture capture{crash};
 ```
 
 `crashpad_handler` must stay next to the application. Without it the application still runs, `isActive()` is false and the log says why.
@@ -66,16 +70,17 @@ Keep the symbol file of every version you ship, which is the `.pdb` on Windows. 
 ## Add the Log panel
 
 ```cmake
-add_subdirectory(applog/panel)
-target_link_libraries(my-app PRIVATE AppLogPanel)
+add_subdirectory(log/panel)
+target_link_libraries(my-app PRIVATE LogPanel)
 ```
 
 ```cpp
-#include <applog/panel/logModel.h>
-#include <applog/panel/logPanelWidget.h>
+#include <log/panel/logModel.h>
+#include <log/panel/logPanelWidget.h>
 
-applog::LogModel log; // keeps the newest 2000 events
-auto* const panel{new applog::LogPanelWidget{log, {applog::Level::Warning, applog::Level::Error}, {"import", "network"}}};
+smartflow::log::LogModel log; // keeps the newest 2000 events
+auto* const panel{new smartflow::log::LogPanelWidget{
+    log, {smartflow::log::Level::Warning, smartflow::log::Level::Error}, {"import", "network"}}};
 ```
 
 `append()` adds events and must run on the thread of the model. To show what the session records, pass the events on from `SessionOptions::observer`, which any thread can call. A subclass can add its own filters and wording, as [SmartFlow's Log](../workspace/ui/workspaceLogWidget.cpp) does.

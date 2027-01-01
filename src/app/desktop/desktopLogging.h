@@ -1,7 +1,7 @@
 #pragma once
-#include <applog/session.h>
+#include <log/session.h>
 #ifdef SMARTFLOW_CRASH_REPORTS
-#include <applog/crash/crashCapture.h>
+#include <log/crash/crashCapture.h>
 #endif
 #include <QString>
 
@@ -18,9 +18,9 @@ class DesktopLogging final
     Q_DISABLE_COPY_MOVE(DesktopLogging)
 
   private:
-    applog::Session session;
+    log::Session session;
 #ifdef SMARTFLOW_CRASH_REPORTS
-    applog::CrashCapture crashCapture; // ends before the session, so what it logs is recorded
+    log::CrashCapture crashCapture; // ends before the session, so what it logs is recorded
 #endif
 };
 } // namespace smartflow::desktop

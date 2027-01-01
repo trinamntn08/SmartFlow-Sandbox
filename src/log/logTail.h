@@ -4,13 +4,13 @@
 #include <QList>
 #include <QString>
 
-namespace applog
+namespace smartflow::log
 {
 /// @brief The last lines of the session in a memory-mapped file, which also exists while the tail does.
 ///
 /// The system keeps what was copied to the mapping when the process is stopped, so the file is complete at any moment.
 /// It starts with a header of 32 bytes in the byte order of the machine. The rest is a ring of text, in which byte
-/// number n is at position n % capacity.
+/// number n is at position n % capacity. The original signature keeps existing tail files readable.
 ///
 ///   0  char[8]  "applog1" and a zero
 ///   8  quint64  capacity of the ring
@@ -38,4 +38,4 @@ class LogTail final
 // The whole lines of a tail file or of a copy of it, oldest first and without line breaks. A line that was being copied
 // or overwritten is left out. Empty when the file is not a tail.
 QList<QByteArray> readTail(const QString& path);
-} // namespace applog
+} // namespace smartflow::log

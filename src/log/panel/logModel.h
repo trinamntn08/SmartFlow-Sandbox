@@ -5,7 +5,7 @@
 #include <QStringList>
 #include <deque>
 
-namespace applog
+namespace smartflow::log
 {
 // "Debug", "Info", "Warning", "Error" or "Fatal", as the table and the level filter show it.
 QLatin1StringView levelTitle(Level level);
@@ -43,4 +43,4 @@ class LogModel : public QAbstractTableModel
     std::deque<Event> events;
     quint64 sequence{1};
 };
-} // namespace applog
+} // namespace smartflow::log

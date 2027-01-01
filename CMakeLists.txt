@@ -48,10 +48,10 @@ endif()
 
 # The logging module knows nothing about SmartFlow and is not part of the SDK. Only the desktop app writes a log file.
 # The workspace widget shares the Log table and panel.
-add_subdirectory(src/applog)
-add_subdirectory(src/applog/panel)
+add_subdirectory(src/log)
+add_subdirectory(src/log/panel)
 if(SMARTFLOW_CRASH_REPORTS)
-  add_subdirectory(src/applog/crash)
+  add_subdirectory(src/log/crash)
 endif()
 
 # === SDK: the libraries that host projects link to ===
@@ -155,8 +155,8 @@ target_link_libraries(WorkspaceStateObjects PRIVATE Flow Qt6::Core Qt6::Concurre
 
 add_library(WorkflowWorkspaceWidget STATIC
   $<TARGET_OBJECTS:WorkspaceStateObjects>
-  $<TARGET_OBJECTS:AppLogModelObjects>
-  $<TARGET_OBJECTS:AppLogPanelObjects>
+  $<TARGET_OBJECTS:LogModelObjects>
+  $<TARGET_OBJECTS:LogPanelObjects>
   src/workspace/ui/canvasScene.cpp
   src/workspace/ui/componentDialog.cpp
   src/workspace/ui/displayText.cpp
@@ -209,11 +209,11 @@ add_library(DesktopWidgets STATIC
 target_include_directories(DesktopWidgets PUBLIC src/app/desktop)
 target_compile_definitions(DesktopWidgets PRIVATE SMARTFLOW_VERSION="${PROJECT_VERSION}")
 target_link_libraries(DesktopWidgets
-  PUBLIC WorkflowWorkspaceWidget AppLog
+  PUBLIC WorkflowWorkspaceWidget Log
   PRIVATE Demo Qt6::Concurrent)
 if(SMARTFLOW_CRASH_REPORTS)
   target_compile_definitions(DesktopWidgets PUBLIC SMARTFLOW_CRASH_REPORTS)
-  target_link_libraries(DesktopWidgets PUBLIC AppLogCrash)
+  target_link_libraries(DesktopWidgets PUBLIC LogCrash)
 endif()
 
 qt_add_executable(smartflow-sandbox WIN32
@@ -229,7 +229,7 @@ qt_add_resources(smartflow-sandbox app_icons
   FILES resources/icons/smartflow.png)
 target_link_libraries(smartflow-sandbox PRIVATE DesktopWidgets Demo Runtime)
 if(SMARTFLOW_CRASH_REPORTS)
-  applog_deploy_crash_handler(smartflow-sandbox)
+  log_deploy_crash_handler(smartflow-sandbox)
   if(MSVC)
     # A symbol file in Release too, to read crash dumps. The build folder keeps it and the install leaves it out.
     target_link_options(smartflow-sandbox PRIVATE $<$<CONFIG:Release>:/DEBUG> $<$<CONFIG:Release>:/OPT:REF>
@@ -289,7 +289,7 @@ install(EXPORT SmartFlowWidgetTargets NAMESPACE SmartFlow:: DESTINATION ${packag
 install(TARGETS smartflow-sandbox smartflow-run RUNTIME DESTINATION bin)
 if(SMARTFLOW_CRASH_REPORTS)
   install(PROGRAMS $<TARGET_FILE:crashpad_handler> DESTINATION bin)
-  install(FILES "${applog_crash_notices}" DESTINATION docs/notices)
+  install(FILES "${log_crash_notices}" DESTINATION docs/notices)
 endif()
 if(WIN32)
   set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION bin)

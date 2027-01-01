@@ -18,7 +18,7 @@ Windows main at 4f7095d matched origin with no existing edits. Port the logging 
 - Visual Studio 2022, Qt 6.11.1, CMake 3.23, Release. Full CTest passed 8/8 by default and 9/9 with crash reports. Coverage includes filtering, selection, scrolling, copying and export, rotation, concurrent writers, cleanup, redaction and local crash capture.
 - Clean installs included the handler and licenses only with crash reports enabled. The installed default SDK passed 23 Python tests with each interpreter. The Python example produced 7 and 12. The external Qt host passed --verify.
 - Rendered all 36 architecture PDF pages and checked link destinations. Changed lines passed clang-format 20.1.8. The agent checks included 98 unit tests.
-- No Linux build or genuine disk exhaustion trial. Text masking depends on recognized formats. Memory dumps may contain private data. See the [module limits](../../../src/applog/README.md#limits).
+- No Linux build or genuine disk exhaustion trial. Text masking depends on recognized formats. Memory dumps may contain private data. See the [module limits](../../../src/log/README.md#limits).
 
 ## Exploration and review
 

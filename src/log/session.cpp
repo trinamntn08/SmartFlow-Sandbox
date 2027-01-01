@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace applog
+namespace smartflow::log
 {
 namespace
 {
@@ -235,4 +235,4 @@ void write(Level level, const QString& category, const QString& message, const Q
     event.fields = fields;
     call.recorder->record(std::move(event));
 }
-} // namespace applog
+} // namespace smartflow::log

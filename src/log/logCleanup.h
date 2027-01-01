@@ -2,7 +2,7 @@
 #include "session.h"
 #include <QString>
 
-namespace applog
+namespace smartflow::log
 {
 // "<application>-<UTC time>-<process>", which starts the name of each file of a session. A process never gets the same
 // name twice.
@@ -13,4 +13,4 @@ QString cleanupLockFile(const QString& directory, const QString& application);
 // Also deletes locks that stayed without any other file.
 // Leaves out sessions that are still running and files with any other name. Does nothing while another process cleans.
 void cleanLogFolder(const QString& directory, const QString& application, const LogLimits& limits);
-} // namespace applog
+} // namespace smartflow::log

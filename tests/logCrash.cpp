@@ -1,7 +1,7 @@
 // Crash reports: what is left in the report folder after this program, started as a child, crashes or ends.
-#include <applog/crash/crashCapture.h>
-#include <applog/logTail.h>
-#include <applog/session.h>
+#include <log/crash/crashCapture.h>
+#include <log/logTail.h>
+#include <log/session.h>
 #include <QCoreApplication>
 #include <QDirIterator>
 #include <QJsonDocument>
@@ -177,13 +177,13 @@ int runChild(const QStringList& arguments)
     qInstallMessageHandler(printMessage);
     const QString kind{arguments.at(2)};
 
-    applog::SessionOptions sessionOptions;
-    sessionOptions.application = "applog-crash-test";
+    smartflow::log::SessionOptions sessionOptions;
+    sessionOptions.application = "log-crash-test";
     sessionOptions.directory = arguments.at(4) + " log";
-    const applog::Session session{sessionOptions};
+    const smartflow::log::Session session{sessionOptions};
 
-    applog::CrashOptions options;
-    options.application = "applog-crash-test";
+    smartflow::log::CrashOptions options;
+    options.application = "log-crash-test";
     options.version = "1.0";
     options.directory = arguments.at(4);
     options.attachment = session.tailFile();
@@ -191,11 +191,11 @@ int runChild(const QStringList& arguments)
     options.keptReports = arguments.value(6, "10").toInt();
 
     {
-        const applog::CrashCapture capture{options};
+        const smartflow::log::CrashCapture capture{options};
         std::puts(capture.isActive() ? "active" : "inactive");
         std::fflush(stdout);
         std::getchar(); // returns when the test closes the input
-        applog::write(applog::Level::Info, "test", "last line of " + kind);
+        smartflow::log::write(smartflow::log::Level::Info, "test", "last line of " + kind);
         crash(kind, arguments.at(3) == "thread");
     }
 #ifdef Q_OS_WIN
@@ -249,7 +249,7 @@ QStringList lastMessages(const QString& folder)
     QStringList messages;
     for (const QFileInfo& tail : attachedFiles(folder, "*.tail"))
     {
-        const QList<QByteArray> lines{applog::readTail(tail.filePath())};
+        const QList<QByteArray> lines{smartflow::log::readTail(tail.filePath())};
         messages << QJsonDocument::fromJson(lines.value(lines.size() - 1)).object()["message"].toString();
     }
     messages.sort();
@@ -301,11 +301,11 @@ QStringList crashingStack(const QString& dump)
 #endif
 } // namespace
 
-class AppLogCrashTests : public QObject
+class LogCrashTests : public QObject
 {
     Q_OBJECT
     // Every report folder has a space, an accent and a character outside the Windows code page in its path.
-    QTemporaryDir root{QDir::tempPath() + QString::fromUtf8("/applog crash \xC3\xA9\xE6\x97\xA5 XXXXXX")};
+    QTemporaryDir root{QDir::tempPath() + QString::fromUtf8("/log crash \xC3\xA9\xE6\x97\xA5 XXXXXX")};
     std::map<QString, std::unique_ptr<Child>> crashes;
 
     QString path(const QString& name) const
@@ -379,7 +379,7 @@ class AppLogCrashTests : public QObject
         QCOMPARE(dumpsIn(path(name)).size(), 1);
         QCOMPARE(lastMessages(path(name)), QStringList{"last line of " + kind});
         QFile event{attachedFiles(path(name), "__sentry-event").value(0).filePath()};
-        QVERIFY(event.open(QIODevice::ReadOnly) && event.readAll().contains("applog-crash-test@1.0"));
+        QVERIFY(event.open(QIODevice::ReadOnly) && event.readAll().contains("log-crash-test@1.0"));
 #ifdef Q_OS_WIN
         const QStringList stack{crashingStack(dumpsIn(path(name)).first().filePath())};
         QVERIFY2(!stack.filter(kind).isEmpty(), qPrintable("the stack is " + stack.join(", ")));
@@ -428,7 +428,7 @@ class AppLogCrashTests : public QObject
         const QStringList lines{child.finish()};
         QCOMPARE(child.exitCode(), 0);
         QCOMPARE(lines.size(), 2);
-        QVERIFY2(lines.first().startsWith("warning applog.crash: "), qPrintable(lines.first()));
+        QVERIFY2(lines.first().startsWith("warning log.crash: "), qPrintable(lines.first()));
         QVERIFY2(lines.first().contains(QDir::toNativeSeparators(path(reason))), qPrintable(lines.first()));
         QCOMPARE(lines.last(), QString{"inactive"});
     }
@@ -459,7 +459,7 @@ class AppLogCrashTests : public QObject
         QCOMPARE(dumpsIn(folder).size(), 1);
         const QStringList lines{Child{"none", "main", folder}.finish()};
         QCOMPARE(lines.size(), 2);
-        QVERIFY2(lines.first().startsWith("warning applog.crash: The previous run crashed"), qPrintable(lines.first()));
+        QVERIFY2(lines.first().startsWith("warning log.crash: The previous run crashed"), qPrintable(lines.first()));
         QVERIFY2(lines.first().contains(QDir::toNativeSeparators(folder)), qPrintable(lines.first()));
         QCOMPARE((Child{"none", "main", folder}.finish()), QStringList{"active"});
     }
@@ -510,8 +510,8 @@ int main(int argc, char** argv)
     const QStringList arguments{application.arguments()};
     if (arguments.value(1) == "--crash")
         return runChild(arguments);
-    AppLogCrashTests tests;
+    LogCrashTests tests;
     return QTest::qExec(&tests, argc, argv);
 }
 
-#include "applogCrash.moc"
+#include "logCrash.moc"

@@ -435,7 +435,7 @@ src/workspace/                      editor state, Qt Core + Concurrent
    ├─ hostSafe.h                    keeps a control alive when a host closes the editor in its answer
    └─ widgetHelpers.h               small shared pieces: rows, labels, buttons, messages
 
-src/applog/                         log module, knows nothing about SmartFlow (own README)
+src/log/                            reusable Qt log module (own README)
 ├─ session.{h,cpp}                  Session: Qt message handler, structured events, observer
 ├─ event.{h,cpp}                    one event and its JSON line
 ├─ redaction.{h,cpp}                hides the home folder and secrets, shortens long text
@@ -459,9 +459,9 @@ cmake/SmartFlowConfig.cmake.in      what find_package(SmartFlow) loads in a host
 
 tests/CMakeLists.txt                test programs and CTest registration
 tests/core/                         core: Flow, headless; one file per area
-tests/applog.cpp                    applog: log files, tail, cleanup, redaction
-tests/applogPanel.cpp               applog-panel: the Log panel without SmartFlow
-tests/applogCrash.cpp               applog-crash: crashes on purpose and reads the dumps (Windows)
+tests/log.cpp                       log: log files, tail, cleanup, redaction
+tests/logPanel.cpp                  log-panel: the Log panel without SmartFlow
+tests/logCrash.cpp                  log-crash: crashes on purpose and reads the dumps (Windows)
 tests/workspaceState.cpp            workspace-state: the state layer alone, without widgets
 tests/workspace/                    workspace: editor and widgets, offscreen Qt;
                                     one file per area, support.{h,cpp} shared by all
@@ -531,10 +531,10 @@ flowchart TB
 | demo | model, adapter, runtime | Core, Gui |
 | runner | model, persistence, execution, runtime, demo | Core, Gui |
 | desktop | model, persistence, execution, ui, runtime, demo, log, logCrash | all |
-| log (`src/applog/*`) | nothing else | Core |
-| logCrash (`src/applog/crash/*`) | log | Core |
-| logModel (`src/applog/panel/logModel.*`) | log | Core |
-| logPanel (`src/applog/panel/*`) | log, logModel | Core, Gui, Widgets |
+| log (`src/log/*`) | nothing else | Core |
+| logCrash (`src/log/crash/*`) | log | Core |
+| logModel (`src/log/panel/logModel.*`) | log | Core |
+| logPanel (`src/log/panel/*`) | log, logModel | Core, Gui, Widgets |
 
 State and UI code must reach Flow through its public `smartflow/…` headers (`check_boundaries.py`
 allows four private ones). Production code may not include the aggregate `smartflow/flow.h`. The SDK must export
@@ -549,14 +549,14 @@ tests and installation. The [test build file](../tests/CMakeLists.txt) defines t
 | CMake target | Kind | Contains | Links |
 |---|---|---|---|
 | `Flow` | static, **exported** | `src/flow/**` | Qt6::Core |
-| `AppLog` | static, private | `src/applog/*` | Qt Core |
-| `AppLogCrash` | static, private, optional | `src/applog/crash/*` | Qt Core, sentry-native |
-| `AppLogModelObjects`, `AppLogPanelObjects` | object libraries, private | `src/applog/panel/*` | Qt Core, Qt Widgets |
+| `Log` | static, private | `src/log/*` | Qt Core |
+| `LogCrash` | static, private, optional | `src/log/crash/*` | Qt Core, sentry-native |
+| `LogModelObjects`, `LogPanelObjects` | object libraries, private | `src/log/panel/*` | Qt Core, Qt Widgets |
 | `WorkspaceStateObjects` | object library, private | `src/workspace/*.cpp` | Flow, Qt Core, Concurrent |
 | `WorkflowWorkspaceWidget` | static, **exported** | the state and Log panel objects + `src/workspace/ui/*` | Flow, Qt Widgets, Concurrent |
 | `Runtime` | static, private | install paths, `addPython()` | Flow |
 | `Demo` | static, private | Number and image registrations | Flow, Qt Gui, Runtime |
-| `DesktopWidgets` | static, private | options, log files, image Viewer and preview | WorkflowWorkspaceWidget, AppLog, optional AppLogCrash, Demo, Concurrent |
+| `DesktopWidgets` | static, private | options, log files, image Viewer and preview | WorkflowWorkspaceWidget, Log, optional LogCrash, Demo, Concurrent |
 | `smartflow-sandbox` | executable | desktop startup | DesktopWidgets, Demo, Runtime |
 | `smartflow-run` | executable | runner | Demo, Runtime |
 | `python-runtime` | Windows custom target | stages the private CPython into `libexec/python` | |
@@ -1012,7 +1012,7 @@ diagnostic details to 8,192. Long texts keep their start and end. History exclud
 context, previews and results. Diagnostic text can still contain paths or exception values. Projects
 and recovery files contain no Log data.
 
-The table and the panel are the generic ones of the [log module](../src/applog/README.md).
+The table and the panel are the generic ones of the [log module](../src/log/README.md).
 `WorkspaceLog` turns workspace signals into events, and `WorkspaceLogWidget` adds the run list, the
 selected node filter and the way back to a node.
 
@@ -1027,7 +1027,7 @@ a run writes no such message, only the end of the session.
 
 ### Log files and crash reports
 
-[DesktopLogging](../src/app/desktop/desktopLogging.cpp) starts an `applog::Session` after the desktop app parses its options. The session receives Qt messages from the process. Embedded widgets use the host's Qt message handler.
+[DesktopLogging](../src/app/desktop/desktopLogging.cpp) starts a `smartflow::log::Session` after parsing desktop options. The session receives Qt messages from the process. Embedded widgets use the host's Qt message handler.
 
 ```mermaid
 flowchart TB
@@ -1044,7 +1044,7 @@ flowchart TB
 
 ```text
 any thread                                             writer thread
-qCWarning() / applog::write()
+qCWarning() / smartflow::log::write()
   └─ hide secrets, shorten
      ├─ copy to the tail (mapped memory, 256 KiB)
      ├─ copy to a bounded queue ───────────────────►   write to <app>-<UTC time>-<process>-<part>.jsonl
@@ -1174,14 +1174,14 @@ These are promises, enforced by `tests/core/` against the reference fixtures in
 
 ## B14. Tests
 
-`tests/CMakeLists.txt` defines eight tests and adds `applog-crash` when crash reports are enabled.
+`tests/CMakeLists.txt` adds `log-crash` when crash reports are enabled.
 
 | CTest name | Executable or script | What it covers |
 |---|---|---|
 | `core` | `tests/core/` (links `Flow` only) | Registry, validation, components, persistence, plan reuse, scheduling, previews, cache identity, report shape, fixture compatibility |
-| `applog` | [tests/applog.cpp](../tests/applog.cpp) (Qt Core) | Log files, levels, redaction, full queue, rotation, cleanup, several processes, unavailable folder, sudden end, `qFatal()` |
-| `applog-panel` | [tests/applogPanel.cpp](../tests/applogPanel.cpp) (offscreen) | The generic Log table and panel, without SmartFlow |
-| `applog-crash` | [tests/applogCrash.cpp](../tests/applogCrash.cpp) (Windows, with crash reports on) | Ten kinds of crash on two threads (nine in a Debug build): one dump each that names the function, the last log line, kept reports, nothing sent |
+| `log` | [tests/log.cpp](../tests/log.cpp) (Qt Core) | Log files, levels, redaction, full queue, rotation, cleanup, several processes, unavailable folder, sudden end, `qFatal()` |
+| `log-panel` | [tests/logPanel.cpp](../tests/logPanel.cpp) (offscreen) | The generic Log table and panel, without SmartFlow |
+| `log-crash` | [tests/logCrash.cpp](../tests/logCrash.cpp) (Windows, with crash reports on) | Ten kinds of crash on two threads (nine in a Debug build): one dump each that names the function, the last log line, kept reports, nothing sent |
 | `workspace-state` | [tests/workspaceState.cpp](../tests/workspaceState.cpp) (Qt Core) | Startup order, restore issues, validation reports, graph edits, placement of new steps, step IDs, Log retention and isolation |
 | `workspace` | `tests/workspace/` (Qt Test, offscreen) | Edits, undo/redo, recovery, run lifecycle, Live updates, Use mode, canvas, inspector, host reentrancy and [Log interactions](../tests/workspace/log.cpp) |
 | `python-host` | `tests/test_python_host.py` | Bundled interpreter, worker event order and isolation, crashes, runner request envelope, projects, components, image demo, parallel overlap |
@@ -1199,7 +1199,7 @@ check the installed application; see the [verification guide](verification.md#re
 | Step types, validation, runner | Release build; `ctest -C Release -R '^core$'` |
 | Editor, workspace, interactions | Release build; `ctest -C Release -R '^workspace'`; try the journey in the native app |
 | Python SDK or bridge | Release build; `ctest -C Release -R '^python-host$'` |
-| Log module | Release build; `ctest -C Release -R '^applog'`; for the panel also `^workspace` |
+| Log module | Release build; `ctest -C Release -R '^log'`; for the panel also `^workspace` |
 | Public API, packaging, host integration | Full CTest, install, installed Python checks, external Qt host |
 
 ## B15. Adding a step: recipe
