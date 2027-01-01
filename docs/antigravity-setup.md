@@ -13,6 +13,7 @@ Read the [local role instructions](agents/project.md) and [repository map](../AG
 - Investigate uncertain behavior using `smartflow-sandbox-test`.
 - Request independent review using `smartflow-sandbox-review`.
 - Coordinate parallel work or handoffs using `smartflow-sandbox-orchestrate`.
+- Ask for a visual explanation of a module, architecture or code flow. Select `smartflow-sandbox-explain` explicitly when needed.
 
 ## Read-only roles
 
@@ -22,7 +23,7 @@ Read the [local role instructions](agents/project.md) and [repository map](../AG
 
 ## Verify the setup
 
-- Run the [configuration checks](../AGENTS.md#checks). Confirm [three roles](../.agents/plugins/smartflow-sandbox/agents/) and [four skills](../.agents/skills/).
+- Run the [configuration checks](../AGENTS.md#checks). Confirm [three roles](../.agents/plugins/smartflow-sandbox/agents/) and [five skills](../.agents/skills/).
 - **Optional CLI check** — Run `agy plugin validate .agents/plugins/smartflow-sandbox`, then `agy agents`.
 - **Search check** — Ask `reviewer` to locate a known function. If it fails, check [tool names](../.agents/plugins/smartflow-sandbox/agents/reviewer.md) even if validation passed.
 

@@ -15,6 +15,7 @@ Read the [local role instructions](agents/project.md) and [repository map](../AG
 - Investigate uncertain behavior using `/smartflow-sandbox-test`.
 - Request independent review using `/smartflow-sandbox-review`.
 - Coordinate parallel work or handoffs using `/smartflow-sandbox-orchestrate`.
+- Ask for a visual explanation of a module, architecture or code flow. Select `/smartflow-sandbox-explain` explicitly when needed.
 
 ## Read-only roles
 
@@ -30,7 +31,7 @@ README build commands use PowerShell. Translate quoting, paths and environment a
 
 - Run the [configuration checks](../AGENTS.md#checks).
 - Use `/memory` to confirm the imported rules and `/agents` to check all [three roles](../.claude/agents/).
-- Check the skill menu for all [four skills](../.claude/skills/).
+- Check the skill menu for all [five skills](../.claude/skills/).
 - Ask `reviewer` to run `git diff --stat`, then `git --version` separately. The first should run and the second should be blocked.
 - If both run, check workspace trust and make sure `disableAllHooks` is off before assigning read-only work.
 

@@ -292,6 +292,8 @@ On Linux, run `git clang-format --diff`. Adjust the path for another Visual Stud
 
 [Codex](docs/codex-setup.md), [Antigravity](docs/antigravity-setup.md) and [Claude Code](docs/claude-setup.md) share the [repository instructions](AGENTS.md). Follow the [implementation skill](.agents/skills/smartflow-sandbox-implement/SKILL.md) to reproduce a failure, fix it and rerun the test. The primary agent can assign a developer to focused work. Use [restricted sessions](docs/agents/workflow.md#read-only-assignments) for independent testing and review.
 
+Ask about a system, module or code flow to use the [explanation skill](.agents/skills/smartflow-sandbox-explain/SKILL.md). Request a local interactive view or a saved guide when you need one.
+
 The [agent configuration](docs/agents/template.lock.toml) pins a reviewed WIP commit. Keep native testing guidance in the [project notes](docs/agents/project.md). Run `python -B tools/agent_config/verify.py` and the [setup checks](AGENTS.md#checks) with Python 3.11+. Verification works offline. Follow the [sync procedure](tools/agent_config/README.md#compare-and-update-projects) for updates.
 
 Run `python tools/agent_usage.py --codex` to see [Codex agent time and token use](docs/codex-setup.md#see-time-and-token-use) for this checkout. Omit `--codex` for the [Claude Code report](docs/claude-setup.md#see-time-and-token-use). Both accept `--since YYYY-MM-DD`.

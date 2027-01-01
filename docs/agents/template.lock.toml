@@ -1,7 +1,7 @@
 source = "trinamntn08/agents-config-template"
-version = "0.0.2"
-commit = "fb256f23255db2546ec0c91b6f4a7d27703a1ef3"
-sha256 = "e08577e25af672ace93aef2c2769209af5ff5a26b8ff9936ae651543f79ed98b"
+version = "0.0.3"
+commit = "f7c9876116b4cb9cdf2994cda08b085c219d9af5"
+sha256 = "19dbe041c2840ab8dc69cc6f91589208cab384df7d3f4164187cfc34d0ce71fe"
 files = [
   "tools/agent_config/README.md",
   "tools/agent_config/VERSION",
@@ -17,6 +17,7 @@ files = [
   "tools/agent_config/generate.py",
   "tools/agent_config/roles.md",
   "tools/agent_config/roles.toml",
+  "tools/agent_config/skills/explain.md",
   "tools/agent_config/skills/implement.md",
   "tools/agent_config/skills/orchestrate.md",
   "tools/agent_config/skills/review.md",
@@ -24,6 +25,7 @@ files = [
   "tools/agent_config/verify.py",
   "tools/agent_usage.py",
   "tools/check_agents.py",
+  "tools/render_architecture.py",
   "tools/review_git.py",
   "tools/run_read_only.py",
   "tools/task_worktree.py",
@@ -31,6 +33,7 @@ files = [
   "tools/test_check_agents.py",
   "tools/test_codex_usage.py",
   "tools/test_generate_agents.py",
+  "tools/test_render_architecture.py",
   "tools/test_review_git.py",
   "tools/test_run_read_only.py",
   "tools/test_task_worktree.py",
@@ -39,6 +42,7 @@ outputs = [
   ".agents/plugins/smartflow-sandbox/agents/developer.md",
   ".agents/plugins/smartflow-sandbox/agents/reviewer.md",
   ".agents/plugins/smartflow-sandbox/agents/tester.md",
+  ".agents/skills/smartflow-sandbox-explain/SKILL.md",
   ".agents/skills/smartflow-sandbox-implement/SKILL.md",
   ".agents/skills/smartflow-sandbox-orchestrate/SKILL.md",
   ".agents/skills/smartflow-sandbox-review/SKILL.md",
@@ -46,6 +50,7 @@ outputs = [
   ".claude/agents/developer.md",
   ".claude/agents/reviewer.md",
   ".claude/agents/tester.md",
+  ".claude/skills/smartflow-sandbox-explain/SKILL.md",
   ".claude/skills/smartflow-sandbox-implement/SKILL.md",
   ".claude/skills/smartflow-sandbox-orchestrate/SKILL.md",
   ".claude/skills/smartflow-sandbox-review/SKILL.md",
@@ -64,12 +69,14 @@ outputs = [
   "docs/agents/workflow.md",
   "tools/agent_usage.py",
   "tools/check_agents.py",
+  "tools/render_architecture.py",
   "tools/review_git.py",
   "tools/run_read_only.py",
   "tools/task_worktree.py",
   "tools/test_agent_usage.py",
   "tools/test_check_agents.py",
   "tools/test_codex_usage.py",
+  "tools/test_render_architecture.py",
   "tools/test_review_git.py",
   "tools/test_run_read_only.py",
   "tools/test_task_worktree.py",

@@ -110,7 +110,7 @@ The [verifier](verify.py) checks the pinned tools and generated output without f
 
 Stage new documentation before relying on the link check. Confirm [read-only assignments](../../docs/agents/workflow.md#read-only-assignments) in the clients. The generator never removes files. Review unexpected roles before continuing.
 
-Projects can add local skills in either client directory. Use a distinct directory and a simple top-level name such as `name: service-build` in the Markdown frontmatter. The checker recognizes common scalar forms of this field and checks for managed names and old generated copies. It does not validate general YAML or client discovery. Keep the four generated skills in both directories and remove obsolete generated copies when changing the prefix. The restrictions on role files still apply.
+Projects can add local skills in either client directory. Use a distinct directory and a simple top-level name such as `name: service-build` in the Markdown frontmatter. The checker recognizes common scalar forms of this field and checks for managed names and old generated copies. It does not validate general YAML or client discovery. Keep the generated skills in both directories and remove obsolete generated copies when changing the prefix. The restrictions on role files still apply.
 
 ## Protect local files
 
@@ -191,7 +191,7 @@ Keep the existing slug unless you deliberately want to rename the commands. For 
 ```sh
 git mv .agents/plugins/project .agents/plugins/inventory
 for client in .agents .claude; do
-  for skill in implement orchestrate review test; do
+  for skill in explain implement orchestrate review test; do
     git mv "$client/skills/project-$skill" "$client/skills/inventory-$skill"
   done
 done
