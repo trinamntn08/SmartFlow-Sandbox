@@ -56,7 +56,9 @@ class GeneratorTests(unittest.TestCase):
 
     def test_two_projects_from_one_source(self):
         self.generate(self.first, self.second)
-        for script in ("agent_usage.py", "test_agent_usage.py", "test_codex_usage.py"):
+        for script in ("agent_usage.py", "test_agent_usage.py", "test_codex_usage.py",
+                       "render_architecture.py", "test_render_architecture.py"):
+            self.assertTrue((self.second / "tools" / script).is_file(), f"Missing generated tool {script}")
             self.assertEqual((self.second / "tools" / script).read_text(encoding="utf-8"),
                              (self.first / "tools" / script).read_text(encoding="utf-8"))
         for root in (self.first, self.second):
@@ -142,7 +144,7 @@ class GeneratorTests(unittest.TestCase):
         self.generate()
         for directory in (".claude/skills", ".agents/skills"):
             skills = {path.parent.name for path in (self.first / directory).glob("*/SKILL.md")}
-            self.assertEqual(skills, {"first-implement", "first-test", "first-review", "first-orchestrate"})
+            self.assertEqual(skills, {"first-explain", "first-implement", "first-orchestrate", "first-review", "first-test"})
         for guide in ("ui", "data", "testing"):
             self.assertTrue((self.first / f"docs/agents/{guide}.md").is_file())
 

@@ -15,7 +15,7 @@ SOURCE = Path(__file__).resolve().parent
 READ_ONLY_ROLES = {"tester", "reviewer"}
 ROLES = {"developer"} | READ_ONLY_ROLES
 RETIRED_READ_ONLY_ROLES = {"domain-tester", "ui-tester", "change-reviewer"}
-SKILLS = {"implement.md", "orchestrate.md", "review.md", "test.md"}
+SKILLS = {"explain.md", "implement.md", "orchestrate.md", "review.md", "test.md"}
 RETIRED_SKILLS = {"deliver-feature", "review-change", "tdd"}
 SHARED_FILES = {
     ".clang-format", ".codex/config.toml", "CLAUDE.md", "GEMINI.md",
@@ -24,6 +24,7 @@ SHARED_FILES = {
 }
 # Other projects get exact copies of these tools and their tests.
 SHARED_SCRIPTS = (
+    "render_architecture.py", "test_render_architecture.py",
     "check_agents.py", "test_check_agents.py", "run_read_only.py", "test_run_read_only.py",
     "review_git.py", "test_review_git.py",
     "task_worktree.py", "test_task_worktree.py",

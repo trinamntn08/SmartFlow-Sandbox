@@ -14,6 +14,7 @@ Read the [local role instructions](agents/project.md) and [repository map](../AG
 - Investigate uncertain behavior using `$smartflow-sandbox-test`.
 - Request independent review using `$smartflow-sandbox-review`.
 - Coordinate parallel work or handoffs using `$smartflow-sandbox-orchestrate`.
+- Ask for a visual explanation of a module, architecture or code flow. Select `$smartflow-sandbox-explain` explicitly when needed.
 
 ## Read-only roles
 
@@ -29,7 +30,7 @@ python -B tools/run_read_only.py --usage reviewer "Review the staged diff agains
 ## Verify the setup
 
 - Run the [configuration checks](../AGENTS.md#checks).
-- Check for [four skills](../.agents/skills/) and one writable project agent, `developer`.
+- Check for [five skills](../.agents/skills/) and one writable project agent, `developer`.
 - To inspect the launcher's startup report, omit `--usage` for a test run. Expect `sandbox: read-only` and `approval: never`.
 - Confirm `codex exec --help` lists `--web-search` with `disabled`. A CLI that rejects the isolation options must be updated before use. An empty answer or incomplete event stream leaves the review pending. A complete answer with unavailable usage is still usable.
 

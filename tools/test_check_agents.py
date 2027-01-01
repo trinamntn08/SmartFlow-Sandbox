@@ -147,7 +147,7 @@ class AgentChecks(unittest.TestCase):
         self.assertEqual(check_agents.ROLES, {"developer", "tester", "reviewer"})
         self.assertEqual(check_agents.READ_ONLY_ROLES, {"tester", "reviewer"})
         self.assertEqual(check_agents.SKILL_LINKS, {
-            name: f"{SLUG}-{name}" for name in ("implement", "test", "review", "orchestrate")
+            name: f"{SLUG}-{name}" for name in ("implement", "test", "review", "explain", "orchestrate")
         })
 
     def test_long_local_guide_warns_but_remains_valid(self):

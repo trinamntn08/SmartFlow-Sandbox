@@ -23,7 +23,7 @@ RESTRICTED_NAMES = READ_ONLY_ROLES | {
 ROLE_WORKFLOWS = {"developer": "implement", "tester": "test", "reviewer": "review"}
 ROLES = set(ROLE_WORKFLOWS)
 SLUG = tomllib.loads((ROOT / "docs/agents/project.toml").read_text(encoding="utf-8"))["slug"]
-SKILL_LINKS = {label: f"{SLUG}-{label}" for label in (*ROLE_WORKFLOWS.values(), "orchestrate")}
+SKILL_LINKS = {label: f"{SLUG}-{label}" for label in (*ROLE_WORKFLOWS.values(), "explain", "orchestrate")}
 SKILLS = set(SKILL_LINKS.values())
 RETIRED_SKILLS = {f"{SLUG}-{suffix}" for suffix in ("tdd", "deliver-feature", "review-change")}
 PLUGIN = Path(".agents/plugins") / SLUG
@@ -156,6 +156,7 @@ def check_roles():
 # A prefix migration can leave earlier releases with different role names and links.
 # Match the command suffix, heading and a characteristic line shared across releases.
 GENERATED_SKILLS = {
+    "-explain": ("# Explain ", "Use only connections supported by the evidence."),
     "-tdd": ("# Test-driven development in ", "The primary agent records the base commit, observable acceptance criteria"),
     "-deliver-feature": ("# Deliver a ", "Identify the outcome, entry point and [owner](../../../AGENTS.md#repository-map)"),
     "-orchestrate": ("# Coordinate ", "For planning, review or testing alone, stay read-only and return the requested plan"),
