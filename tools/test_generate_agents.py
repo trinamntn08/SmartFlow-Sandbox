@@ -146,6 +146,17 @@ class GeneratorTests(unittest.TestCase):
         for guide in ("ui", "data", "testing"):
             self.assertTrue((self.first / f"docs/agents/{guide}.md").is_file())
 
+    def test_project_receives_worktree_automation_and_instructions(self):
+        self.generate(self.second)
+        for name in ("task_worktree.py", "test_task_worktree.py"):
+            self.assertTrue((self.second / "tools" / name).is_file(), name)
+        workflow = (self.second / "docs/agents/workflow.md").read_text(encoding="utf-8")
+        for command in ("acquire", "pause", "release", "status"):
+            self.assertIn(f"tools/task_worktree.py {command}", workflow)
+        for client in (".claude", ".agents"):
+            skill = self.second / client / "skills/second-orchestrate/SKILL.md"
+            self.assertIn("workflow.md#task-worktrees", skill.read_text(encoding="utf-8"))
+
     def test_retired_skill_paths_block_writes_but_preserve_local_skills(self):
         local = self.second / ".agents/skills/local-test/SKILL.md"
         local.parent.mkdir(parents=True)

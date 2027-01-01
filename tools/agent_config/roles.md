@@ -1,6 +1,6 @@
 ## Working rules
 
-Work on the task yourself by default. Keep planning and reviews read-only. Before editing, create or resume a dedicated task branch. Reconcile any existing [task record](docs/agents/handoff_template.md) with the checkout. Only the primary agent delegates, integrates, runs final [checks](#{{checks}}) and performs authorized [Git operations](#{{git}}). Push only an authorized task branch. Merging into main requires separate authorization and the pushed task branch.
+Work solo by default. Keep planning and reviews read-only. Before edits, the primary checks [overlap](docs/agents/workflow.md#overlapping-tasks) and [acquires a task branch](docs/agents/workflow.md#task-worktrees) via [task_worktree.py](tools/task_worktree.py). Keep one writer per worktree. Pause unfinished tasks. Release clean checkouts for reuse. Only the primary delegates, integrates, runs final [checks](#{{checks}}) and performs authorized [Git operations](#{{git}}). Push only authorized task branches. Merging into main requires separate authorization and the pushed task branch.
 
 - [implement](.agents/skills/{{slug}}-implement/SKILL.md) features and fixes. Demonstrate the expected test failure first, then pass the same test and refactor.
 - [test](.agents/skills/{{slug}}-test/SKILL.md) uncertain behavior. Assign an independent read-only `tester` when important uncertainty remains after routine checks.

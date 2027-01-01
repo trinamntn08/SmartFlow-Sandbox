@@ -1,7 +1,7 @@
 source = "trinamntn08/agents-config-template"
 version = "0.0.2"
-commit = "7ae16143f9e67ecd7ee3dc914889ad47bf52a4d8"
-sha256 = "58e6d5f8f87d7fbe7aa12ef06b46c3be8dac249a2b2a6621ec30d940fa087c83"
+commit = "fb256f23255db2546ec0c91b6f4a7d27703a1ef3"
+sha256 = "e08577e25af672ace93aef2c2769209af5ff5a26b8ff9936ae651543f79ed98b"
 files = [
   "tools/agent_config/README.md",
   "tools/agent_config/VERSION",
@@ -26,12 +26,14 @@ files = [
   "tools/check_agents.py",
   "tools/review_git.py",
   "tools/run_read_only.py",
+  "tools/task_worktree.py",
   "tools/test_agent_usage.py",
   "tools/test_check_agents.py",
   "tools/test_codex_usage.py",
   "tools/test_generate_agents.py",
   "tools/test_review_git.py",
   "tools/test_run_read_only.py",
+  "tools/test_task_worktree.py",
 ]
 outputs = [
   ".agents/plugins/smartflow-sandbox/agents/developer.md",
@@ -64,9 +66,11 @@ outputs = [
   "tools/check_agents.py",
   "tools/review_git.py",
   "tools/run_read_only.py",
+  "tools/task_worktree.py",
   "tools/test_agent_usage.py",
   "tools/test_check_agents.py",
   "tools/test_codex_usage.py",
   "tools/test_review_git.py",
   "tools/test_run_read_only.py",
+  "tools/test_task_worktree.py",
 ]
