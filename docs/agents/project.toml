@@ -4,7 +4,7 @@ slug = "smartflow-sandbox"
 checks = "checks"
 git = "git-and-scope"
 git_protection = true
-local_paths = ["CLAUDE.local.md", ".claude/settings.local.json", ".tmp/", "out/"]
+local_paths = ["CLAUDE.local.md", ".claude/settings.local.json", ".tmp/", "build/"]
 required_read_denials = [
   "Read(.env)",
   "Read(*.pem)",

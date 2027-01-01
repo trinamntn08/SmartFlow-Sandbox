@@ -29,7 +29,7 @@
       "name": "linux-release",
       "displayName": "Linux Release (Ninja)",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build-linux",
+      "binaryDir": "${sourceDir}/build/linux",
       "condition": {
         "type": "equals",
         "lhs": "${hostSystemName}",

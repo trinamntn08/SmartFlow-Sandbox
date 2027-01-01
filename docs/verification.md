@@ -167,8 +167,8 @@ On Linux, follow the [Linux build and install instructions](../README.md#build-a
 
 ```bash
 ctest --preset linux-release
-python3 out/tests/test_python_host.py out -v
-PYTHONPATH="$PWD/out/python" python3 out/examples/python_host.py
+python3 build/install/tests/test_python_host.py build/install -v
+PYTHONPATH="$PWD/build/install/python" python3 build/install/examples/python_host.py
 ```
 
 To compare two builds or installations on the same platform that support graph schema version 2, run `python tools/compare_reports.py <baseline-prefix> <candidate-prefix>` from the checkout. The [comparison tool](https://github.com/trinamntn08/SmartFlow-Sandbox/blob/0b5bd7866b9516ae1f2df082388bfe382f4e66b6/tools/compare_reports.py) sends the same 81 graphs to both runners in sequential and parallel modes. It checks all report fields except the generated run ID and elapsed, ready, start and finish times. Cases include a component with a Python step, independent branches, invalid registrations, duplicate nodes and wires, bad interfaces and 60 seeded cyclic graphs.
@@ -177,10 +177,10 @@ Run the Release configure, build, CTest and install commands in the [README](../
 
 ```powershell
 $runner = '.\build\Release\windows-hidden-desktop.exe'
-& $runner (Get-Command python.exe).Source out/tests/test_python_host.py out -v
-& $runner .\out\libexec\python\python.exe out/tests/test_python_host.py out -v
-$env:PYTHONPATH = (Resolve-Path out/python).Path
-& $runner (Get-Command python.exe).Source out/examples/python_host.py
+& $runner (Get-Command python.exe).Source build/install/tests/test_python_host.py build/install -v
+& $runner .\build\install\libexec\python\python.exe build/install/tests/test_python_host.py build/install -v
+$env:PYTHONPATH = (Resolve-Path build/install/python).Path
+& $runner (Get-Command python.exe).Source build/install/examples/python_host.py
 ```
 
 For a source-only check from a configured build, run `ctest --test-dir build -C Release -R '^(cpp-headers|boundaries)$' --output-on-failure`. The boundary check uses the configured Qt kit to recognize Qt headers and inspects the SDK export declarations. The installed consumer checks still exercise the actual package.
@@ -190,7 +190,7 @@ Build the external Qt host with the commands in [host integration](integration.m
 ```powershell
 python -m venv build/desktop-tools
 & .\build\desktop-tools\Scripts\python.exe -m pip install pywinauto "pillow>=12.1"
-& .\build\Release\windows-hidden-desktop.exe .\build\desktop-tools\Scripts\python.exe tests/desktop.py out/bin/smartflow-sandbox.exe build/desktop-smoke --smoke
+& .\build\Release\windows-hidden-desktop.exe .\build\desktop-tools\Scripts\python.exe tests/desktop.py build/install/bin/smartflow-sandbox.exe build/desktop-smoke --smoke
 ```
 
 The smoke test checks that Number scale returns 21 and the application exits cleanly. The launcher keeps the current desktop active and returns the test's exit status. Windows must allow the runner to create desktops in its window station. A launch failure is reported as a failed test.
@@ -198,7 +198,7 @@ The smoke test checks that Number scale returns 21 and the application exits cle
 The full layout and screenshot check uses keyboard and mouse input on the active desktop. Run it in an interactive Windows session.
 
 ```powershell
-& .\build\desktop-tools\Scripts\python.exe tests/desktop.py out/bin/smartflow-sandbox.exe build/desktop-images
+& .\build\desktop-tools\Scripts\python.exe tests/desktop.py build/install/bin/smartflow-sandbox.exe build/desktop-images
 ```
 
 To retain the Qt round-trip result for inspection, set `SMARTFLOW_ROUNDTRIP_FILE` to an absolute output filename and rerun `ctest --test-dir build -C Release -R workspace --output-on-failure`. The original reference workspace widget uses an earlier graph schema. The normal build and test suites use the committed fixtures.

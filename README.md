@@ -138,20 +138,20 @@ Logs mask common password and token formats and the home directory. Check files 
 Images are scaled to fit 1024 × 1024 pixels. The limits are 32 MB and 24 megapixels. You can also open the [example graph](examples/image-contours.graph.json) directly:
 
 ```powershell
-& .\out\bin\smartflow-sandbox.exe .\examples\image-contours.graph.json
+& .\build\install\bin\smartflow-sandbox.exe .\examples\image-contours.graph.json
 ```
 
 ## Build and launch on Windows
 
 Use x64 MSVC from Visual Studio 2022 or later, CMake 3.23 or newer (the one in Visual Studio works), a matching Qt 6.5+ MSVC kit with Widgets, Concurrent and Test, and a standard Windows x64 CPython 3.9+ installation. The tested kit was Qt 6.11.1. The source checkout includes the entire application, its examples, and its test fixtures.
 
-This command finds Visual Studio, CMake, Qt and Python on your PC, then configures, builds, tests, installs into `out` and starts the app:
+This command finds Visual Studio, CMake, Qt and Python on your PC, then configures, builds, tests, installs into `build/install` and starts the app:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\tools\build.ps1 -Run
 ```
 
-The script selects an installed Visual Studio and Qt kit and a compatible CMake. Add `-QtKit D:/Qt/6.8.3/msvc2022_64` if Qt is in an unusual place, `-Python C:/path/to/python.exe` to choose the interpreter, or `-SkipTests` for a quicker build. Each Visual Studio and Qt combination has its own build folder, such as `build-vs18-qt6.8.3`.
+The script selects an installed Visual Studio and Qt kit and a compatible CMake. Add `-QtKit D:/Qt/6.8.3/msvc2022_64` if Qt is in an unusual place, `-Python C:/path/to/python.exe` to choose the interpreter, or `-SkipTests` for a quicker build. Each Visual Studio and Qt combination has its own build folder, such as `build/vs18-qt6.8.3`.
 
 To run the steps yourself, set your Qt folder and Visual Studio version in these commands:
 
@@ -160,8 +160,8 @@ $qtKit = 'C:/Qt/6.11.1/msvc2022_64'
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$qtKit"
 cmake --build build --config Release --parallel 8
 ctest --test-dir build -C Release --output-on-failure
-cmake --install build --config Release --prefix "$PWD/out"
-& .\out\bin\smartflow-sandbox.exe
+cmake --install build --config Release --prefix "$PWD/build/install"
+& .\build\install\bin\smartflow-sandbox.exe
 ```
 
 Windows CTest runs use separate hidden desktops, so test windows and input stay off your active desktop. The launcher waits for each test and passes its output and result back to CTest. The [verification guide](docs/verification.md#reproduce-the-checks) shows how to run the installed desktop smoke test the same way.
@@ -189,8 +189,8 @@ From the checkout:
 cmake --preset linux-release
 cmake --build --preset linux-release
 ctest --preset linux-release
-cmake --install build-linux --prefix "$PWD/out"
-./out/bin/smartflow-sandbox
+cmake --install build/linux --prefix "$PWD/build/install"
+./build/install/bin/smartflow-sandbox
 ```
 
 The Linux install uses system Qt libraries and the `python3` on `PATH`. For an X11 runtime on Debian, install `libqt6widgets6 libqt6concurrent6 qt6-qpa-plugins python3`. Install `qt6-wayland` for the native Wayland plugin. Keep the installation's `bin`, `python`, and `examples` paths under the same prefix. In the build tree, `-DPython3_EXECUTABLE=/path/to/python3` selects the worker interpreter and the Python used by CTest.
@@ -198,7 +198,7 @@ The Linux install uses system Qt libraries and the `python3` on `PATH`. For an X
 Run the app in a desktop session. To try the component example with isolated recovery data:
 
 ```bash
-SMARTFLOW_TEST_DATA_DIR="$(mktemp -d)" ./out/bin/smartflow-sandbox --use ./out/examples/component.project.json
+SMARTFLOW_TEST_DATA_DIR="$(mktemp -d)" ./build/install/bin/smartflow-sandbox --use ./build/install/examples/component.project.json
 ```
 
 Use the `linux-release` configure, build, and test presets in VS Code CMake Tools.
@@ -219,7 +219,7 @@ For a machine-specific Qt path without setting an environment variable for every
 To open a graph, workspace or project ([numbers](examples/number.project.json), [with a component](examples/component.project.json)) directly:
 
 ```powershell
-& .\out\bin\smartflow-sandbox.exe .\examples\number.workspace.json
+& .\build\install\bin\smartflow-sandbox.exe .\examples\number.workspace.json
 ```
 
 The optional `file` argument opens a graph, workspace, or project. Add `--use` to open the active graph in Use mode. The app saves recovery data in the local application data folder. For an isolated test run, set `SMARTFLOW_TEST_DATA_DIR` to a separate directory before launching.
@@ -242,7 +242,7 @@ The [interactive guide](docs/guide/index.html) explains each command. These deta
 To open the component example directly in Use mode:
 
 ```powershell
-& .\out\bin\smartflow-sandbox.exe --use .\examples\component.project.json
+& .\build\install\bin\smartflow-sandbox.exe --use .\examples\component.project.json
 ```
 
 ## Embed the workspace widget or run a Python graph

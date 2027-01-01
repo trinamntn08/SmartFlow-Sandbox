@@ -87,8 +87,8 @@ $qtKit = 'C:/Qt/6.11.1/msvc2022_64'
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$qtKit"
 cmake --build build --config Release --parallel 8
 ctest --test-dir build -C Release --output-on-failure
-cmake --install build --config Release --prefix "$PWD/out"
-& .\out\bin\smartflow-sandbox.exe
+cmake --install build --config Release --prefix "$PWD/build/install"
+& .\build\install\bin\smartflow-sandbox.exe
 ```
 
 Add `-DPython3_EXECUTABLE=C:/path/to/python.exe` to choose the interpreter to ship. The install
@@ -101,8 +101,8 @@ On Linux:
 cmake --preset linux-release
 cmake --build --preset linux-release
 ctest --preset linux-release
-cmake --install build-linux --prefix "$PWD/out"
-./out/bin/smartflow-sandbox
+cmake --install build/linux --prefix "$PWD/build/install"
+./build/install/bin/smartflow-sandbox
 ```
 
 The Linux install uses the available Qt and Python runtimes. See the [Linux setup instructions](../README.md#build-and-launch-on-linux) for Debian prerequisites.
@@ -288,7 +288,7 @@ stdout:
 ```powershell
 $graph = Get-Content examples/number.graph.json -Raw | ConvertFrom-Json
 $request = @{ graph = $graph } | ConvertTo-Json -Depth 20 -Compress
-$report = $request | & .\out\bin\smartflow-run.exe | ConvertFrom-Json
+$report = $request | & .\build\install\bin\smartflow-run.exe | ConvertFrom-Json
 $report.outputs.scale   # 21
 ```
 

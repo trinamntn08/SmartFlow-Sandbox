@@ -6,14 +6,14 @@ The [external host](../examples/qt-host/main.cpp) owns the QApplication, a QMain
 
 ```powershell
 $qtKit = 'C:/Qt/6.11.1/msvc2022_64'
-$prefix = (Resolve-Path out).Path
-cmake -S "$prefix/examples/qt-host" -B build-host -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$prefix;$qtKit"
-cmake --build build-host --config Release
+$prefix = (Resolve-Path build/install).Path
+cmake -S "$prefix/examples/qt-host" -B build/host-windows -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$prefix;$qtKit"
+cmake --build build/host-windows --config Release
 $env:PATH = "$prefix/bin;$env:PATH"
 $env:QT_PLUGIN_PATH = "$prefix/bin"
 $env:QT_QPA_PLATFORM_PLUGIN_PATH = "$prefix/bin/platforms"
 $env:QT_QPA_PLATFORM = 'windows'
-& .\build-host\Release\embedded-flow.exe --verify
+& .\build\host-windows\Release\embedded-flow.exe --verify
 ```
 
 Omit `--verify` to interact with the host. A deployed host must provide a matching Qt runtime and platform plugin. The PowerShell session above selects the installed `bin/platforms/qwindows.dll`. If Qt lists only `windows` and fails to start, check for an inherited `QT_QPA_PLATFORM=offscreen` or plugin paths pointing to a different kit. The installed Windows example can use the Windows plugin even for `--verify`. Use the same architecture, compiler ABI, and Qt kit throughout.
@@ -21,9 +21,9 @@ Omit `--verify` to interact with the host. A deployed host must provide a matchi
 On Linux, build against the installed package with the same Qt kit and compiler. In a desktop session, run:
 
 ```bash
-cmake -S out/examples/qt-host -B build-host -G Ninja -DCMAKE_PREFIX_PATH="$PWD/out"
-cmake --build build-host
-./build-host/embedded-flow --verify
+cmake -S build/install/examples/qt-host -B build/host-linux -G Ninja -DCMAKE_PREFIX_PATH="$PWD/build/install"
+cmake --build build/host-linux
+./build/host-linux/embedded-flow --verify
 ```
 
 Supply a custom Viewer through `WorkflowWorkspaceWidgetOptions::viewer`. When omitted, the workspace widget provides a text Viewer. **Tab** passes through the controls that your Viewer has when you supply it. Qt puts a control that you add later at the end of the Tab order, so move it with `QWidget::setTabOrder()`.
@@ -184,8 +184,8 @@ Flow keeps at most 256 entries. When inserting a new key at capacity it removes 
 The [Python host example](../examples/python_host.py) registers a Python offset step, wires it to the native number source, and prints `{"offset": 12, "source": 7}`.
 
 ```powershell
-$env:PYTHONPATH = (Resolve-Path out/python).Path
-python out/examples/python_host.py
+$env:PYTHONPATH = (Resolve-Path build/install/python).Path
+python build/install/examples/python_host.py
 ```
 
 Use `smartflow.Registry(executable=None)`. The default runner is resolved relative to the installed module. Pass an explicit runner path to use another build. `register(step, [(method, function), ...])` declares a step and binds its methods to importable module-level functions. Each function receives three dictionaries: input values, parameter values including defaults, and host context. Return a JSON value, or yield provisional values from a generator and return its final value. Yield `smartflow.Progress(fraction)` to report progress instead of a value. A step module is imported by the worker, so import what it needs at module level or inside the function. Guard module-level application startup with `if __name__ == "__main__"`.
@@ -223,7 +223,7 @@ For example, run Number scale from PowerShell after installation. The last line 
 ```powershell
 $graph = Get-Content examples/number.graph.json -Raw | ConvertFrom-Json
 $request = @{ graph = $graph } | ConvertTo-Json -Depth 20 -Compress
-$report = $request | & .\out\bin\smartflow-run.exe | ConvertFrom-Json
+$report = $request | & .\build\install\bin\smartflow-run.exe | ConvertFrom-Json
 $report.outputs.scale
 ```
 
