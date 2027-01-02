@@ -148,6 +148,22 @@ class GeneratorTests(unittest.TestCase):
         for guide in ("ui", "data", "testing"):
             self.assertTrue((self.first / f"docs/agents/{guide}.md").is_file())
 
+    def test_project_receives_visual_explanation_defaults(self):
+        source_roles = Path(__file__).parent / "agent_config/roles.md"
+        shutil.copyfile(source_roles, self.script.parent / "roles.md")
+        self.generate(self.second)
+
+        guide = (self.second / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("use Archify by default", guide)
+        workflow = (self.second / "docs/agents/workflow.md").read_text(encoding="utf-8")
+        self.assertIn("interactive diagram by default", workflow)
+        for client in (".claude", ".agents"):
+            skill = self.second / client / "skills/second-explain/SKILL.md"
+            body = skill.read_text(encoding="utf-8")
+            self.assertIn("native interactive diagram", body)
+            self.assertIn("text-only", body)
+            self.assertIn("Archify is unavailable", body)
+
     def test_project_receives_worktree_automation_and_instructions(self):
         self.generate(self.second)
         for name in ("task_worktree.py", "test_task_worktree.py"):
