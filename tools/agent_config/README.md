@@ -201,9 +201,9 @@ Set `slug = "inventory"` in the profile and `"name": "inventory"` in the moved p
 
 ## Compare and update projects
 
-Use a clean checkout of the reviewed template commit on `main`. For WIP updates, increment only the patch number (`v0.0.1`, `v0.0.2`, …). Template maintainers update [VERSION](VERSION), the template plugin version and the changelog together before review. Store the number without `v` in files. Do not tag or publish these snapshots.
+Use a clean checkout of the reviewed template commit on `main`. While the template's `VERSION` is `0.1.0`, development snapshots pin the exact commit. See the [distribution guide](https://github.com/trinamntn08/agents-config-template/blob/main/docs/release-distribution.md#development-snapshots-at-v010) for automatic update PRs. When preparing a new tagged release, update [VERSION](VERSION), the template plugin version and the changelog together. Store the number without `v` in files.
 
-A verified 3.0.0 installation with file and output lists can sync directly to the WIP series. For a four-field lock, follow [preview recovery](#recover-a-preview-installation). Update the project-owned plugin version alongside the pin and keep application versions independent.
+A verified 3.0.0 installation with file and output lists can sync directly to the legacy `0.0.x` series. For a four-field lock, follow [preview recovery](#recover-a-preview-installation). Update the project-owned plugin version alongside a release version change and keep application versions independent.
 
 Only maintainers with template access need the following commands. Run them from the template root, substituting the actual paths of one or more initialized projects.
 
