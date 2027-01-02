@@ -163,6 +163,17 @@ All six CTest suites passed. The installed Python suite passed 21 tests and skip
 
 ## Reproduce the checks
 
+Use a configured build directory for each worktree and toolchain. Build the target for the behavior you are editing and run its CTest group. For example, after configuring the Windows Release build:
+
+```powershell
+cmake --build --preset release --target core-test windows-hidden-desktop
+ctest --preset release -R '^core$' --no-tests=error
+```
+
+On Linux, build the same test target with `cmake --build --preset linux-release --target core-test` and use the Linux test preset. Use the [checks by change](../AGENTS.md#checks) for workspace, log, Python and SDK changes. Run the full Release suite before completing an app change. The Windows build and launch script also installs the application and is useful when checking the installed tree.
+
+GitHub Actions keeps source checks active on PRs and pushes to main. It selects native and portable jobs from the paths that changed. Workflow edits and unknown paths select the full set, as do manual and weekly runs. Windows caches Qt and runs an installed desktop smoke test on native changes. Linux reports compiler cache hits and updates that cache from main. The installed Python and Qt SDK checks run for changes that can affect those packages and during the full runs.
+
 On Linux, follow the [Linux build and install instructions](../README.md#build-and-launch-on-linux), then run the installed Python suite and the [external Qt host](integration.md#embed-the-workspace-widget-in-a-qt-application):
 
 ```bash
