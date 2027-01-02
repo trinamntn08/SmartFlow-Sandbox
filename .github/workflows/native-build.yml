@@ -4,33 +4,93 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '29 3 * * 2'
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  linux:
+  changes:
     runs-on: ubuntu-latest
+    outputs:
+      native: ${{ steps.scope.outputs.native }}
+      installed: ${{ steps.scope.outputs.installed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select affected checks
+        id: scope
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          base="$PUSH_BEFORE"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            base=""
+            if git rev-parse --verify HEAD^2 >/dev/null 2>&1; then base=HEAD^1; fi
+          fi
+          python3 tools/ci_checks.py --base "$base" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.native != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     container: debian:13
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/build/ccache
+      CCACHE_MAXSIZE: 512M
+      CCACHE_COMPILERCHECK: content
     steps:
       - name: Install build dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git g++ cmake ninja-build python3 qt6-base-dev qt6-qpa-plugins xauth xvfb
+          apt-get install -y --no-install-recommends ca-certificates git g++ ccache cmake ninja-build python3 qt6-base-dev qt6-qpa-plugins xauth xvfb
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: cmake --preset linux-release
+      - name: Identify compiler cache inputs
+        id: compiler
+        run: |
+          version=$(dpkg-query -W g++ ccache qt6-base-dev | sha256sum | cut -d ' ' -f 1)
+          echo "prefix=smartflow-debian13-${{ runner.arch }}-$version" >> "$GITHUB_OUTPUT"
+      - name: Restore compiler cache
+        id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: build/ccache
+          key: ${{ steps.compiler.outputs.prefix }}-${{ github.sha }}
+          restore-keys: ${{ steps.compiler.outputs.prefix }}-
+      - run: ccache --zero-stats
+      - run: cmake --preset linux-release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - run: cmake --build --preset linux-release --parallel 2
+      - name: Report compiler cache statistics
+        run: ccache --show-stats
       - run: ctest --preset linux-release
       - name: Verify the installed SDK
+        if: needs.changes.outputs.installed != 'false'
         run: |
           cmake --install build/linux --prefix "$PWD/build/install"
           python3 build/install/tests/test_python_host.py build/install -v
           cmake -S build/install/examples/qt-host -B build/host-linux -G Ninja -DCMAKE_PREFIX_PATH="$PWD/build/install"
           cmake --build build/host-linux
           xvfb-run -a ./build/host-linux/embedded-flow --verify
+      - name: Save compiler cache from main
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/ccache
+          key: ${{ steps.compiler.outputs.prefix }}-${{ github.sha }}
   windows:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.native != 'false' }}
     runs-on: windows-2022
     timeout-minutes: 25
     steps:
@@ -44,6 +104,8 @@ jobs:
         with:
           version: "6.8.3"
           arch: win64_msvc2022_64
+          cache: true
+          setup-python: false
       - name: Configure
         run: |
           $env:QTDIR = $env:QT_ROOT_DIR
@@ -58,6 +120,7 @@ jobs:
         timeout-minutes: 4
         run: cmake --install build --config Release --prefix "$PWD/build/install"
       - name: Verify the installed Python SDK
+        if: needs.changes.outputs.installed != 'false'
         timeout-minutes: 4
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -65,6 +128,7 @@ jobs:
           & $runner (Get-Command python.exe).Source build/install/tests/test_python_host.py build/install -v
           & $runner ./build/install/libexec/python/python.exe build/install/tests/test_python_host.py build/install -v
       - name: Verify the installed Qt SDK
+        if: needs.changes.outputs.installed != 'false'
         timeout-minutes: 5
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
