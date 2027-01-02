@@ -6,7 +6,7 @@ Work solo by default. Keep planning and reviews read-only. Before edits, the pri
 - [test](.agents/skills/{{slug}}-test/SKILL.md) uncertain behavior. Assign an independent read-only `tester` when important uncertainty remains after routine checks.
 - [review](.agents/skills/{{slug}}-review/SKILL.md) the integrated diff and evidence. Require an independent read-only `reviewer` for any risk below or when the diff exceeds five files or 200 changed lines. Exclude generated files from size counts. Otherwise reread the diff against the acceptance criteria and report no independent review.
 - [orchestrate](.agents/skills/{{slug}}-orchestrate/SKILL.md) dependent work, parallel assignments and handoffs. Delegate to a `developer` only when parallelism, isolation or better results outweigh briefing and integration costs.
-- [explain](.agents/skills/{{slug}}-explain/SKILL.md) system architecture, modules and code flows. Keep chat answers read-only. Open a local view or save a guide on request.
+- [explain](.agents/skills/{{slug}}-explain/SKILL.md) system architecture, modules and code flows. When available, use Archify by default for local interactive diagrams. Honor text-only requests and save guides on request.
 
 Reassess risk as work evolves. Require review regardless of size for changes to security or permissions, data storage or recovery, public contracts or file formats, concurrency or process control, module responsibilities or dependencies, agent safeguards or delegation. Include uncertain significant impacts. Never publish while required review is pending.
 

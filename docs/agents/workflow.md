@@ -6,7 +6,7 @@ Use [AGENTS.md](../../AGENTS.md) for role selection and review triggers. Apply t
 
 | Example | Action |
 | --- | --- |
-| Explain a system, module or code flow | Use [explain](../../.agents/skills/smartflow-sandbox-explain/SKILL.md). Open a local view or save a guide when asked. |
+| Explain a system, module or code flow | Use [explain](../../.agents/skills/smartflow-sandbox-explain/SKILL.md) for a local interactive diagram by default when Archify is available. Honor text-only requests and save guides when asked. |
 | Correct a README typo | Work alone and check wording, examples, links and whitespace. |
 | Fix a private counting error | Use [implement](../../.agents/skills/smartflow-sandbox-implement/SKILL.md) with a regression test. |
 | Add a routine feature across eight files | Implement it, then obtain [review](../../.agents/skills/smartflow-sandbox-review/SKILL.md) because of its size. |
